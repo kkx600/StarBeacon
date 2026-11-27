@@ -18,7 +18,7 @@ func (p *Postgres) CreateResponseTask(ctx context.Context, u model.Principal, se
 	if u.Role != "admin" {
 		return "", responseapi.ErrPermission
 	}
-	if v.Intent.Validate(v.Kind) != nil || !contract.ValidID(u.ID) || !contract.ValidID(u.TenantID) || !contract.ValidID(sensor) || !contract.ValidID(key) || len(key) < 8 {
+	if v.Validate() != nil || !contract.ValidID(u.ID) || !contract.ValidID(u.TenantID) || !contract.ValidID(sensor) || !contract.ValidID(key) || len(key) < 8 {
 		return "", responseapi.ErrInput
 	}
 	raw, err := json.Marshal(v.Intent)
@@ -62,6 +62,9 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 	if json.Unmarshal(rawHealth, &health) != nil || !slices.Contains(health.TaskCapabilities, kind) || lastSeen == nil || now.Sub(*lastSeen) > 35*time.Second || lastSeen.After(now.Add(30*time.Second)) || now.Sub(health.ObservedAt) > 35*time.Second || health.ObservedAt.After(now.Add(30*time.Second)) || health.CommandSignerSHA256 != control.Digest(signer.Public().(ed25519.PublicKey)) {
 		return nil, time.Time{}, responseapi.ErrUnavailable
 	}
+	if kind == responseapi.IsolateKind && (!slices.Contains(health.TaskCapabilities, responseapi.IsolationReadKind) || !slices.Contains(health.TaskCapabilities, responseapi.ReleaseKind)) {
+		return nil, time.Time{}, responseapi.ErrUnavailable
+	}
 	var binding *responseapi.Health
 	for _, h := range health.ResponseConnectors {
 		if h.ConnectorID == intent.ConnectorID {
@@ -72,13 +75,13 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 			binding = &value
 		}
 	}
-	if binding == nil || !binding.Ready(now) || binding.ConfigSHA256 != intent.ConfigSHA256 {
+	if binding == nil || !binding.Ready(now) || !binding.Supports(kind) || binding.ConfigSHA256 != intent.ConfigSHA256 {
 		return nil, time.Time{}, responseapi.ErrUnavailable
 	}
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, u.TenantID+"/response-tasks"); err != nil {
 		return nil, time.Time{}, err
 	}
-	if !emergencyRevoke || kind != "response.revoke" {
+	if !emergencyRevoke || !responseapi.ReleasesLease(kind) {
 		var count int
 		if err = tx.QueryRow(ctx, `SELECT count(*) FROM sensor_tasks WHERE tenant_id=$1 AND kind LIKE 'response.%' AND created_at>now()-interval '24 hours'`, u.TenantID).Scan(&count); err != nil {
 			return nil, time.Time{}, err
@@ -89,15 +92,33 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 	}
 	var action responseapi.Action
 	deadline := now.Add(2 * time.Minute)
-	if kind == "response.block" {
+	if responseapi.CreatesLease(kind) {
 		if intent.TTLSeconds > binding.MaxTTLSeconds {
 			return nil, time.Time{}, responseapi.ErrInput
 		}
 		action = responseapi.Action{SchemaVersion: responseapi.ActionSchema, ConnectorID: intent.ConnectorID, ConfigSHA256: intent.ConfigSHA256, DeviceID: binding.DeviceID, LeaseID: id, OwnerSHA256: responseapi.Owner(u.TenantID, sensor, registration, id), TargetIP: intent.TargetIP, RequestedAt: now, ExpiresAt: now.Add(time.Duration(intent.TTLSeconds) * time.Second), Reason: intent.Reason}
+		if kind == responseapi.IsolateKind {
+			edr, target, err := isolationAsset(ctx, tx, u.TenantID, *intent.Asset)
+			if err != nil {
+				return nil, time.Time{}, err
+			}
+			if edr.SensorID != sensor || edr.RegistrationID != registration || edr.ConnectorID != binding.ConnectorID ||
+				edr.DeviceID != binding.DeviceID || edr.ConfigSHA256 != binding.ConfigSHA256 {
+				return nil, time.Time{}, responseapi.ErrHostBinding
+			}
+			action.Host = &target
+			if err := requireFreeHostLease(ctx, tx, u.TenantID, action); err != nil {
+				return nil, time.Time{}, err
+			}
+		}
 		deadline = now.Add(time.Duration(min(intent.TTLSeconds-5, 60)) * time.Second)
 	} else {
 		var command, signature []byte
-		if err = tx.QueryRow(ctx, `SELECT command,signature FROM sensor_tasks WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 AND kind='response.block' AND delivery_count>0 AND retain_until>now()`, u.TenantID, intent.OriginalTaskID, sensor, registration).Scan(&command, &signature); err != nil {
+		originalKind := "response.block"
+		if responseapi.IsolationKind(kind) {
+			originalKind = responseapi.IsolateKind
+		}
+		if err = tx.QueryRow(ctx, `SELECT command,signature FROM sensor_tasks WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 AND kind=$5 AND delivery_count>0 AND retain_until>now()`, u.TenantID, intent.OriginalTaskID, sensor, registration, originalKind).Scan(&command, &signature); err != nil {
 			return nil, time.Time{}, err
 		}
 		var original control.Command
@@ -109,7 +130,7 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 			return nil, time.Time{}, responseapi.ErrInput
 		}
 	}
-	if action.Validate() != nil {
+	if action.Validate() != nil || !action.Matches(kind) {
 		return nil, time.Time{}, responseapi.ErrInput
 	}
 	raw, err := json.Marshal(action)

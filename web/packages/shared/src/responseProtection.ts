@@ -14,14 +14,14 @@ const hash = /^[a-f0-9]{64}$/;
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
-// 平台在单 IP 封禁授权的同一事务内保存核对记录，任务可读期间记录必定存在，须绑定原授权时间窗口；回读、解除等其他任务不得携带记录。
+// 新封禁和隔离须携带同事务的保护核对，时间绑定原授权。回读和解除引用原任务。
 export function validResponseProtection(
   value: unknown,
   kind: string,
   requestedAt: string,
   expiresAt: string,
 ): value is ResponseProtection | undefined {
-  if (kind !== 'response.block') return value === undefined;
+  if (kind !== 'response.block' && kind !== 'response.isolate') return value === undefined;
   if (
     !object(value) ||
     Object.keys(value).length !== 4 ||

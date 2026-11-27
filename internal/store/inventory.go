@@ -12,6 +12,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/inventory"
 	"github.com/kkx600/StarBeacon/internal/model"
+	responseapi "github.com/kkx600/StarBeacon/internal/response"
 )
 
 func (p *Postgres) Inventory(ctx context.Context, tenant, kind, cursor, keyword string, limit int) (inventory.Page, error) {
@@ -65,6 +66,9 @@ func (p *Postgres) SaveInventory(ctx context.Context, user model.Principal, kind
 	}
 	err = p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
 		if kind == "assets" || kind == "networks" {
+			if err := configurationActor(ctx, tx, user, true, responseapi.ErrPermission); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, user.TenantID+"/inventory/address-space"); err != nil {
 				return err
 			}
@@ -111,8 +115,13 @@ func (p *Postgres) SaveInventory(ctx context.Context, user model.Principal, kind
 		return insertOperationAudit(ctx, tx, user, "inventory."+kind+".save", id, request)
 	})
 	var pgError *pgconn.PgError
-	if errors.As(err, &pgError) && pgError.Code == "23503" {
-		err = pgx.ErrNoRows
+	if errors.As(err, &pgError) {
+		switch {
+		case pgError.Code == "23503":
+			err = pgx.ErrNoRows
+		case pgError.Code == "23505" && pgError.ConstraintName == "inventory_active_edr_host":
+			err = ErrConflict
+		}
 	}
 	return result, err
 }

@@ -1,6 +1,7 @@
 import { session } from '../../session';
 import { automationLevels, policyID, type AutomationLevel } from './decisionPolicies';
 import type { ContinuousRecord, DecisionPlanSummary } from './continuousDecisions';
+import { validIsolationBinding } from './isolation';
 
 export const levelOptions = Object.entries(automationLevels).map(([value, label]) => ({
   value: value as AutomationLevel,
@@ -129,7 +130,8 @@ function validSummary(v: unknown): v is DecisionPlanSummary {
     record(v) &&
     validLevel(v.level) &&
     ['none', 'small', 'high'].includes(String(v.impact)) &&
-    v.action === 'block_source' &&
+    ((v.action === 'block_source' && v.isolation === undefined) ||
+      (v.action === 'isolate_host' && v.impact === 'high' && validIsolationBinding(v.isolation))) &&
     ['confirmed', 'undetermined', 'false_positive'].includes(String(v.verdict)) &&
     typeof v.confidence === 'number' &&
     v.confidence >= 0 &&

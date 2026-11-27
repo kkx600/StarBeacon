@@ -4,6 +4,7 @@ export const policyActions = {
   investigate: '继续调查',
   notify: '建议通知安全人员',
   block_source: '建议评估源 IP 封禁',
+  isolate_host: '建议评估主机隔离',
 } as const;
 export const policyStatuses = {
   matched: '策略命中',
@@ -249,7 +250,8 @@ export function validPolicyDefinition(v: unknown): v is PolicyDefinition {
     Number.isFinite(v.threshold) &&
     v.threshold > 0 &&
     v.threshold <= 1 &&
-    (v.mode !== 'automatic' || (v.candidate_action === 'block_source' && v.threshold >= 0.5)) &&
+    (v.mode !== 'automatic' ||
+      ((v.candidate_action === 'block_source' || v.candidate_action === 'isolate_host') && v.threshold >= 0.5)) &&
     Object.hasOwn(policyActions, String(v.candidate_action)) &&
     Number.isSafeInteger(v.max_age_seconds) &&
     Number(v.max_age_seconds) >= 60 &&

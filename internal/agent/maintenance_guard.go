@@ -84,7 +84,7 @@ func InspectStoppedForUpdate(ctx context.Context, directory string) error {
 					}
 				} else {
 					var lease responseRecord
-					if json.Unmarshal(raw, &lease) != nil || responder.validRecord(string(k), lease) != nil || lease.Status != "revoked" && lease.Status != "expired" || lease.Result == nil || lease.Result.Validate(lease.Action, "response.read", lease.CheckedAt) != nil || lease.Result.Observation.State != lease.Status {
+					if json.Unmarshal(raw, &lease) != nil || responder.validRecord(string(k), lease) != nil || lease.Status != "revoked" && lease.Status != "expired" || lease.Result == nil || lease.Result.Validate(lease.Action, lease.Action.ReadKind(), lease.CheckedAt) != nil || lease.Result.Observation.State != lease.Status {
 						return errors.New("仍有待核实、有效或绑定无效的封禁租约，禁止中断撤销责任")
 					}
 				}

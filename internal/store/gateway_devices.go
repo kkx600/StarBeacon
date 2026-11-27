@@ -52,7 +52,7 @@ func gatewayPluginDevice(ctx context.Context, tx pgx.Tx, id transport.SensorIden
 		if entry.DeviceID != binding.DeviceID {
 			continue
 		}
-		if connector != nil || entry.ConfigSHA256 != hash || !entry.Ready(now) {
+		if connector != nil || entry.ConfigSHA256 != hash || !entry.Ready(now) || !entry.Supports("response.block") {
 			return out, nil, gatewayblock.ErrIneligible
 		}
 		connector = entry

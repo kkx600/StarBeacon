@@ -148,11 +148,16 @@ func (p *Postgres) CreateDecisionResponse(ctx context.Context, u model.Principal
 		if err != nil {
 			return err
 		}
-		taskID, err := createTaskTx(ctx, tx, u, request.SensorID, "response.block", "decision_response_"+Hash(key)[:40], raw, signer, true)
+		kind := "response.block"
+		if intent.Asset != nil {
+			kind = responseapi.IsolateKind
+		}
+		taskID, err := createTaskTx(ctx, tx, u, request.SensorID, kind, "decision_response_"+Hash(key)[:40], raw, signer, true)
 		if err != nil {
 			return err
 		}
 		record = decision.ResponseRecord{SchemaVersion: decision.ResponseSchema, TenantID: u.TenantID, ID: RandomID("decision_response_"), CreatedBy: u.ID, CreatedAt: now, EvaluationID: id, EvaluationSHA256: evaluation.SHA256, PolicyID: policy.ID, PolicyRevision: policy.Revision, DefinitionSHA256: policy.DefinitionSHA256, TriageID: job.ID, EvidenceSHA256: evaluation.Result.EvidenceSHA256, TargetIP: intent.TargetIP, Request: request, TaskID: taskID}
+		record.Isolation = evaluation.Isolation
 		if err := tx.QueryRow(ctx, `SELECT $2::timestamptz+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180))`, u.TenantID, now).Scan(&record.ExpiresAt); err != nil {
 			return err
 		}
@@ -203,6 +208,9 @@ func qualifyDecisionConfirmation(ctx context.Context, tx pgx.Tx, u model.Princip
 	if !bound {
 		return responseapi.Intent{}, decision.ErrSource
 	}
+	if evaluation.Result.CandidateAction == decision.IsolateHost {
+		return qualifyIsolationConfirmation(ctx, tx, policy, evaluation, job, evidence, request, item, now)
+	}
 	var intent responseapi.Intent
 	deadline := evaluation.Result.EvaluatedAt.Add(decision.ConfirmationWindow)
 	limits := decision.AutomaticConfig{SensorID: request.SensorID, RegistrationID: request.RegistrationID, ConnectorID: request.ConnectorID,
@@ -219,7 +227,7 @@ func qualifyDecisionConfirmation(ctx context.Context, tx pgx.Tx, u model.Princip
 	if err != nil {
 		return responseapi.Intent{}, err
 	}
-	code, err := decisionBlockLimits(ctx, tx, policy, evaluation.Result.EventID, evaluation.Result.RawSHA256, limits, intent.TargetIP)
+	code, err := decisionActionLimits(ctx, tx, policy, evaluation.Result.EventID, evaluation.Result.RawSHA256, limits, "response.block", intent.TargetIP)
 	if err != nil {
 		return responseapi.Intent{}, err
 	}

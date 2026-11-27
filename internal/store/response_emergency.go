@@ -60,7 +60,7 @@ func (p *Postgres) StopDeviceActions(ctx context.Context, u model.Principal, key
 		}
 		// 尚未投递的签名任务不会在恢复后补发。已交付的任务按原截止时间核对。
 		if _, err := tx.Exec(ctx, `UPDATE sensor_tasks SET state='cancelled',updated_at=clock_timestamp()
-			WHERE tenant_id=$1 AND kind='response.block' AND state='queued' AND delivery_count=0`, u.TenantID); err != nil {
+			WHERE tenant_id=$1 AND kind IN ('response.block','response.isolate') AND state='queued' AND delivery_count=0`, u.TenantID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE gateway_block_requests SET state='denied',code='emergency_stopped'
@@ -85,10 +85,10 @@ func snapshotEmergencyLeases(ctx context.Context, tx pgx.Tx, tenant, emergency s
 	_, err := tx.Exec(ctx, `WITH blocks AS (
 		SELECT t.id,t.sensor_id,t.registration_id,t.kind,
 			(convert_from(t.command,'UTF8')::jsonb->'payload'->>'expires_at')::timestamptz AS lease_until
-		FROM sensor_tasks t WHERE t.tenant_id=$1 AND t.kind='response.block' AND t.expires_at>$3::timestamptz-interval '1 hour'
+		FROM sensor_tasks t WHERE t.tenant_id=$1 AND t.kind IN ('response.block','response.isolate') AND t.expires_at>$3::timestamptz-interval '1 hour'
 		AND t.state IN ('delivered','running','succeeded','unknown') AND t.delivery_count>0
 		AND NOT EXISTS(SELECT 1 FROM sensor_tasks r WHERE r.tenant_id=t.tenant_id AND r.sensor_id=t.sensor_id
-			AND r.registration_id=t.registration_id AND r.kind IN ('response.read','response.revoke') AND r.state='succeeded'
+			AND r.registration_id=t.registration_id AND r.kind IN ('response.read','response.revoke','response.isolation.read','response.release') AND r.state='succeeded'
 			AND r.receipt->'result'->'observation'->>'lease_id'=t.id
 			AND r.receipt->'result'->'observation'->>'state' IN ('expired','revoked'))
 		UNION ALL

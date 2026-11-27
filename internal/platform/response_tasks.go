@@ -1,7 +1,6 @@
 package platform
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -27,10 +26,9 @@ func (a *API) createResponseTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
-	var input response.Request
-	fields := []string{"kind", "connector_id", "config_sha256", "target_ip", "ttl_seconds", "reason", "original_task_id"}
-	if err != nil || contract.JSONFields(string(raw), fields, 8192) != nil || json.Unmarshal(raw, &input) != nil || input.Intent.Validate(input.Kind) != nil {
-		httpapi.Fail(w, r, 400, "invalid_response_request", "请选择联动设备、单个 IP、期限和操作依据；回读或解除须引用原封禁任务")
+	input, inputErr := response.ReadRequest(raw)
+	if err != nil || inputErr != nil {
+		httpapi.Fail(w, r, 400, "invalid_response_request", "请选择联动设备、目标、期限和操作依据。回读或解除须引用原任务")
 		return
 	}
 	u := httpapi.Principal(r)
@@ -40,7 +38,9 @@ func (a *API) createResponseTask(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, response.ErrEmergencyStopped):
 			httpapi.Fail(w, r, 409, "emergency_stopped", err.Error())
 		case errors.Is(err, watchlist.ErrProtected):
-			httpapi.Fail(w, r, 409, "response_target_protected", "目标命中当前有效保护名单，未创建封禁任务；请核对名单范围。回读与解除不受此限制。")
+			httpapi.Fail(w, r, 409, "response_target_protected", "目标在当前保护范围内，请核对名单和资产绑定")
+		case errors.Is(err, response.ErrHostBinding):
+			httpapi.Fail(w, r, 409, "response_host_binding_changed", err.Error())
 		case errors.Is(err, response.ErrInput):
 			httpapi.Fail(w, r, 400, "invalid_response_request", err.Error())
 		case errors.Is(err, response.ErrPermission):

@@ -235,13 +235,18 @@ func playbookPluginQualified(ctx context.Context, tx pgx.Tx, tenant string, b pl
 		return false, err
 	}
 	d := policy.Definition
-	if !policy.Active || policy.Revision != b.Policy.Revision || d.Mode != "approval" || d.Level() != decision.Approval || d.CandidateAction != "block_source" ||
+	action, capability := "block_source", "block"
+	if b.Isolates() {
+		action, capability = decision.IsolateHost, "isolate"
+	}
+	if !policy.Active || policy.Revision != b.Policy.Revision || d.Mode != "approval" || d.Level() != decision.Approval || d.CandidateAction != action ||
 		d.Continuous.ProviderID != provider.ID || d.Continuous.ProviderRevision != provider.Revision {
 		return false, nil
 	}
 	var ok bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sensors s CROSS JOIN LATERAL jsonb_to_recordset(COALESCE(s.health->'response_connectors','[]'))
-		AS c(connector_id text,config_sha256 text,max_ttl_seconds int) WHERE s.tenant_id=$1 AND s.id=$2 AND s.registration_id=$3 AND s.active
-		AND c.connector_id=$4 AND c.config_sha256=$5 AND c.max_ttl_seconds>=$6)`, tenant, b.SensorID, b.RegistrationID, b.ConnectorID, b.ConfigSHA256, b.TTLSeconds).Scan(&ok)
+		AS c(connector_id text,config_sha256 text,max_ttl_seconds int,capabilities jsonb) WHERE s.tenant_id=$1 AND s.id=$2 AND s.registration_id=$3 AND s.active
+		AND c.connector_id=$4 AND c.config_sha256=$5 AND c.max_ttl_seconds>=$6 AND COALESCE(c.capabilities,'["block"]'::jsonb) ? $7)`,
+		tenant, b.SensorID, b.RegistrationID, b.ConnectorID, b.ConfigSHA256, b.TTLSeconds, capability).Scan(&ok)
 	return ok, err
 }

@@ -1,5 +1,5 @@
 import type { ResponseConnector } from './response';
-import { connectorStates, readyConnector } from './response';
+import { connectorStates, readyConnector, supportsConnector, validConnectorCapabilities } from './response';
 import { instant } from './utils/instant';
 import { goJSONDigest } from './utils/goJSONDigest';
 import { statusTerms, type StatusTone } from './terms';
@@ -20,6 +20,7 @@ export interface ResponseDevice extends ResponseConnector {
   host_observed_at: string;
   observation: 'fresh' | 'stale' | 'pending';
   task_supported: boolean;
+  isolation_supported?: boolean;
 }
 export interface DevicePage {
   items: ResponseDevice[];
@@ -56,12 +57,13 @@ export function deviceQuery(v: DeviceQuery): DeviceQuery {
     throw new Error('探针与设备标识须为 1–64 位小写字母、数字、下划线或连字符，请核对设备核验状态。');
   return { ...v, cursor: '', limit: 20 };
 }
-export function usableDevice(v: ResponseDevice, now = Date.now()) {
+export function usableDevice(v: ResponseDevice, now = Date.now(), action: 'block' | 'isolate' = 'block') {
   const host = Date.parse(v.host_observed_at),
     seen = Date.parse(v.last_seen ?? '');
   return (
     v.sensor_status === 'online' &&
-    v.task_supported &&
+    (action === 'block' ? v.task_supported : v.isolation_supported === true) &&
+    supportsConnector(v, action) &&
     v.observation === 'fresh' &&
     readyConnector(v, now) &&
     Number.isFinite(host) &&
@@ -102,8 +104,8 @@ export function deviceCondition(v: ResponseDevice, now = Date.now()): keyof type
     return 'stale';
   if (v.status === 'unavailable') return 'unavailable';
   if (v.status === 'unverified') return 'unverified';
-  if (!v.task_supported) return 'unsupported';
-  return usableDevice(v, now) ? 'ready' : 'probe_stale';
+  if (!v.task_supported && !v.isolation_supported) return 'unsupported';
+  return usableDevice(v, now, v.task_supported ? 'block' : 'isolate') ? 'ready' : 'probe_stale';
 }
 export function deviceState(v: ResponseDevice, now = Date.now()) {
   return deviceConditions[deviceCondition(v, now)];
@@ -183,6 +185,10 @@ export async function readDevicePage(v: unknown, q: DeviceQuery): Promise<Device
       Number(row.max_ttl_seconds) > 3600 ||
       !['online', 'offline', 'disabled'].includes(String(row.sensor_status)) ||
       typeof row.task_supported !== 'boolean' ||
+      (row.isolation_supported !== undefined && typeof row.isolation_supported !== 'boolean') ||
+      !validConnectorCapabilities(row.capabilities) ||
+      (row.isolation_supported === true &&
+        (!Array.isArray(row.capabilities) || !row.capabilities.includes('isolate'))) ||
       typeof row.host_observed_at !== 'string' ||
       instant(row.host_observed_at) === null ||
       (row.last_seen !== null && (typeof row.last_seen !== 'string' || instant(row.last_seen) === null)) ||

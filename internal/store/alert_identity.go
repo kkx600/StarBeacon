@@ -3,8 +3,12 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,9 +25,21 @@ func (s *Elasticsearch) VerifyAlertIdentity(parent context.Context, tenant, id, 
 	return err
 }
 
-// ReadAlertEvidence 只读取研判白名单，不取回原始 EVE、报文或模型无需使用的租户字段。
+// ReadAlertEvidence 只返回研判白名单和经过核对的终端身份。
 func (s *Elasticsearch) ReadAlertEvidence(parent context.Context, tenant, id, digest string) (model.Alert, error) {
-	return s.readAlertIdentity(parent, tenant, id, digest, true)
+	alert, err := s.readAlertIdentity(parent, tenant, id, digest, true, "event.dataset")
+	if err != nil || !strings.HasPrefix(alert.Event.Dataset, "设备告警 · ") {
+		return alert, err
+	}
+	device, err := s.readAlertIdentity(parent, tenant, id, digest, false, "sensor_id", "sensor_registration_id", "source_generation_id", "event.dataset", "event.original")
+	if err != nil {
+		return model.Alert{}, err
+	}
+	if device.SensorID != alert.SensorID || device.RegistrationID != alert.RegistrationID || device.Event.Dataset != alert.Event.Dataset {
+		return model.Alert{}, ErrAlertIdentity
+	}
+	alert.DeviceEndpoint = device.DeviceEndpoint
+	return alert, nil
 }
 
 func (s *Elasticsearch) ReadGatewayAlert(parent context.Context, tenant, id, digest string) (model.Alert, error) {
@@ -79,7 +95,14 @@ func (s *Elasticsearch) readAlertIdentity(parent context.Context, tenant, id, di
 		return empty, ErrAlertIdentity
 	}
 	hit := result.Hits.Items[0]
-	if !contract.IndexServes(hit.Index, "alerts") || hit.ID != id || hit.Source.EventID != id || hit.Source.TenantID != tenant || hit.Source.RawSHA256 != digest || hit.Source.Event.Kind != "alert" || hit.Source.Event.Original != "" {
+	if !contract.IndexServes(hit.Index, "alerts") || hit.ID != id || hit.Source.EventID != id || hit.Source.TenantID != tenant || hit.Source.RawSHA256 != digest || hit.Source.Event.Kind != "alert" {
+		return empty, ErrAlertIdentity
+	}
+	if slices.Contains(extraFields, "event.original") {
+		if err := freezeDeviceEndpoint(&hit.Source); err != nil {
+			return empty, err
+		}
+	} else if hit.Source.Event.Original != "" {
 		return empty, ErrAlertIdentity
 	}
 	// 分区由平台路由分配，历史重放和延迟上报的事件时间可能早于索引日期。
@@ -88,4 +111,21 @@ func (s *Elasticsearch) readAlertIdentity(parent context.Context, tenant, id, di
 		return empty, ErrAlertIdentity
 	}
 	return hit.Source, nil
+}
+
+func freezeDeviceEndpoint(alert *model.Alert) error {
+	record, err := contract.ReadDeviceAlertRecord([]byte(alert.Event.Original))
+	alert.Event.Original = ""
+	if err != nil || record.PluginID != alert.SourceGenerationID || "设备告警 · "+record.PluginName != alert.Event.Dataset ||
+		contract.DeviceAlertID(alert.TenantID, alert.RegistrationID, record.PluginID, record.DeviceID, record.Alert.ID) != alert.EventID {
+		return ErrAlertIdentity
+	}
+	raw := sha256.Sum256(record.Alert.Raw)
+	if hex.EncodeToString(raw[:]) != alert.RawSHA256 {
+		return ErrAlertIdentity
+	}
+	if record.Alert.HostID != "" {
+		alert.DeviceEndpoint = &contract.DeviceEndpoint{PluginID: record.PluginID, DeviceID: record.DeviceID, HostID: record.Alert.HostID}
+	}
+	return nil
 }

@@ -12,7 +12,51 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/assessment"
+	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/model"
 )
+
+func TestAlertEvidenceDeviceIdentityRequiresOriginalProvenance(t *testing.T) {
+	now := time.Date(2026, 11, 27, 1, 0, 0, 0, time.UTC)
+	record := contract.DeviceAlertRecord{PluginID: "plugin_owned", PluginName: "验收终端", DeviceID: "device_owned",
+		Alert: contract.DeviceAlert{ID: "vendor_record", Time: now, Severity: "high", Name: "受控报警", Host: "显示名称",
+			HostID: "endpoint_owned", Raw: json.RawMessage(`{"fixture":true}`)}}
+	makeAlert := func(v contract.DeviceAlertRecord) model.Alert {
+		t.Helper()
+		a := model.Alert{TenantID: "tenant_owned", RegistrationID: "registration_owned", SourceGenerationID: record.PluginID,
+			RawSHA256: control.Digest(record.Alert.Raw), EventID: contract.DeviceAlertID("tenant_owned", "registration_owned", record.PluginID, record.DeviceID, record.Alert.ID)}
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Event.Dataset, a.Event.Original = "设备告警 · "+record.PluginName, string(raw)
+		return a
+	}
+	valid := makeAlert(record)
+	if err := freezeDeviceEndpoint(&valid); err != nil || valid.DeviceEndpoint == nil || valid.DeviceEndpoint.HostID != record.Alert.HostID || valid.Event.Original != "" {
+		t.Fatal("成功核对后未提取稳定标识或仍含原文", valid.DeviceEndpoint, err)
+	}
+	old := record
+	old.Alert.HostID = ""
+	legacy := makeAlert(old)
+	if err := freezeDeviceEndpoint(&legacy); err != nil || legacy.DeviceEndpoint != nil {
+		t.Fatal("旧版显示名称被当作稳定标识", err)
+	}
+	for _, edit := range []func(*model.Alert){
+		func(v *model.Alert) { v.Event.Original = "{}" },
+		func(v *model.Alert) { v.SourceGenerationID = "plugin_other" },
+		func(v *model.Alert) { v.Event.Dataset = "设备告警 · 另一个插件" },
+		func(v *model.Alert) { v.RegistrationID = "registration_other" },
+		func(v *model.Alert) { v.RawSHA256 = strings.Repeat("b", 64) },
+	} {
+		modified := makeAlert(record)
+		edit(&modified)
+		if err := freezeDeviceEndpoint(&modified); !errors.Is(err, ErrAlertIdentity) || modified.DeviceEndpoint != nil || modified.Event.Original != "" {
+			t.Fatal("接受篡改的终端告警或泄露原文", err)
+		}
+	}
+}
 
 func TestAlertEvidenceAllowsHistoricalEventAndRejectsMissingTimesOrPayload(t *testing.T) {
 	digest := strings.Repeat("b", 64)

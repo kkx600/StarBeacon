@@ -8,7 +8,7 @@ import ReplayResult from './ReplayResult.vue';
 import CaptureResult from './CaptureResult.vue';
 import StatePanel from './StatePanel.vue';
 import TaskActions from './TaskActions.vue';
-import { responseStates } from '../response';
+import { createsResponseLease, responseStates, type LeaseFollowUp } from '../response';
 import { basicApplicationState } from '../application';
 import ResponseProtectionSummary from './ResponseProtectionSummary.vue';
 import ListTable from './ListTable.vue';
@@ -31,7 +31,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   cancel: [task: SensorTask];
   reconcile: [task: SensorTask];
-  response: [task: SensorTask, kind: 'response.read' | 'response.revoke'];
+  response: [task: SensorTask, kind: LeaseFollowUp];
   view: [task: SensorTask];
   openTask: [id: string];
   close: [];
@@ -60,8 +60,8 @@ const columns = computed<TableColumnType<SensorTask>[]>(() =>
         { title: '响应任务', key: 'kind', width: 200 },
         { title: '执行探针', dataIndex: 'sensor_id', width: 160, className: 'technical', ellipsis: true },
         {
-          title: '目标地址',
-          dataIndex: ['response_action', 'target_ip'],
+          title: '目标',
+          key: 'target',
           width: 154,
           className: 'technical',
           ellipsis: true,
@@ -128,6 +128,11 @@ function close() {
         :value="record.rule_resolution ? '已核实' : (taskStates[record.state] ?? record.state)"
       />
       <template v-else-if="column.key === 'time'">{{ formatTime(record.created_at) }}</template>
+      <span
+        v-else-if="column.key === 'target'"
+        :title="record.response_action?.host?.host_id ?? record.response_action?.target_ip"
+        >{{ record.response_action?.host?.host_id ?? record.response_action?.target_ip }}</span
+      >
       <template v-else-if="column.key === 'leaseExpiry'">{{ formatTime(record.response_action?.expires_at) }}</template>
       <template v-else-if="column.key === 'ack'">{{
         record.origin === 'local' ? '本地任务' : record.acknowledged ? '已确认' : '待确认'
@@ -243,8 +248,17 @@ function close() {
               @click="emit('openTask', selected.response_action.lease_id)"
               >{{ selected.response_action.lease_id }}</a-button
             ><span v-else class="technical">{{ selected.response_action.lease_id }}</span></a-descriptions-item
-          ><a-descriptions-item label="目标 IP">{{ selected.response_action.target_ip }}</a-descriptions-item
-          ><a-descriptions-item label="封禁到期时间">{{
+          ><template v-if="selected.response_action.host">
+            <a-descriptions-item label="终端编号">{{ selected.response_action.host.host_id }}</a-descriptions-item>
+            <a-descriptions-item label="资产 / 修订"
+              >{{ selected.response_action.host.asset_id }} /
+              {{ selected.response_action.host.asset_revision }}</a-descriptions-item
+            >
+            <a-descriptions-item label="资产地址">{{
+              selected.response_action.host.addresses.join('、')
+            }}</a-descriptions-item> </template
+          ><a-descriptions-item v-else label="目标 IP">{{ selected.response_action.target_ip }}</a-descriptions-item
+          ><a-descriptions-item :label="selected.response_action.host ? '隔离到期时间' : '封禁到期时间'">{{
             formatTime(selected.response_action.expires_at)
           }}</a-descriptions-item
           ><a-descriptions-item label="操作依据">{{ selected.response_action.reason }}</a-descriptions-item
@@ -262,7 +276,7 @@ function close() {
         ></template
       >
       <ResponseProtectionSummary
-        v-if="!local && selected.kind === 'response.block' && selected.response_action"
+        v-if="!local && createsResponseLease(selected.kind) && selected.response_action"
         :action="selected.response_action"
         :proof="selected.response_protection"
       />

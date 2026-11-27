@@ -2,7 +2,7 @@
 import { computed, nextTick, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
 import { Modal as AModal, Select as ASelect, InputNumber as AInputNumber, Checkbox as ACheckbox } from 'ant-design-vue';
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
-import { readyConnector } from '@starbeacon/shared/response.ts';
+import { readyConnector, supportsConnector } from '@starbeacon/shared/response.ts';
 import type { Sensor } from '@starbeacon/shared/types.ts';
 import type { ModelProvider } from '../models/models';
 import { eligibleResponseSensor } from './decisionResponses';
@@ -68,8 +68,16 @@ const providers = shallowRef<ModelProvider[]>([]),
   sensors = shallowRef<Sensor[]>([]),
   bindingsPending = ref(false),
   bindingsError = ref('');
-const selectedSensor = computed(() => sensors.value.find(v => v.id === continuous.sensor_id)),
-  connectors = computed(() => (selectedSensor.value?.health.response_connectors ?? []).filter(v => readyConnector(v)));
+const executionKind = computed(() => (form.action === 'isolate_host' ? ('isolate' as const) : ('block' as const)));
+const eligibleSensors = computed(() =>
+  sensors.value.filter(v => eligibleResponseSensor(v, Date.now(), executionKind.value)),
+);
+const selectedSensor = computed(() => eligibleSensors.value.find(v => v.id === continuous.sensor_id)),
+  connectors = computed(() =>
+    (selectedSensor.value?.health.response_connectors ?? []).filter(
+      v => readyConnector(v) && supportsConnector(v, executionKind.value),
+    ),
+  );
 let bindingRead: AbortController | undefined;
 const localError = ref(''),
   validation = ref(''),
@@ -174,7 +182,7 @@ async function readBindings() {
     if (continuous.mode === 'automatic') {
       const rows = await readSensorDirectory(session.api, c.signal);
       if (c.signal.aborted) return;
-      sensors.value = rows.filter(v => eligibleResponseSensor(v));
+      sensors.value = rows;
     }
   } catch (e) {
     if (!c.signal.aborted) bindingsError.value = e instanceof Error ? e.message : '模型与探针目录读取失败。';
@@ -236,7 +244,7 @@ watch(trigger, () => {
 watch(
   () => continuous.mode,
   mode => {
-    if (mode === 'automatic') form.action = 'block_source';
+    if (mode === 'automatic' && !['block_source', 'isolate_host'].includes(form.action)) form.action = 'block_source';
     if (mode !== 'shadow') void readBindings();
     if (!allowedLevels.value.includes(level.value)) level.value = 'observe';
   },
@@ -364,8 +372,14 @@ onScopeDispose(() => {
           ><a-select
             id="policy-action"
             v-model:value="form.action"
-            :disabled="locked || continuous.mode === 'automatic'"
-            :options="Object.entries(policyActions).map(([value, label]) => ({ value, label }))"
+            :disabled="locked"
+            :options="
+              Object.entries(policyActions)
+                .filter(
+                  ([value]) => continuous.mode !== 'automatic' || ['block_source', 'isolate_host'].includes(value),
+                )
+                .map(([value, label]) => ({ value, label }))
+            "
             @keydown.esc.stop
         /></a-form-item>
         <template v-if="automation">
@@ -376,7 +390,7 @@ onScopeDispose(() => {
               :options="allowedLevels.map(value => ({ value, label: automationLevels[value] }))"
             />
           </a-form-item>
-          <a-form-item label="小影响封禁上限（秒）">
+          <a-form-item v-if="form.action !== 'isolate_host'" label="小影响封禁上限（秒）">
             <a-input-number
               v-model:value="smallBlock"
               aria-label="小影响封禁上限"
@@ -390,7 +404,7 @@ onScopeDispose(() => {
         <a-form-item
           label="模型自报分数阈值"
           html-for="policy-threshold"
-          extra="取值大于 0 且不超过 1，不等同攻击概率或封禁授权。"
+          extra="取值大于 0 且不超过 1，用于筛选处置候选。"
           ><a-input-number
             id="policy-threshold"
             v-model:value="form.threshold"
@@ -429,12 +443,19 @@ onScopeDispose(() => {
           >
         </p>
         <template v-if="continuous.mode === 'automatic'">
-          <a-form-item label="执行探针" required extra="仅授权该探针、该注册代次观测的告警；重新注册后需重新配置。"
+          <a-form-item
+            label="执行探针"
+            required
+            :extra="
+              form.action === 'isolate_host'
+                ? '由资产绑定的探针执行隔离。探针重新注册后需核对绑定。'
+                : '仅授权该探针、该注册代次观测的告警；重新注册后需重新配置。'
+            "
             ><a-select
               :value="continuous.sensor_id || undefined"
               aria-label="自动执行探针"
               :disabled="locked"
-              :options="sensors.map(v => ({ value: v.id, label: v.name + ' · ' + v.id }))"
+              :options="eligibleSensors.map(v => ({ value: v.id, label: v.name + ' · ' + v.id }))"
               placeholder="选择具有就绪联动设备的在线探针"
               @update:value="chooseSensor"
           /></a-form-item>
@@ -546,7 +567,7 @@ onScopeDispose(() => {
       <a-form-item
         label="保护网段"
         html-for="policy-prefixes"
-        extra="每行一个规范 IPv4 / IPv6 CIDR，最多 32 个；仅在源 IP 封禁候选中排除匹配地址。"
+        extra="每行一个规范 IPv4 / IPv6 CIDR，最多 32 个。主机隔离会核对告警两端和资产地址。"
         ><a-textarea
           id="policy-prefixes"
           v-model:value="form.prefixes"

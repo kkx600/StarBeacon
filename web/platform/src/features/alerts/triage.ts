@@ -12,6 +12,7 @@ export const triageRecommendations = {
   investigate: '继续调查',
   notify: '通知安全人员',
   block_source: '建议评估源 IP 封禁',
+  isolate_host: '建议评估主机隔离',
 } as const;
 export const triageCodes: Record<string, string> = {
   awaiting_execution: '作业等待执行',
@@ -50,6 +51,7 @@ export interface TriageEvidence {
   limitations: string[];
   limited: boolean;
   sha256: string;
+  device_endpoint?: { plugin_id: string; device_id: string; host_id: string };
 }
 export interface TriageAnswer {
   verdict: keyof typeof triageVerdicts;
@@ -113,6 +115,7 @@ const factIDs = [
   'suricata.flow',
   'suricata.action',
   'evidence.status',
+  'device.endpoint',
 ];
 function record(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -227,6 +230,13 @@ export function validTriageAnswer(v: unknown, e: TriageEvidence): v is TriageAns
     (v.verdict !== 'confirmed' && v.outcome !== 'unknown')
   )
     return false;
+  if (v.recommendation === 'isolate_host')
+    return (
+      v.verdict === 'confirmed' &&
+      v.outcome === 'attempt' &&
+      v.counter_evidence.length > 0 &&
+      v.references.some(ref => ['device.endpoint', 'source.ip', 'destination.ip'].includes(ref))
+    );
   return (
     v.recommendation !== 'block_source' ||
     (v.verdict === 'confirmed' &&
@@ -261,7 +271,7 @@ export function validTriageJob(v: unknown): v is TriageJob {
     typeof e.limited !== 'boolean' ||
     !Array.isArray(e.facts) ||
     e.facts.length < 3 ||
-    e.facts.length > 17 ||
+    e.facts.length > 18 ||
     new Set(e.facts.map(f => (record(f) ? f.id : null))).size !== e.facts.length ||
     !e.facts.every(f => record(f) && factIDs.includes(String(f.id)) && text(f.label, 32) && text(f.value, 2048)) ||
     !Array.isArray(e.limitations) ||
@@ -270,6 +280,17 @@ export function validTriageJob(v: unknown): v is TriageJob {
   )
     return false;
   const facts = e.facts as TriageFact[];
+  const endpoint = e.device_endpoint;
+  if (
+    endpoint !== undefined &&
+    (!record(endpoint) ||
+      Object.keys(endpoint).length !== 3 ||
+      !id(endpoint.plugin_id) ||
+      !id(endpoint.device_id) ||
+      !id(endpoint.host_id))
+  )
+    return false;
+  if (facts.some(f => f.id === 'device.endpoint') !== (endpoint !== undefined)) return false;
   if (!['event.time', 'sensor.id', 'sensor.registration'].every(required => facts.some(f => f.id === required)))
     return false;
   if (

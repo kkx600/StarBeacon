@@ -5,7 +5,7 @@ import { Modal as AModal, Select as ASelect, InputNumber as AInputNumber, Checkb
 import { useRouter } from 'vue-router';
 import type { Sensor } from '@starbeacon/shared/types.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import { readyConnector } from '@starbeacon/shared/response.ts';
+import { readyConnector, supportsConnector } from '@starbeacon/shared/response.ts';
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { session } from '../../session';
@@ -31,11 +31,18 @@ const sensors = shallowRef<Sensor[]>([]),
   now = ref(Date.now());
 const form = reactive({ sensor_id: '', connector_id: '', ttl_seconds: 300, reason: '', confirmed: false });
 const binding = computed(() => props.plan?.config.automatic);
+const isolation = computed(() => props.record.isolation);
+const executionKind = computed(() => (isolation.value ? ('isolate' as const) : ('block' as const)));
 const sensor = computed(() => sensors.value.find(v => v.id === form.sensor_id));
 const connectors = computed(() =>
   (sensor.value?.health.response_connectors ?? []).filter(
     v =>
       readyConnector(v, now.value) &&
+      supportsConnector(v, executionKind.value) &&
+      (!isolation.value ||
+        (v.connector_id === isolation.value.connector_id &&
+          v.device_id === isolation.value.device_id &&
+          v.config_sha256 === isolation.value.config_sha256)) &&
       (!binding.value ||
         (v.connector_id === binding.value.connector_id &&
           v.config_sha256 === binding.value.config_sha256 &&
@@ -49,7 +56,7 @@ const eligible = computed(
     session.current.value?.role === 'admin' &&
     eligibleDecisionResponse(props.record, now.value, props.plan) &&
     !!sensor.value &&
-    eligibleResponseSensor(sensor.value, now.value) &&
+    eligibleResponseSensor(sensor.value, now.value, executionKind.value) &&
     !!connector.value,
 );
 let controller: AbortController | undefined,
@@ -87,23 +94,26 @@ async function load() {
       return;
     }
     if (!eligibleDecisionResponse(props.record, Date.now(), props.plan))
-      throw new Error('该评估没有有效的源 IP 封禁候选，请重新核对研判和策略。');
+      throw new Error('该评估没有可确认的处置候选，请核对目标绑定、研判和策略。');
     const rows = await readSensorDirectory(session.api, read.signal);
     if (read.signal.aborted) return;
     sensors.value = rows.filter(
       v =>
-        eligibleResponseSensor(v) &&
+        eligibleResponseSensor(v, Date.now(), executionKind.value) &&
+        (!isolation.value ||
+          (v.id === isolation.value.sensor_id && v.registration_id === isolation.value.registration_id)) &&
         (!binding.value || (v.id === binding.value.sensor_id && v.registration_id === binding.value.registration_id)),
     );
     if (!sensors.value.length) throw new Error('没有具备就绪联动设备的在线探针，请核对采集器配置与设备身份。');
     if (sensors.value.length === 1) form.sensor_id = sensors.value[0]!.id;
-    if (binding.value) {
-      form.connector_id = binding.value.connector_id;
-      form.ttl_seconds = binding.value.ttl_seconds;
+    const fixed = binding.value ?? isolation.value;
+    if (fixed) {
+      form.connector_id = fixed.connector_id;
       if (!connector.value) {
         sensors.value = [];
         throw new Error('原方案绑定的设备配置或期限已失效，请核对设备回报。');
       }
+      form.ttl_seconds = binding.value?.ttl_seconds ?? Math.min(300, connector.value.max_ttl_seconds);
     }
   } catch (cause) {
     if (!read.signal.aborted) error.value = cause instanceof Error ? cause.message : '处置材料读取失败，请重试。';
@@ -145,6 +155,9 @@ async function submit() {
         ttl_seconds: form.ttl_seconds,
         reason: form.reason,
         confirmed: true,
+        ...(isolation.value
+          ? { asset: { asset_id: isolation.value.asset_id, asset_revision: isolation.value.asset_revision } }
+          : {}),
       },
     };
   }
@@ -166,7 +179,9 @@ async function submit() {
     existing.value = result as DecisionResponseRecord;
     attempt = undefined;
     unconfirmed.value = false;
-    message.success('处置任务已受理，请核对设备配置回执与实际流量效果');
+    message.success(
+      isolation.value ? '隔离任务已受理，请核对设备回执' : '处置任务已受理，请核对设备配置回执与实际流量效果',
+    );
     emit('saved');
   } catch (cause) {
     if (!request.signal.aborted) {
@@ -250,8 +265,15 @@ onScopeDispose(() => {
       <dd class="technical">{{ record.id }}</dd>
       <dt>策略 / 修订</dt>
       <dd>{{ record.policy.name }} / {{ record.policy.revision }}</dd>
-      <dt>源 IP / 自报分数</dt>
-      <dd>{{ record.result.target_ip || '无' }} / {{ record.result.confidence?.toFixed(3) ?? '未参与评估' }}</dd>
+      <dt>{{ isolation ? 'EDR 终端 / 自报分数' : '源 IP / 自报分数' }}</dt>
+      <dd>
+        {{ isolation?.host_id ?? (record.result.target_ip || '无') }} /
+        {{ record.result.confidence?.toFixed(3) ?? '未参与评估' }}
+      </dd>
+      <template v-if="isolation">
+        <dt>资产 / 修订</dt>
+        <dd class="technical">{{ isolation.asset_id }} / {{ isolation.asset_revision }}</dd>
+      </template>
     </dl>
     <StatePanel :loading="pending" :error="!sensors.length && !existing ? error : undefined" @retry="load">
       <template v-if="existing">
@@ -268,7 +290,7 @@ onScopeDispose(() => {
           <dd>{{ existing.request.sensor_id }} / {{ existing.request.registration_id }}</dd>
           <dt>联动连接器</dt>
           <dd>{{ existing.request.connector_id }}</dd>
-          <dt>封禁期限</dt>
+          <dt>{{ isolation ? '隔离期限' : '封禁期限' }}</dt>
           <dd>{{ existing.request.ttl_seconds }} 秒，从任务签发时起计</dd>
           <dt>确认 / 保留截止</dt>
           <dd>{{ formatTime(existing.created_at) }} / {{ formatTime(existing.expires_at) }}</dd>
@@ -278,7 +300,14 @@ onScopeDispose(() => {
           <dd class="technical">{{ existing.sha256 }}</dd>
         </dl>
         <div class="filter-actions">
-          <a-button type="primary" @click="router.push({ path: '/sensors/tasks', query: { task: existing.task_id } })"
+          <a-button
+            type="primary"
+            @click="
+              router.push({
+                path: isolation ? '/response/actions' : '/sensors/tasks',
+                query: { task: existing.task_id },
+              })
+            "
             >查看任务记录</a-button
           ><a-button @click="emit('close')">返回</a-button>
         </div>
@@ -305,7 +334,7 @@ onScopeDispose(() => {
             aria-label="处置执行探针"
             show-search
             :option-filter-prop="'label'"
-            :disabled="locked || !!binding"
+            :disabled="locked || !!binding || !!isolation"
             :options="sensors.map(v => ({ value: v.id, label: v.name + ' · ' + v.id }))"
             placeholder="选择可访问联动设备的在线探针"
         /></a-form-item>
@@ -314,14 +343,14 @@ onScopeDispose(() => {
             ><a-select
               v-model:value="form.connector_id"
               aria-label="处置联动设备"
-              :disabled="locked || !sensor || !!binding"
+              :disabled="locked || !sensor || !!binding || !!isolation"
               :options="
                 connectors.map(v => ({ value: v.connector_id, label: v.device_id + ' · ' + v.version }))
               " /></a-form-item
-          ><a-form-item label="封禁期限（秒）" required
+          ><a-form-item :label="isolation ? '隔离期限（秒）' : '封禁期限（秒）'" required
             ><a-input-number
               v-model:value="form.ttl_seconds"
-              aria-label="处置封禁期限"
+              :aria-label="isolation ? '处置隔离期限' : '处置封禁期限'"
               :min="30"
               :max="connector?.max_ttl_seconds ?? 30"
               :precision="0"
@@ -336,8 +365,10 @@ onScopeDispose(() => {
             :maxlength="500"
             :disabled="locked"
         /></a-form-item>
-        <a-checkbox v-model:checked="form.confirmed" :disabled="locked">确认提交原评估源 IP 的限时封禁配置</a-checkbox>
-        <p class="page-description section-gap">
+        <a-checkbox v-model:checked="form.confirmed" :disabled="locked">{{
+          isolation ? '确认对已核对资产的 EDR 终端执行限时隔离' : '确认提交原评估源 IP 的限时封禁配置'
+        }}</a-checkbox>
+        <p v-if="!isolation" class="page-description section-gap">
           提交时重新核对当前策略、本人研判、告警来源、探针注册与设备配置。源 IP 不可更改，保护地址仍由采集器核验。
         </p>
         <div class="filter-actions">

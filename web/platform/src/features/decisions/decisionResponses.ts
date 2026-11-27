@@ -1,9 +1,15 @@
 import type { Sensor } from '@starbeacon/shared/types.ts';
-import { readyConnector } from '@starbeacon/shared/response.ts';
+import {
+  readyConnector,
+  supportsConnector,
+  validResponseAsset,
+  type ResponseAsset,
+} from '@starbeacon/shared/response.ts';
 import { goJSONDigest } from '@starbeacon/shared/utils/goJSONDigest.ts';
 import { decisionConfirmationWindowMs, policyID } from './decisionPolicies';
 import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
 import type { ContinuousRecord } from './continuousDecisions';
+import { orderedIsolation, sameIsolation, validIsolationBinding, type IsolationBinding } from './isolation';
 
 export interface DecisionResponseRequest {
   evaluation_sha256: string;
@@ -14,6 +20,7 @@ export interface DecisionResponseRequest {
   ttl_seconds: number;
   reason: string;
   confirmed: true;
+  asset?: ResponseAsset;
 }
 export interface DecisionResponseRecord {
   schema_version: 'decision-response.v1';
@@ -33,6 +40,7 @@ export interface DecisionResponseRecord {
   request: DecisionResponseRequest;
   task_id: string;
   sha256: string;
+  isolation?: IsolationBinding;
 }
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const digest = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
@@ -48,15 +56,19 @@ export function eligibleDecisionResponse(e: EvaluationRecord, now = Date.now(), 
   return (
     permitted &&
     e.result.status === 'matched' &&
-    e.result.candidate_action === 'block_source' &&
-    !!e.result.target_ip &&
+    ((e.result.candidate_action === 'block_source' && !!e.result.target_ip) ||
+      (e.result.candidate_action === 'isolate_host' &&
+        validIsolationBinding(e.isolation) &&
+        (!plan || sameIsolation(e.isolation, plan.plan?.isolation)))) &&
     Date.parse(e.expires_at) > now &&
     evaluated <= now &&
     (plan !== undefined || evaluated + decisionConfirmationWindowMs > now)
   );
 }
-export function eligibleResponseSensor(s: Sensor, now = Date.now()) {
+export function eligibleResponseSensor(s: Sensor, now = Date.now(), action: 'block' | 'isolate' = 'block') {
   const seen = Date.parse(s.last_seen ?? '');
+  const kinds =
+    action === 'block' ? ['response.block'] : ['response.isolate', 'response.isolation.read', 'response.release'];
   return (
     s.active &&
     s.status === 'online' &&
@@ -64,14 +76,15 @@ export function eligibleResponseSensor(s: Sensor, now = Date.now()) {
     Number.isFinite(seen) &&
     now - seen <= 35000 &&
     seen - now <= 30000 &&
-    s.health.task_capabilities?.includes('response.block') &&
-    (s.health.response_connectors ?? []).some(v => readyConnector(v, now))
+    kinds.every(kind => s.health.task_capabilities?.includes(kind)) &&
+    (s.health.response_connectors ?? []).some(v => readyConnector(v, now) && supportsConnector(v, action))
   );
 }
 export function validResponseRequest(v: unknown): v is DecisionResponseRequest {
   return (
     object(v) &&
-    Object.keys(v).length === 8 &&
+    Object.keys(v).length === 8 + Number(Object.hasOwn(v, 'asset')) &&
+    (!Object.hasOwn(v, 'asset') || (validResponseAsset(v.asset) && Object.keys(v.asset).length === 2)) &&
     digest(v.evaluation_sha256) &&
     policyID(v.sensor_id) &&
     policyID(v.registration_id) &&
@@ -98,6 +111,7 @@ function orderedResponseRequest(r: DecisionResponseRequest): DecisionResponseReq
     ttl_seconds: r.ttl_seconds,
     reason: r.reason,
     confirmed: true,
+    ...(r.asset ? { asset: { asset_id: r.asset.asset_id, asset_revision: r.asset.asset_revision } } : {}),
   };
 }
 export function orderedDecisionResponse(r: DecisionResponseRecord): DecisionResponseRecord {
@@ -119,6 +133,7 @@ export function orderedDecisionResponse(r: DecisionResponseRecord): DecisionResp
     request: orderedResponseRequest(r.request),
     task_id: r.task_id,
     sha256: '',
+    ...(r.isolation ? { isolation: orderedIsolation(r.isolation) } : {}),
   };
 }
 export async function validDecisionResponse(
@@ -130,7 +145,7 @@ export async function validDecisionResponse(
 ): Promise<boolean> {
   if (
     !object(v) ||
-    Object.keys(v).length !== 17 ||
+    Object.keys(v).length !== 17 + Number(Object.hasOwn(v, 'isolation')) ||
     !(await validEvaluation(e, tenant, owner)) ||
     v.schema_version !== 'decision-response.v1' ||
     v.tenant_id !== tenant ||
@@ -149,7 +164,7 @@ export async function validDecisionResponse(
     v.triage_id !== e.result.triage_id ||
     v.evidence_sha256 !== e.result.evidence_sha256 ||
     e.result.status !== 'matched' ||
-    e.result.candidate_action !== 'block_source' ||
+    !['block_source', 'isolate_host'].includes(e.result.candidate_action) ||
     v.target_ip !== e.result.target_ip ||
     !validResponseRequest(v.request) ||
     v.request.evaluation_sha256 !== e.sha256 ||
@@ -157,6 +172,20 @@ export async function validDecisionResponse(
     !digest(v.sha256)
   )
     return false;
+  if (e.result.candidate_action === 'isolate_host') {
+    if (
+      !validIsolationBinding(v.isolation) ||
+      !sameIsolation(v.isolation, e.isolation) ||
+      !v.request.asset ||
+      v.request.asset.asset_id !== v.isolation.asset_id ||
+      v.request.asset.asset_revision !== v.isolation.asset_revision ||
+      v.request.sensor_id !== v.isolation.sensor_id ||
+      v.request.registration_id !== v.isolation.registration_id ||
+      v.request.connector_id !== v.isolation.connector_id ||
+      v.request.config_sha256 !== v.isolation.config_sha256
+    )
+      return false;
+  } else if (Object.hasOwn(v, 'isolation') || v.request.asset) return false;
   if (request && JSON.stringify(orderedResponseRequest(request)) !== JSON.stringify(orderedResponseRequest(v.request)))
     return false;
   return (await goJSONDigest(orderedDecisionResponse(v as unknown as DecisionResponseRecord))) === v.sha256;

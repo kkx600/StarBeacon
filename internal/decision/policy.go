@@ -92,10 +92,10 @@ func (d Definition) Validate() error {
 	if d.Mode != "shadow" && d.Continuous == nil || d.Continuous != nil && d.Continuous.Validate(d.Mode) != nil {
 		return ErrMode
 	}
-	if d.Mode == "automatic" && (d.CandidateAction != "block_source" || d.Threshold < 0.5) {
+	if d.Mode == "automatic" && (d.CandidateAction != "block_source" && d.CandidateAction != IsolateHost || d.Threshold < 0.5) {
 		return ErrInput
 	}
-	if d.SchemaVersion != Schema || math.IsNaN(d.Threshold) || math.IsInf(d.Threshold, 0) || d.Threshold <= 0 || d.Threshold > 1 || !slices.Contains([]string{"investigate", "notify", "block_source"}, d.CandidateAction) || d.MaxAgeSeconds < 60 || d.MaxAgeSeconds > 86400 || d.ProtectedPrefixes == nil || len(d.ProtectedPrefixes) > 32 {
+	if d.SchemaVersion != Schema || math.IsNaN(d.Threshold) || math.IsInf(d.Threshold, 0) || d.Threshold <= 0 || d.Threshold > 1 || !slices.Contains([]string{"investigate", "notify", "block_source", IsolateHost}, d.CandidateAction) || d.MaxAgeSeconds < 60 || d.MaxAgeSeconds > 86400 || d.ProtectedPrefixes == nil || len(d.ProtectedPrefixes) > 32 {
 		return ErrInput
 	}
 	seen := map[string]bool{}

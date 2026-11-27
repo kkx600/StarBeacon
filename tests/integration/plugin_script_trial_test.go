@@ -68,7 +68,7 @@ func TestPluginStarlarkReservedCapabilityTrials(t *testing.T) {
 	if !filepath.IsAbs(binary) {
 		t.Fatal("缺少本轮构建的采集器")
 	}
-	const testIP, testHost = "192.0.2.41", "fixture-terminal"
+	const testIP, testHost, ownedHost = "192.0.2.41", "fixture-terminal", "terminal_owned"
 	deviceInfo := func(observed string) map[string]any {
 		return map[string]any{"device_id": "device_script", "version": "script/1", "native_ttl": true, "separate_leases": true,
 			"conditional_revoke": true, "max_ttl_seconds": 60, "observed_at": observed, "healthy": true}
@@ -96,12 +96,16 @@ func TestPluginStarlarkReservedCapabilityTrials(t *testing.T) {
 				return
 			}
 			v.Observed = time.Now().UTC()
+			if v.State == "active" && !v.Expires.After(v.Observed) {
+				v.State = "expired"
+				state[p] = v
+			}
 			_ = json.NewEncoder(w).Encode(v)
 		case req.Method == "PUT" && p == "/block" || req.Method == "POST" && p == "/isolate":
 			var v pluginFixtureLease
 			if json.NewDecoder(req.Body).Decode(&v) != nil || v.LeaseID == "" || len(v.Owner) != 64 ||
 				time.Until(v.Expires) > time.Minute || time.Until(v.Expires) < 5*time.Second ||
-				p == "/block" && (v.IP != testIP || v.Host != "") || p == "/isolate" && (v.Host != testHost || v.IP != "") {
+				p == "/block" && (v.IP != testIP || v.Host != "") || p == "/isolate" && (v.Host != testHost && v.Host != ownedHost || v.IP != "") {
 				t.Error("写入没有限制在本地保留目标、身份和时限")
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -138,10 +142,11 @@ func TestPluginStarlarkReservedCapabilityTrials(t *testing.T) {
 		}
 	}))
 	defer device.Close()
+	f, u, _, password := accountFixture(t, ctx)
 	dir := t.TempDir()
 	pub, signer, err := ed25519.GenerateKey(rand.Reader)
 	require(t, err)
-	wal, err := agent.OpenWAL(filepath.Join(dir, "agent.db"), "tenant_plugin", "sensor_owned", "reg_owned", 2*1024*1024)
+	wal, err := agent.OpenWAL(filepath.Join(dir, "agent.db"), u.TenantID, "sensor_owned", "reg_owned", 2*1024*1024)
 	require(t, err)
 	defer wal.Close()
 	ca := filepath.Join(dir, "ca.pem")
@@ -172,6 +177,7 @@ func TestPluginStarlarkReservedCapabilityTrials(t *testing.T) {
 		return map[string]any{"path": path, "fields": mapping(fields), "missing_field": "code", "missing_value": "missing"}
 	}
 	profile := map[string]any{"plugin_id": "script_owned", "device": deviceCfg, "test_address": testIP, "test_host": testHost,
+		"isolation": response.HostPolicy{AllowedHosts: []string{ownedHost, "terminal_protected", "terminal_management"}, ProtectedHosts: []string{"terminal_protected"}},
 		"script": map[string]any{
 			"routes": []responsescript.Route{
 				{Entry: "health", Method: "GET", Path: "/health", Fields: append(healthFields, "healthy")},
@@ -190,6 +196,20 @@ func TestPluginStarlarkReservedCapabilityTrials(t *testing.T) {
 		}}
 	raw, _ := json.Marshal(map[string]any{"schema_version": "response.plugin-bindings.v1", "profiles": []any{profile}})
 	file := filepath.Join(dir, "plugins.json")
+	policy := profile["isolation"]
+	for _, invalid := range []response.HostPolicy{
+		{AllowedHosts: []string{testHost}},
+		{AllowedHosts: []string{"不合法的终端编号"}},
+	} {
+		profile["isolation"] = invalid
+		bad, err := json.Marshal(map[string]any{"schema_version": "response.plugin-bindings.v1", "profiles": []any{profile}})
+		require(t, err)
+		require(t, os.WriteFile(file, bad, 0600))
+		if _, err := agent.NewPluginService(wal, file, binary, pub); err == nil {
+			t.Fatal("生产允许名单接受了试运行保留终端或格式错误的终端")
+		}
+	}
+	profile["isolation"] = policy
 	require(t, os.WriteFile(file, raw, 0600))
 	service, err := agent.NewPluginService(wal, file, binary, pub, "127.0.0.1:443")
 	require(t, err)
@@ -315,6 +335,23 @@ func TestPluginStarlarkReservedCapabilityTrials(t *testing.T) {
 	c.ID = "unknown_result_retry"
 	if _, code, err := engine.Execute(ctx, c); err == nil || code != "plugin_test_reserved" {
 		t.Fatal("未知结果期限内未保护专用试运行目标", code, err)
+	}
+	mu.Lock()
+	loseWriteResponse = false
+	beforeWrites, beforeRemoves := writes, removes
+	mu.Unlock()
+	// 生产流程使用同一已发布版本，重新加载采集器以隔开两组独立的协议请求预算。
+	require(t, os.WriteFile(file, raw, 0600))
+	production, err := agent.NewPluginService(wal, file, binary, pub, "127.0.0.1:443")
+	require(t, err)
+	defer production.Close()
+	t.Run("生产签名租约", func(t *testing.T) {
+		checkProductionIsolation(t, f, u, password, signer, production, wal)
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if writes-beforeWrites != 3 || removes-beforeRemoves != 2 {
+		t.Fatalf("生产动作的实际写入/解除次数 %d/%d", writes-beforeWrites, removes-beforeRemoves)
 	}
 }
 

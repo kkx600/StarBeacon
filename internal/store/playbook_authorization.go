@@ -62,6 +62,19 @@ func checkPlaybookPlugin(ctx context.Context, tx pgx.Tx, u model.Principal, key 
 		input.SensorID != b.SensorID || input.RegistrationID != b.RegistrationID || input.ConnectorID != b.ConnectorID || input.ConfigSHA256 != b.ConfigSHA256 || input.TTLSeconds != b.TTLSeconds {
 		return ErrConflict
 	}
+	if !b.Isolates() {
+		if e.Result.CandidateAction != "block_source" || input.Asset != nil {
+			return ErrConflict
+		}
+		return nil
+	}
+	if len(run.Results) < 2 || e.Result.CandidateAction != "isolate_host" {
+		return ErrConflict
+	}
+	target := run.Results[len(run.Results)-2].Isolation
+	if target == nil || e.Isolation == nil || !e.Isolation.Matches(input) || e.Isolation.AssetRef != target.AssetRef || e.Isolation.HostID != target.HostID {
+		return ErrConflict
+	}
 	return nil
 }
 

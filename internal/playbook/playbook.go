@@ -53,6 +53,7 @@ type PluginBinding struct {
 	ConnectorID    string        `json:"connector_id"`
 	ConfigSHA256   string        `json:"config_sha256"`
 	TTLSeconds     int           `json:"ttl_seconds"`
+	Action         string        `json:"action,omitempty"`
 }
 
 type Step struct {
@@ -118,12 +119,13 @@ type Alert struct {
 }
 
 type Result struct {
-	Kind       string     `json:"kind"`
-	At         time.Time  `json:"at"`
-	Reference  string     `json:"reference,omitempty"`
-	TaskID     string     `json:"task_id,omitempty"`
-	Outcome    string     `json:"outcome,omitempty"`
-	LeaseUntil *time.Time `json:"lease_until,omitempty"`
+	Kind       string               `json:"kind"`
+	At         time.Time            `json:"at"`
+	Reference  string               `json:"reference,omitempty"`
+	TaskID     string               `json:"task_id,omitempty"`
+	Outcome    string               `json:"outcome,omitempty"`
+	LeaseUntil *time.Time           `json:"lease_until,omitempty"`
+	Isolation  *response.HostTarget `json:"isolation,omitempty"`
 }
 
 type Run struct {
@@ -168,8 +170,11 @@ func (p PolicyBinding) valid() bool { return contract.ValidID(p.ID) && boundedRe
 
 func (p PluginBinding) valid() bool {
 	return p.Policy.valid() && contract.ValidID(p.SensorID) && contract.ValidID(p.RegistrationID) &&
-		contract.ValidID(p.ConnectorID) && assessment.ValidDigest(p.ConfigSHA256) && p.TTLSeconds >= 30 && p.TTLSeconds <= response.MaxTTLSeconds
+		contract.ValidID(p.ConnectorID) && assessment.ValidDigest(p.ConfigSHA256) && p.TTLSeconds >= 30 && p.TTLSeconds <= response.MaxTTLSeconds &&
+		(p.Action == "" || p.Action == "isolate_host")
 }
+
+func (p PluginBinding) Isolates() bool { return p.Action == "isolate_host" }
 
 func (m ModelBinding) valid() bool {
 	return contract.ValidID(m.ID) && boundedRevision(m.Revision) && !math.IsNaN(m.MinimumConfidence) &&
@@ -316,7 +321,7 @@ func (r *Run) RefreshState() {
 	r.State = "running"
 	r.StepKey = ""
 	switch r.Results[len(r.Results)-1].Outcome {
-	case "triage_failed", "below_threshold", "condition_unmet", "protected", "authorization_denied", "receipt_unknown", "gateway_effect_unknown", "gateway_traffic_continued":
+	case "triage_failed", "below_threshold", "condition_unmet", "protected", "authorization_denied", "receipt_unknown", "gateway_effect_unknown", "gateway_traffic_continued", "isolation_binding_unavailable":
 		r.State = "stopped"
 	default:
 		if len(r.Results) == len(r.Definition.Steps) {

@@ -9,11 +9,16 @@ const ADescriptionsItem = ADescriptions.Item;
 
 const props = defineProps<{ action: ResponseAction; proof?: ResponseProtection }>();
 const valid = computed(() =>
-  validResponseProtection(props.proof, 'response.block', props.action.requested_at, props.action.expires_at),
+  validResponseProtection(
+    props.proof,
+    props.action.host ? 'response.isolate' : 'response.block',
+    props.action.requested_at,
+    props.action.expires_at,
+  ),
 );
 </script>
 <template>
-  <section class="section-gap" aria-label="封禁授权的名单核对">
+  <section class="section-gap" :aria-label="action.host ? '隔离授权的名单核对' : '封禁授权的名单核对'">
     <a-alert
       v-if="!proof"
       type="error"

@@ -5,7 +5,7 @@ import { Modal as AModal } from 'ant-design-vue';
 import ResponseBlockForm from '@starbeacon/shared/components/ResponseBlockForm.vue';
 import type { Sensor } from '@starbeacon/shared/types.ts';
 import type { ResponseConnector } from '@starbeacon/shared/response.ts';
-import { readyConnector } from '@starbeacon/shared/response.ts';
+import { readyConnector, supportsConnector } from '@starbeacon/shared/response.ts';
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import { emptyDeviceQuery, readDevicePage, usableDevice } from '@starbeacon/shared/responseDevices.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -84,7 +84,9 @@ async function load() {
       !row.health.task_capabilities?.includes('response.block')
     )
       throw new Error('探针未就绪或注册身份已变化，请刷新后核对。');
-    connectors.value = (row.health.response_connectors ?? []).filter(v => readyConnector(v));
+    connectors.value = (row.health.response_connectors ?? []).filter(
+      v => readyConnector(v) && supportsConnector(v, 'block'),
+    );
     if (!connectors.value.length)
       throw new Error('没有就绪的联动设备。请在采集器配置受信任的 HTTP 连接器，并核对设备身份。');
     form.connector_id = connectors.value[0]!.connector_id;

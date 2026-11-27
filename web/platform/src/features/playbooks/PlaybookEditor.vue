@@ -53,7 +53,7 @@ const policyOptions = computed(() =>
         p.active &&
         p.definition.mode === 'approval' &&
         p.definition.automation_level !== 'observe' &&
-        p.definition.candidate_action === 'block_source',
+        ['block_source', 'isolate_host'].includes(p.definition.candidate_action),
     )
     .map(p => ({ value: bindingValue(p)!, label: p.name + ' · 修订 ' + p.revision })),
 );
@@ -70,7 +70,11 @@ const gatewayOptions = computed(() =>
 );
 const deviceOptions = computed(() =>
   devices.value
-    .filter(d => d.sensor_status !== 'disabled' && d.task_supported)
+    .filter(
+      d =>
+        d.sensor_status !== 'disabled' &&
+        (current.value.plugin?.action === 'isolate_host' ? d.isolation_supported : d.task_supported),
+    )
     .map(d => ({ value: deviceValue(d)!, label: d.sensor_name + ' / ' + d.device_id })),
 );
 const maximumTTL = computed(
@@ -120,13 +124,16 @@ function setPolicy(value?: string) {
   const candidate = policies.value.find(item => bindingValue(item) === value);
   if (!candidate) return;
   const previous = current.value.plugin;
+  const action = candidate.definition.candidate_action === 'isolate_host' ? ('isolate_host' as const) : undefined;
+  const keep = previous?.action === action ? previous : undefined;
   const binding: PluginBinding = {
     policy: { id: candidate.id, revision: candidate.revision },
-    sensor_id: previous?.sensor_id ?? '',
-    registration_id: previous?.registration_id ?? '',
-    connector_id: previous?.connector_id ?? '',
-    config_sha256: previous?.config_sha256 ?? '',
-    ttl_seconds: previous?.ttl_seconds ?? 60,
+    sensor_id: keep?.sensor_id ?? '',
+    registration_id: keep?.registration_id ?? '',
+    connector_id: keep?.connector_id ?? '',
+    config_sha256: keep?.config_sha256 ?? '',
+    ttl_seconds: keep?.ttl_seconds ?? 60,
+    ...(action ? { action } : {}),
   };
   current.value.plugin = binding;
 }
@@ -260,7 +267,7 @@ function remove() {
           @update:value="v => setPolicy(String(v))"
         />
         <template v-if="current.plugin">
-          <label for="playbook-device">联动设备</label>
+          <label for="playbook-device">{{ current.plugin.action === 'isolate_host' ? 'EDR 设备' : '联动设备' }}</label>
           <Select
             id="playbook-device"
             :value="deviceValue(current.plugin)"
@@ -270,7 +277,9 @@ function remove() {
             :disabled="disabled"
             @update:value="v => setDevice(String(v))"
           />
-          <label for="playbook-ttl">封禁源地址时长（秒）</label>
+          <label for="playbook-ttl">
+            {{ current.plugin.action === 'isolate_host' ? '隔离时长（秒）' : '封禁源地址时长（秒）' }}
+          </label>
           <InputNumber
             id="playbook-ttl"
             v-model:value="current.plugin.ttl_seconds"

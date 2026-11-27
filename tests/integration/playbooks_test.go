@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
@@ -44,6 +45,12 @@ func protectedPlaybookSteps(action playbook.Step) []playbook.Step {
 }
 
 func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
+	t.Run("源地址封禁", func(t *testing.T) { checkPlaybookPluginAuthorization(t, false) })
+	t.Run("EDR 主机隔离", func(t *testing.T) { checkPlaybookPluginAuthorization(t, true) })
+}
+
+func checkPlaybookPluginAuthorization(t *testing.T, isolate bool) {
+	t.Helper()
 	ctx, stop := context.WithTimeout(t.Context(), 100*time.Second)
 	defer stop()
 	f, u, signer, connector, password := responseTaskFixture(t, ctx)
@@ -53,6 +60,14 @@ func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
 	index := sharedEventIndex(t, "alerts", partition)
 	require(t, es.EnsureIndex(ctx, index, partition))
 	t.Cleanup(func() { deleteTenantEvents(t, es, u.TenantID) })
+	recommendation, fact := "block_source", "source.ip"
+	var assetID, hostID string
+	if isolate {
+		binding := isolationTestDevice(t, ctx, f, u, signer, connector)
+		asset := saveIsolationAsset(t, ctx, f, u, "asset_playbook_edr", "192.0.2.28", "normal", 0, &binding)
+		assetID, hostID = asset.ID, binding.HostID
+		recommendation, fact = decision.IsolateHost, "device.endpoint"
+	}
 	now := time.Now().UTC()
 	event := model.Alert{SchemaVersion: "alert.v1", TenantID: u.TenantID, EventID: store.Hash(store.Token()), RawSHA256: store.Hash(store.Token()),
 		SensorID: "sensor_response", RegistrationID: "registration_response", Timestamp: now, ObservedAt: now, ReceivedAt: now,
@@ -60,6 +75,18 @@ func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
 	event.Event.Kind, event.Event.Dataset = "alert", "suricata.eve"
 	event.Rule.ID, event.Rule.Revision, event.Rule.Name = "1000001", "1", "本地 HTTP 验收告警"
 	event.Network.Protocol, event.Network.Transport = "http", "tcp"
+	if isolate {
+		// 模拟已索引的设备告警；只有明确的设备终端标识参与绑定。
+		raw := json.RawMessage(`{"fixture":true}`)
+		device := contract.DeviceAlertRecord{PluginID: "script_playbook", PluginName: "EDR 夹具", DeviceID: "device_protocol",
+			Alert: contract.DeviceAlert{ID: event.Rule.ID, Time: now, Severity: "high", Name: "终端验收告警", Host: "显示名称", HostID: hostID, Raw: raw}}
+		original, err := json.Marshal(device)
+		require(t, err)
+		event.EventID = contract.DeviceAlertID(u.TenantID, event.RegistrationID, device.PluginID, device.DeviceID, device.Alert.ID)
+		event.RawSHA256, event.SourceGenerationID = control.Digest(raw), device.PluginID
+		event.Event.Dataset, event.Event.Original = "设备告警 · "+device.PluginName, string(original)
+		event.Source, event.Destination = model.Endpoint{}, model.Endpoint{}
+	}
 	for _, e := range es.Bulk(ctx, index, []model.Alert{event}) {
 		require(t, e)
 	}
@@ -75,15 +102,19 @@ func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
 			Input string `json:"input"`
 			Store bool   `json:"store"`
 		}
-		if json.NewDecoder(r.Body).Decode(&payload) != nil || payload.Store || !strings.Contains(payload.Input, "192.0.2.28") {
+		if json.NewDecoder(r.Body).Decode(&payload) != nil || payload.Store || !strings.Contains(payload.Input, fact) ||
+			isolate && (strings.Contains(payload.Input, hostID) || strings.Contains(payload.Input, "device_protocol")) ||
+			!isolate && !strings.Contains(payload.Input, "192.0.2.28") {
 			w.WriteHeader(400)
 			return
 		}
-		answer := `{"verdict":"confirmed","outcome":"attempt","confidence":0.95,"reason":"核对本次事件的原始规则引用","references":["source.ip","rule.id"],"counter_evidence":["需独立核对授权场景"],"missing":["终端结果"],"recommendation":"block_source","needs_review":true}`
+		answer, _ := json.Marshal(triage.Answer{Verdict: "confirmed", Outcome: "attempt", Confidence: .95, Reason: "核对本次事件的原始规则引用",
+			References: []string{fact, "rule.id"}, CounterEvidence: []string{"需独立核对授权场景"}, Missing: []string{"终端结果"},
+			Recommendation: recommendation, NeedsReview: true})
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": "response_playbook", "object": "response", "status": "completed", "model": "owned",
 			"output": []any{map[string]any{"type": "message", "role": "assistant", "id": "message_playbook", "status": "completed",
-				"content": []any{map[string]any{"type": "output_text", "text": answer, "annotations": []any{}}}}},
+				"content": []any{map[string]any{"type": "output_text", "text": string(answer), "annotations": []any{}}}}},
 			"usage": map[string]int{"input_tokens": 20, "output_tokens": 30, "total_tokens": 50}})
 	}))
 	defer provider.Close()
@@ -127,6 +158,7 @@ func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
 	client.request("POST", triagePath, "playbook_shadow_evidence", input, &prior, 202)
 	prior = waitJob(prior.ID)
 	proposal := decisionPolicyInput("policy_playbook")
+	proposal.Definition.CandidateAction = recommendation
 	proposal.Definition.Continuous = &decision.ContinuousConfig{ProviderID: modelID, ProviderRevision: 1}
 	shadow, err := f.Runtime.SaveDecisionPolicy(ctx, u, "playbook_shadow_policy", proposal)
 	require(t, err)
@@ -139,6 +171,10 @@ func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
 	require(t, err)
 	device := playbook.PluginBinding{Policy: playbook.PolicyBinding{ID: policy.ID, Revision: policy.Revision}, SensorID: event.SensorID,
 		RegistrationID: event.RegistrationID, ConnectorID: connector.ConnectorID, ConfigSHA256: connector.ConfigSHA256, TTLSeconds: 60}
+	if isolate {
+		device.Action = decision.IsolateHost
+		isolationTestDevice(t, ctx, f, u, signer, connector)
+	}
 	def := playbook.Definition{Name: "从真实告警人工联动", Steps: append([]playbook.Step{
 		{Kind: "trigger", Name: "告警触发"}, {Kind: "triage", Name: "AI 研判", Model: &playbook.ModelBinding{ID: modelID, Revision: 1, MinimumConfidence: .9}},
 		{Kind: "condition", Name: "核对结论"},
@@ -174,6 +210,9 @@ func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
 	for _, i := range []int{1, 2, 3, 4} {
 		advance(i, 200)
 	}
+	if isolate && (run.Results[3].Isolation == nil || run.Results[3].Isolation.AssetID != assetID || run.Results[3].Isolation.HostID != hostID) {
+		t.Fatal("编排在人工确认前未固定原 EDR 终端", run.Results[3])
+	}
 	eval.ExpectedRevision, eval.TriageID = policy.Revision, job.ID
 	evaluation, err := f.Runtime.CreateDecisionEvaluation(ctx, u, "playbook_authorization_eval", eval)
 	require(t, err)
@@ -183,19 +222,38 @@ func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
 	}
 	confirmation := decision.ResponseRequest{EvaluationSHA256: evaluation.SHA256, SensorID: device.SensorID, RegistrationID: device.RegistrationID,
 		ConnectorID: device.ConnectorID, ConfigSHA256: device.ConfigSHA256, TTLSeconds: device.TTLSeconds, Reason: "核对本次限定设备和原事件", Confirmed: true}
+	if isolate {
+		confirmation.Asset = &run.Results[3].Isolation.AssetRef
+	}
 	responsePath := "/decision-evaluations/" + evaluation.ID + "/response"
 	changed := confirmation
 	changed.TTLSeconds++
 	client.request("POST", responsePath, run.StepKey, changed, nil, 409)
 	identity := transport.SensorIdentity{TenantID: u.TenantID, SensorID: event.SensorID, RegistrationID: event.RegistrationID}
 	seen := time.Now().UTC()
-	require(t, f.Runtime.Heartbeat(ctx, identity, model.HostHealth{ObservedAt: seen,
-		CommandSignerSHA256: control.Digest(signer.Public().(ed25519.PublicKey)), TaskCapabilities: []string{"response.block", "response.read", "response.revoke"},
-		ResponseConnectors: []responseapi.Health{{ConnectorID: device.ConnectorID, DeviceID: "device_protocol", Version: "protocol-fixture/1",
-			ConfigSHA256: device.ConfigSHA256, Status: "ready", ObservedAt: seen, MaxTTLSeconds: 3600}}}))
+	if isolate {
+		isolationTestDevice(t, ctx, f, u, signer, connector)
+	} else {
+		require(t, f.Runtime.Heartbeat(ctx, identity, model.HostHealth{ObservedAt: seen,
+			CommandSignerSHA256: control.Digest(signer.Public().(ed25519.PublicKey)), TaskCapabilities: []string{"response.block", "response.read", "response.revoke"},
+			ResponseConnectors: []responseapi.Health{{ConnectorID: device.ConnectorID, DeviceID: "device_protocol", Version: "protocol-fixture/1",
+				ConfigSHA256: device.ConfigSHA256, Status: "ready", ObservedAt: seen, MaxTTLSeconds: 3600}}}))
+	}
 	var authorization decision.ResponseRecord
 	client.request("POST", responsePath, run.StepKey, confirmation, &authorization, 202)
-	action := assertFrozenResponseProtection(t, ctx, f, u.TenantID, authorization.TaskID).ResponseAction
+	task, err := f.Runtime.Task(ctx, u.TenantID, authorization.TaskID)
+	require(t, err)
+	if task.ResponseAction == nil || task.ResponseProtection == nil {
+		t.Fatal("编排缺少签名动作或保护检查", task)
+	}
+	action := task.ResponseAction
+	if isolate {
+		if task.Kind != responseapi.IsolateKind || action.Host == nil || action.Host.HostID != hostID || action.Host.AssetRef != *confirmation.Asset {
+			t.Fatal("编排签发的隔离并非已确认的终端", task)
+		}
+	} else {
+		assertFrozenResponseProtection(t, ctx, f, u.TenantID, authorization.TaskID)
+	}
 	advance(5, 200)
 	advance(6, 409)
 	delivery, err := f.Runtime.NextTask(ctx, identity)
@@ -205,7 +263,8 @@ func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
 	}
 	finished := time.Now().UTC()
 	result, err := json.Marshal(responseapi.Result{SchemaVersion: "response.result.v1", ConnectorID: action.ConnectorID, ConfigSHA256: action.ConfigSHA256, Verified: true, Effect: "not_observed",
-		Observation: responseapi.Lease{SchemaVersion: responseapi.LeaseSchema, DeviceID: action.DeviceID, LeaseID: action.LeaseID, OwnerSHA256: action.OwnerSHA256, TargetIP: action.TargetIP, State: "active", ExpiresAt: action.ExpiresAt, ObservedAt: finished}})
+		Observation: responseapi.Lease{SchemaVersion: responseapi.LeaseSchema, DeviceID: action.DeviceID, LeaseID: action.LeaseID, OwnerSHA256: action.OwnerSHA256, TargetIP: action.TargetIP,
+			HostID: hostID, State: "active", ExpiresAt: action.ExpiresAt, ObservedAt: finished}})
 	require(t, err)
 	require(t, f.Runtime.SaveReceipt(ctx, identity, control.Receipt{CommandID: delivery.ID, CommandSHA256: control.Digest(delivery.Command), State: "succeeded",
 		Result: result, StartedAt: finished.Add(-time.Millisecond), FinishedAt: &finished}))
@@ -215,6 +274,21 @@ func TestPlaybookManualTriageAndPluginShareDecisionAuthorization(t *testing.T) {
 	if run.State != "completed" || run.Results[6].Outcome != "plugin_readback" || run.Results[7].LeaseUntil == nil ||
 		!run.Results[7].LeaseUntil.Equal(action.ExpiresAt) {
 		t.Fatal("运行未保留真实联动回执和范围", run)
+	}
+	if isolate {
+		// 新运行仍须核对当前保护名单；重复使用同一告警不能继承旧授权。
+		_, err := f.Runtime.SaveWatchlist(ctx, u, "playbook_edr_protection", responseProtectionList("playbook_edr_protection", "192.0.2.28"))
+		require(t, err)
+		client.request("POST", path+"/runs", "playbook_edr_protected", playbook.Start{Revision: revision, EventID: event.EventID, RawSHA256: event.RawSHA256}, &run, 201)
+		client.request("POST", triagePath, run.StepKey, input, &job, 202)
+		_ = waitJob(job.ID)
+		stepPath = "/playbook-runs/" + run.ID + "/steps"
+		for _, step := range []int{1, 2, 3} {
+			advance(step, 200)
+		}
+		if run.State != "stopped" || run.Results[3].Outcome != "protected" || run.Results[3].Isolation != nil {
+			t.Fatal("编排对已保护终端继续进入人工确认", run)
+		}
 	}
 	strict := def
 	strict.Steps = slices.Clone(def.Steps)

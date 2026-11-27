@@ -12232,7 +12232,7 @@
     "/api/v1/sensors/{id}/response-tasks": {
       "post": {
         "summary": "向选定探针提交 HTTP 联动任务",
-        "description": "管理员显式授权的单 IP 限时封禁、原租约回读或解除。模型影子评估不产生执行授权。事务内核对当前账号、租户、采集器注册代次、任务签名信任和 35 秒内设备状态。请求键绑定当前用户与原输入；同键确认不重新计时。封禁期限 30–3600 秒且不超过设备限制；任务投递期限与租约绝对到期分别记录。租户滚动 24 小时最多 1024 项，重复确认不消耗第二次额度。回读或解除只接受原封禁任务引用，禁止修改原 IP 和期限。探针在本地校验允许/保护网段及管理通道，私有文件凭据访问固定 HTTPS 接口。202 只代表平台受理；设备独立回读确认配置，真实流量效果另行验收。 新 response.block 授权在同一事务核对当前生效的保护名单；命中返回 409 response_target_protected，未命中时任务保存 response_protection。原幂等请求回读原结果，不重算名单、不延长租约；回读和解除不受新封禁保护门禁影响。",
+        "description": "管理员通过签名任务发起限时单 IP 封禁或主机隔离。主机隔离要求明确确认及当前资产修订，目标由资产与已登记 EDR 的绑定确定。事务内核对租户、账号、探针注册代次、签名信任、近期设备状态与保护范围。写入、原授权和审计同事务保存。回读或解除只接受同类型原任务编号，保留其所有者和到期时间。202 表示平台受理，设备状态以独立回读为准。原请求键确认不重发或续期。租户 24 小时最多 1024 项联动任务。",
         "x-required-role": "admin",
         "responses": {
           "202": {
@@ -12486,7 +12486,7 @@
       },
       "post": {
         "summary": "管理员确认原研判的单次限时处置",
-        "description": "从本人原评估派生唯一源 IP。当前策略、模型修订、实际告警白名单、观测时限、注册代次和设备状态须一致。仅观察、驳回或超时方案不可确认。自动策略降级后的待确认方案必须沿用原探针、连接器和期限。双方保护名单、冷却及预算在同一授权事务核对。授权档案、签名任务与审计原子提交，原键重复确认返回原回执。202 表示签名任务已受理，实际设备回读在任务详情查看。",
+        "description": "从本人原评估派生唯一源 IP。当前策略、模型修订、实际告警白名单、观测时限、注册代次和设备状态须一致。仅观察、驳回或超时方案不可确认。自动策略降级后的待确认方案必须沿用原探针、连接器和期限。双方保护名单、冷却及预算在同一授权事务核对。授权档案、签名任务与审计原子提交，原键重复确认返回原回执。202 表示签名任务已受理，实际设备回读在任务详情查看。 主机隔离须提交原评估冻结的资产修订；服务端重新核对告警、终端及当前保护范围。",
         "x-required-role": "admin",
         "responses": {
           "202": {
@@ -15489,7 +15489,7 @@
     "/api/v1/response-actions": {
       "get": {
         "summary": "检索响应动作",
-        "description": "管理员读取本租户留存期内的限时封禁、租约回读与解除任务。按创建时间和标识倒序续页，游标绑定全部筛选条件；默认每页 20、最多 100 项，时间窗最多 31 天。状态为读取时状态，尚未投递的超时任务只计算为 expired，不改写记录。设备状态与阻断效果不由任务成功推定。",
+        "description": "管理员读取本租户留存期内的限时封禁、租约回读与解除任务。按创建时间和标识倒序续页，游标绑定全部筛选条件；默认每页 20、最多 100 项，时间窗最多 31 天。状态为读取时状态，尚未投递的超时任务只计算为 expired，不改写记录。设备状态与阻断效果不由任务成功推定。 隔离记录包括绑定资产、稳定终端编号和租约回读，按目标 IP 可同时匹配资产地址。",
         "x-required-role": "admin",
         "responses": {
           "200": {
@@ -15603,7 +15603,10 @@
                 "",
                 "response.block",
                 "response.read",
-                "response.revoke"
+                "response.revoke",
+                "response.isolate",
+                "response.isolation.read",
+                "response.release"
               ]
             }
           },
@@ -21166,7 +21169,10 @@
               "applications.apply",
               "packet.retention.configure",
               "plugin.trial",
-              "plugin.apply"
+              "plugin.apply",
+              "response.isolate",
+              "response.isolation.read",
+              "response.release"
             ]
           },
           "state": {
@@ -21595,6 +21601,9 @@
             "items": {
               "$ref": "#/components/schemas/AssetInterface"
             }
+          },
+          "edr": {
+            "$ref": "#/components/schemas/AssetEDRBinding"
           }
         },
         "required": [
@@ -25755,7 +25764,7 @@
           "facts": {
             "type": "array",
             "minItems": 3,
-            "maxItems": 17,
+            "maxItems": 18,
             "items": {
               "$ref": "#/components/schemas/TriageFact"
             }
@@ -25775,6 +25784,9 @@
           "sha256": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "device_endpoint": {
+            "$ref": "#/components/schemas/TriageDeviceEndpoint"
           }
         },
         "required": [
@@ -25848,7 +25860,8 @@
             "enum": [
               "investigate",
               "notify",
-              "block_source"
+              "block_source",
+              "isolate_host"
             ]
           },
           "needs_review": {
@@ -28978,7 +28991,7 @@
         "properties": {
           "original_task_id": {"type": "string", "maxLength": 64},
           "sensor_id": {"type": "string", "maxLength": 64},
-          "source_kind": {"enum": ["response.block", "gateway.block_flow"]},
+          "source_kind": {"enum": ["response.block", "gateway.block_flow", "response.isolate"]},
           "lease_until": {"type": "string", "format": "date-time"},
           "task_id": {"type": "string", "maxLength": 64},
           "state": {"enum": ["queued", "issued", "failed", "unknown", "revoked", "expired"]},
@@ -29029,14 +29042,17 @@
         "properties": {
           "level": {"$ref": "#/components/schemas/DecisionAutomationLevel"},
           "impact": {"enum": ["none", "small", "high"]},
-          "action": {"enum": ["investigate", "notify", "block_source"]},
+          "action": {"enum": ["investigate", "notify", "block_source", "isolate_host"]},
           "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "模型自报置信度"},
           "verdict": {"enum": ["confirmed", "undetermined", "false_positive"]},
           "outcome": {"enum": ["attempt", "unknown"]},
           "references": {"type": "array", "maxItems": 8, "items": {"type": "string"}},
           "missing": {"type": "array", "maxItems": 8, "items": {"type": "string"}},
           "evidence_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-          "confirm_until": {"type": "string", "format": "date-time", "description": "待确认时返回。最长 15 分钟，并受材料与档案有效期约束。"}
+          "confirm_until": {"type": "string", "format": "date-time", "description": "待确认时返回。最长 15 分钟，并受材料与档案有效期约束。"},
+          "isolation": {
+            "$ref": "#/components/schemas/DecisionIsolationBinding"
+          }
         }
       },
       "DecisionPlanMetrics": {
@@ -29157,7 +29173,8 @@
             "enum": [
               "investigate",
               "notify",
-              "block_source"
+              "block_source",
+              "isolate_host"
             ],
             "description": "候选处置标签，不创建动作或通知。"
           },
@@ -29280,7 +29297,10 @@
                   "minimum": 0.5
                 },
                 "candidate_action": {
-                  "const": "block_source"
+                  "enum": [
+                    "block_source",
+                    "isolate_host"
+                  ]
                 },
                 "continuous": {
                   "required": [
@@ -29524,7 +29544,8 @@
             "enum": [
               "investigate",
               "notify",
-              "block_source"
+              "block_source",
+              "isolate_host"
             ]
           },
           "target_ip": {
@@ -29658,6 +29679,9 @@
             "type": "string",
             "pattern": "^[a-f0-9]{64}$",
             "description": "规范 Go JSON 档案（sha256 置空）SHA-256；用于来源核对，不代替设备执行授权或不可篡改归档。"
+          },
+          "isolation": {
+            "$ref": "#/components/schemas/DecisionIsolationBinding"
           }
         },
         "required": [
@@ -29725,6 +29749,9 @@
                 "type": "integer",
                 "minimum": 30,
                 "maximum": 3600
+              },
+              "confirmed": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -29741,9 +29768,56 @@
             "type": "object",
             "properties": {
               "kind": {
+                "const": "response.isolate"
+              },
+              "connector_id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "maxLength": 64
+              },
+              "config_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "description": "操作依据；不接受首尾空白和控制字符。"
+              },
+              "ttl_seconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 3600
+              },
+              "asset": {
+                "$ref": "#/components/schemas/ResponseAssetRef"
+              },
+              "confirmed": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "kind",
+              "connector_id",
+              "config_sha256",
+              "ttl_seconds",
+              "reason",
+              "asset",
+              "confirmed"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
                 "enum": [
                   "response.read",
-                  "response.revoke"
+                  "response.revoke",
+                  "response.isolation.read",
+                  "response.release"
                 ]
               },
               "connector_id": {
@@ -29765,6 +29839,9 @@
                 "type": "string",
                 "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
                 "maxLength": 64
+              },
+              "confirmed": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -29823,6 +29900,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "host": {
+            "$ref": "#/components/schemas/IsolationHostTarget"
           }
         },
         "required": [
@@ -29832,13 +29912,34 @@
           "device_id",
           "lease_id",
           "owner_sha256",
-          "target_ip",
           "requested_at",
           "expires_at",
           "reason"
         ],
         "additionalProperties": false,
-        "description": "签名任务冻结的独立设备租约。lease_id 为原封禁任务标识，回读和解除沿用原 IP、所有者、设备配置摘要及绝对到期时间。owner_sha256 是作用域绑定摘要，不替代签名与设备认证。"
+        "description": "签名任务冻结的独立设备租约。lease_id 为原封禁任务标识，回读和解除沿用原 IP、所有者、设备配置摘要及绝对到期时间。owner_sha256 是作用域绑定摘要，不替代签名与设备认证。",
+        "oneOf": [
+          {
+            "required": [
+              "target_ip"
+            ],
+            "not": {
+              "required": [
+                "host"
+              ]
+            }
+          },
+          {
+            "required": [
+              "host"
+            ],
+            "not": {
+              "required": [
+                "target_ip"
+              ]
+            }
+          }
+        ]
       },
       "ResponseConnector": {
         "type": "object",
@@ -29877,6 +29978,20 @@
             "type": "integer",
             "minimum": 30,
             "maximum": 3600
+          },
+          "capabilities": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "block",
+                "isolate"
+              ]
+            },
+            "description": "省略时兼容旧设备的单 IP 封禁能力。"
           }
         },
         "required": [
@@ -29928,6 +30043,10 @@
           "observed_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "host_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
           }
         },
         "required": [
@@ -29935,12 +30054,33 @@
           "device_id",
           "lease_id",
           "owner_sha256",
-          "target_ip",
           "expires_at",
           "state",
           "observed_at"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "target_ip"
+            ],
+            "not": {
+              "required": [
+                "host_id"
+              ]
+            }
+          },
+          {
+            "required": [
+              "host_id"
+            ],
+            "not": {
+              "required": [
+                "target_ip"
+              ]
+            }
+          }
+        ]
       },
       "ResponseResult": {
         "type": "object",
@@ -30018,6 +30158,9 @@
           "confirmed": {
             "type": "boolean",
             "const": true
+          },
+          "asset": {
+            "$ref": "#/components/schemas/ResponseAssetRef"
           }
         },
         "required": [
@@ -30106,6 +30249,9 @@
           "sha256": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "isolation": {
+            "$ref": "#/components/schemas/DecisionIsolationBinding"
           }
         },
         "required": [
@@ -30347,7 +30493,8 @@
               "target_protected",
               "observation_only",
               "manual_investigation",
-              "plan_already_recorded"
+              "plan_already_recorded",
+              "isolation_binding_unavailable"
             ]
           }
         },
@@ -32696,7 +32843,10 @@
               "",
               "response.block",
               "response.read",
-              "response.revoke"
+              "response.revoke",
+              "response.isolate",
+              "response.isolation.read",
+              "response.release"
             ]
           },
           "state": {
@@ -32872,6 +33022,10 @@
               "task_supported": {
                 "type": "boolean",
                 "description": "探针声明支持封禁、回读和解除；不代表当前授权或实际流量效果。"
+              },
+              "isolation_supported": {
+                "type": "boolean",
+                "description": "设备和采集器声明支持主机隔离、回读及解除。"
               }
             }
           }
@@ -37760,7 +37914,14 @@
           "registration_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "connector_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "config_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-          "ttl_seconds": {"type": "integer", "minimum": 30, "maximum": 3600}
+          "ttl_seconds": {"type": "integer", "minimum": 30, "maximum": 3600},
+          "action": {
+            "type": "string",
+            "enum": [
+              "isolate_host"
+            ],
+            "description": "省略时执行原限时源 IP 封禁。"
+          }
         }
       },
       "PlaybookStep": {
@@ -37891,7 +38052,10 @@
           "reference": {"type": "string"},
           "task_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "outcome": {"type": "string"},
-          "lease_until": {"type": "string", "format": "date-time"}
+          "lease_until": {"type": "string", "format": "date-time"},
+          "isolation": {
+            "$ref": "#/components/schemas/IsolationHostTarget"
+          }
         }
       },
       "PlaybookRun": {
@@ -37928,6 +38092,181 @@
           "step": {"type": "integer", "minimum": 1, "maximum": 15},
           "confirmed": {"const": true}
         }
+      },
+      "ResponseAssetRef": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "asset_id",
+          "asset_revision"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "asset_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "IsolationHostTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "asset_id",
+          "asset_revision",
+          "host_id",
+          "addresses"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "asset_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "host_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "addresses": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            },
+            "description": "冻结资产的规范地址，按字典序排列。"
+          }
+        }
+      },
+      "AssetEDRBinding": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sensor_id",
+          "registration_id",
+          "connector_id",
+          "device_id",
+          "config_sha256",
+          "host_id",
+          "protected"
+        ],
+        "properties": {
+          "sensor_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "registration_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "connector_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "config_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "host_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "protected": {
+            "type": "boolean"
+          }
+        },
+        "description": "管理员登记的资产与稳定终端编号。探针注册、连接器、设备身份和配置摘要在签发时重新核对。关键资产和启用隔离保护的绑定不授权隔离。"
+      },
+      "DecisionIsolationBinding": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "asset_id",
+          "asset_revision",
+          "sensor_id",
+          "registration_id",
+          "connector_id",
+          "device_id",
+          "config_sha256",
+          "host_id",
+          "protected"
+        ],
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "asset_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "sensor_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "registration_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "connector_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "config_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "host_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "protected": {
+            "const": false
+          }
+        },
+        "description": "由原告警和当前资产目录唯一解析并冻结的主机隔离目标。"
+      },
+      "TriageDeviceEndpoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "plugin_id",
+          "device_id",
+          "host_id"
+        ],
+        "properties": {
+          "plugin_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "host_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          }
+        },
+        "description": "从经核对的登记设备告警冻结，仅供平台授权；模型请求只携带身份存在这一事实。"
       }
     },
     "parameters": {

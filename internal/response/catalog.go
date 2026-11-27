@@ -37,7 +37,7 @@ func (q CatalogQuery) Validate() error {
 	if q.Start.IsZero() || q.End.IsZero() || !q.Start.Before(q.End) || q.End.Sub(q.Start) > 31*24*time.Hour || q.End.After(time.Now().Add(30*time.Second)) || q.Limit < 1 || q.Limit > 100 || q.SensorID != "" && !contract.ValidID(q.SensorID) || q.DeviceID != "" && !contract.ValidID(q.DeviceID) || q.TargetIP != "" && !ValidTarget(q.TargetIP) {
 		return ErrInput
 	}
-	if q.Kind != "" && q.Kind != "response.block" && q.Kind != "response.read" && q.Kind != "response.revoke" {
+	if q.Kind != "" && !ValidKind(q.Kind) {
 		return ErrInput
 	}
 	switch q.State {

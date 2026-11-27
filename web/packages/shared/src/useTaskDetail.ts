@@ -3,6 +3,7 @@ import type { SensorTask, TaskDetailState, Principal } from './types';
 import type { ApiClient } from './api';
 import { validApplicationState } from './application';
 import { validResponseProtection } from './responseProtection';
+import { createsResponseLease, isolationTask, validResponseHost } from './response';
 
 const id = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const kinds = new Set([
@@ -16,6 +17,9 @@ const kinds = new Set([
   'response.block',
   'response.read',
   'response.revoke',
+  'response.isolate',
+  'response.isolation.read',
+  'response.release',
 ]);
 const states = new Set(['queued', 'delivered', 'running', 'succeeded', 'failed', 'unknown', 'expired', 'cancelled']);
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -108,14 +112,15 @@ export function validTask(v: unknown, requested: string, sensor?: string, local 
       !['config_sha256', 'owner_sha256'].every(
         key => typeof a[key] === 'string' && /^[a-f0-9]{64}$/.test(a[key] as string),
       ) ||
-      typeof a.target_ip !== 'string' ||
-      !a.target_ip ||
+      (isolationTask(String(v.kind))
+        ? a.target_ip !== undefined || !validResponseHost(a.host)
+        : typeof a.target_ip !== 'string' || !a.target_ip || a.host !== undefined) ||
       typeof a.reason !== 'string' ||
       !a.reason ||
       !['requested_at', 'expires_at'].every(
         key => typeof a[key] === 'string' && Number.isFinite(Date.parse(a[key] as string)),
       ) ||
-      (v.kind === 'response.block' && a.lease_id !== requested)
+      (createsResponseLease(String(v.kind)) && a.lease_id !== requested)
     )
       return false;
     if (!validResponseProtection(v.response_protection, String(v.kind), String(a.requested_at), String(a.expires_at)))

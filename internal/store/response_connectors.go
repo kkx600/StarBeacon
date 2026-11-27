@@ -15,14 +15,15 @@ import (
 
 type ResponseConnector struct {
 	responseapi.Health
-	SensorID       string     `json:"sensor_id"`
-	SensorName     string     `json:"sensor_name"`
-	RegistrationID string     `json:"registration_id"`
-	SensorStatus   string     `json:"sensor_status"`
-	LastSeen       *time.Time `json:"last_seen"`
-	HostObservedAt time.Time  `json:"host_observed_at"`
-	Observation    string     `json:"observation"`
-	TaskSupported  bool       `json:"task_supported"`
+	SensorID           string     `json:"sensor_id"`
+	SensorName         string     `json:"sensor_name"`
+	RegistrationID     string     `json:"registration_id"`
+	SensorStatus       string     `json:"sensor_status"`
+	LastSeen           *time.Time `json:"last_seen"`
+	HostObservedAt     time.Time  `json:"host_observed_at"`
+	Observation        string     `json:"observation"`
+	TaskSupported      bool       `json:"task_supported"`
+	IsolationSupported bool       `json:"isolation_supported,omitempty"`
 }
 
 type ResponseConnectorPage struct {
@@ -122,7 +123,8 @@ func (p *Postgres) ResponseConnectors(ctx context.Context, u model.Principal, q 
 			}
 			v.HostObservedAt = health.ObservedAt
 			v.Observation = connectorObservation(v.Health, out.ObservedAt)
-			v.TaskSupported = slices.Contains(health.TaskCapabilities, "response.block") && slices.Contains(health.TaskCapabilities, "response.read") && slices.Contains(health.TaskCapabilities, "response.revoke")
+			v.TaskSupported = v.Health.Supports("response.block") && slices.Contains(health.TaskCapabilities, "response.block") && slices.Contains(health.TaskCapabilities, "response.read") && slices.Contains(health.TaskCapabilities, "response.revoke")
+			v.IsolationSupported = v.Health.Supports(responseapi.IsolateKind) && slices.Contains(health.TaskCapabilities, responseapi.IsolateKind) && slices.Contains(health.TaskCapabilities, responseapi.IsolationReadKind) && slices.Contains(health.TaskCapabilities, responseapi.ReleaseKind)
 			out.Items = append(out.Items, v)
 		}
 		return rows.Err()

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/application"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/enginehealth"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/protocolcap"
@@ -82,6 +83,7 @@ type Endpoint struct {
 	MAC  string `json:"mac,omitempty"`
 }
 type Alert struct {
+	DeviceEndpoint     *contract.DeviceEndpoint `json:"-"`
 	Application        *application.Attribution `json:"application,omitempty"`
 	SchemaVersion      string                   `json:"schema_version"`
 	EventID            string                   `json:"event_id"`

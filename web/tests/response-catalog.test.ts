@@ -114,6 +114,23 @@ afterEach(() => {
 });
 
 describe('响应动作检索与来源核对', () => {
+  it('按冻结地址检索主机隔离，拒绝 IP 和终端混合载荷', async () => {
+    const row = responseTask();
+    row.kind = 'response.isolate';
+    delete row.response_action!.target_ip;
+    row.response_action!.host = {
+      host_id: 'terminal_owned',
+      asset_id: 'asset_owned',
+      asset_revision: 4,
+      addresses: ['198.51.100.24', '2001:db8::5'],
+    };
+    const q = { ...query(), target_ip: '2001:db8::5', kind: row.kind };
+    await expect(readResponsePage(responsePage(q, [row]), q)).resolves.toMatchObject({ items: [row] });
+    const different = { ...q, target_ip: '2001:db8::6' };
+    await expect(readResponsePage(responsePage(different, [row]), different)).rejects.toThrow();
+    row.response_action!.target_ip = '198.51.100.24';
+    await expect(readResponsePage(responsePage(q, [row]), q)).rejects.toThrow();
+  });
   it('默认固定近一天窗口并拒绝无效时间或标识', () => {
     const value = defaultResponseFilters(),
       q = responseQuery(value);
@@ -145,7 +162,7 @@ describe('响应动作检索与来源核对', () => {
       ...q,
       sensor_id: a.sensor_id,
       device_id: a.response_action!.device_id,
-      target_ip: a.response_action!.target_ip,
+      target_ip: a.response_action!.target_ip!,
       kind: a.kind,
       state: a.state,
     };

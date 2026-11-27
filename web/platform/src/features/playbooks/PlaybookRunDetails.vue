@@ -31,6 +31,11 @@ const execution = computed(() => step.value && ['triage', 'plugin', 'gateway'].i
 const currentAction = computed(() =>
   step.value?.kind === 'approval' ? props.run.definition.steps[index.value + 1] : step.value,
 );
+const isolation = computed(
+  () =>
+    currentAction.value?.plugin?.action === 'isolate_host' &&
+    props.run.results[index.value - (step.value?.kind === 'approval' ? 1 : 2)]?.isolation,
+);
 const needsConfirmation = computed(
   () => execution.value || step.value?.kind === 'approval' || step.value?.kind === 'notify',
 );
@@ -128,7 +133,13 @@ onScopeDispose(() => active?.abort());
         <p v-if="step.description">{{ step.description }}</p>
         <template v-if="currentAction?.plugin">
           <p class="technical">{{ currentAction.plugin.sensor_id }} / {{ currentAction.plugin.connector_id }}</p>
-          <p>源地址限时封禁 {{ currentAction.plugin.ttl_seconds }} 秒</p>
+          <p>
+            {{ currentAction.plugin.action === 'isolate_host' ? '限时隔离主机' : '源地址限时封禁' }}
+            {{ currentAction.plugin.ttl_seconds }} 秒
+          </p>
+          <p v-if="isolation" class="technical">
+            终端 {{ isolation.host_id }} · 资产 {{ isolation.asset_id }} / {{ isolation.asset_revision }}
+          </p>
         </template>
         <p v-if="currentAction?.gateway" class="technical">
           网关策略 {{ currentAction.gateway.id }} · 修订 {{ currentAction.gateway.revision }}

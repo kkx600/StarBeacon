@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -224,9 +225,12 @@ func (p *Postgres) PreviewWatchlist(ctx context.Context, u model.Principal, inpu
 // CheckWatchlistResponseTx 仅约束调用事务之后签发的新单 IP 封禁，不追溯撤销既有任务。
 // 调用方必须已核对用户、探针注册和任务授权；解除与回读不得调用此门禁。
 func CheckWatchlistResponseTx(ctx context.Context, tx pgx.Tx, tenant, sensor, registration, targetIP string, now time.Time) (watchlist.ResponseCheck, error) {
+	return checkResponseTargets(ctx, tx, tenant, []watchlist.Target{{SensorID: sensor, RegistrationID: registration, Type: "ip", Value: targetIP}}, now)
+}
+
+func checkResponseTargets(ctx context.Context, tx pgx.Tx, tenant string, targets []watchlist.Target, now time.Time) (watchlist.ResponseCheck, error) {
 	out := watchlist.ResponseCheck{SchemaVersion: watchlist.ResponseSchema, CheckedAt: now.UTC(), Matches: []watchlist.Reference{}}
-	target := watchlist.Target{SensorID: sensor, RegistrationID: registration, Type: "ip", Value: targetIP}
-	if !contract.ValidID(tenant) || !target.Valid() || now.IsZero() {
+	if !contract.ValidID(tenant) || len(targets) < 1 || len(targets) > 68 || now.IsZero() || slices.ContainsFunc(targets, func(target watchlist.Target) bool { return !target.Valid() }) {
 		return out, watchlist.ErrInput
 	}
 	var transactionTenant string
@@ -265,7 +269,7 @@ func CheckWatchlistResponseTx(ctx context.Context, tx pgx.Tx, tenant, sensor, re
 		if record.TenantID != tenant {
 			return out, watchlist.ErrSource
 		}
-		if record.Definition.Kind == "protect" && record.Definition.Effective(record.Active, now) && record.Definition.Matches(target) {
+		if record.Definition.Kind == "protect" && record.Definition.Effective(record.Active, now) && slices.ContainsFunc(targets, record.Definition.Matches) {
 			out.Matches = append(out.Matches, ref)
 		}
 	}

@@ -2,6 +2,7 @@ package platform
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/inventory"
+	"github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
@@ -76,6 +78,10 @@ func (a *API) inventorySave(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := a.DB.SaveInventory(r.Context(), httpapi.Principal(r), kind, input.ID, input.ExpectedRevision, normalized.Data, httpapi.RequestID(r))
 	if err != nil {
+		if errors.Is(err, response.ErrPermission) {
+			httpapi.Fail(w, r, 403, "permission_denied", "当前账号没有资产维护权限")
+			return
+		}
 		operationError(w, r, err)
 		return
 	}

@@ -120,7 +120,7 @@ func (s *ResponseService) connectPlugins(plugins *PluginService) error {
 				return response.ErrInput
 			}
 		}
-		if profile.TestAddress != "" {
+		if profile.TestAddress != "" || profile.Isolation != nil {
 			count++
 		}
 	}
@@ -159,25 +159,33 @@ func (s *ResponseService) Execute(ctx context.Context, c control.Command) (json.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, err := response.ReadAction(c.Payload)
-	if err != nil || a.OwnerSHA256 != response.Owner(c.TenantID, c.SensorID, c.RegistrationID, a.LeaseID) || c.TenantID != s.WAL.TenantID || c.SensorID != s.WAL.SensorID || c.RegistrationID != s.WAL.RegistrationID || c.Kind == "response.block" && a.LeaseID != c.ID {
+	create := response.CreatesLease(c.Kind)
+	if err != nil || !a.Matches(c.Kind) || a.OwnerSHA256 != response.Owner(c.TenantID, c.SensorID, c.RegistrationID, a.LeaseID) || c.TenantID != s.WAL.TenantID || c.SensorID != s.WAL.SensorID || c.RegistrationID != s.WAL.RegistrationID || create && a.LeaseID != c.ID {
 		return nil, "response_scope_invalid", response.ErrInput
 	}
-	client, release := s.clientFor(a, c.Kind == "response.block")
+	client, release := s.clientFor(a, create)
 	if client == nil {
 		return nil, "response_device_unavailable", response.ErrUnavailable
 	}
 	if release != nil {
 		defer release()
 	}
-	if c.Kind == "response.block" && !client.Config.Allows(a.TargetIP, int(a.ExpiresAt.Sub(a.RequestedAt)/time.Second)) {
-		return nil, "response_scope_invalid", response.ErrInput
-	}
-	if c.Kind == "response.block" {
-		if err := s.protectManagement(ctx, a.TargetIP); err != nil {
-			return nil, response.Code(err), err
+	if create {
+		if !client.Allows(a) {
+			return nil, "response_scope_invalid", response.ErrInput
+		}
+		addresses := []string{a.TargetIP}
+		if a.Host != nil {
+			addresses = a.Host.Addresses
+		}
+		for _, address := range addresses {
+			if err := s.protectManagement(ctx, address); err != nil {
+				return nil, response.Code(err), err
+			}
 		}
 	}
 	var record responseRecord
+	kind := c.Kind
 	err = s.WAL.DB.Update(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket([]byte("response_leases"))
 		if bucket == nil {
@@ -185,12 +193,16 @@ func (s *ResponseService) Execute(ctx context.Context, c control.Command) (json.
 		}
 		previous := bucket.Get([]byte(a.LeaseID))
 		if previous != nil {
-			if json.Unmarshal(previous, &record) != nil || s.validRecord(a.LeaseID, record) != nil || record.Action != a {
+			if json.Unmarshal(previous, &record) != nil || s.validRecord(a.LeaseID, record) != nil || !record.Action.Equal(a) {
 				return response.ErrInput
+			}
+			// 原隔离意图已存在时只回读，即使上次没有取得回执也不重复写入。
+			if kind == response.IsolateKind {
+				kind = response.IsolationReadKind
 			}
 			return nil
 		}
-		if c.Kind != "response.block" {
+		if !create {
 			return response.ErrUnavailable
 		}
 		if bucket.Stats().KeyN >= 1024 {
@@ -207,7 +219,7 @@ func (s *ResponseService) Execute(ctx context.Context, c control.Command) (json.
 		return nil, "local_storage_unavailable", err
 	}
 	// 副作用之前的意图已落盘；重启维护只读取状态，不补发历史封禁。
-	result, executeErr := client.ExecuteBound(ctx, c.Kind, a, record.DeviceRuleID)
+	result, executeErr := client.ExecuteBound(ctx, kind, a, record.DeviceRuleID)
 	record.CheckedAt = time.Now().UTC()
 	record.Status = "unknown"
 	if executeErr == nil {
@@ -231,6 +243,9 @@ func (s *ResponseService) Execute(ctx context.Context, c control.Command) (json.
 	}
 	if executeErr != nil {
 		return nil, response.Code(executeErr), executeErr
+	}
+	if kind != c.Kind && result.Validate(a, c.Kind, time.Now().UTC()) != nil {
+		return nil, "result_unknown", response.ErrUnknown
 	}
 	raw, err := json.Marshal(result)
 	return raw, "", err
@@ -276,7 +291,7 @@ func (s *ResponseService) maintain(ctx context.Context) error {
 			continue
 		}
 		call, cancel := context.WithTimeout(ctx, 10*time.Second)
-		result, readErr := client.ExecuteBound(call, "response.read", record.Action, record.DeviceRuleID)
+		result, readErr := client.ExecuteBound(call, record.Action.ReadKind(), record.Action, record.DeviceRuleID)
 		cancel()
 		if release != nil {
 			release()

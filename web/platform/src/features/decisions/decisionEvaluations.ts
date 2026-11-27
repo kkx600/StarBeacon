@@ -1,4 +1,5 @@
 import { goJSONDigest } from '@starbeacon/shared/utils/goJSONDigest.ts';
+import { orderedIsolation, validIsolationBinding, type IsolationBinding } from './isolation';
 import {
   policyID,
   policyReasons,
@@ -19,6 +20,7 @@ export interface EvaluationRecord {
   policy: PolicyRecord;
   result: PolicyResult;
   sha256: string;
+  isolation?: IsolationBinding;
 }
 export interface EvaluationPage {
   items: EvaluationRecord[];
@@ -79,12 +81,13 @@ export function orderedEvaluation(e: EvaluationRecord): EvaluationRecord {
     },
     result: orderedResult(e.result),
     sha256: '',
+    ...(e.isolation ? { isolation: orderedIsolation(e.isolation) } : {}),
   };
 }
 export async function validEvaluation(v: unknown, tenant: string, owner: string): Promise<boolean> {
   if (
     !object(v) ||
-    Object.keys(v).length !== 8 ||
+    Object.keys(v).length !== 8 + Number(Object.hasOwn(v, 'isolation')) ||
     v.schema_version !== 'decision-evaluation.v1' ||
     v.tenant_id !== tenant ||
     v.created_by !== owner ||
@@ -98,6 +101,11 @@ export async function validEvaluation(v: unknown, tenant: string, owner: string)
     return false;
   const p = v.policy as unknown as PolicyRecord,
     r = v.result;
+  if (
+    Object.hasOwn(v, 'isolation') &&
+    (!validIsolationBinding(v.isolation) || r.candidate_action !== 'isolate_host' || r.status !== 'matched')
+  )
+    return false;
   if (
     r.schema_version !== 'decision-shadow.v1' ||
     r.policy_id !== p.id ||
@@ -119,6 +127,7 @@ export async function validEvaluation(v: unknown, tenant: string, owner: string)
     r.confidence_kind !== 'self_reported' ||
     r.execution_authorized !== false ||
     typeof r.target_ip !== 'string' ||
+    (r.candidate_action === 'isolate_host' && r.target_ip !== '') ||
     r.target_ip.length > 128 ||
     !Array.isArray(r.reasons) ||
     r.reasons.length < 1 ||

@@ -49,7 +49,7 @@ func playbookFailure(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 var playbookDefinitionFields = []string{"name", "steps", "kind", "description", "minimum_severity", "model", "plugin", "gateway",
-	"id", "revision", "minimum_confidence", "policy", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds"}
+	"id", "revision", "minimum_confidence", "policy", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "action"}
 
 func decodePlaybook(w http.ResponseWriter, r *http.Request, target any, fields []string) bool {
 	const maximum = 32768

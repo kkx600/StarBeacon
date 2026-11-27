@@ -143,7 +143,7 @@ func queueEmergencyLease(ctx context.Context, tx pgx.Tx, sensor transport.Sensor
 	}
 	c := control.Command{ID: RandomID("task_"), TenantID: sensor.TenantID, SensorID: sensor.SensorID, RegistrationID: sensor.RegistrationID, IssuedAt: now}
 	switch lease.Kind {
-	case "response.block":
+	case "response.block", responseapi.IsolateKind:
 		action, err := responseapi.ReadAction(original.Payload)
 		if err != nil || action.ExpiresAt.Sub(lease.LeaseUntil).Abs() >= time.Microsecond {
 			return mark("unknown", "original_task_unverified", "")
@@ -154,6 +154,9 @@ func queueEmergencyLease(ctx context.Context, tx pgx.Tx, sensor transport.Sensor
 			return err
 		}
 		c.Kind = "response.revoke"
+		if lease.Kind == responseapi.IsolateKind {
+			c.Kind = responseapi.ReleaseKind
+		}
 		c.Payload, c.ExpiresAt, err = qualifyResponseTask(ctx, tx, actor, sensor.SensorID, sensor.RegistrationID, c.Kind, c.ID, now, payload, signer, true)
 		if errors.Is(err, responseapi.ErrUnavailable) {
 			return nil

@@ -9,6 +9,7 @@ import {
 } from '../decisions/decisionResponses';
 import { validEvaluation, type EvaluationRecord } from '../decisions/decisionEvaluations';
 import type { GatewayRecord } from '../gateway/gatewayBlocks';
+import { validResponseHost, type ResponseHost } from '@starbeacon/shared/response.ts';
 
 export const maxSteps = 16;
 export type StepKind = DraftStep['kind'];
@@ -34,6 +35,7 @@ export const outcomeNames: Record<string, string> = {
   condition_unmet: '研判结论不符合条件',
   protection_checked: '保护名单检查完成',
   protected: '命中保护名单',
+  isolation_binding_unavailable: '终端绑定缺失、冲突或已变更',
   approved: '本步范围已确认',
   authorized: '已签发联动任务',
   requested: '已提交网关授权请求',
@@ -61,6 +63,7 @@ export interface PluginBinding {
   connector_id: string;
   config_sha256: string;
   ttl_seconds: number;
+  action?: 'isolate_host';
 }
 export interface Step {
   kind: StepKind;
@@ -104,6 +107,7 @@ export interface StepResult {
   task_id?: string;
   outcome: string;
   lease_until?: string;
+  isolation?: ResponseHost;
 }
 export interface PlaybookRun {
   id: string;
@@ -179,12 +183,20 @@ export async function authorizePlugin(run: PlaybookRun, config: PluginBinding, s
     signal,
   );
   const actor = session.current.value;
+  const isolation = config.action === 'isolate_host' ? run.results.at(-2)?.isolation : undefined;
   if (
     !actor ||
     !(await validEvaluation(e, actor.tenant_id, actor.id)) ||
     e.result.event_id !== run.alert.event_id ||
     e.result.raw_sha256 !== run.alert.raw_sha256 ||
-    !eligibleDecisionResponse(e)
+    !eligibleDecisionResponse(e) ||
+    (config.action === 'isolate_host' &&
+      (!validResponseHost(isolation) ||
+        !e.isolation ||
+        isolation.asset_id !== e.isolation.asset_id ||
+        isolation.asset_revision !== e.isolation.asset_revision ||
+        isolation.host_id !== e.isolation.host_id)) ||
+    (config.action !== 'isolate_host' && e.result.candidate_action !== 'block_source')
   )
     throw new Error('原策略、告警材料或评估结论不满足处置确认条件。');
   const input: DecisionResponseRequest = {
@@ -196,6 +208,7 @@ export async function authorizePlugin(run: PlaybookRun, config: PluginBinding, s
     ttl_seconds: config.ttl_seconds,
     reason: '操作员核对编排中的原告警与设备范围',
     confirmed: true,
+    ...(isolation ? { asset: { asset_id: isolation.asset_id, asset_revision: isolation.asset_revision } } : {}),
   };
   return request<DecisionResponseRecord>(
     '/decision-evaluations/' + e.id + '/response',

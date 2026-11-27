@@ -70,6 +70,9 @@ func (e *Engine) Capabilities() []string {
 	}
 	if e.Response != nil {
 		out = append(out, "response.block", "response.read", "response.revoke")
+		if e.Plugins != nil {
+			out = append(out, response.IsolateKind, response.IsolationReadKind, response.ReleaseKind)
+		}
 	}
 	if e.GatewayBlock != nil {
 		out = append(out, gatewayblock.RevokeKind)

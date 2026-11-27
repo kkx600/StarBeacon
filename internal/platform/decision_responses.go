@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -26,7 +27,9 @@ func decisionResponseFailure(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, decision.ErrPlanClosed):
 		httpapi.Fail(w, r, 409, "decision_plan_closed", err.Error())
 	case errors.Is(err, watchlist.ErrProtected):
-		httpapi.Fail(w, r, 409, "response_target_protected", "目标命中当前有效保护名单，未创建封禁任务；请核对名单范围。")
+		httpapi.Fail(w, r, 409, "response_target_protected", "目标在当前保护范围内，请核对名单和资产绑定")
+	case errors.Is(err, response.ErrHostBinding):
+		httpapi.Fail(w, r, 409, "response_host_binding_changed", err.Error())
 	case errors.Is(err, decision.ErrInput), errors.Is(err, response.ErrInput):
 		httpapi.Fail(w, r, 400, "invalid_decision_response", "请确认原评估、探针、联动设备、期限及处置依据")
 	case errors.Is(err, decision.ErrSource), errors.Is(err, store.ErrAlertIdentity):
@@ -66,8 +69,10 @@ func (a *API) createDecisionResponse(w http.ResponseWriter, r *http.Request) {
 	keys := r.Header.Values("Idempotency-Key")
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
 	var input decision.ResponseRequest
-	fields := []string{"evaluation_sha256", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "reason", "confirmed"}
-	if err != nil || r.URL.RawQuery != "" || !contract.ValidID(r.PathValue("id")) || len(keys) != 1 || !contract.ValidID(keys[0]) || len(keys[0]) < 8 || contract.JSONFields(string(raw), fields, 8192) != nil || json.Unmarshal(raw, &input) != nil || input.Validate() != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	fields := []string{"evaluation_sha256", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "reason", "confirmed", "asset", "asset_id", "asset_revision"}
+	if err != nil || r.URL.RawQuery != "" || !contract.ValidID(r.PathValue("id")) || len(keys) != 1 || !contract.ValidID(keys[0]) || len(keys[0]) < 8 || contract.JSONFields(string(raw), fields, 8192) != nil || decoder.Decode(&input) != nil || input.Validate() != nil {
 		decisionResponseFailure(w, r, decision.ErrInput)
 		return
 	}

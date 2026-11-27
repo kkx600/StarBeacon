@@ -119,21 +119,22 @@ func (r ContinuousRecord) Seal() (ContinuousRecord, error) {
 			r.Plan.ConfirmUntil.After(r.CreatedAt.Add(ConfirmationWindow)) || r.Plan.ConfirmUntil.After(r.ExpiresAt))) {
 		return ContinuousRecord{}, ErrSource
 	}
+	actionable := r.Plan != nil && (r.Plan.Action == "block_source" && r.TargetIP != "" || r.Plan.Action == IsolateHost && r.Plan.Isolation != nil && r.TargetIP == "")
 	if r.State == "queued" {
-		if mode != "automatic" || r.Code != "policy_authorized" || !contract.ValidID(r.TaskID) || r.TargetIP == "" {
+		if mode != "automatic" || r.Code != "policy_authorized" || !contract.ValidID(r.TaskID) || r.Plan == nil && r.TargetIP == "" {
 			return ContinuousRecord{}, ErrSource
 		}
-		if r.Plan != nil && !(r.Plan.Action == "block_source" && (r.Plan.Level == Full || r.Plan.Level == Conditional && r.Plan.Impact == "small")) {
+		if r.Plan != nil && !(actionable && (r.Plan.Level == Full || r.Plan.Level == Conditional && r.Plan.Impact == "small")) {
 			return ContinuousRecord{}, ErrSource
 		}
 	} else if r.State == "awaiting_confirmation" {
 		if r.Code != "manual_confirmation_required" || r.TaskID != "" ||
 			r.Plan == nil && mode != "approval" ||
-			r.Plan != nil && !(r.Plan.Action == "block_source" && r.TargetIP != "" &&
+			r.Plan != nil && !(actionable &&
 				(r.Plan.Level == Approval || r.Plan.Level == Conditional && r.Plan.Impact == "high")) {
 			return ContinuousRecord{}, ErrSource
 		}
-	} else if r.State != "skipped" || r.TaskID != "" || !slices.Contains([]string{"policy_not_matched", "model_binding_changed", "score_below_threshold", "conclusion_not_eligible", "evidence_limited", "references_incomplete", "sensor_binding_changed", "evidence_changed", "target_cooldown", "event_already_authorized", "hourly_quota", "device_unavailable", "target_protected", "task_conflict", "tenant_quota", "observation_only", "manual_investigation", "plan_already_recorded"}, r.Code) {
+	} else if r.State != "skipped" || r.TaskID != "" || !slices.Contains([]string{"policy_not_matched", "model_binding_changed", "score_below_threshold", "conclusion_not_eligible", "evidence_limited", "references_incomplete", "sensor_binding_changed", "evidence_changed", "target_cooldown", "event_already_authorized", "hourly_quota", "device_unavailable", "target_protected", "task_conflict", "tenant_quota", "observation_only", "manual_investigation", "plan_already_recorded", "isolation_binding_unavailable"}, r.Code) {
 		return ContinuousRecord{}, ErrSource
 	}
 	r.SHA256 = ""

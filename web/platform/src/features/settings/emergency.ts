@@ -24,7 +24,7 @@ export const revocationStates = {
 export interface EmergencyRevocation {
   original_task_id: string;
   sensor_id: string;
-  source_kind: 'response.block' | 'gateway.block_flow';
+  source_kind: 'response.block' | 'response.isolate' | 'gateway.block_flow';
   lease_until: string;
   task_id: string;
   state: keyof typeof revocationStates;
@@ -59,7 +59,9 @@ function validRevocation(value: unknown): value is EmergencyRevocation {
     Object.keys(value).length !== 8 ||
     !policyID(value.original_task_id) ||
     !policyID(value.sensor_id) ||
-    (value.source_kind !== 'response.block' && value.source_kind !== 'gateway.block_flow') ||
+    (value.source_kind !== 'response.block' &&
+      value.source_kind !== 'response.isolate' &&
+      value.source_kind !== 'gateway.block_flow') ||
     !time(value.lease_until) ||
     (value.task_id !== '' && !policyID(value.task_id)) ||
     typeof value.state !== 'string' ||

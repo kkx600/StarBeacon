@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/model"
 )
 
@@ -43,6 +44,52 @@ func encode(t *testing.T, value any) string {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+func TestIsolationRecommendationRequiresPresentEndpointOrNetworkEvidence(t *testing.T) {
+	a := alertFixture()
+	a.DeviceEndpoint = &contract.DeviceEndpoint{PluginID: "plugin_private", DeviceID: "device_private", HostID: "terminal_private"}
+	a.Source, a.Destination = model.Endpoint{}, model.Endpoint{}
+	e, err := Freeze(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt, err := Prompt(request(), e)
+	if err != nil || !strings.Contains(prompt, "device.endpoint") || strings.Contains(prompt, "terminal_private") || strings.Contains(prompt, "device_private") {
+		t.Fatal("模型上下文包含终端明文或缺少可引用事实", err)
+	}
+	answer := answerFixture()
+	answer.Recommendation, answer.References = "isolate_host", []string{"device.endpoint", "rule.id"}
+	if out, err := DecodeAnswer(encode(t, answer), e); err != nil || out.Recommendation != "isolate_host" {
+		t.Fatal("合法的隔离建议不可解析", err)
+	}
+	for _, change := range []func(*Answer){
+		func(v *Answer) { v.Verdict, v.Outcome = "suspicious", "unknown" },
+		func(v *Answer) { v.References = []string{"rule.id"} },
+		func(v *Answer) { v.References = []string{"source.ip", "rule.id"} },
+		func(v *Answer) { v.References = []string{"device.endpoint"}; v.CounterEvidence = []string{} },
+	} {
+		bad := answer
+		change(&bad)
+		if _, err := DecodeAnswer(encode(t, bad), e); err == nil {
+			t.Fatal("无终端依据、反证或攻击尝试结论仍建议隔离", bad)
+		}
+	}
+	for _, change := range []func(*Evidence){
+		func(v *Evidence) { v.Endpoint = nil },
+		func(v *Evidence) {
+			v.Endpoint = &contract.DeviceEndpoint{PluginID: a.DeviceEndpoint.PluginID, HostID: "非法终端"}
+		},
+		func(v *Evidence) { v.Facts = v.Facts[1:] },
+		func(v *Evidence) { v.Facts[0].Value = a.DeviceEndpoint.HostID },
+	} {
+		bad := e
+		bad.Facts = slices.Clone(e.Facts)
+		change(&bad)
+		if _, err := Seal(bad); err == nil {
+			t.Fatal("摘要接受了错误终端事实或不受控内容")
+		}
+	}
 }
 
 func TestFreezePreservesObservedFactsAndExcludesPayload(t *testing.T) {

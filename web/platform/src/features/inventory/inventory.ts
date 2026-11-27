@@ -4,6 +4,15 @@ export interface AssetInterface {
   mac: string;
   ips: string[];
 }
+export interface EDRBinding {
+  sensor_id: string;
+  registration_id: string;
+  connector_id: string;
+  device_id: string;
+  config_sha256: string;
+  host_id: string;
+  protected: boolean;
+}
 export interface InventoryData {
   name: string;
   active: boolean;
@@ -13,6 +22,7 @@ export interface InventoryData {
   network_domain?: string;
   criticality?: string;
   interfaces?: AssetInterface[];
+  edr?: EDRBinding;
   prefix?: string;
   purpose?: string;
 }
@@ -80,6 +90,12 @@ export function details(record: InventoryRecord): { label: string; value: string
     rows.push(
       { label: '网段', value: data.prefix || '未配置' },
       { label: '用途', value: purposeNames[data.purpose ?? ''] ?? '未指定' },
+    );
+  if (record.kind === 'assets' && data.edr)
+    rows.push(
+      { label: 'EDR 设备', value: data.edr.device_id },
+      { label: 'EDR 终端编号', value: data.edr.host_id },
+      { label: '隔离保护', value: data.edr.protected || data.criticality === 'critical' ? '启用' : '停用' },
     );
   rows.push({ label: '说明', value: data.description || '无' });
   return rows;

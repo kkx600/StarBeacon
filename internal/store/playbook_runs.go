@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/notify"
@@ -32,7 +33,9 @@ func readPlaybookRun(row pgx.Row) (playbook.Run, error) {
 		return r, playbook.ErrSource
 	}
 	for i, result := range r.Results {
-		if result.Kind != r.Definition.Steps[i].Kind || result.At.Before(r.CreatedAt) {
+		if result.Kind != r.Definition.Steps[i].Kind || result.At.Before(r.CreatedAt) || result.Isolation != nil &&
+			(result.Kind != "protection" || result.Outcome != "protection_checked" || !result.Isolation.Valid() ||
+				i+2 >= len(r.Definition.Steps) || r.Definition.Steps[i+2].Plugin == nil || !r.Definition.Steps[i+2].Plugin.Isolates()) {
 			return r, playbook.ErrSource
 		}
 	}
@@ -246,7 +249,11 @@ func playbookStepResult(ctx context.Context, tx pgx.Tx, u model.Principal, r pla
 			out.Outcome = "condition_met"
 		}
 	case "protection":
-		proof, err := playbookProtection(ctx, tx, u.TenantID, r, r.Definition.Steps[len(r.Results)+2], out.At)
+		action := r.Definition.Steps[len(r.Results)+2]
+		if action.Plugin != nil && action.Plugin.Isolates() {
+			return playbookIsolationProtection(ctx, tx, u, r, *action.Plugin, out)
+		}
+		proof, err := playbookProtection(ctx, tx, u.TenantID, r, action, out.At)
 		if errors.Is(err, watchlist.ErrProtected) {
 			out.Outcome = "protected"
 			return out, nil
@@ -315,6 +322,51 @@ func playbookProtection(ctx context.Context, tx pgx.Tx, tenant string, r playboo
 	return playbook.Digest(proofs), nil
 }
 
+func playbookIsolationProtection(ctx context.Context, tx pgx.Tx, u model.Principal, r playbook.Run, b playbook.PluginBinding, out playbook.Result) (playbook.Result, error) {
+	prior := triageResult(r)
+	job, err := scanTriage(tx.QueryRow(ctx, `SELECT `+triageJSON+` FROM alert_triage_jobs WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now()`, u.TenantID, prior.Reference, u.ID))
+	if err != nil {
+		return out, err
+	}
+	if prior.Outcome != "triage_confirmed" || job.Request.EventID != r.Alert.EventID || job.Request.RawSHA256 != r.Alert.RawSHA256 ||
+		job.Answer == nil || job.Answer.Recommendation != decision.IsolateHost {
+		out.Outcome = "condition_unmet"
+		return out, nil
+	}
+	policy, err := readDecisionPolicy(tx.QueryRow(ctx, `SELECT `+decisionPolicyColumns+` FROM decision_policies h JOIN decision_policy_revisions v
+		ON (v.tenant_id,v.policy_id,v.revision)=(h.tenant_id,h.id,h.revision) WHERE h.tenant_id=$1 AND h.id=$2`, u.TenantID, b.Policy.ID))
+	if err != nil {
+		return out, err
+	}
+	if !policy.Active || policy.Revision != b.Policy.Revision || policy.Definition.CandidateAction != decision.IsolateHost {
+		out.Outcome = "authorization_denied"
+		return out, nil
+	}
+	binding, target, err := resolveIsolation(ctx, tx, u.TenantID, job.Evidence)
+	if errors.Is(err, watchlist.ErrProtected) {
+		out.Outcome = "protected"
+		return out, nil
+	}
+	if errors.Is(err, responseapi.ErrHostBinding) || err == nil && (binding.SensorID != b.SensorID || binding.RegistrationID != b.RegistrationID ||
+		binding.ConnectorID != b.ConnectorID || binding.ConfigSHA256 != b.ConfigSHA256) {
+		out.Outcome = "isolation_binding_unavailable"
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	check, err := checkIsolationProtection(ctx, tx, policy, job.Evidence, binding, target, out.At)
+	if errors.Is(err, watchlist.ErrProtected) {
+		out.Outcome = "protected"
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	out.Reference, out.Outcome, out.Isolation = check.StateSHA256, "protection_checked", &target
+	return out, nil
+}
+
 func verifyPlaybookAction(ctx context.Context, tx pgx.Tx, u model.Principal, out, last playbook.Result) (playbook.Result, error) {
 	out.Reference, out.TaskID = last.Reference, last.TaskID
 	if last.Kind == "gateway" {
@@ -353,7 +405,7 @@ func verifyPlaybookAction(ctx context.Context, tx pgx.Tx, u model.Principal, out
 	var commandRaw, result []byte
 	var finish *time.Time
 	err := tx.QueryRow(ctx, `SELECT state,command,receipt->'result',(receipt->>'finished_at')::timestamptz FROM sensor_tasks
-		WHERE tenant_id=$1 AND created_by=$2 AND id=$3 AND kind='response.block' AND retain_until>now()`, u.TenantID, u.ID, last.TaskID).Scan(&state, &commandRaw, &result, &finish)
+		WHERE tenant_id=$1 AND created_by=$2 AND id=$3 AND kind IN ('response.block','response.isolate') AND retain_until>now()`, u.TenantID, u.ID, last.TaskID).Scan(&state, &commandRaw, &result, &finish)
 	if err != nil {
 		return out, err
 	}
@@ -365,14 +417,14 @@ func verifyPlaybookAction(ctx context.Context, tx pgx.Tx, u model.Principal, out
 		return out, nil
 	}
 	var command control.Command
-	if json.Unmarshal(commandRaw, &command) != nil || command.ID != last.TaskID {
+	if json.Unmarshal(commandRaw, &command) != nil || command.ID != last.TaskID || !responseapi.CreatesLease(command.Kind) {
 		return out, playbook.ErrSource
 	}
 	action, err := responseapi.ReadAction(command.Payload)
 	if err != nil {
 		return out, playbook.ErrSource
 	}
-	reply, err := responseapi.ReadResult(result, action, "response.block", *finish)
+	reply, err := responseapi.ReadResult(result, action, command.Kind, *finish)
 	if err != nil {
 		return out, playbook.ErrSource
 	}

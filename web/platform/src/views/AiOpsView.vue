@@ -275,8 +275,8 @@ onScopeDispose(() => {
             <small>{{ record.run.policy_id }} · v{{ record.run.policy_revision }}</small>
           </template>
           <template v-else-if="column.key === 'target'">
-            <div>{{ record.run.target_ip }}</div>
-            <small>限时封禁来源</small>
+            <div>{{ record.run.plan?.isolation?.host_id ?? record.run.target_ip }}</div>
+            <small>{{ record.run.plan?.isolation ? '限时隔离主机' : '限时封禁来源' }}</small>
           </template>
           <template v-else-if="column.key === 'confidence'">{{
             record.run.plan?.confidence.toFixed(3) ?? '—'

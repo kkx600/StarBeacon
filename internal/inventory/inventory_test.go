@@ -2,9 +2,39 @@ package inventory
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/kkx600/StarBeacon/internal/response"
 )
+
+func TestAssetEDRBindingRequiresProtectionAndFreezesCanonicalAddresses(t *testing.T) {
+	asset := Asset{Name: "已登记终端", NetworkDomain: "office", Criticality: "normal", Active: true,
+		Interfaces: []Interface{{Name: "eth0", IPs: []string{"2001:0db8::1", "::ffff:192.0.2.12"}}, {Name: "eth1", IPs: []string{"192.0.2.12"}}},
+		EDR: &EDRBinding{SensorID: "sensor_owned", RegistrationID: "registration_owned", ConnectorID: "connector_owned",
+			DeviceID: "device_owned", ConfigSHA256: strings.Repeat("b", 64), HostID: "terminal_owned"}}
+	encoded := raw(t, asset)
+	v, err := Validate("assets", encoded)
+	if err != nil || json.Unmarshal(v.Data, &asset) != nil {
+		t.Fatal("合法绑定未通过", err)
+	}
+	ref := response.AssetRef{AssetID: "asset_owned", AssetRevision: 42}
+	target := asset.HostTarget(ref)
+	if !target.Valid() || target.AssetRef != ref || target.HostID != asset.EDR.HostID || !slices.Equal(target.Addresses, []string{"192.0.2.12", "2001:db8::1"}) {
+		t.Fatal("终端和绑定保护检查的地址不一致", target)
+	}
+	for _, invalid := range []string{
+		strings.Replace(string(encoded), `,"protected":false`, "", 1),
+		strings.Replace(string(encoded), `"protected":false`, `"protected":null`, 1),
+		strings.Replace(string(encoded), `"terminal_owned"`, `"显示名称"`, 1),
+		strings.Replace(string(encoded), `"2001:0db8::1"`, `"127.0.0.1"`, 1),
+	} {
+		if _, err := Validate("assets", json.RawMessage(invalid)); err == nil {
+			t.Fatal("接受歧义终端、未知保护状态或管理地址", invalid)
+		}
+	}
+}
 
 func raw(t *testing.T, value any) json.RawMessage {
 	t.Helper()

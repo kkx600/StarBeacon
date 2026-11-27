@@ -3,6 +3,7 @@ package response
 import (
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
@@ -59,7 +60,8 @@ func (q ConnectorQuery) Next(sensor, connector string) string {
 }
 
 func (h Health) Valid() bool {
-	return contract.ValidID(h.ConnectorID) && contract.ValidID(h.DeviceID) && validText(h.Version, 64) && validHash(h.ConfigSHA256) && h.MaxTTLSeconds >= 30 && h.MaxTTLSeconds <= MaxTTLSeconds && (h.Status == "ready" || h.Status == "unavailable" || h.Status == "unverified") && (h.Status == "unverified" || !h.ObservedAt.IsZero())
+	return contract.ValidID(h.ConnectorID) && contract.ValidID(h.DeviceID) && validText(h.Version, 64) && validHash(h.ConfigSHA256) && h.MaxTTLSeconds >= 30 && h.MaxTTLSeconds <= MaxTTLSeconds && (h.Status == "ready" || h.Status == "unavailable" || h.Status == "unverified") && (h.Status == "unverified" || !h.ObservedAt.IsZero()) &&
+		(h.Capabilities == nil || slices.Equal(h.Capabilities, []string{"block"}) || slices.Equal(h.Capabilities, []string{"isolate"}) || slices.Equal(h.Capabilities, []string{"block", "isolate"}))
 }
 
 // ConfigCheck 只核对固定本地文件的结构和运行绑定，不发起设备请求。

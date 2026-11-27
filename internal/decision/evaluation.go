@@ -14,14 +14,15 @@ const EvaluationSchema = "decision-evaluation.v1"
 
 // 档案只保存判断结果及策略快照，不复制研判原文、原始载荷或提供方凭据。
 type Evaluation struct {
-	SchemaVersion string    `json:"schema_version"`
-	TenantID      string    `json:"tenant_id"`
-	ID            string    `json:"id"`
-	CreatedBy     string    `json:"created_by"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	Policy        Record    `json:"policy"`
-	Result        Result    `json:"result"`
-	SHA256        string    `json:"sha256"`
+	SchemaVersion string            `json:"schema_version"`
+	TenantID      string            `json:"tenant_id"`
+	ID            string            `json:"id"`
+	CreatedBy     string            `json:"created_by"`
+	ExpiresAt     time.Time         `json:"expires_at"`
+	Policy        Record            `json:"policy"`
+	Result        Result            `json:"result"`
+	SHA256        string            `json:"sha256"`
+	Isolation     *IsolationBinding `json:"isolation,omitempty"`
 }
 
 func (e Evaluation) Seal() (Evaluation, error) {
@@ -35,6 +36,9 @@ func (e Evaluation) Seal() (Evaluation, error) {
 		}
 	}
 	if e.Policy.CreatedAt.After(r.EvaluatedAt) || r.Limitations[5] != "影子评估不创建通知、研判修改或设备动作" || r.Limitations[6] != "模型自报分数未获得场景校准资格" || r.Cost != nil && *r.Cost > 9007199254740991 {
+		return Evaluation{}, ErrSource
+	}
+	if e.Isolation != nil && (r.CandidateAction != IsolateHost || r.Status != "matched" || !e.Isolation.Valid()) {
 		return Evaluation{}, ErrSource
 	}
 	seen := map[string]bool{}

@@ -14,10 +14,10 @@ import (
 )
 
 func TestDeviceAlertVendorPageValidation(t *testing.T) {
-	const vendor = `{"id":"alert-1","time":"2026-11-24T12:00:00+08:00","severity":"严重","name":"测试告警","source_ip":"192.0.2.10","destination_ip":"2001:db8::2","host":"fixture-1","raw":{"vendor":{"value":17}}}`
+	const vendor = `{"id":"alert-1","time":"2026-11-24T12:00:00+08:00","severity":"严重","name":"测试告警","source_ip":"192.0.2.10","destination_ip":"2001:db8::2","host":"fixture-1","host_id":"terminal_owned","raw":{"vendor":{"value":17}}}`
 	page := func(alert string) string { return `{"cursor":"next","items":[` + alert + `]}` }
 	got, err := ReadDeviceAlertPage([]byte(page(vendor)))
-	if err != nil || got.Cursor != "next" || len(got.Items) != 1 || got.Items[0].Severity != "critical" ||
+	if err != nil || got.Cursor != "next" || len(got.Items) != 1 || got.Items[0].Severity != "critical" || got.Items[0].HostID != "terminal_owned" ||
 		got.Items[0].Time.Format(time.RFC3339) != "2026-11-24T04:00:00Z" || string(got.Items[0].Raw) != `{"vendor":{"value":17}}` {
 		t.Fatal("设备告警未保留统一时间、级别和厂商原文", got, err)
 	}
@@ -32,7 +32,7 @@ func TestDeviceAlertVendorPageValidation(t *testing.T) {
 		{`"severity":"严重"`, `"severity":"fatal"`}, {`"source_ip":"192.0.2.10"`, `"source_ip":"::ffff:192.0.2.10"`},
 		{`"destination_ip":"2001:db8::2"`, `"destination_ip":"fe80::1%eth0"`},
 		{`"destination_ip":"2001:db8::2"`, `"destination_ip":"2001:0DB8::2"`},
-		{`"host":"fixture-1"`, `"host":"a\nb"`}, {`"raw":`, `"raw_again":`},
+		{`"host":"fixture-1"`, `"host":"a\nb"`}, {`"host_id":"terminal_owned"`, `"host_id":"显示名称"`}, {`"raw":`, `"raw_again":`},
 		{`"name":`, `"id":"repeated","name":`},
 		{"2026-11-24T12:00:00+08:00", "1960-01-01T00:00:00Z"},
 		{"2026-11-24T12:00:00+08:00", "2263-01-01T00:00:00Z"},

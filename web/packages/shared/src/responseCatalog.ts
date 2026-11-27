@@ -30,6 +30,9 @@ export const responseKinds = [
   { value: 'response.block', label: '限时封禁' },
   { value: 'response.read', label: '租约回读' },
   { value: 'response.revoke', label: '解除租约' },
+  { value: 'response.isolate', label: '主机隔离' },
+  { value: 'response.isolation.read', label: '隔离回读' },
+  { value: 'response.release', label: '解除隔离' },
 ];
 
 function localInput(at: number) {
@@ -152,7 +155,9 @@ export async function readResponsePage(value: unknown, q: ResponseQuery): Promis
       (q.sensor_id && row.sensor_id !== q.sensor_id) ||
       (q.kind && row.kind !== q.kind) ||
       (q.state && row.state !== q.state) ||
-      (q.target_ip && row.response_action.target_ip !== q.target_ip) ||
+      (q.target_ip &&
+        row.response_action.target_ip !== q.target_ip &&
+        !row.response_action.host?.addresses.includes(q.target_ip)) ||
       (q.device_id && row.response_action.device_id !== q.device_id)
     )
       throw invalid();

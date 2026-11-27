@@ -31,7 +31,7 @@ const Instructions = `你是 StarBeacon 的网络告警研判助手，仅返回�
 仅使用本次 facts；references 引用精确事实 ID，不能编造包、终端、业务响应、情报或解密结果。规则命中、HTTP 200、TCP 握手及设备 allowed 都不能证明入侵成功。
 本次没有终端或业务的独立成功/阻断证据，outcome 仅允许 unknown 或 attempt。证据不足选择 undetermined，指出需要补充的信息。
 confidence 是你对建议结论的自报分数，不是已校准概率，也不是自动处置授权。needs_review 必须为 true。
-false_positive、confirmed 或 block_source 建议必须有实际引用和反证讨论；block_source 仅是对材料中源 IP 的建议，没有执行权限。
+false_positive、confirmed 或设备动作建议必须有实际引用和反证讨论。block_source 只建议封禁源 IP；isolate_host 只在有明确终端相关证据时建议隔离，由平台核对登记资产，模型不得给出或猜测终端标识。建议没有执行权限。
 提供简短判定依据，不输出内部思维过程。`
 
 type Request struct {
@@ -63,16 +63,19 @@ type Fact struct {
 }
 
 type Evidence struct {
-	EventID     string    `json:"event_id"`
-	RawSHA256   string    `json:"raw_sha256"`
-	ObservedAt  time.Time `json:"observed_at"`
-	Facts       []Fact    `json:"facts"`
-	Limitations []string  `json:"limitations"`
-	Limited     bool      `json:"limited"`
-	SHA256      string    `json:"sha256"`
+	EventID     string                   `json:"event_id"`
+	RawSHA256   string                   `json:"raw_sha256"`
+	ObservedAt  time.Time                `json:"observed_at"`
+	Facts       []Fact                   `json:"facts"`
+	Limitations []string                 `json:"limitations"`
+	Limited     bool                     `json:"limited"`
+	SHA256      string                   `json:"sha256"`
+	Endpoint    *contract.DeviceEndpoint `json:"device_endpoint,omitempty"`
 }
 
 var limitations = []string{"材料仅含已索引的告警字段，未包含原始载荷或完整会话", "未关联终端执行与业务结果证据", "未进行 TLS 解密", "镜像丢包与采集完整度尚未核验", "规则命中不能单独证明误报、攻击成功或阻断生效"}
+
+var deviceEndpointFact = Fact{ID: "device.endpoint", Label: "终端身份", Value: "有 EDR 稳定终端标识"}
 
 func Freeze(alert model.Alert) (Evidence, error) {
 	if !contract.ValidID(alert.EventID) || !assessment.ValidDigest(alert.RawSHA256) || alert.Event.Kind != "alert" || alert.Timestamp.IsZero() || alert.ObservedAt.IsZero() || !contract.ValidID(alert.SensorID) || !contract.ValidID(alert.RegistrationID) {
@@ -86,6 +89,10 @@ func Freeze(alert model.Alert) (Evidence, error) {
 		}
 	}
 	e := Evidence{EventID: alert.EventID, RawSHA256: alert.RawSHA256, ObservedAt: alert.ObservedAt.UTC(), Facts: []Fact{}, Limitations: slices.Clone(limitations)}
+	if alert.DeviceEndpoint != nil {
+		e.Endpoint = alert.DeviceEndpoint
+		e.Facts = append(e.Facts, deviceEndpointFact)
+	}
 	for _, fact := range []Fact{
 		{"event.time", "事件时间", alert.Timestamp.UTC().Format(time.RFC3339Nano)}, {"sensor.id", "观测探针", alert.SensorID}, {"sensor.registration", "探针注册代次", alert.RegistrationID},
 		{"source.ip", "源 IP", alert.Source.IP}, {"destination.ip", "目的 IP", alert.Destination.IP}, {"network.transport", "传输协议", alert.Network.Transport}, {"network.protocol", "应用协议", alert.Network.Protocol},
@@ -109,15 +116,21 @@ func Freeze(alert model.Alert) (Evidence, error) {
 }
 
 func Seal(e Evidence) (Evidence, error) {
-	if !contract.ValidID(e.EventID) || !assessment.ValidDigest(e.RawSHA256) || e.ObservedAt.IsZero() || len(e.Facts) < 3 || len(e.Facts) > 17 || !slices.Equal(e.Limitations, limitations) {
+	if !contract.ValidID(e.EventID) || !assessment.ValidDigest(e.RawSHA256) || e.ObservedAt.IsZero() || len(e.Facts) < 3 || len(e.Facts) > 18 || !slices.Equal(e.Limitations, limitations) || e.Endpoint != nil && !e.Endpoint.Valid() {
 		return Evidence{}, ErrInput
 	}
 	seen := map[string]bool{}
 	for _, fact := range e.Facts {
-		if !slices.Contains([]string{"event.time", "sensor.id", "sensor.registration", "source.ip", "destination.ip", "network.transport", "network.protocol", "rule.id", "rule.revision", "rule.name", "http.method", "http.hostname", "http.path", "severity", "suricata.flow", "suricata.action", "evidence.status"}, fact.ID) || seen[fact.ID] || fact.Value == "" || !clean(fact.Value, 2048) || !clean(fact.Label, 32) || fact.Label == "" {
+		if fact.ID == deviceEndpointFact.ID && fact != deviceEndpointFact {
+			return Evidence{}, ErrInput
+		}
+		if !slices.Contains([]string{"event.time", "sensor.id", "sensor.registration", "source.ip", "destination.ip", "network.transport", "network.protocol", "rule.id", "rule.revision", "rule.name", "http.method", "http.hostname", "http.path", "severity", "suricata.flow", "suricata.action", "evidence.status", "device.endpoint"}, fact.ID) || seen[fact.ID] || fact.Value == "" || !clean(fact.Value, 2048) || !clean(fact.Label, 32) || fact.Label == "" {
 			return Evidence{}, ErrInput
 		}
 		seen[fact.ID] = true
+	}
+	if seen["device.endpoint"] != (e.Endpoint != nil) {
+		return Evidence{}, ErrInput
 	}
 	for _, required := range []string{"event.time", "sensor.id", "sensor.registration"} {
 		if !seen[required] {
@@ -145,6 +158,8 @@ func Prompt(input Request, e Evidence) (string, error) {
 	if input.Validate() != nil || err != nil || sealed.SHA256 != e.SHA256 || input.EventID != e.EventID || input.RawSHA256 != e.RawSHA256 {
 		return "", ErrInput
 	}
+	// 模型只使用终端证据存在这一事实，实际终端标识留给平台授权使用。
+	e.Endpoint = nil
 	raw, err := json.Marshal(map[string]any{"note": input.Note, "material": e, "template": TemplateVersion})
 	if err != nil || len(raw)+len(Instructions) > 24576 {
 		return "", ErrInput
@@ -170,7 +185,7 @@ func OutputSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"verdict", "outcome", "confidence", "reason", "references", "counter_evidence", "missing", "recommendation", "needs_review"}, "properties": map[string]any{
 		"verdict": map[string]any{"type": "string", "enum": []string{"undetermined", "suspicious", "false_positive", "confirmed"}}, "outcome": map[string]any{"type": "string", "enum": []string{"unknown", "attempt"}},
 		"confidence": map[string]any{"type": "number", "minimum": 0, "maximum": 1}, "reason": text, "references": list, "counter_evidence": list, "missing": list,
-		"recommendation": map[string]any{"type": "string", "enum": []string{"investigate", "notify", "block_source"}}, "needs_review": map[string]any{"type": "boolean", "enum": []bool{true}},
+		"recommendation": map[string]any{"type": "string", "enum": []string{"investigate", "notify", "block_source", "isolate_host"}}, "needs_review": map[string]any{"type": "boolean", "enum": []bool{true}},
 	}}
 }
 
@@ -191,7 +206,7 @@ func DecodeAnswer(text string, e Evidence) (Answer, error) {
 	}
 	d := json.NewDecoder(strings.NewReader(text))
 	d.DisallowUnknownFields()
-	if d.Decode(&answer) != nil || d.Decode(new(any)) != io.EOF || !slices.Contains([]string{"undetermined", "suspicious", "false_positive", "confirmed"}, answer.Verdict) || !slices.Contains([]string{"unknown", "attempt"}, answer.Outcome) || !slices.Contains([]string{"investigate", "notify", "block_source"}, answer.Recommendation) || !answer.NeedsReview || math.IsNaN(answer.Confidence) || math.IsInf(answer.Confidence, 0) || answer.Confidence < 0 || answer.Confidence > 1 || strings.TrimSpace(answer.Reason) == "" || !clean(answer.Reason, 2000) {
+	if d.Decode(&answer) != nil || d.Decode(new(any)) != io.EOF || !slices.Contains([]string{"undetermined", "suspicious", "false_positive", "confirmed"}, answer.Verdict) || !slices.Contains([]string{"unknown", "attempt"}, answer.Outcome) || !slices.Contains([]string{"investigate", "notify", "block_source", "isolate_host"}, answer.Recommendation) || !answer.NeedsReview || math.IsNaN(answer.Confidence) || math.IsInf(answer.Confidence, 0) || answer.Confidence < 0 || answer.Confidence > 1 || strings.TrimSpace(answer.Reason) == "" || !clean(answer.Reason, 2000) {
 		return Answer{}, ErrOutput
 	}
 	for _, values := range [][]string{answer.References, answer.CounterEvidence, answer.Missing} {
@@ -212,6 +227,10 @@ func DecodeAnswer(text string, e Evidence) (Answer, error) {
 		}
 	}
 	if (answer.Verdict != "undetermined" && len(answer.References) == 0) || (answer.Verdict == "false_positive" && (answer.Outcome != "unknown" || len(answer.CounterEvidence) == 0)) || (answer.Verdict != "confirmed" && answer.Outcome != "unknown") || (answer.Recommendation == "block_source" && (answer.Verdict != "confirmed" || len(answer.References) == 0 || len(answer.CounterEvidence) == 0 || !slices.ContainsFunc(e.Facts, func(f Fact) bool { return f.ID == "source.ip" }))) {
+		return Answer{}, ErrOutput
+	}
+	if answer.Recommendation == "isolate_host" && (answer.Verdict != "confirmed" || answer.Outcome != "attempt" || len(answer.CounterEvidence) == 0 ||
+		!slices.ContainsFunc(answer.References, func(id string) bool { return id == "source.ip" || id == "destination.ip" || id == "device.endpoint" })) {
 		return Answer{}, ErrOutput
 	}
 	return answer, nil

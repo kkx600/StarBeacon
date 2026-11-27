@@ -125,21 +125,22 @@ func (d Definition) SmallSourceBlock(target string, ttl int, managed bool) bool 
 }
 
 type PlanSummary struct {
-	Level          Level      `json:"level"`
-	Impact         string     `json:"impact"`
-	Action         string     `json:"action"`
-	Confidence     float64    `json:"confidence"`
-	Verdict        string     `json:"verdict"`
-	Outcome        string     `json:"outcome"`
-	References     []string   `json:"references"`
-	Missing        []string   `json:"missing"`
-	EvidenceSHA256 string     `json:"evidence_sha256"`
-	ConfirmUntil   *time.Time `json:"confirm_until,omitempty"`
+	Level          Level             `json:"level"`
+	Impact         string            `json:"impact"`
+	Action         string            `json:"action"`
+	Confidence     float64           `json:"confidence"`
+	Verdict        string            `json:"verdict"`
+	Outcome        string            `json:"outcome"`
+	References     []string          `json:"references"`
+	Missing        []string          `json:"missing"`
+	EvidenceSHA256 string            `json:"evidence_sha256"`
+	ConfirmUntil   *time.Time        `json:"confirm_until,omitempty"`
+	Isolation      *IsolationBinding `json:"isolation,omitempty"`
 }
 
 func SummarizePlan(level Level, action, evidenceSHA256 string, answer triage.Answer) *PlanSummary {
 	impact := "none"
-	if action == "block_source" {
+	if action == "block_source" || action == IsolateHost {
 		impact = "high"
 	}
 	return &PlanSummary{Level: level, Impact: impact, Action: action, Confidence: answer.Confidence,
@@ -148,10 +149,16 @@ func SummarizePlan(level Level, action, evidenceSHA256 string, answer triage.Ans
 }
 
 func (p PlanSummary) valid() bool {
-	if !p.Level.Valid() || !slices.Contains([]string{"investigate", "notify", "block_source"}, p.Action) ||
+	if !p.Level.Valid() || !slices.Contains([]string{"investigate", "notify", "block_source", IsolateHost}, p.Action) ||
 		!slices.Contains([]string{"confirmed", "undetermined", "false_positive"}, p.Verdict) ||
 		!slices.Contains([]string{"attempt", "unknown"}, p.Outcome) || math.IsNaN(p.Confidence) || p.Confidence < 0 || p.Confidence > 1 ||
 		p.References == nil || len(p.References) > 8 || p.Missing == nil || len(p.Missing) > 8 || !assessment.ValidDigest(p.EvidenceSHA256) {
+		return false
+	}
+	if p.Action == IsolateHost {
+		return p.Impact == "high" && (p.Isolation == nil || p.Isolation.Valid())
+	}
+	if p.Isolation != nil {
 		return false
 	}
 	if p.Action == "block_source" {

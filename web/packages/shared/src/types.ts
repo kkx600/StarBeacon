@@ -301,6 +301,9 @@ Object.assign(taskNames, {
   'response.block': '限时封禁',
   'response.read': '联动状态回读',
   'response.revoke': '解除封禁',
+  'response.isolate': '主机隔离',
+  'response.isolation.read': '隔离回读',
+  'response.release': '解除隔离',
 });
 export const taskStates: Record<string, string> = {
   queued: '排队中',

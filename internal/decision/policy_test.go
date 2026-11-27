@@ -193,7 +193,7 @@ func TestPolicyDefinitionsVersionsAndDirectoryBounds(t *testing.T) {
 	for _, alter := range []func(*Definition){
 		func(d *Definition) { d.SchemaVersion = "invalid" }, func(d *Definition) { d.Mode = "invalid" },
 		func(d *Definition) { d.Threshold = 0 }, func(d *Definition) { d.Threshold = 1.1 }, func(d *Definition) { d.Threshold = math.NaN() }, func(d *Definition) { d.Threshold = math.Inf(1) },
-		func(d *Definition) { d.CandidateAction = "isolate_host" }, func(d *Definition) { d.MaxAgeSeconds = 59 }, func(d *Definition) { d.MaxAgeSeconds = 86401 },
+		func(d *Definition) { d.CandidateAction = "unsupported_action" }, func(d *Definition) { d.MaxAgeSeconds = 59 }, func(d *Definition) { d.MaxAgeSeconds = 86401 },
 		func(d *Definition) { d.ProtectedPrefixes = nil }, func(d *Definition) { d.ProtectedPrefixes = make([]string, 33) },
 		func(d *Definition) { d.ProtectedPrefixes = []string{"bad"} }, func(d *Definition) { d.ProtectedPrefixes = []string{"192.0.2.1/24"} },
 		func(d *Definition) { d.ProtectedPrefixes = []string{"::ffff:192.0.2.0/120"} }, func(d *Definition) { d.ProtectedPrefixes = []string{"192.0.2.0/24", "192.0.2.0/24"} },

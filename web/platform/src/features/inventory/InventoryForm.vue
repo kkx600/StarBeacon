@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, shallowRef } from 'vue';
+import { computed, reactive, shallowRef, watch } from 'vue';
 import { Modal as AModal, Select as ASelect, Switch as ASwitch } from 'ant-design-vue';
 import {
   createDraft,
@@ -11,6 +11,9 @@ import {
   type InventoryData,
 } from './inventory';
 import GroupSelector from './GroupSelector.vue';
+import type { ResponseDevice } from '@starbeacon/shared/responseDevices.ts';
+import { edrDeviceKey, matchesEDRDevice, readEDRDevices } from './edrDevices';
+import { session } from '../../session';
 const props = defineProps<{
   kind: InventoryKind;
   record: InventoryRecord | null;
@@ -24,6 +27,45 @@ const form = reactive(createDraft(props.kind, props.record?.data ?? props.draft)
   id = props.record?.id ?? `obj_${crypto.randomUUID().replaceAll('-', '')}`;
 const interfaceKeys = shallowRef((form.interfaces ?? []).map(() => crypto.randomUUID()));
 const ipText = reactive((form.interfaces ?? []).map(iface => iface.ips.join('\n')));
+const edrEnabled = shallowRef(!!form.edr),
+  devices = shallowRef<ResponseDevice[]>([]),
+  devicesPending = shallowRef(false),
+  devicesError = shallowRef(''),
+  bindingError = shallowRef('');
+const hostID = shallowRef(form.edr?.host_id ?? ''),
+  protectedHost = shallowRef(form.edr?.protected ?? false);
+const boundDevice = shallowRef(form.edr ? edrDeviceKey(form.edr) : undefined);
+const deviceOptions = computed(() => {
+  const options = devices.value.map(v => ({ value: edrDeviceKey(v), label: `${v.sensor_name} / ${v.device_id}` }));
+  const initial = props.record?.data.edr;
+  if (initial && !devices.value.some(v => matchesEDRDevice(v, initial))) {
+    const key = edrDeviceKey(initial);
+    const current = options.find(v => v.value === key);
+    if (current) current.value += '/current';
+    options.unshift({ value: key, label: `原绑定 / ${initial.device_id}` });
+  }
+  return options;
+});
+watch(
+  edrEnabled,
+  async (enabled, _previous, onCleanup) => {
+    devicesError.value = '';
+    devicesPending.value = false;
+    if (!enabled || props.kind !== 'assets') return;
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    devicesPending.value = true;
+    try {
+      const rows = await readEDRDevices(session.api, controller.signal);
+      if (!controller.signal.aborted) devices.value = rows;
+    } catch (cause) {
+      if (!controller.signal.aborted) devicesError.value = cause instanceof Error ? cause.message : 'EDR 设备读取失败';
+    } finally {
+      if (!controller.signal.aborted) devicesPending.value = false;
+    }
+  },
+  { immediate: true },
+);
 const rules = {
   name: [
     { required: true, message: '请输入名称', trigger: 'blur' },
@@ -52,6 +94,31 @@ function submit() {
       .split(/[\s,]+/)
       .filter(Boolean);
   });
+  bindingError.value = '';
+  if (edrEnabled.value) {
+    const initial = props.record?.data.edr;
+    const selected =
+      initial && edrDeviceKey(initial) === boundDevice.value
+        ? initial
+        : devices.value.find(v => edrDeviceKey(v) === boundDevice.value?.replace(/\/current$/, ''));
+    if (
+      !selected ||
+      !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(hostID.value) ||
+      !data.interfaces?.some(item => item.ips.length)
+    ) {
+      bindingError.value = '请选择 EDR 设备，填写稳定终端编号，并登记资产的 IP 地址。';
+      return;
+    }
+    data.edr = {
+      sensor_id: selected.sensor_id,
+      registration_id: selected.registration_id,
+      connector_id: selected.connector_id,
+      device_id: selected.device_id,
+      config_sha256: selected.config_sha256,
+      host_id: hostID.value,
+      protected: protectedHost.value,
+    };
+  } else delete data.edr;
   emit('save', data, id);
 }
 </script>
@@ -161,6 +228,37 @@ function submit() {
             >移除接口</a-button
           >
         </div>
+      </section>
+      <section v-if="kind === 'assets'" aria-label="EDR 终端绑定" class="section-gap">
+        <a-form-item label="绑定 EDR 终端" html-for="inventory-edr">
+          <a-switch id="inventory-edr" v-model:checked="edrEnabled" aria-label="绑定 EDR 终端" />
+        </a-form-item>
+        <template v-if="edrEnabled">
+          <a-alert
+            v-if="bindingError || devicesError"
+            :message="bindingError || devicesError"
+            type="error"
+            show-icon
+            class="section-gap"
+          />
+          <div class="inventory-fields">
+            <a-form-item label="EDR 设备" html-for="inventory-edr-device">
+              <a-select
+                id="inventory-edr-device"
+                v-model:value="boundDevice"
+                :options="deviceOptions"
+                :loading="devicesPending"
+                placeholder="选择联动设备"
+              />
+            </a-form-item>
+            <a-form-item label="EDR 终端编号" html-for="inventory-edr-host">
+              <a-input id="inventory-edr-host" v-model:value="hostID" :maxlength="64" />
+            </a-form-item>
+            <a-form-item label="禁止隔离" html-for="inventory-edr-protected">
+              <a-switch id="inventory-edr-protected" v-model:checked="protectedHost" aria-label="禁止隔离" />
+            </a-form-item>
+          </div>
+        </template>
       </section>
       <a-form-item label="说明" html-for="inventory-description"
         ><a-input id="inventory-description" aria-label="说明" v-model:value="form.description" :maxlength="1024"

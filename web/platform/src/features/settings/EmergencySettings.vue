@@ -174,7 +174,13 @@ onScopeDispose(reset);
               {{ item.original_task_id }}
             </RouterLink>
             <template v-else-if="column.key === 'kind'">
-              {{ item.source_kind === 'gateway.block_flow' ? '网关阻断' : '设备封禁' }}
+              {{
+                item.source_kind === 'gateway.block_flow'
+                  ? '网关阻断'
+                  : item.source_kind === 'response.isolate'
+                    ? '主机隔离'
+                    : '设备封禁'
+              }}
             </template>
             <template v-else-if="column.key === 'until'">{{ formatTime(item.lease_until) }}</template>
             <StatusTag

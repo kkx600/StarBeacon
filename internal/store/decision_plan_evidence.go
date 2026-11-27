@@ -57,7 +57,7 @@ func decisionDestination(ctx context.Context, tx pgx.Tx, policy decision.Record,
 }
 
 func decisionManagedSource(ctx context.Context, tx pgx.Tx, tenant, ip string) (bool, error) {
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))`, tenant+"/inventory/address-space"); err != nil {
+	if err := lockInventoryAddresses(ctx, tx, tenant); err != nil {
 		return false, err
 	}
 	var managed bool
@@ -87,6 +87,8 @@ func assessDecisionPlan(ctx context.Context, tx pgx.Tx, u model.Principal, polic
 	case evaluation.Result.Status != "matched":
 	case level == decision.Observe:
 		run.Code = "observation_only"
+	case evaluation.Result.CandidateAction == decision.IsolateHost:
+		return qualifyIsolationPlan(ctx, tx, u, policy, evaluation, job, evidence, level, run, signer)
 	case evaluation.Result.CandidateAction != "block_source":
 		run.Code = "manual_investigation"
 	default:
@@ -124,7 +126,7 @@ func qualifyDecisionPlan(ctx context.Context, tx pgx.Tx, u model.Principal, poli
 			}
 		}
 		if level == decision.Full || level == decision.Conditional && run.Plan.Impact == "small" {
-			return authorizeContinuousTask(ctx, tx, u, policy, intent, job.Evidence, run, signer)
+			return authorizeContinuousTask(ctx, tx, u, policy, "response.block", intent.TargetIP, intent, job.Evidence, run, signer)
 		}
 	} else {
 		current, err := decision.Evaluate(work, policy, job, run.CreatedAt)
@@ -148,13 +150,17 @@ func qualifyDecisionPlan(ctx context.Context, tx pgx.Tx, u model.Principal, poli
 	if err != nil {
 		return err
 	}
+	markPlanPending(policy, evaluation, job, run)
+	return nil
+}
+
+func markPlanPending(policy decision.Record, evaluation decision.Evaluation, job triage.Job, run *decision.ContinuousRecord) {
 	deadline := minTime(run.CreatedAt.Add(decision.ConfirmationWindow), minTime(job.ExpiresAt, evaluation.ExpiresAt))
 	deadline = minTime(deadline, job.Evidence.ObservedAt.Add(time.Duration(policy.Definition.MaxAgeSeconds)*time.Second)).UTC().Truncate(time.Microsecond)
 	if !deadline.After(run.CreatedAt) {
 		run.Code = "evidence_changed"
-		return nil
+		return
 	}
 	run.State, run.Code = "awaiting_confirmation", "manual_confirmation_required"
 	run.Plan.ConfirmUntil = &deadline
-	return nil
 }

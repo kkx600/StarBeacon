@@ -39,34 +39,55 @@ func (s scriptConnector) Describe(ctx context.Context) (response.Device, error) 
 }
 
 func actionLease(a response.Action) pluginLease {
-	return pluginLease{DeviceID: a.DeviceID, LeaseID: a.LeaseID, OwnerSHA256: a.OwnerSHA256, TargetIP: a.TargetIP, ExpiresAt: a.ExpiresAt}
+	lease := pluginLease{DeviceID: a.DeviceID, LeaseID: a.LeaseID, OwnerSHA256: a.OwnerSHA256, TargetIP: a.TargetIP, ExpiresAt: a.ExpiresAt}
+	if a.Host != nil {
+		lease.HostID = a.Host.HostID
+	}
+	return lease
 }
 
 func (s scriptConnector) Read(ctx context.Context, a response.Action) (response.Lease, bool, error) {
-	got, err := s.runtime.observe(ctx, "block", actionLease(a))
+	mode := "block"
+	if a.Host != nil {
+		mode = "isolate"
+	}
+	got, err := s.runtime.observe(ctx, mode, actionLease(a))
 	if err != nil || got.State == "missing" {
 		return response.Lease{}, got.State == "missing", err
 	}
 	return response.Lease{SchemaVersion: response.LeaseSchema, DeviceID: got.DeviceID, LeaseID: got.LeaseID,
-		OwnerSHA256: got.OwnerSHA256, TargetIP: got.TargetIP, ExpiresAt: got.ExpiresAt,
+		OwnerSHA256: got.OwnerSHA256, TargetIP: got.TargetIP, HostID: got.HostID, ExpiresAt: got.ExpiresAt,
 		State: got.State, ObservedAt: got.ObservedAt.UTC(), DeviceRuleID: got.RuleID}, false, nil
 }
 
 func (s scriptConnector) Block(ctx context.Context, a response.Action) (string, int, error) {
-	id, err := s.runtime.mutate(ctx, "block", actionLease(a), int(a.ExpiresAt.Sub(a.RequestedAt)/time.Second))
+	entry := "block"
+	if a.Host != nil {
+		entry = "isolate"
+	}
+	id, err := s.runtime.mutate(ctx, entry, actionLease(a), int(a.ExpiresAt.Sub(a.RequestedAt)/time.Second))
 	return id, http.StatusAccepted, err
 }
 
 func (s scriptConnector) Unblock(ctx context.Context, a response.Action, existing response.Lease) (int, error) {
 	lease := actionLease(a)
 	lease.RuleID = existing.DeviceRuleID
-	_, err := s.runtime.mutate(ctx, "unblock", lease, int(a.ExpiresAt.Sub(a.RequestedAt)/time.Second))
+	entry := "unblock"
+	if a.Host != nil {
+		entry = "release"
+	}
+	_, err := s.runtime.mutate(ctx, entry, lease, int(a.ExpiresAt.Sub(a.RequestedAt)/time.Second))
 	return http.StatusAccepted, err
 }
 
 func (r *pluginRuntime) bindConnector() error {
-	if !r.version.Supports("block") || r.script != nil && (!r.version.Supports("health") || r.profile.Script.DeviceHealth == nil) {
-		// 生产 IP 处置沿用现有设备身份和原生到期核验。
+	block := r.version.Supports("block")
+	var hostPolicy *response.HostPolicy
+	if r.version.Supports("isolate") {
+		hostPolicy = r.profile.Isolation
+	}
+	if !block && hostPolicy == nil || r.script != nil && (!r.version.Supports("health") || r.profile.Script.DeviceHealth == nil) {
+		// 生产处置要求设备身份、原生到期和条件解除经独立核对。
 		return nil
 	}
 	hash := response.PluginConnectorSHA256(r.profile.binding().BindingSHA256, r.version.DefinitionSHA256())
@@ -78,7 +99,7 @@ func (r *pluginRuntime) bindConnector() error {
 		return nil
 	}
 	var err error
-	r.connector, err = response.NewPluginDevice(r.profile.Device, hash, scriptConnector{runtime: r})
+	r.connector, err = response.NewPluginDevice(r.profile.Device, hash, scriptConnector{runtime: r}, block, hostPolicy)
 	return err
 }
 
@@ -131,6 +152,12 @@ func (s *PluginService) observeConnector(ctx context.Context, plugin string) {
 		cfg := r.profile.Device
 		value := response.Health{ConnectorID: cfg.ID, DeviceID: cfg.DeviceID, Version: cfg.DeviceVersion,
 			ConfigSHA256: r.connector.BindingSHA256(), MaxTTLSeconds: cfg.MaxTTLSeconds, Status: "unavailable"}
+		if r.profile.Isolation != nil && r.version.Supports("isolate") {
+			if r.version.Supports("block") {
+				value.Capabilities = append(value.Capabilities, "block")
+			}
+			value.Capabilities = append(value.Capabilities, "isolate")
+		}
 		if device, err := r.connector.Describe(ctx); err == nil {
 			value.Status, value.MaxTTLSeconds = "ready", min(device.MaxTTLSeconds, value.MaxTTLSeconds)
 		}

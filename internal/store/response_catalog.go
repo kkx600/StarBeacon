@@ -61,7 +61,9 @@ func (p *Postgres) ResponseActions(ctx context.Context, u model.Principal, q res
 		}
 		// 联动任务有租户日预算，时间窗口另限制 31 天；不扫描无关规则载荷。
 		if q.TargetIP != "" {
-			add("(convert_from(command,'UTF8')::jsonb->'payload'->>'target_ip')", q.TargetIP)
+			args = append(args, q.TargetIP)
+			where += fmt.Sprintf(` AND (convert_from(command,'UTF8')::jsonb->'payload'->>'target_ip'=$%[1]d
+			 OR convert_from(command,'UTF8')::jsonb->'payload'->'host'->'addresses' ? $%[1]d)`, len(args))
 		}
 		if q.DeviceID != "" {
 			add("(convert_from(command,'UTF8')::jsonb->'payload'->>'device_id')", q.DeviceID)

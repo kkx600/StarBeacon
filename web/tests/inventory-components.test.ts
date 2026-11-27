@@ -7,7 +7,9 @@ import InventoryDetail from '../platform/src/features/inventory/InventoryDetail.
 import GroupSelector from '../platform/src/features/inventory/GroupSelector.vue';
 import { createDraft, details, type InventoryRecord } from '../platform/src/features/inventory/inventory';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock('../platform/src/session', () => ({ session: { api: { request } } }));
+vi.mock('../platform/src/session', async () => ({
+  session: { api: { request }, current: (await import('vue')).shallowRef(null) },
+}));
 beforeEach(() => {
   request.mockReset();
   request.mockResolvedValue({ items: [], next_cursor: '' });

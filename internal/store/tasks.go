@@ -83,7 +83,7 @@ func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kin
 				return err
 			}
 		}
-		if kind == "response.block" {
+		if responseapi.CreatesLease(kind) {
 			if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
 				return err
 			}
@@ -102,8 +102,13 @@ func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kin
 		if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
-		if kind == "response.block" {
+		if responseapi.CreatesLease(kind) {
 			if err := requireDeviceActionsOpen(ctx, tx, u.TenantID); err != nil {
+				return err
+			}
+		}
+		if kind == responseapi.IsolateKind {
+			if err := lockInventoryAddresses(ctx, tx, u.TenantID); err != nil {
 				return err
 			}
 		}
@@ -176,7 +181,7 @@ func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kin
 			if e != nil {
 				return e
 			}
-			if kind == "response.block" {
+			if responseapi.CreatesLease(kind) {
 				protection, e = responseProtectionCheck(ctx, tx, u.TenantID, sensor, registration, c.Payload, now)
 				if e != nil {
 					return e
@@ -208,7 +213,7 @@ const taskColumns = `id,sensor_id,kind,state,created_by,created_at,expires_at,re
 func storedResponseCommand(raw []byte) (control.Command, error) {
 	var c control.Command
 	outer := []string{"id", "tenant_id", "sensor_id", "registration_id", "kind", "issued_at", "expires_at", "payload"}
-	fields := append(append([]string{}, outer...), "schema_version", "connector_id", "config_sha256", "device_id", "lease_id", "owner_sha256", "target_ip", "requested_at", "reason")
+	fields := append(append([]string{}, outer...), "schema_version", "connector_id", "config_sha256", "device_id", "lease_id", "owner_sha256", "target_ip", "requested_at", "reason", "host", "host_id", "asset_id", "asset_revision", "addresses")
 	var root map[string]json.RawMessage
 	if contract.JSONFields(string(raw), fields, 8192) != nil || json.Unmarshal(raw, &root) != nil || len(root) != len(outer) {
 		return c, responseapi.ErrInput
@@ -461,12 +466,12 @@ func (p *Postgres) SaveReceipt(ctx context.Context, id transport.SensorIdentity,
 			return e
 		}
 		switch kind {
-		case "response.block", "response.revoke", gatewayblock.CommandKind, gatewayblock.RevokeKind:
+		case "response.block", "response.revoke", responseapi.IsolateKind, responseapi.ReleaseKind, responseapi.IsolationReadKind, gatewayblock.CommandKind, gatewayblock.RevokeKind:
 			if err := queueDeviceNotice(ctx, tx, id.TenantID, receipt.CommandID, receipt.State, time.Now().UTC()); err != nil {
 				return err
 			}
 		}
-		if receipt.State != "running" && (kind == "response.revoke" || kind == gatewayblock.RevokeKind) {
+		if receipt.State != "running" && (responseapi.ReleasesLease(kind) || kind == gatewayblock.RevokeKind) {
 			return recordEmergencyRevocation(ctx, tx, id.TenantID, createdBy, receipt.CommandID, revocationState, receipt.Code, verifiedAt)
 		}
 		return nil

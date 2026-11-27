@@ -115,7 +115,11 @@ onScopeDispose(() => controller?.abort());
           <dt>场景</dt>
           <dd>{{ evaluation.policy.name }} · v{{ run.policy_revision }}</dd>
           <dt>处置对象</dt>
-          <dd>{{ run.target_ip }} · 限时封禁来源</dd>
+          <dd>
+            {{
+              run.plan?.isolation ? `${run.plan.isolation.host_id} · 限时隔离主机` : `${run.target_ip} · 限时封禁来源`
+            }}
+          </dd>
           <dt>有效级别</dt>
           <dd>{{ automationLevels[run.plan?.level ?? 'approval'] }}</dd>
           <dt>模型自报分数</dt>

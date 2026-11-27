@@ -4,6 +4,43 @@
   "scope": "完整产品 107 项复合需求，原型与协议测试不等同业务全项验收",
   "capabilities": [
     {
+      "id": "host_isolation",
+      "name": "已登记 EDR 终端的限时隔离",
+      "code": [
+        "internal/response/isolation.go",
+        "internal/agent/plugin_connectors.go",
+        "internal/store/host_isolation.go",
+        "internal/store/decision_isolation.go",
+        "internal/store/playbook_runs.go",
+        "migrations/00068_host_isolation.sql",
+        "web/platform/src/features/inventory/HostIsolationDialog.vue",
+        "web/platform/src/features/decisions/PlanReviewDialog.vue",
+        "web/platform/src/views/ResponseActionsView.vue"
+      ],
+      "pages": [
+        "platform:/inventory/list",
+        "platform:/response/actions",
+        "platform:/response/playbooks",
+        "platform:/response/playbook-runs",
+        "platform:/ai/ai-ops"
+      ],
+      "tests": [
+        "internal/contract/device_alert_test.go",
+        "internal/decision/isolation_test.go",
+        "internal/inventory/inventory_test.go",
+        "internal/response/isolation_test.go",
+        "internal/store/alert_identity_test.go",
+        "internal/triage/triage_test.go",
+        "tests/integration/host_isolation_test.go",
+        "tests/integration/plugin_script_trial_test.go",
+        "tests/integration/decision_isolation_test.go",
+        "tests/integration/playbooks_test.go",
+        "web/tests/host-isolation.test.ts",
+        "web/tests/response-catalog.test.ts"
+      ],
+      "boundary": "按租户资产修订登记探针、注册代次、EDR 设备、配置摘要与稳定终端编号。人工、AI 方案与编排复用签名、期限、双端保护、独立回读和原租约解除。网络告警只采用唯一有效的当前绑定，主机隔离为高影响动作，条件自动要求人工确认。受控 HTTPS 夹具覆盖执行、原生到期、解除与急停；商业 EDR 实机和真实网络效果待验收。"
+    },
+    {
       "id": "response_notifications",
       "name": "处置通知与独立订阅",
       "code": [
@@ -1569,7 +1606,7 @@
         "tests/integration/plugin_script_trial_test.go",
         "web/tests/response-plugins.test.ts"
       ],
-      "boundary": "同一注册代次、版本和设备绑定依次通过模拟、真实设备只读及能力验收，才可签名下发。采集器核对内外层签名，停用与回退使用部署代次，保护尚未撤销的租约。设备告警、游标和去重身份在同一 WAL 事务保存，沿用平台告警检索和通知。受控 HTTPS 夹具覆盖保留 IP、登记测试终端和重叠告警页。商业设备适配和生产终端隔离仍待独立验证。"
+      "boundary": "同一注册代次、版本和设备绑定依次通过模拟、真实设备只读及能力验收，才可签名下发。采集器核对内外层签名，停用与回退使用部署代次，保护尚未撤销的租约。设备告警、游标和去重身份在同一 WAL 事务保存，沿用平台告警检索和通知。受控 HTTPS 夹具覆盖保留 IP、登记测试终端和重叠告警页。商业设备适配仍待实机验证。"
     },
     {
       "id": "response_plugin_generation",
@@ -1892,11 +1929,13 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "inventory"
+        "inventory",
+        "host_isolation"
       ],
       "implemented": [
         "人工登记、启停、编辑和不可变历史",
-        "当前探针注册、网段修订和 24 小时窗口内的有界流量地址发现；人工确认后独立登记"
+        "当前探针注册、网段修订和 24 小时窗口内的有界流量地址发现；人工确认后独立登记",
+        "管理员维护唯一的活动 EDR 终端绑定及终端保护状态，和资产修订一同留档"
       ],
       "remaining": [
         "持续发现水位、观测保存和外源导入幂等",
@@ -2583,7 +2622,8 @@
         "continuous_decisions",
         "decision_automation",
         "response_notifications",
-        "watchlists"
+        "watchlists",
+        "host_isolation"
       ],
       "implemented": [
         "租户策略目录与不可变修订、CAS、原提交确认及保护网段",
@@ -2594,7 +2634,8 @@
         "独立授权的索引后新告警自动研判登记、共享费用预算、队列幂等、执行前许可核对及本人触发记录",
         "有效保护名单在新封禁授权时核对，拒绝目标留下确定性状态；非命中核对摘要绑定原任务，原租约回读与解除不受名单变更阻断。",
         "租户四级上限和场景级别、自动处置暂停、绑定方案确认、待确认和超时处置通知、人工驳回评测样本",
-        "值守台的本人待确认目录、处置指标和实际设备回读，系统设置管理自动化级别"
+        "值守台的本人待确认目录、处置指标和实际设备回读，系统设置管理自动化级别",
+        "已登记终端的隔离方案冻结资产修订，按高影响处置，条件自动仍须明确确认"
       ],
       "remaining": [
         "跨账号授权范围与多级审批/编排",
@@ -2659,7 +2700,8 @@
         "response_template_plugins",
         "response_plugin_delivery",
         "gateway_block",
-        "response_notifications"
+        "response_notifications",
+        "host_isolation"
       ],
       "implemented": [
         "显式人工授权的单 IP 限时封禁、原租约回读与条件解除；签名任务、固定到期、租约归属、默认 180 天追溯与不重发历史写入",
@@ -2672,11 +2714,12 @@
         "已登记的 Linux 网关可对规则命中和确认研判的五元组应用限时转发阻断，双端保护名单和分钟限额在签发时原子核对",
         "五秒出侧观察区分流量暂停、仍有流量和结果未知，并识别重连。流量暂停且策略预授权时可签发联动封禁任务并独立核对设备回执",
         "网关阻断记录页分别展示防火墙条目回读、出侧流量观察与关联设备任务",
-        "设备动作失败或结果未知、网关出侧继续有流量走独立处置订阅"
+        "设备动作失败或结果未知、网关出侧继续有流量走独立处置订阅",
+        "生产签名入口支持终端限时隔离、原租约回读和解除。响应动作页可按隔离类型及冻结的资产地址检索，受控 HTTPS 夹具验收完整动作链"
       ],
       "remaining": [
         "真实设备到期撤销与真实流量效果验收",
-        "生产 EDR 隔离与恢复及跨设备冲突处理",
+        "商业 EDR 实机隔离与恢复验收及跨设备冲突处理",
         "自动研判的规模与恢复、多级审批、置信度校准与自动设备动作的整体验收"
       ]
     },
@@ -2686,12 +2729,14 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "playbooks"
+        "playbooks",
+        "host_isolation"
       ],
       "implemented": [
         "编辑有界顺序步骤、AI 草稿采纳和无副作用演练",
         "独立保护、确认、核验和解除配置",
-        "已登记模型、插件设备与网关策略绑定，草稿按修订写入，发布冻结摘要"
+        "已登记模型、插件设备与网关策略绑定，草稿按修订写入，发布冻结摘要",
+        "联动步骤支持绑定已批准的 EDR 隔离设备与人工确认策略"
       ],
       "remaining": [
         "分支 DAG、导入模板与跨团队授权"
@@ -2704,13 +2749,15 @@
       "acceptance": "pending",
       "capabilities": [
         "playbooks",
-        "response_notifications"
+        "response_notifications",
+        "host_isolation"
       ],
       "implemented": [
         "从原告警启动已发布编排，按本人权限读取和逐步确认",
         "研判不触发后台自动处置，设备操作复用原签名入口，绑定原审批与材料",
         "重复提交不推进其他步骤，实际设备回执与解除期限分别持久登记",
-        "编排进入人工确认与设备效果未知持久登记处置通知"
+        "编排进入人工确认与设备效果未知持久登记处置通知",
+        "隔离编排在确认前冻结唯一终端，执行时重核绑定和保护，核验步骤读取原设备回执"
       ],
       "remaining": [
         "事件自动启动、自动恢复和重试、跨人员审批与完整补偿调度"
@@ -2723,11 +2770,12 @@
       "acceptance": "pending",
       "capabilities": [
         "response_emergency",
-        "response_notifications"
+        "response_notifications",
+        "host_isolation"
       ],
       "implemented": [
         "统一约束现有自动设备签发，急停阻止新人工和自动处置并取消未投递任务",
-        "可选逐条解除仍有效的联动封禁和受控网关条目。平台保存签名任务、独立回读、未知状态与审计，系统设置提供急停与恢复，AI 值守只读显示状态",
+        "可选逐条解除仍有效的联动封禁、EDR 隔离和受控网关条目。平台保存签名任务、独立回读、未知状态与审计，系统设置提供急停与恢复，AI 值守只读显示状态",
         "应急停止生效、解除以及撤销失败或结果未知走处置订阅"
       ],
       "remaining": [

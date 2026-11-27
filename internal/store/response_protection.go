@@ -27,7 +27,11 @@ func responseProtectionCheck(ctx context.Context, tx pgx.Tx, tenant, sensor, reg
 	if err != nil {
 		return nil, err
 	}
-	check, err := CheckWatchlistResponseTx(ctx, tx, tenant, sensor, registration, action.TargetIP, now)
+	addresses := []string{action.TargetIP}
+	if action.Host != nil {
+		addresses = action.Host.Addresses
+	}
+	check, err := checkResponseTargets(ctx, tx, tenant, responseWatchlistTargets(sensor, registration, addresses), now)
 	if errors.Is(err, watchlist.ErrProtected) {
 		// 业务调度器识别为无法授权，不能把保护命中当作可反复重试的设备写入失败。
 		return nil, errors.Join(responseapi.ErrInput, err)
@@ -39,6 +43,14 @@ func responseProtectionCheck(ctx context.Context, tx pgx.Tx, tenant, sensor, reg
 		return nil, errors.Join(responseapi.ErrUnavailable, watchlist.ErrSource)
 	}
 	return &check, nil
+}
+
+func responseWatchlistTargets(sensor, registration string, addresses []string) []watchlist.Target {
+	targets := make([]watchlist.Target, 0, len(addresses))
+	for _, address := range addresses {
+		targets = append(targets, watchlist.Target{SensorID: sensor, RegistrationID: registration, Type: "ip", Value: address})
+	}
+	return targets
 }
 
 func validResponseProtectionCheck(check watchlist.ResponseCheck, action responseapi.Action) bool {
@@ -70,7 +82,7 @@ func saveResponseProtection(ctx context.Context, tx pgx.Tx, tenant, task, comman
 func readResponseProtection(raw []byte, commandSHA string, task SensorTask) (*ResponseProtection, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		// 封禁授权与名单核对记录同事务保存，任务可读期间记录必定存在；其他任务不得携带记录。
-		if task.Kind == "response.block" {
+		if responseapi.CreatesLease(task.Kind) {
 			return nil, watchlist.ErrSource
 		}
 		return nil, nil
@@ -78,7 +90,7 @@ func readResponseProtection(raw []byte, commandSHA string, task SensorTask) (*Re
 	var proof ResponseProtection
 	var envelope map[string]json.RawMessage
 	fields := []string{"schema_version", "command_sha256", "check_sha256", "check", "checked_at", "state_sha256", "matches", "id", "revision", "definition_sha256"}
-	if len(raw) > 32768 || contract.JSONFields(string(raw), fields, 32768) != nil || json.Unmarshal(raw, &proof) != nil || json.Unmarshal(raw, &envelope) != nil || len(envelope) != 4 || proof.SchemaVersion != "response.protection.v1" || proof.CommandSHA256 != commandSHA || task.Kind != "response.block" || task.ResponseAction == nil || !validResponseProtectionCheck(proof.Check, *task.ResponseAction) {
+	if len(raw) > 32768 || contract.JSONFields(string(raw), fields, 32768) != nil || json.Unmarshal(raw, &proof) != nil || json.Unmarshal(raw, &envelope) != nil || len(envelope) != 4 || proof.SchemaVersion != "response.protection.v1" || proof.CommandSHA256 != commandSHA || !responseapi.CreatesLease(task.Kind) || task.ResponseAction == nil || !validResponseProtectionCheck(proof.Check, *task.ResponseAction) {
 		return nil, watchlist.ErrSource
 	}
 	var checkFields map[string]json.RawMessage

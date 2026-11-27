@@ -11,7 +11,14 @@ import { useCursorPageSize } from '@starbeacon/shared/composables/useCursorPageS
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { session } from '../../session';
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
-import { readyConnector } from '@starbeacon/shared/response.ts';
+import {
+  checksResponseLease,
+  createsResponseLease,
+  isolationTask,
+  readyConnector,
+  supportsConnector,
+  type LeaseFollowUp,
+} from '@starbeacon/shared/response.ts';
 import { useTaskDetail } from './useTaskDetail';
 import { ApiError } from '@starbeacon/shared/api.ts';
 import ResponseActionFilters from '@starbeacon/shared/components/ResponseActionFilters.vue';
@@ -51,7 +58,7 @@ let controller: AbortController | undefined,
 const reconcileKeys = new Map<string, { sha: string; key: string }>();
 type ResponseAttempt = {
   task: SensorTask;
-  kind: 'response.read' | 'response.revoke';
+  kind: LeaseFollowUp;
   key: string;
   input: { kind: string; connector_id: string; config_sha256: string; original_task_id: string; reason: string };
 };
@@ -235,13 +242,14 @@ async function reconcile(task: SensorTask) {
     if (!stopped && cancelController === current) saving.value = false;
   }
 }
-async function respond(task: SensorTask, kind: 'response.read' | 'response.revoke') {
+async function respond(task: SensorTask, kind: LeaseFollowUp) {
   if (
     stopped ||
     saving.value ||
     session.current.value?.role !== 'admin' ||
     (props.sensorId && task.sensor_id !== props.sensorId) ||
-    task.kind !== 'response.block' ||
+    !createsResponseLease(task.kind) ||
+    isolationTask(kind) !== isolationTask(task.kind) ||
     !task.response_action ||
     task.delivery_count <= 0 ||
     !['succeeded', 'unknown', 'failed'].includes(task.state)
@@ -269,6 +277,7 @@ async function respond(task: SensorTask, kind: 'response.read' | 'response.revok
         !target.health.task_capabilities?.includes(kind) ||
         !binding ||
         !readyConnector(binding) ||
+        !supportsConnector(binding, isolationTask(kind) ? 'isolate' : 'block') ||
         binding.config_sha256 !== task.response_action.config_sha256 ||
         binding.device_id !== task.response_action.device_id
       )
@@ -282,7 +291,13 @@ async function respond(task: SensorTask, kind: 'response.read' | 'response.revok
           connector_id: binding.connector_id,
           config_sha256: binding.config_sha256,
           original_task_id: task.id,
-          reason: kind === 'response.read' ? '核对原封禁租约当前状态' : '解除原封禁任务独立租约',
+          reason: isolationTask(kind)
+            ? checksResponseLease(kind)
+              ? '核对原隔离租约当前状态'
+              : '解除原终端隔离租约'
+            : checksResponseLease(kind)
+              ? '核对原封禁租约当前状态'
+              : '解除原封禁任务独立租约',
         },
       };
       responseAttempts.set(identity, attempt);

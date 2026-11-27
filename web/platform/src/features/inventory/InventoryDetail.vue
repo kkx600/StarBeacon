@@ -4,6 +4,7 @@ import { Modal as AModal, Descriptions as ADescriptions, Select as ASelect } fro
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import { details, inventoryNames, type InventoryRecord } from './inventory';
+import HostIsolationDialog from './HostIsolationDialog.vue';
 const ADescriptionsItem = ADescriptions.Item;
 const props = defineProps<{ record: InventoryRecord | null }>();
 const emit = defineEmits<{ close: [] }>();
@@ -11,14 +12,26 @@ const records = shallowRef<InventoryRecord[]>([]),
   selectedRevision = shallowRef<number | undefined>(),
   pending = shallowRef(false),
   error = shallowRef(''),
-  tick = shallowRef(0);
+  tick = shallowRef(0),
+  isolating = shallowRef(false);
 const selected = computed(
   () => records.value.find(record => record.revision === selectedRevision.value) ?? props.record,
+);
+const canIsolate = computed(
+  () =>
+    session.current.value?.role === 'admin' &&
+    props.record?.kind === 'assets' &&
+    selected.value?.revision === props.record.revision &&
+    props.record.data.active &&
+    props.record.data.edr &&
+    !props.record.data.edr.protected &&
+    props.record.data.criticality !== 'critical',
 );
 watch(
   () => ({ id: props.record?.id, kind: props.record?.kind, tick: tick.value }),
   async (value, _old, onCleanup) => {
     records.value = [];
+    isolating.value = false;
     selectedRevision.value = props.record?.revision;
     error.value = '';
     pending.value = false;
@@ -44,7 +57,7 @@ watch(
 <template>
   <a-modal
     :title="record ? `${inventoryNames[record.kind]}详情` : '对象详情'"
-    :open="record !== null"
+    :open="record !== null && !isolating"
     :width="760"
     :footer="null"
     @cancel="emit('close')"
@@ -53,6 +66,7 @@ watch(
       <a-alert v-if="error" type="error" :message="error" show-icon class="section-gap"
         ><template #action><a-button size="small" @click="tick++">重试</a-button></template></a-alert
       >
+      <a-button v-if="canIsolate" class="section-gap" danger @click="isolating = true">隔离主机</a-button>
       <div class="revision-picker">
         <label for="inventory-revision">历史修订</label
         ><a-select
@@ -80,6 +94,12 @@ watch(
       >
     </div>
   </a-modal>
+  <HostIsolationDialog
+    v-if="isolating && record?.data.edr"
+    :record="record"
+    :binding="record.data.edr"
+    @close="isolating = false"
+  />
 </template>
 <style scoped>
 .revision-picker {

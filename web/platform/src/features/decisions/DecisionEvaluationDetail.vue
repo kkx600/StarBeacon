@@ -35,7 +35,10 @@ defineEmits<{ close: []; respond: [record: EvaluationRecord] }>();
       <dt>判断依据</dt>
       <dd>{{ record.result.reasons.map(x => policyReasons[x]).join('；') }}</dd>
       <dt>候选处置 / 目标</dt>
-      <dd>{{ policyActions[record.result.candidate_action] }} / {{ record.result.target_ip || '无' }}</dd>
+      <dd>
+        {{ policyActions[record.result.candidate_action] }} /
+        {{ record.isolation?.host_id ?? (record.result.target_ip || '无') }}
+      </dd>
       <dt>模型自报分数</dt>
       <dd>{{ record.result.confidence === null ? '未参与评估' : record.result.confidence.toFixed(3) }} · 未校准</dd>
       <dt>评估 / 保留截止</dt>
@@ -66,8 +69,7 @@ defineEmits<{ close: []; respond: [record: EvaluationRecord] }>();
       v-if="
         canRespond &&
         record.result.status === 'matched' &&
-        record.result.candidate_action === 'block_source' &&
-        record.result.target_ip
+        ((record.result.candidate_action === 'block_source' && record.result.target_ip) || record.isolation)
       "
       class="filter-actions"
     >

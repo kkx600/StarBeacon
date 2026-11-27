@@ -132,6 +132,8 @@ type Client struct {
 	simulation bool
 	adapter    PluginDeviceAdapter
 	binding    string
+	ipBlock    bool
+	hostPolicy *HostPolicy
 }
 
 // PluginDeviceAdapter 只提供已核准设备的协议映射，授权与租约回读由 Client 复用。
@@ -142,11 +144,28 @@ type PluginDeviceAdapter interface {
 	Unblock(context.Context, Action, Lease) (int, error)
 }
 
-func NewPluginDevice(c Configuration, hash string, adapter PluginDeviceAdapter) (*Client, error) {
-	if c.ValidatePlugin() != nil || len(c.AllowedTargets) == 0 || adapter == nil || !validHash(hash) {
+func NewPluginDevice(c Configuration, hash string, adapter PluginDeviceAdapter, ipBlock bool, isolation *HostPolicy) (*Client, error) {
+	if c.ValidatePlugin() != nil || len(c.AllowedTargets) == 0 || adapter == nil || !validHash(hash) ||
+		!ipBlock && isolation == nil || isolation != nil && !isolation.Valid() {
 		return nil, ErrInput
 	}
-	return &Client{Config: c, adapter: adapter, binding: hash}, nil
+	return &Client{Config: c, adapter: adapter, binding: hash, ipBlock: ipBlock, hostPolicy: isolation}, nil
+}
+
+func (c *Client) Allows(a Action) bool {
+	seconds := int(a.ExpiresAt.Sub(a.RequestedAt) / time.Second)
+	if a.Host == nil {
+		return (c.adapter == nil || c.ipBlock) && c.Config.Allows(a.TargetIP, seconds)
+	}
+	if c.hostPolicy == nil || !a.Host.Valid() || !c.hostPolicy.Allows(a.Host.HostID) {
+		return false
+	}
+	for _, address := range a.Host.Addresses {
+		if !c.Config.Allows(address, seconds) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Client) BindPlugin(hash string) error {
@@ -320,7 +339,8 @@ func (c *Client) Execute(ctx context.Context, kind string, a Action) (Result, er
 // ExecuteBound 同时核对已经持久化的设备规则标识；固定协议不使用此字段。
 func (c *Client) ExecuteBound(ctx context.Context, kind string, a Action, deviceRuleID string) (Result, error) {
 	var result Result
-	if c.template != nil && c.template.definition.Block.empty() || a.Validate() != nil || a.ConnectorID != c.Config.ID || a.ConfigSHA256 != c.BindingSHA256() || a.DeviceID != c.Config.DeviceID || kind != "response.block" && kind != "response.read" && kind != "response.revoke" {
+	if c.template != nil && c.template.definition.Block.empty() || a.Validate() != nil || a.ConnectorID != c.Config.ID || a.ConfigSHA256 != c.BindingSHA256() || a.DeviceID != c.Config.DeviceID || !a.Matches(kind) ||
+		a.Host != nil && c.hostPolicy == nil || a.Host == nil && c.adapter != nil && !c.ipBlock {
 		return result, ErrInput
 	}
 	device, err := c.Describe(ctx)
@@ -334,9 +354,9 @@ func (c *Client) ExecuteBound(ctx context.Context, kind string, a Action, device
 	if deviceRuleID != "" && (absent || lease.DeviceRuleID != deviceRuleID) {
 		return result, ErrUnknown
 	}
-	if kind == "response.block" {
+	if CreatesLease(kind) {
 		seconds := int(a.ExpiresAt.Sub(a.RequestedAt) / time.Second)
-		if !c.Config.Allows(a.TargetIP, seconds) || seconds > device.MaxTTLSeconds || !a.ExpiresAt.After(time.Now().UTC().Add(5*time.Second)) || a.RequestedAt.After(time.Now().UTC().Add(30*time.Second)) {
+		if !c.Allows(a) || seconds > device.MaxTTLSeconds || !a.ExpiresAt.After(time.Now().UTC().Add(5*time.Second)) || a.RequestedAt.After(time.Now().UTC().Add(30*time.Second)) {
 			return result, ErrInput
 		}
 		if !absent && lease.State != "active" {
@@ -353,7 +373,7 @@ func (c *Client) ExecuteBound(ctx context.Context, kind string, a Action, device
 				return result, ErrUnknown
 			}
 		}
-	} else if kind == "response.revoke" {
+	} else if ReleasesLease(kind) {
 		if absent {
 			return result, ErrUnknown
 		}

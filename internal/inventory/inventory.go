@@ -8,10 +8,15 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/kkx600/StarBeacon/internal/assessment"
+	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/response"
 )
 
 type Group struct {
@@ -34,7 +39,37 @@ type Asset struct {
 	Description   string      `json:"description"`
 	Interfaces    []Interface `json:"interfaces"`
 	Active        bool        `json:"active"`
+	EDR           *EDRBinding `json:"edr,omitempty"`
 }
+
+type EDRBinding struct {
+	SensorID       string `json:"sensor_id"`
+	RegistrationID string `json:"registration_id"`
+	ConnectorID    string `json:"connector_id"`
+	DeviceID       string `json:"device_id"`
+	ConfigSHA256   string `json:"config_sha256"`
+	HostID         string `json:"host_id"`
+	Protected      bool   `json:"protected"`
+}
+
+func (b EDRBinding) Valid() bool {
+	return contract.ValidID(b.SensorID) && contract.ValidID(b.RegistrationID) && contract.ValidID(b.ConnectorID) &&
+		contract.ValidID(b.DeviceID) && assessment.ValidDigest(b.ConfigSHA256) && contract.ValidID(b.HostID)
+}
+
+func (a Asset) HostTarget(ref response.AssetRef) response.HostTarget {
+	return response.HostTarget{AssetRef: ref, HostID: a.EDR.HostID, Addresses: a.addresses()}
+}
+
+func (a Asset) addresses() []string {
+	addresses := []string{}
+	for _, iface := range a.Interfaces {
+		addresses = append(addresses, iface.IPs...)
+	}
+	slices.Sort(addresses)
+	return slices.Compact(addresses)
+}
+
 type Network struct {
 	Name          string `json:"name"`
 	Prefix        string `json:"prefix"`
@@ -149,6 +184,15 @@ func Validate(kind string, raw json.RawMessage) (Normalized, error) {
 				}
 				ips[value] = true
 				iface.IPs[j] = value
+			}
+		}
+		if asset.EDR != nil && (!asset.EDR.Valid() || !response.ValidHostAddresses(asset.addresses())) {
+			return normalized, fmt.Errorf("EDR 绑定需要有效的设备、终端标识及 1–32 个规范资产地址")
+		}
+		if asset.EDR != nil {
+			var edrFields map[string]json.RawMessage
+			if json.Unmarshal(fields["edr"], &edrFields) != nil || string(edrFields["protected"]) != "true" && string(edrFields["protected"]) != "false" {
+				return normalized, fmt.Errorf("EDR 绑定需要明确选择隔离保护状态")
 			}
 		}
 		normalized.Name = asset.Name

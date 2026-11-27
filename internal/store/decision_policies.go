@@ -11,6 +11,8 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/model"
+	responseapi "github.com/kkx600/StarBeacon/internal/response"
+	"github.com/kkx600/StarBeacon/internal/watchlist"
 )
 
 const decisionPolicyColumns = `v.tenant_id,v.policy_id,v.revision,v.name,v.description,v.active,v.definition,v.definition_sha256,v.created_by,v.created_at,v.expires_at`
@@ -240,6 +242,16 @@ func (p *Postgres) CreateDecisionEvaluation(ctx context.Context, u model.Princip
 			return err
 		}
 		record = decision.Evaluation{SchemaVersion: decision.EvaluationSchema, TenantID: u.TenantID, ID: RandomID("evaluation_"), CreatedBy: u.ID, Policy: policy, Result: result}
+		if result.CandidateAction == decision.IsolateHost && result.Status == "matched" {
+			binding, _, err := resolveIsolation(ctx, tx, u.TenantID, job.Evidence)
+			switch {
+			case err == nil:
+				record.Isolation = &binding
+			case errors.Is(err, responseapi.ErrHostBinding), errors.Is(err, watchlist.ErrProtected):
+			default:
+				return err
+			}
+		}
 		if err := tx.QueryRow(ctx, `SELECT $2::timestamptz+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180))`, u.TenantID, result.EvaluatedAt).Scan(&record.ExpiresAt); err != nil {
 			return err
 		}

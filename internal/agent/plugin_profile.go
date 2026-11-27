@@ -24,6 +24,7 @@ type pluginProfile struct {
 	TestAddress string                 `json:"test_address,omitempty"`
 	TestHost    string                 `json:"test_host,omitempty"`
 	Script      *scriptProfile         `json:"script,omitempty"`
+	Isolation   *response.HostPolicy   `json:"isolation,omitempty"`
 }
 
 type scriptProfile struct {
@@ -100,7 +101,10 @@ func (p pluginProfile) valid() bool {
 		return false
 	}
 	if p.Script == nil {
-		return filepath.IsAbs(p.Device.TokenFile) && p.TestHost == ""
+		return filepath.IsAbs(p.Device.TokenFile) && p.TestHost == "" && p.Isolation == nil
+	}
+	if p.Isolation != nil && (!p.Isolation.Valid() || p.TestHost == "" || p.Isolation.Allows(p.TestHost) || len(p.Device.AllowedTargets) == 0) {
+		return false
 	}
 	if len(p.Script.Routes) > 32 || len(p.Script.Secrets) > 16 || len(p.Script.Actions) > 4 || len(p.Script.Verify) > 2 {
 		return false

@@ -259,12 +259,12 @@ func Validate(c Command) error {
 			return application.ErrInput
 		}
 		return err
-	case "response.block", "response.read", "response.revoke":
+	case "response.block", "response.read", "response.revoke", response.IsolateKind, response.IsolationReadKind, response.ReleaseKind:
 		a, err := response.ReadAction(c.Payload)
-		if err != nil || a.OwnerSHA256 != response.Owner(c.TenantID, c.SensorID, c.RegistrationID, a.LeaseID) || c.Kind == "response.block" && a.LeaseID != c.ID {
+		if err != nil || !a.Matches(c.Kind) || a.OwnerSHA256 != response.Owner(c.TenantID, c.SensorID, c.RegistrationID, a.LeaseID) || response.CreatesLease(c.Kind) && a.LeaseID != c.ID {
 			return response.ErrInput
 		}
-		if c.Kind == "response.block" && (!a.RequestedAt.Equal(c.IssuedAt) || !c.ExpiresAt.Before(a.ExpiresAt)) {
+		if response.CreatesLease(c.Kind) && (!a.RequestedAt.Equal(c.IssuedAt) || !c.ExpiresAt.Before(a.ExpiresAt)) {
 			return response.ErrInput
 		}
 		return nil

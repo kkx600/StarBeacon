@@ -203,7 +203,7 @@ func (p *Postgres) CompleteContinuousDecision(ctx context.Context, c DecisionCan
 	return r, err
 }
 
-func decisionBlockLimits(ctx context.Context, tx pgx.Tx, policy decision.Record, event, digest string, a decision.AutomaticConfig, target string) (string, error) {
+func decisionActionLimits(ctx context.Context, tx pgx.Tx, policy decision.Record, event, digest string, a decision.AutomaticConfig, kind, target string) (string, error) {
 	tenant := policy.TenantID
 	var registration string
 	err := tx.QueryRow(ctx, `SELECT registration_id FROM sensors WHERE tenant_id=$1 AND id=$2 AND active FOR UPDATE`, tenant, a.SensorID).Scan(&registration)
@@ -229,7 +229,9 @@ func decisionBlockLimits(ctx context.Context, tx pgx.Tx, policy decision.Record,
 	if exists {
 		return "event_already_authorized", nil
 	}
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sensor_tasks WHERE tenant_id=$1 AND sensor_id=$2 AND kind='response.block' AND created_at>clock_timestamp()-make_interval(secs=>$5) AND convert_from(command,'UTF8')::jsonb->'payload'->>'connector_id'=$3 AND convert_from(command,'UTF8')::jsonb->'payload'->>'target_ip'=$4)`, tenant, a.SensorID, a.ConnectorID, target, a.CooldownSeconds).Scan(&exists); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sensor_tasks WHERE tenant_id=$1 AND sensor_id=$2 AND kind=$6
+		AND created_at>clock_timestamp()-make_interval(secs=>$5) AND convert_from(command,'UTF8')::jsonb->'payload'->>'connector_id'=$3
+		AND COALESCE(convert_from(command,'UTF8')::jsonb->'payload'->>'target_ip',convert_from(command,'UTF8')::jsonb->'payload'->'host'->>'host_id')=$4)`, tenant, a.SensorID, a.ConnectorID, target, a.CooldownSeconds, kind).Scan(&exists); err != nil {
 		return "", err
 	}
 	if exists {
@@ -248,10 +250,10 @@ func decisionBlockLimits(ctx context.Context, tx pgx.Tx, policy decision.Record,
 	return "", nil
 }
 
-func authorizeContinuousTask(ctx context.Context, tx pgx.Tx, u model.Principal, policy decision.Record, intent responseapi.Intent,
+func authorizeContinuousTask(ctx context.Context, tx pgx.Tx, u model.Principal, policy decision.Record, kind, target string, intent responseapi.Intent,
 	evidence triage.Evidence, r *decision.ContinuousRecord, signer ed25519.PrivateKey) error {
 	a := *policy.Definition.Continuous.Automatic
-	code, err := decisionBlockLimits(ctx, tx, policy, r.EventID, r.RawSHA256, a, intent.TargetIP)
+	code, err := decisionActionLimits(ctx, tx, policy, r.EventID, r.RawSHA256, a, kind, target)
 	if err != nil {
 		return err
 	}
@@ -259,11 +261,13 @@ func authorizeContinuousTask(ctx context.Context, tx pgx.Tx, u model.Principal, 
 		r.Code = code
 		return nil
 	}
-	if err := decisionDestination(ctx, tx, policy, evidence, a.SensorID, a.RegistrationID, r.CreatedAt); errors.Is(err, watchlist.ErrProtected) {
-		r.Code = "target_protected"
-		return nil
-	} else if err != nil {
-		return err
+	if kind == "response.block" {
+		if err := decisionDestination(ctx, tx, policy, evidence, a.SensorID, a.RegistrationID, r.CreatedAt); errors.Is(err, watchlist.ErrProtected) {
+			r.Code = "target_protected"
+			return nil
+		} else if err != nil {
+			return err
+		}
 	}
 	raw, err := json.Marshal(intent)
 	if err != nil {
@@ -273,7 +277,7 @@ func authorizeContinuousTask(ctx context.Context, tx pgx.Tx, u model.Principal, 
 	if err != nil {
 		return err
 	}
-	task, err := createTaskTx(ctx, sp, u, a.SensorID, "response.block", r.ID, raw, signer, true)
+	task, err := createTaskTx(ctx, sp, u, a.SensorID, kind, r.ID, raw, signer, true)
 	if err != nil {
 		rollback, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer stop()
@@ -287,6 +291,8 @@ func authorizeContinuousTask(ctx context.Context, tx pgx.Tx, u model.Principal, 
 			r.Code = "device_unavailable"
 		case errors.Is(err, responseapi.ErrQuota):
 			r.Code = "tenant_quota"
+		case errors.Is(err, responseapi.ErrHostBinding):
+			r.Code = "isolation_binding_unavailable"
 		case errors.Is(err, ErrConflict):
 			r.Code = "task_conflict"
 		case errors.Is(err, responseapi.ErrInput), errors.Is(err, pgx.ErrNoRows):
