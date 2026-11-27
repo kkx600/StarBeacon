@@ -37,9 +37,12 @@ func (l Level) Valid() bool { return l.rank() >= 0 }
 func (l Level) Below(other Level) bool { return l.rank() < other.rank() }
 
 type AutomationSettings struct {
-	Revision int64 `json:"revision"`
-	Ceiling  Level `json:"ceiling"`
-	Paused   bool  `json:"paused"`
+	Revision           int64      `json:"revision"`
+	Ceiling            Level      `json:"ceiling"`
+	Paused             bool       `json:"paused"`
+	EmergencyStopped   bool       `json:"emergency_stopped"`
+	EmergencyStartedAt *time.Time `json:"-"`
+	AutomaticAfter     *time.Time `json:"-"`
 }
 
 func DefaultAutomationSettings() AutomationSettings { return AutomationSettings{Ceiling: Approval} }
@@ -53,6 +56,11 @@ func (s AutomationSettings) Effective(level Level) Level {
 		return level
 	}
 	return ceiling
+}
+
+func (s AutomationSettings) AllowsAutomatic(required Level, observedAt time.Time) bool {
+	return !s.EmergencyStopped && !s.Effective(Full).Below(required) &&
+		(s.AutomaticAfter == nil || observedAt.After(*s.AutomaticAfter))
 }
 
 type AutomationChange struct {

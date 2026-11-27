@@ -68,10 +68,18 @@ func (p *Postgres) DecisionPlans(ctx context.Context, u model.Principal, view, c
 		}
 		at, filter, comparison, direction := "v.created_at", "", "<", " DESC"
 		now := time.Now().UTC()
+		settings, err := decisionAutomationSettings(ctx, tx, u.TenantID)
+		if err != nil {
+			return err
+		}
+		planNow := now
+		if settings.EmergencyStartedAt != nil {
+			planNow = minTime(planNow, *settings.EmergencyStartedAt)
+		}
 		switch view {
 		case "pending":
 			at, comparison, direction = planDeadline, ">", " ASC"
-			filter = " AND " + actionablePlan + " AND " + at + ">$5"
+			filter = " AND " + actionablePlan + " AND " + at + ">$7"
 		case "feedback":
 			filter = " AND r.state='rejected'"
 		}
@@ -83,16 +91,19 @@ func (p *Postgres) DecisionPlans(ctx context.Context, u model.Principal, view, c
 				return err
 			}
 		}
+		args := []any{u.TenantID, u.ID, anchor, cursor, now, limit + 1}
+		if view == "pending" {
+			args = append(args, planNow)
+		}
 		rows, err := tx.Query(ctx, `SELECT `+planColumns+planTables+`
 			WHERE v.tenant_id=$1 AND v.created_by=$2 AND ($3::timestamptz IS NULL OR (`+at+`,v.id)`+comparison+`($3,$4))
-			AND v.expires_at>$5`+filter+` ORDER BY `+at+direction+`,v.id`+direction+` LIMIT $6`,
-			u.TenantID, u.ID, anchor, cursor, now, limit+1)
+			AND v.expires_at>$5`+filter+` ORDER BY `+at+direction+`,v.id`+direction+` LIMIT $6`, args...)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			item, err := readDecisionPlan(rows, now)
+			item, err := readDecisionPlan(rows, planNow)
 			if err != nil {
 				return err
 			}
@@ -138,6 +149,9 @@ func (p *Postgres) RejectDecisionPlan(ctx context.Context, u model.Principal, ev
 		if item.State == "rejected" && item.Review.Reason == input.Reason {
 			review = *item.Review
 			return nil
+		}
+		if err := requireDeviceActionsOpen(ctx, tx, u.TenantID); err != nil {
+			return err
 		}
 		if item.State != "awaiting_confirmation" {
 			return decision.ErrPlanClosed

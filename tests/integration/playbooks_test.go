@@ -309,6 +309,17 @@ func TestPlaybookPublicationAndGatewayAuthorizationReceipt(t *testing.T) {
 	request := prepare(&run, event)
 	f.peer.request("GET", "/playbook-runs/"+run.ID, "", nil, nil, 404)
 	endpoint := "/alerts/" + event.EventID + "/gateway-blocks"
+	emergency, err := f.db.Runtime.StopDeviceActions(ctx, f.user, "emergency_playbook", false)
+	require(t, err)
+	f.client.request("POST", endpoint, run.StepKey, request, nil, 409)
+	ack(&run, 3, 409)
+	var unchanged playbook.Run
+	f.client.request("GET", "/playbook-runs/"+run.ID, "", nil, &unchanged, 200)
+	if unchanged.StepKey != run.StepKey || len(unchanged.Results) != len(run.Results) {
+		t.Fatal("应急停止期间改变了等待确认的编排", unchanged)
+	}
+	_, err = f.db.Runtime.ResumeDeviceActions(ctx, f.user, emergency.ID)
+	require(t, err)
 	f.client.request("POST", endpoint, "pb_step_invalid_key", request, nil, 409)
 	f.client.request("POST", endpoint, playbook.StepKey("pbr_"+strings.Repeat("a", 32), 3), request, nil, 409)
 	var gateway gatewayblock.Request

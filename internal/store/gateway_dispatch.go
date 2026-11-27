@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/transport"
@@ -38,6 +39,13 @@ func (p *Postgres) NextGatewayBlock(ctx context.Context, sensor transport.Sensor
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))`, tenant+"/users"); err != nil {
 			return err
 		}
+		if err := lockDecisionAutomation(ctx, tx, tenant); err != nil {
+			return err
+		}
+		automation, err := decisionAutomationSettings(ctx, tx, tenant)
+		if err != nil || automation.EmergencyStopped {
+			return err
+		}
 		if err := lockGatewayBlocks(ctx, tx, tenant); err != nil {
 			return err
 		}
@@ -49,7 +57,7 @@ func (p *Postgres) NextGatewayBlock(ctx context.Context, sensor transport.Sensor
 			WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND follow_up_state='pending' AND follow_up_until>clock_timestamp()
 			ORDER BY follow_up_until,id LIMIT 1 FOR UPDATE`, tenant, sensor.SensorID, sensor.RegistrationID))
 		if err == nil {
-			delivery, err = authorizeGatewayFollowUp(ctx, tx, sensor, effect, *binding, signer)
+			delivery, err = authorizeGatewayFollowUp(ctx, tx, sensor, effect, *binding, automation, signer)
 			return err
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -64,7 +72,7 @@ func (p *Postgres) NextGatewayBlock(ctx context.Context, sensor transport.Sensor
 		if err != nil {
 			return err
 		}
-		delivery, err = authorizeGatewayBlock(ctx, tx, tenant, r, *binding, signer)
+		delivery, err = authorizeGatewayBlock(ctx, tx, tenant, r, *binding, automation, signer)
 		return err
 	})
 	return delivery, err
@@ -98,7 +106,8 @@ func gatewayBinding(ctx context.Context, tx pgx.Tx, sensor transport.SensorIdent
 	return h.GatewayBlock, nil
 }
 
-func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gatewayEvidence, binding gatewayblock.Health, signer ed25519.PrivateKey) (*TaskDelivery, error) {
+func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gatewayEvidence, binding gatewayblock.Health,
+	automation decision.AutomationSettings, signer ed25519.PrivateKey) (*TaskDelivery, error) {
 	deny := func(code string) (*TaskDelivery, error) {
 		_, err := tx.Exec(ctx, `UPDATE gateway_block_requests SET state='denied',code=$3 WHERE tenant_id=$1 AND id=$2`, tenant, r.ID, code)
 		return nil, err
@@ -107,14 +116,11 @@ func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gate
 	if !r.Deadline.After(now) {
 		return deny("observation_expired")
 	}
-	if r.PlaybookRunID != "" {
-		allowed, err := playbookGatewayAllowed(ctx, tx, tenant)
-		if err != nil {
-			return nil, err
-		}
-		if !allowed {
-			return deny("authorization_revoked")
-		}
+	if r.Trigger == gatewayblock.Rule && !automation.AllowsAutomatic(decision.Conditional, minTime(r.EventAt, r.ObservedAt)) {
+		return deny("automation_restricted")
+	}
+	if r.PlaybookRunID != "" && automation.Effective(decision.Approval) != decision.Approval {
+		return deny("authorization_revoked")
 	}
 	settings, err := gatewaySettings(ctx, tx, tenant)
 	if err != nil {

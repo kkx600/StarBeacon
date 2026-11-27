@@ -45,7 +45,7 @@ func responseTaskActor(ctx context.Context, tx pgx.Tx, u model.Principal) error 
 	}
 	return nil
 }
-func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, registration, kind, id string, now time.Time, payload json.RawMessage, signer ed25519.PrivateKey) (json.RawMessage, time.Time, error) {
+func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, registration, kind, id string, now time.Time, payload json.RawMessage, signer ed25519.PrivateKey, emergencyRevoke bool) (json.RawMessage, time.Time, error) {
 	intent, err := responseapi.ReadIntent(payload, kind)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -78,12 +78,14 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, u.TenantID+"/response-tasks"); err != nil {
 		return nil, time.Time{}, err
 	}
-	var count int
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM sensor_tasks WHERE tenant_id=$1 AND kind LIKE 'response.%' AND created_at>now()-interval '24 hours'`, u.TenantID).Scan(&count); err != nil {
-		return nil, time.Time{}, err
-	}
-	if count >= 1024 {
-		return nil, time.Time{}, responseapi.ErrQuota
+	if !emergencyRevoke || kind != "response.revoke" {
+		var count int
+		if err = tx.QueryRow(ctx, `SELECT count(*) FROM sensor_tasks WHERE tenant_id=$1 AND kind LIKE 'response.%' AND created_at>now()-interval '24 hours'`, u.TenantID).Scan(&count); err != nil {
+			return nil, time.Time{}, err
+		}
+		if count >= 1024 {
+			return nil, time.Time{}, responseapi.ErrQuota
+		}
 	}
 	var action responseapi.Action
 	deadline := now.Add(2 * time.Minute)

@@ -27,6 +27,11 @@ func continuousFixture(t *testing.T, ctx context.Context, mode string) (*isolate
 
 func continuousAutomationFixture(t *testing.T, ctx context.Context, mode string, level, ceiling decision.Level) (*isolatedDatabase, store.DecisionCandidate, ed25519.PrivateKey, triage.Job, string) {
 	t.Helper()
+	return continuousAutomationFixtureWithLimit(t, ctx, mode, level, ceiling, 1)
+}
+
+func continuousAutomationFixtureWithLimit(t *testing.T, ctx context.Context, mode string, level, ceiling decision.Level, maxHourlyActions int) (*isolatedDatabase, store.DecisionCandidate, ed25519.PrivateKey, triage.Job, string) {
+	t.Helper()
 	f, u, signer, input, password := responseTaskFixture(t, ctx)
 	p, request := decisionArchiveFixture(t, ctx, f, u)
 	job, err := f.Runtime.AlertTriage(ctx, u, request.TriageID)
@@ -36,7 +41,7 @@ func continuousAutomationFixture(t *testing.T, ctx context.Context, mode string,
 	edit.Definition.AutomationLevel = level
 	edit.Definition.Continuous = &decision.ContinuousConfig{ProviderID: job.Request.ProviderID, ProviderRevision: 1}
 	if mode == "automatic" {
-		edit.Definition.Continuous.Automatic = &decision.AutomaticConfig{SensorID: "sensor_response", RegistrationID: "registration_response", ConnectorID: input.ConnectorID, ConfigSHA256: input.ConfigSHA256, TTLSeconds: 60, CooldownSeconds: 3600, MaxHourlyActions: 1, AcceptUncalibratedScore: true}
+		edit.Definition.Continuous.Automatic = &decision.AutomaticConfig{SensorID: "sensor_response", RegistrationID: "registration_response", ConnectorID: input.ConnectorID, ConfigSHA256: input.ConfigSHA256, TTLSeconds: 60, CooldownSeconds: 3600, MaxHourlyActions: maxHourlyActions, AcceptUncalibratedScore: true}
 	}
 	_, err = f.Runtime.CreateDecisionEvaluation(ctx, u, "continuous_policy_shadow", request)
 	require(t, err)

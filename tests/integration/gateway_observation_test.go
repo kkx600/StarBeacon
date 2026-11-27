@@ -21,6 +21,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/agent"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/notify"
@@ -196,6 +197,7 @@ func TestGatewayObservationFollowUpDeviceAndNotification(t *testing.T) {
 	defer cancel()
 	f := newGatewayFixture(t, ctx, gatewayblock.Scope{Sources: []netip.Prefix{netip.MustParsePrefix("10.203.35.0/24")},
 		Destinations: []netip.Prefix{netip.MustParsePrefix("10.203.36.0/24")}})
+	f.allowAutomatic()
 	manager, host, writes := gatewayPluginFixture(t, f)
 	local := gatewayblock.LocalConfig{Enabled: true, Scope: f.scope, ObserveInterface: "eth0"}.Binding()
 	heartbeat := func() {
@@ -508,5 +510,17 @@ func TestGatewayObservationFollowUpDeviceAndNotification(t *testing.T) {
 	exec("UPDATE users SET active=true WHERE tenant_id=$1 AND id=$2", f.id.TenantID, f.user.ID)
 	if issued != nil || f.gatewayRecord(revoked.EventID).FollowUpCode != "authorization_revoked" || writes() != 1 {
 		t.Fatal("原授权账号停用后仍然允许联动")
+	}
+	pausedAgain, _ := storeGatewayObservation(f, "10.203.35.4", "10.203.36.4", 41098, gatewayblock.FlowPaused)
+	f.client.request("POST", "/decision-automation/pause", "", nil, nil, 200)
+	heartbeat()
+	if f.next() != nil || f.gatewayRecord(pausedAgain.EventID).FollowUpCode != "automation_restricted" {
+		t.Fatal("暂停后仍可凭出侧观察签发联动封禁")
+	}
+	saveAutomationCeiling(t, ctx, f.db, f.user, decision.Conditional, false)
+	internal, _ := storeGatewayObservation(f, "10.203.35.4", "10.203.36.4", 41099, gatewayblock.FlowPaused)
+	heartbeat()
+	if f.next() != nil || f.gatewayRecord(internal.EventID).FollowUpCode != "automation_restricted" || writes() != 1 {
+		t.Fatal("条件自动应用了高影响的内部地址封禁")
 	}
 }

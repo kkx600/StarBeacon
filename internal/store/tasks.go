@@ -57,7 +57,7 @@ func (p *Postgres) CreateTask(ctx context.Context, u model.Principal, sensor, ki
 
 // 同一事务供人工任务与研判处置确认复用，保持签名、预算、审计及在途约束一致。
 func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kind, key string, payload json.RawMessage, signer ed25519.PrivateKey, mustCreate bool) (string, error) {
-	if kind == gatewayblock.CommandKind {
+	if kind == gatewayblock.CommandKind || kind == gatewayblock.RevokeKind {
 		return "", gatewayblock.ErrPermission
 	}
 	var id string
@@ -83,6 +83,11 @@ func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kin
 				return err
 			}
 		}
+		if kind == "response.block" {
+			if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
+				return err
+			}
+		}
 		if _, e := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, u.TenantID+"/task-key/"+key); e != nil {
 			return e
 		}
@@ -96,6 +101,11 @@ func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kin
 		}
 		if !errors.Is(e, pgx.ErrNoRows) {
 			return e
+		}
+		if kind == "response.block" {
+			if err := requireDeviceActionsOpen(ctx, tx, u.TenantID); err != nil {
+				return err
+			}
 		}
 		if kind == "rules.replay" {
 			var replay control.Replay
@@ -162,7 +172,7 @@ func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kin
 		now := time.Now().UTC()
 		c := control.Command{ID: id, TenantID: u.TenantID, SensorID: sensor, RegistrationID: registration, Kind: kind, IssuedAt: now, ExpiresAt: now.Add(30 * time.Minute), Payload: payload}
 		if strings.HasPrefix(kind, "response.") {
-			c.Payload, c.ExpiresAt, e = qualifyResponseTask(ctx, tx, u, sensor, registration, kind, id, now, payload, signer)
+			c.Payload, c.ExpiresAt, e = qualifyResponseTask(ctx, tx, u, sensor, registration, kind, id, now, payload, signer, false)
 			if e != nil {
 				return e
 			}
@@ -291,7 +301,9 @@ func (p *Postgres) Tasks(ctx context.Context, tenant, sensor string) ([]SensorTa
 func (p *Postgres) NextTask(ctx context.Context, id transport.SensorIdentity) (*TaskDelivery, error) {
 	var v TaskDelivery
 	e := p.TenantTx(ctx, id.TenantID, func(tx pgx.Tx) error {
-
+		if err := lockDecisionAutomationShared(ctx, tx, id.TenantID); err != nil {
+			return err
+		}
 		return tx.QueryRow(ctx, `WITH picked AS (SELECT id FROM sensor_tasks WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND state IN ('queued','delivered') AND (expires_at>now() OR delivery_count>0) AND (last_delivery_at IS NULL OR last_delivery_at<now()-interval '5 seconds') ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) UPDATE sensor_tasks SET state='delivered',delivery_count=delivery_count+1,last_delivery_at=now(),updated_at=now() FROM picked WHERE sensor_tasks.tenant_id=$1 AND sensor_tasks.id=picked.id RETURNING sensor_tasks.id,command,signature,expires_at`, id.TenantID, id.SensorID, id.RegistrationID).Scan(&v.ID, &v.Command, &v.Signature, &v.ExpiresAt)
 
 	})
@@ -414,19 +426,41 @@ func (p *Postgres) SaveReceipt(ctx context.Context, id transport.SensorIdentity,
 				return err
 			}
 		}
+		revocationState := receipt.State
+		var verifiedAt *time.Time
+		if kind == gatewayblock.RevokeKind && receipt.State == "succeeded" {
+			var c control.Command
+			if receipt.Code != "" || json.Unmarshal(command, &c) != nil || control.Validate(c) != nil ||
+				c.ID != receipt.CommandID || c.Kind != kind || c.TenantID != id.TenantID || c.SensorID != id.SensorID || c.RegistrationID != id.RegistrationID {
+				return gatewayblock.ErrUnknown
+			}
+			action, err := gatewayblock.ReadRevocation(c.Payload, c.IssuedAt, c.ExpiresAt)
+			if err != nil {
+				return gatewayblock.ErrUnknown
+			}
+			result, err := gatewayblock.ReadRevocationResult(receipt.Result, action, c.IssuedAt, c.ExpiresAt, receipt.FinishedAt.UTC())
+			if err != nil {
+				return err
+			}
+			revocationState, verifiedAt = result.State, &result.VerifiedAt
+		}
 		if strings.HasPrefix(kind, "response.") && receipt.State == "succeeded" {
 			var c control.Command
 			if receipt.Code != "" || json.Unmarshal(command, &c) != nil || control.Validate(c) != nil || c.TenantID != id.TenantID || c.SensorID != id.SensorID || c.RegistrationID != id.RegistrationID {
 				return responseapi.ErrUnknown
 			}
 			a, err := responseapi.ReadAction(c.Payload)
-			_, resultErr := responseapi.ReadResult(receipt.Result, a, kind, receipt.FinishedAt.UTC())
+			result, resultErr := responseapi.ReadResult(receipt.Result, a, kind, receipt.FinishedAt.UTC())
 			if err != nil || resultErr != nil {
 				return responseapi.ErrUnknown
 			}
+			revocationState, verifiedAt = result.Observation.State, &result.Observation.ObservedAt
 		}
 		_, e := tx.Exec(ctx, `UPDATE sensor_tasks SET state=$3,receipt=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2`, id.TenantID, receipt.CommandID, receipt.State, raw)
-		return e
+		if e != nil || receipt.State == "running" || kind != "response.revoke" && kind != gatewayblock.RevokeKind {
+			return e
+		}
+		return recordEmergencyRevocation(ctx, tx, id.TenantID, createdBy, receipt.CommandID, revocationState, receipt.Code, verifiedAt)
 	})
 }
 func (p *Postgres) CancelTask(ctx context.Context, u model.Principal, id, requestID string) error {

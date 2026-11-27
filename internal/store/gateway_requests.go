@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
 )
@@ -134,6 +135,13 @@ func (p *Postgres) RecordGatewayBlockMatches(ctx context.Context, tenant string,
 		if err != nil || !settings.Enabled {
 			return err
 		}
+		if err := lockDecisionAutomation(ctx, tx, tenant); err != nil {
+			return err
+		}
+		automation, err := decisionAutomationSettings(ctx, tx, tenant)
+		if err != nil || !automation.AllowsAutomatic(decision.Conditional, time.Now()) {
+			return err
+		}
 		rows, err := tx.Query(ctx, `SELECT `+gatewayPolicyColumns+` FROM gateway_block_policies WHERE tenant_id=$1 AND
 			definition->>'trigger'='rule' AND definition->>'enabled'='true' ORDER BY id LIMIT $2`, tenant, gatewayblock.MaxPolicies)
 		if err != nil {
@@ -156,7 +164,8 @@ func (p *Postgres) RecordGatewayBlockMatches(ctx context.Context, tenant string,
 				break
 			}
 			evidence, err := gatewayObservation(alert)
-			if err != nil || alert.TenantID != tenant {
+			if err != nil || alert.TenantID != tenant ||
+				!automation.AllowsAutomatic(decision.Conditional, minTime(evidence.EventAt, evidence.ObservedAt)) {
 				continue
 			}
 			for _, policy := range policies {
@@ -207,6 +216,9 @@ func (p *Postgres) CreateGatewayBlockReview(ctx context.Context, u model.Princip
 		if err := configurationActor(ctx, tx, u, true, gatewayblock.ErrPermission); err != nil {
 			return err
 		}
+		if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
+			return err
+		}
 		if err := lockGatewayBlocks(ctx, tx, u.TenantID); err != nil {
 			return err
 		}
@@ -221,6 +233,9 @@ func (p *Postgres) CreateGatewayBlockReview(ctx context.Context, u model.Princip
 			return nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if err := requireDeviceActionsOpen(ctx, tx, u.TenantID); err != nil {
 			return err
 		}
 		policy, err := gatewayPolicy(ctx, tx, u.TenantID, request.PolicyID)

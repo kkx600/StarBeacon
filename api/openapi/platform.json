@@ -11506,7 +11506,7 @@
     "/api/v1/decision-automation/pause": {
       "post": {
         "summary": "暂停新的自动处置",
-        "description": "无请求体。立即把当前有效上限收紧至人机协同，原本仅观察的场景保持仅观察。已签发任务和租约继续执行。重复暂停返回当前修订。",
+        "description": "无请求体。立即把当前有效上限收紧至人机协同，原本仅观察的场景保持仅观察。尚未投递的自动封禁按有效上限取消。已交付任务和租约沿用原期限。重复暂停返回当前修订。",
         "x-required-role": "admin",
         "parameters": [{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
         "responses": {
@@ -11515,6 +11515,65 @@
           "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "403": {"description": "管理员或 CSRF 权限不足", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "决策存储暂不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/decision-automation/emergency": {
+      "get": {
+        "summary": "读取应急控制和逐条撤销结果",
+        "description": "默认读取本租户最近一次操作。可按操作编号读取历史，并按原任务编号翻页。",
+        "x-required-role": "admin",
+        "parameters": [
+          {"name": "id", "in": "query", "schema": {"type": "string", "maxLength": 64}},
+          {"name": "cursor", "in": "query", "description": "使用游标时须指定应急操作编号", "schema": {"type": "string", "maxLength": 64}},
+          {"$ref": "#/components/parameters/ListPageLimit"}
+        ],
+        "responses": {
+          "200": {"description": "应急状态与撤销记录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseEmergencyPage"}}}},
+          "400": {"description": "查询参数无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要租户管理员权限", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "指定操作不可查询", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "应急控制服务异常", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "post": {
+        "summary": "应急停止新的人工和自动设备处置",
+        "description": "停止与审计原子提交。可选登记仍在原期限内且已交付的设备租约，逐条签名撤销并回读。重复请求回读原提交。",
+        "x-required-role": "admin",
+        "parameters": [
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 8, "maxLength": 64}},
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "additionalProperties": false, "required": ["revoke_active"], "properties": {"revoke_active": {"type": "boolean"}}
+        }}}},
+        "responses": {
+          "200": {"description": "已登记的应急操作", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseEmergency"}}}},
+          "400": {"description": "请求键或撤销选项无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "管理员或 CSRF 权限不足", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "应急停止已经生效或原请求的输入不同", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "应急控制服务异常", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/decision-automation/emergency/{id}/resume": {
+      "post": {
+        "summary": "解除指定应急停止",
+        "description": "无请求体。按原期限恢复人工确认，后续自动处置使用恢复后的新观测。重复请求返回指定操作的原恢复记录。",
+        "x-required-role": "admin",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "maxLength": 64}},
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "恢复后的应急记录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseEmergency"}}}},
+          "400": {"description": "路径、查询参数或请求体无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "管理员或 CSRF 权限不足", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "指定操作不可查询", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "应急控制服务异常", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -28880,11 +28939,48 @@
       "DecisionAutomationSettings": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["revision", "ceiling", "paused"],
+        "required": ["revision", "ceiling", "paused", "emergency_stopped"],
         "properties": {
           "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
           "ceiling": {"$ref": "#/components/schemas/DecisionAutomationLevel"},
-          "paused": {"type": "boolean"}
+          "paused": {"type": "boolean"},
+          "emergency_stopped": {"type": "boolean"}
+        }
+      },
+      "ResponseEmergency": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "revoke_active", "started_at", "resumed_at"],
+        "properties": {
+          "id": {"type": "string", "maxLength": 64},
+          "revoke_active": {"type": "boolean"},
+          "started_at": {"type": "string", "format": "date-time"},
+          "resumed_at": {"type": ["string", "null"], "format": "date-time"}
+        }
+      },
+      "ResponseEmergencyPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["emergency", "items", "next_cursor"],
+        "properties": {
+          "emergency": {"oneOf": [{"$ref": "#/components/schemas/ResponseEmergency"}, {"type": "null"}]},
+          "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/ResponseEmergencyRevocation"}},
+          "next_cursor": {"type": "string", "maxLength": 64}
+        }
+      },
+      "ResponseEmergencyRevocation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["original_task_id", "sensor_id", "source_kind", "lease_until", "task_id", "state", "code", "verified_at"],
+        "properties": {
+          "original_task_id": {"type": "string", "maxLength": 64},
+          "sensor_id": {"type": "string", "maxLength": 64},
+          "source_kind": {"enum": ["response.block", "gateway.block_flow"]},
+          "lease_until": {"type": "string", "format": "date-time"},
+          "task_id": {"type": "string", "maxLength": 64},
+          "state": {"enum": ["queued", "issued", "failed", "unknown", "revoked", "expired"]},
+          "code": {"type": "string", "maxLength": 80},
+          "verified_at": {"type": ["string", "null"], "format": "date-time"}
         }
       },
       "DecisionAutomationChange": {

@@ -22,6 +22,14 @@ func (p *Postgres) DecisionPlanMetrics(ctx context.Context, u model.Principal, n
 		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='3s'`); err != nil {
 			return err
 		}
+		settings, err := decisionAutomationSettings(ctx, tx, u.TenantID)
+		if err != nil {
+			return err
+		}
+		planNow := now
+		if settings.EmergencyStartedAt != nil {
+			planNow = minTime(planNow, *settings.EmergencyStartedAt)
+		}
 		return tx.QueryRow(ctx, `WITH triage AS (
 			SELECT count(*) AS n,round(avg(extract(epoch FROM finished_at-started_at)*1000)
 				FILTER (WHERE started_at<=finished_at))::bigint AS mean_ms
@@ -37,7 +45,7 @@ func (p *Postgres) DecisionPlanMetrics(ctx context.Context, u model.Principal, n
 		)
 		SELECT triage.n,triage.mean_ms,
 			(SELECT count(*) FROM decision_continuous_runs v WHERE v.tenant_id=$1 AND v.created_by=$2
-			  AND v.state='awaiting_confirmation' AND v.expires_at>$5 AND `+planDeadline+`>$5
+			  AND v.state='awaiting_confirmation' AND v.expires_at>$5 AND `+planDeadline+`>$6
 			  AND NOT EXISTS(SELECT 1 FROM decision_plan_reviews r WHERE (r.tenant_id,r.evaluation_id)=(v.tenant_id,v.evaluation_id))
 			  AND NOT EXISTS(SELECT 1 FROM decision_responses c WHERE (c.tenant_id,c.evaluation_id,c.created_by)=(v.tenant_id,v.evaluation_id,v.created_by))),
 			(SELECT count(*) FROM effects WHERE automatic OR confirmed),
@@ -46,7 +54,7 @@ func (p *Postgres) DecisionPlanMetrics(ctx context.Context, u model.Principal, n
 			  WHERE r.tenant_id=$1 AND v.created_by=$2 AND r.state='rejected' AND r.created_at>=$3 AND r.created_at<$4),
 			(SELECT count(*) FROM decision_continuous_runs v WHERE v.tenant_id=$1 AND v.created_by=$2
 			  AND v.record->>'code'='target_protected' AND v.created_at>=$3 AND v.created_at<$4)
-		FROM triage`, u.TenantID, u.ID, out.Start, out.End, now).
+		FROM triage`, u.TenantID, u.ID, out.Start, out.End, now, planNow).
 			Scan(&out.TriageCount, &out.TriageMeanMS, &out.Pending, &out.Executed, &out.Automatic, &out.Rejected, &out.Protected)
 	})
 	return out, err

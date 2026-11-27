@@ -11,7 +11,7 @@ import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
 import { planDeadline, record } from './automation';
 import DecisionResponseDialog from './DecisionResponseDialog.vue';
 
-const props = defineProps<{ run: ContinuousRecord }>();
+const props = defineProps<{ run: ContinuousRecord; actionsBlocked?: boolean }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
 const message = useFeedback();
 const evaluation = shallowRef<EvaluationRecord>();
@@ -57,7 +57,7 @@ async function load() {
   }
 }
 async function reject() {
-  if (!isAdmin.value || !evaluation.value || posting.value || !reasonValid.value) return;
+  if (!isAdmin.value || props.actionsBlocked || !evaluation.value || posting.value || !reasonValid.value) return;
   const request = new AbortController();
   controller = request;
   posting.value = true;
@@ -92,7 +92,7 @@ onScopeDispose(() => controller?.abort());
 
 <template>
   <DecisionResponseDialog
-    v-if="confirming && evaluation"
+    v-if="confirming && evaluation && !actionsBlocked"
     :record="evaluation"
     :plan="run"
     @saved="emit('saved')"
@@ -142,7 +142,7 @@ onScopeDispose(() => controller?.abort());
           </template>
         </dl>
         <Alert v-if="actionFailure" show-icon type="error" :message="actionFailure" class="section-gap" />
-        <form v-if="rejecting" @submit.prevent="reject">
+        <form v-if="rejecting && !actionsBlocked" @submit.prevent="reject">
           <label for="reject-reason">驳回原因</label>
           <Input.TextArea
             id="reject-reason"
@@ -158,8 +158,8 @@ onScopeDispose(() => controller?.abort());
           </div>
         </form>
         <div v-else class="filter-actions">
-          <Button v-if="isAdmin" type="primary" @click="confirming = true">确认处置</Button>
-          <Button v-if="isAdmin" danger @click="rejecting = true">驳回方案</Button>
+          <Button v-if="isAdmin && !actionsBlocked" type="primary" @click="confirming = true">确认处置</Button>
+          <Button v-if="isAdmin && !actionsBlocked" danger @click="rejecting = true">驳回方案</Button>
           <Button @click="emit('close')">返回</Button>
         </div>
       </template>

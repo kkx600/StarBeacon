@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/model"
+	responseapi "github.com/kkx600/StarBeacon/internal/response"
 )
 
 func lockDecisionAutomation(ctx context.Context, tx pgx.Tx, tenant string) error {
@@ -15,14 +17,33 @@ func lockDecisionAutomation(ctx context.Context, tx pgx.Tx, tenant string) error
 	return err
 }
 
+func lockDecisionAutomationShared(ctx context.Context, tx pgx.Tx, tenant string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))`, tenant+"/continuous-decisions")
+	return err
+}
+
 func decisionAutomationSettings(ctx context.Context, tx pgx.Tx, tenant string) (decision.AutomationSettings, error) {
-	out := decision.DefaultAutomationSettings()
-	err := tx.QueryRow(ctx, `SELECT revision,ceiling,paused FROM decision_automation_settings WHERE tenant_id=$1`, tenant).
-		Scan(&out.Revision, &out.Ceiling, &out.Paused)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return out, nil
-	}
+	var out decision.AutomationSettings
+	err := tx.QueryRow(ctx, `SELECT COALESCE(a.revision,0),COALESCE(a.ceiling,$2),COALESCE(a.paused,false),
+		e.id IS NOT NULL AND e.resumed_at IS NULL,CASE WHEN e.resumed_at IS NULL THEN e.started_at END,
+		GREATEST(a.automatic_after,e.resumed_at)
+		FROM (VALUES ($1::text)) AS x(tenant_id)
+		LEFT JOIN decision_automation_settings a ON a.tenant_id=x.tenant_id
+		LEFT JOIN LATERAL (
+			SELECT id,started_at,resumed_at FROM response_emergencies WHERE tenant_id=x.tenant_id
+			ORDER BY started_at DESC,id DESC LIMIT 1
+		) e ON true`, tenant, decision.DefaultAutomationSettings().Ceiling).
+		Scan(&out.Revision, &out.Ceiling, &out.Paused, &out.EmergencyStopped, &out.EmergencyStartedAt, &out.AutomaticAfter)
 	return out, err
+}
+
+// 调用方先取得自动化事务锁，再核对急停并签发。
+func requireDeviceActionsOpen(ctx context.Context, tx pgx.Tx, tenant string) error {
+	settings, err := decisionAutomationSettings(ctx, tx, tenant)
+	if err == nil && settings.EmergencyStopped {
+		return responseapi.ErrEmergencyStopped
+	}
+	return err
 }
 
 func (p *Postgres) DecisionAutomation(ctx context.Context, u model.Principal) (decision.AutomationState, error) {
@@ -31,7 +52,7 @@ func (p *Postgres) DecisionAutomation(ctx context.Context, u model.Principal) (d
 		if err := decisionPolicyUser(ctx, tx, u, false); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))`, u.TenantID+"/continuous-decisions"); err != nil {
+		if err := lockDecisionAutomationShared(ctx, tx, u.TenantID); err != nil {
 			return err
 		}
 		var err error
@@ -87,6 +108,7 @@ func (p *Postgres) ChangeDecisionAutomation(ctx context.Context, u model.Princip
 		if err != nil {
 			return err
 		}
+		previous := out
 		action := "decision.automation.pause"
 		if change == nil {
 			if out.Paused {
@@ -100,12 +122,28 @@ func (p *Postgres) ChangeDecisionAutomation(ctx context.Context, u model.Princip
 			out.Ceiling, out.Paused = change.Ceiling, *change.Paused
 			action = "decision.automation.save"
 		}
+		if out.Paused != previous.Paused {
+			now := time.Now().UTC().Truncate(time.Microsecond)
+			out.AutomaticAfter = &now
+		}
 		out.Revision++
-		if _, err := tx.Exec(ctx, `INSERT INTO decision_automation_settings(tenant_id,revision,ceiling,paused)
-			VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id) DO UPDATE SET
-			revision=EXCLUDED.revision,ceiling=EXCLUDED.ceiling,paused=EXCLUDED.paused`,
-			u.TenantID, out.Revision, out.Ceiling, out.Paused); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO decision_automation_settings(tenant_id,revision,ceiling,paused,automatic_after)
+			VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id) DO UPDATE SET
+			revision=EXCLUDED.revision,ceiling=EXCLUDED.ceiling,paused=EXCLUDED.paused,automatic_after=EXCLUDED.automatic_after`,
+			u.TenantID, out.Revision, out.Ceiling, out.Paused, out.AutomaticAfter); err != nil {
 			return err
+		}
+		effective := out.Effective(decision.Full)
+		if effective.Below(previous.Effective(decision.Full)) {
+			// 已交付的命令按原租约执行。仍在队列中的自动封禁按新的影响上限取消。
+			if _, err := tx.Exec(ctx, `UPDATE sensor_tasks t SET state='cancelled',updated_at=clock_timestamp()
+				FROM decision_continuous_runs r
+				WHERE t.tenant_id=$1 AND r.tenant_id=t.tenant_id AND r.task_id=t.id
+				AND t.kind='response.block' AND t.state='queued' AND t.delivery_count=0
+				AND ($2 OR r.record->'plan'->>'impact' IS DISTINCT FROM 'small')`,
+				u.TenantID, effective.Below(decision.Conditional)); err != nil {
+				return err
+			}
 		}
 		return insertOperationAudit(ctx, tx, u, action, u.TenantID, model.RequestMetadataFrom(ctx).RequestID)
 	})

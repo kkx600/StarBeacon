@@ -112,6 +112,9 @@ func (p *Postgres) CreateDecisionResponse(ctx context.Context, u model.Principal
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		if err := requireDeviceActionsOpen(ctx, tx, u.TenantID); err != nil {
+			return err
+		}
 		// 同一评估只能授权一次；换请求键、换探针或延长期限不会产生第二次处置。
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM decision_responses WHERE tenant_id=$1 AND evaluation_id=$2 AND created_by=$3)`, u.TenantID, id, u.ID).Scan(&exists); err != nil {

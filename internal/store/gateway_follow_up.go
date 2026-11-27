@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
 	responseapi "github.com/kkx600/StarBeacon/internal/response"
@@ -46,7 +47,8 @@ func recordGatewayResult(ctx context.Context, tx pgx.Tx, tenant, task string, ac
 	return err
 }
 
-func authorizeGatewayFollowUp(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, r gatewayEvidence, binding gatewayblock.Health, signer ed25519.PrivateKey) (*TaskDelivery, error) {
+func authorizeGatewayFollowUp(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, r gatewayEvidence,
+	binding gatewayblock.Health, automation decision.AutomationSettings, signer ed25519.PrivateKey) (*TaskDelivery, error) {
 	skip := func(code string) (*TaskDelivery, error) {
 		_, err := tx.Exec(ctx, `UPDATE gateway_block_requests SET follow_up_state='skipped',follow_up_code=$3,follow_up_until=NULL
 			WHERE tenant_id=$1 AND id=$2`, id.TenantID, r.ID, code)
@@ -56,6 +58,9 @@ func authorizeGatewayFollowUp(ctx context.Context, tx pgx.Tx, id transport.Senso
 	if r.FollowUpUntil == nil || !r.FollowUpUntil.After(now) || r.GatewayResult == nil || r.GatewayResult.Observation == nil ||
 		r.GatewayResult.Observation.State != gatewayblock.FlowPaused {
 		return skip("observation_expired")
+	}
+	if r.AuthorizedAt == nil || !automation.AllowsAutomatic(decision.Conditional, *r.AuthorizedAt) {
+		return skip("automation_restricted")
 	}
 	if !binding.Observation || r.GatewayResult.ConfigSHA256 != binding.ConfigSHA256 {
 		return skip("observer_changed")
@@ -115,6 +120,19 @@ func authorizeGatewayFollowUp(ctx context.Context, tx pgx.Tx, id transport.Senso
 		return nil, nil
 	}
 	follow := *d.FollowUp
+	target := follow.Target(r.Flow)
+	if automation.Effective(decision.Full) == decision.Conditional {
+		if follow.TargetSide != "source" || !(decision.Definition{}).SmallSourceBlock(target, follow.TTLSeconds, false) {
+			return skip("automation_restricted")
+		}
+		managed, err := decisionManagedSource(ctx, tx, id.TenantID, target)
+		if err != nil {
+			return nil, err
+		}
+		if managed {
+			return skip("automation_restricted")
+		}
+	}
 	device, artifact, err := gatewayPluginDevice(ctx, tx, id, h, follow.PluginID, now)
 	if errors.Is(err, gatewayblock.ErrIneligible) || err == nil && (!follow.Matches(device) ||
 		artifact.Release.Verify(signer.Public().(ed25519.PublicKey), id.TenantID, id.SensorID, id.RegistrationID) != nil) {
@@ -132,7 +150,6 @@ func authorizeGatewayFollowUp(ctx context.Context, tx pgx.Tx, id transport.Senso
 	} else if err != nil {
 		return nil, err
 	}
-	target := follow.Target(r.Flow)
 	var count int
 	var occupied bool
 	err = tx.QueryRow(ctx, `SELECT

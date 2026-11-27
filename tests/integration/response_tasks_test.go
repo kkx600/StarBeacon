@@ -191,10 +191,33 @@ func verifyNativeResponse(t *testing.T, ctx context.Context, client *liveHTTP, s
 		t.Fatal("解封后原提交被重新创建")
 	}
 	device.mu.Lock()
-	defer device.mu.Unlock()
-	if device.writes != priorWrites+1 || device.deletes != priorDeletes+1 {
-		t.Fatal("端到端重复写入或误解除", device.writes, device.deletes)
+	writes, deletes := device.writes, device.deletes
+	device.mu.Unlock()
+	if writes != priorWrites+1 || deletes != priorDeletes+1 {
+		t.Fatal("端到端重复写入或误解除", writes, deletes)
 	}
+	client.request("POST", path, store.RandomID("response_emergency_original_"), input, &accepted, 202)
+	active := wait(accepted["id"], "response.block")
+	var emergency responseapi.Emergency
+	client.request("POST", "/decision-automation/emergency", "emergency_response_https",
+		map[string]bool{"revoke_active": true}, &emergency, 200)
+	client.request("POST", path, store.RandomID("response_emergency_denied_"), input, nil, 409)
+	eventually(t, ctx, "采集器实际撤销 HTTPS 夹具的原租约并回读", func() bool {
+		var page responseapi.EmergencyPage
+		client.request("GET", "/decision-automation/emergency", "", nil, &page, 200)
+		if page.Emergency == nil || page.Emergency.ID != emergency.ID || len(page.Items) != 1 ||
+			page.Items[0].OriginalTaskID != active.ID || page.Items[0].State == "failed" || page.Items[0].State == "unknown" {
+			t.Fatal("应急撤销记录不符", page)
+		}
+		return page.Items[0].State == "revoked" && page.Items[0].VerifiedAt != nil
+	})
+	device.mu.Lock()
+	lease, writes, deletes := device.leases[active.ID], device.writes, device.deletes
+	device.mu.Unlock()
+	if lease.State != "revoked" || writes != priorWrites+2 || deletes != priorDeletes+2 {
+		t.Fatal("应急撤销未核对独立设备状态", lease, writes, deletes)
+	}
+	client.request("POST", "/decision-automation/emergency/"+emergency.ID+"/resume", "", nil, nil, 200)
 }
 
 func responseTaskFixture(t *testing.T, ctx context.Context) (*isolatedDatabase, model.Principal, ed25519.PrivateKey, responseapi.Request, string) {

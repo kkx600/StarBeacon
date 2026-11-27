@@ -163,6 +163,9 @@ func (p *Postgres) AcknowledgePlaybookStep(ctx context.Context, u model.Principa
 		if err := playbookActor(ctx, tx, u); err != nil {
 			return err
 		}
+		if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
+			return err
+		}
 		var err error
 		out, err = readPlaybookRun(tx.QueryRow(ctx, `SELECT `+playbookRunColumns+playbookRunOwner+` AND r.id=$3 FOR UPDATE OF r`, u.TenantID, u.ID, id))
 		if err != nil {
@@ -170,6 +173,9 @@ func (p *Postgres) AcknowledgePlaybookStep(ctx context.Context, u model.Principa
 		}
 		if input.Step < len(out.Results) {
 			return nil
+		}
+		if err := requireDeviceActionsOpen(ctx, tx, u.TenantID); err != nil {
+			return err
 		}
 		step, ok := out.Current()
 		if !ok || input.Step != len(out.Results) {

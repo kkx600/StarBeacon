@@ -71,6 +71,9 @@ func (e *Engine) Capabilities() []string {
 	if e.Response != nil {
 		out = append(out, "response.block", "response.read", "response.revoke")
 	}
+	if e.GatewayBlock != nil {
+		out = append(out, gatewayblock.RevokeKind)
+	}
 	if e.Plugins != nil {
 		out = append(out, response.PluginTrialCommand, response.PluginApplyCommand)
 	}
@@ -92,6 +95,18 @@ func (e *Engine) Capabilities() []string {
 	return out
 }
 func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessage, string, error) {
+	if c.Kind == gatewayblock.RevokeKind {
+		action, err := gatewayblock.ReadRevocation(c.Payload, c.IssuedAt, c.ExpiresAt)
+		if err != nil {
+			return nil, "invalid_gateway_revocation", err
+		}
+		result, code, err := e.GatewayBlock.Revoke(ctx, action, c.ExpiresAt)
+		if err != nil {
+			return nil, code, err
+		}
+		raw, err := json.Marshal(result)
+		return raw, "", err
+	}
 	if c.Kind == gatewayblock.CommandKind {
 		action, err := gatewayblock.ReadAction(c.Payload, c.IssuedAt, c.ExpiresAt)
 		if err != nil {

@@ -32,6 +32,7 @@ import {
   type PlanRow,
 } from '../features/decisions/automation';
 import PlanReviewDialog from '../features/decisions/PlanReviewDialog.vue';
+import { emergencyLocation } from '../features/settings/emergency';
 
 type View = 'pending' | 'activity';
 const options: { value: View; label: string }[] = [
@@ -169,7 +170,7 @@ function goPage(delta: -1 | 1) {
   void loadRows();
 }
 async function pause() {
-  if (!isAdmin.value || settings.value?.paused || pausing.value) return;
+  if (!isAdmin.value || settings.value?.paused || settings.value?.emergency_stopped || pausing.value) return;
   summaryRequest?.abort();
   const request = new AbortController();
   pauseRequest = request;
@@ -207,14 +208,30 @@ onScopeDispose(() => {
         >当前有效上限 <strong>{{ automationLevels[effectiveCeiling(settings)] }}</strong></span
       >
       <RouterLink v-if="isAdmin" :to="automationLocation">自动处置设置</RouterLink>
-      <Button v-if="isAdmin && !settings?.paused" danger :loading="pausing" @click="pause">
+      <Button
+        v-if="isAdmin && !settings?.paused && !settings?.emergency_stopped"
+        danger
+        :loading="pausing"
+        @click="pause"
+      >
         <PauseCircleOutlined aria-hidden="true" />暂停自动处置
       </Button>
       <Button :disabled="pausing" @click="refresh">刷新</Button>
     </div>
   </PageHeader>
   <Alert
-    v-if="settings?.paused"
+    v-if="settings?.emergency_stopped"
+    show-icon
+    type="error"
+    class="section-gap"
+    message="应急停止已生效，新的人工和自动设备处置已停止。"
+  >
+    <template v-if="isAdmin" #action>
+      <RouterLink :to="emergencyLocation">查看应急控制</RouterLink>
+    </template>
+  </Alert>
+  <Alert
+    v-else-if="settings?.paused"
     show-icon
     type="warning"
     class="section-gap"
@@ -305,7 +322,14 @@ onScopeDispose(() => {
       @next="goPage(1)"
     />
   </section>
-  <PlanReviewDialog v-if="selected" :key="selected.id" :run="selected" @close="selected = undefined" @saved="refresh" />
+  <PlanReviewDialog
+    v-if="selected"
+    :key="selected.id"
+    :run="selected"
+    :actions-blocked="settings?.emergency_stopped"
+    @close="selected = undefined"
+    @saved="refresh"
+  />
 </template>
 
 <style scoped>

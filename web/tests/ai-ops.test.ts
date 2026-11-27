@@ -15,6 +15,8 @@ import CopilotDrawer from '../platform/src/features/copilot/CopilotDrawer.vue';
 import CopilotAnalysis from '../platform/src/features/copilot/CopilotAnalysis.vue';
 import CopilotAlertTriage from '../platform/src/features/copilot/CopilotAlertTriage.vue';
 import AutomationSettings from '../platform/src/features/settings/AutomationSettings.vue';
+import EmergencySettings from '../platform/src/features/settings/EmergencySettings.vue';
+import { readEmergency, resumeEmergency, stopEmergency } from '../platform/src/features/settings/emergency';
 import DecisionPolicyForm from '../platform/src/features/decisions/DecisionPolicyForm.vue';
 import {
   orderedPolicy,
@@ -35,7 +37,7 @@ vi.mock('../platform/src/session', () => ({
     },
   },
 }));
-const settings = { revision: 2, ceiling: 'full', paused: false };
+const settings = { revision: 2, ceiling: 'full', paused: false, emergency_stopped: false };
 const metrics = {
   timezone: 'UTC',
   start: '2026-11-26T00:00:00Z',
@@ -75,6 +77,123 @@ beforeEach(() => {
   vi.spyOn(message, 'success').mockImplementation(closedMessage);
 });
 describe('AI 值守和全局助手', () => {
+  it('值守显示急停，管理员可定位系统设置，查看者只读', async () => {
+    request.mockImplementation(async (path: string) => {
+      if (path === '/decision-automation') return { settings: { ...settings, emergency_stopped: true }, scenes: [] };
+      if (path.startsWith('/decision-plans/metrics?')) return metrics;
+      return { items: [], next_cursor: '' };
+    });
+    const router = await routerFor('/ai/ai-ops');
+    const wrapper = mount(AiOpsView, { global: { plugins: [registerAnt, router] } });
+    await flushPromises();
+    expect(wrapper.text()).toContain('应急停止已生效');
+    expect(wrapper.text()).not.toContain('暂停自动处置');
+    expect(wrapper.get('a[href*="section=emergency"]').text()).toBe('查看应急控制');
+    current.value = { ...principal, role: 'viewer' };
+    await flushPromises();
+    expect(wrapper.find('a[href*="section=emergency"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('应急停止已生效');
+  });
+
+  it('应急控制保留原请求键，逐条查看回读并恢复原操作', async () => {
+    const endpoint = '/decision-automation/emergency';
+    const started = '2026-11-27T04:00:00Z';
+    const running = { id: 'emergency_fixture', revoke_active: true, started_at: started, resumed_at: null };
+    const completed = { ...running, resumed_at: '2026-11-27T04:01:00Z' };
+    const first = {
+      original_task_id: 'task_alpha',
+      sensor_id: 'sensor_1',
+      source_kind: 'gateway.block_flow',
+      lease_until: '2026-11-27T04:00:30Z',
+      task_id: 'task_revoke',
+      code: '',
+      state: 'revoked',
+      verified_at: '2026-11-27T04:00:17Z',
+    };
+    const second = {
+      ...first,
+      original_task_id: 'task_zeta',
+      source_kind: 'response.block',
+      task_id: '',
+      code: 'receipt_missing',
+      state: 'unknown',
+      verified_at: null,
+    };
+    let emergency: typeof running | typeof completed | null = null;
+    let submissions = 0;
+    request.mockImplementation(async (path: string, options) => {
+      if (path === endpoint && options.method === 'POST') {
+        if (++submissions === 1) throw new Error('连接中断，结果待核对');
+        return (emergency = running);
+      }
+      if (path === endpoint + '/' + running.id + '/resume') return (emergency = completed);
+      if (path.startsWith(endpoint + '?')) {
+        if (!emergency) return { emergency, items: [], next_cursor: '' };
+        if (path.includes('cursor=task_alpha')) return { emergency, items: [second], next_cursor: '' };
+        return { emergency, items: [first], next_cursor: first.original_task_id };
+      }
+      throw new Error(path);
+    });
+    const router = await routerFor('/system/settings?section=emergency');
+    const wrapper = mount(EmergencySettings, { attachTo: document.body, global: { plugins: [registerAnt, router] } });
+    await flushPromises();
+    const body = new DOMWrapper(document.body);
+    await click('应急停止');
+    await body.get('.ant-modal input[type="checkbox"]').setValue(true);
+    await click('确认停止');
+    await flushPromises();
+    expect(body.get('.ant-modal').text()).toContain('连接中断，结果待核对');
+    expect(body.get('.ant-modal input[type="checkbox"]').attributes('disabled')).toBeDefined();
+    await click('确认停止');
+    await flushPromises();
+    const commands = request.mock.calls.filter(([path]) => path === endpoint);
+    expect(commands).toHaveLength(2);
+    expect(commands[0]?.[1].headers).toEqual(commands[1]?.[1].headers);
+    expect(commands[1]?.[1].body).toEqual({ revoke_active: true });
+    expect(wrapper.text()).toContain('已撤销');
+    expect(wrapper.get('a[href*="task=task_alpha"]').text()).toBe('task_alpha');
+    await click('下一页');
+    await flushPromises();
+    expect(wrapper.text()).toContain('结果未知');
+    await click('上一页');
+    await flushPromises();
+    await click('解除应急停止');
+    await click('确认解除');
+    await flushPromises();
+    expect(request).toHaveBeenCalledWith(
+      endpoint + '/' + running.id + '/resume',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(wrapper.text()).toContain('未启用');
+    expect(wrapper.text()).toContain('已撤销');
+  });
+
+  it('应急控制拒绝损坏的分页与操作回执', async () => {
+    const signal = new AbortController().signal;
+    const item = {
+      id: 'emergency_fixture',
+      revoke_active: false,
+      started_at: '2026-11-27T04:00:00Z',
+      resumed_at: null,
+    };
+    for (const data of [
+      {},
+      { emergency: item, items: [], next_cursor: 'task_invented' },
+      { emergency: item, items: [{ state: 'revoked' }], next_cursor: '' },
+      { emergency: { ...item, started_at: 'invalid' }, items: [], next_cursor: '' },
+      { emergency: null, items: [], next_cursor: 'task_invented' },
+    ]) {
+      request.mockResolvedValueOnce(data);
+      await expect(readEmergency('', '', 20, signal)).rejects.toThrow('未完整返回');
+    }
+    request.mockResolvedValueOnce({ emergency: item, items: [], next_cursor: '' });
+    await expect(readEmergency('emergency_other', '', 20, signal)).rejects.toThrow('未完整返回');
+    request.mockResolvedValueOnce(item);
+    await expect(stopEmergency(true, 'emergency_key', signal)).rejects.toThrow('停止回执待核对');
+    request.mockResolvedValueOnce(item);
+    await expect(resumeEmergency(item.id, signal)).rejects.toThrow('恢复回执待核对');
+  });
+
   it('绑定实际指标、暂停回执与同一列表的处置流水', async () => {
     let saved = settings;
     request.mockImplementation(async (path: string) => {

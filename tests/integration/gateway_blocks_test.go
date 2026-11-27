@@ -29,6 +29,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/config"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/ingest"
 	"github.com/kkx600/StarBeacon/internal/model"
@@ -148,6 +149,11 @@ func (f *gatewayFixture) settings(enabled bool, perMinute int) gatewayblock.Sett
 	return input
 }
 
+func (f *gatewayFixture) allowAutomatic() {
+	f.t.Helper()
+	saveAutomationCeiling(f.t, f.ctx, f.db, f.user, decision.Full, false)
+}
+
 func (f *gatewayFixture) policies(seconds int) (gatewayblock.PolicyChange, gatewayblock.PolicyChange) {
 	f.t.Helper()
 	d := gatewayblock.Definition{Name: "实验网关授权", Enabled: true, Trigger: gatewayblock.Rule,
@@ -165,10 +171,10 @@ func (f *gatewayFixture) policies(seconds int) (gatewayblock.PolicyChange, gatew
 	return rule, review
 }
 
-func (f *gatewayFixture) heartbeat(health *gatewayblock.Health) {
+func (f *gatewayFixture) heartbeat(health *gatewayblock.Health, capabilities ...string) {
 	f.t.Helper()
 	require(f.t, f.db.Runtime.Heartbeat(f.ctx, f.id, model.HostHealth{ObservedAt: time.Now().UTC(),
-		CommandSignerSHA256: control.Digest(f.signer.Public().(ed25519.PublicKey)), GatewayBlock: health}))
+		CommandSignerSHA256: control.Digest(f.signer.Public().(ed25519.PublicKey)), GatewayBlock: health, TaskCapabilities: capabilities}))
 }
 
 func (f *gatewayFixture) observe(rule, source, dest string, port uint16) model.Alert {
@@ -329,6 +335,7 @@ func TestGatewayBlockHTTPPolicyAndSharedBudgetProtectBothEndpoints(t *testing.T)
 	scope := gatewayblock.Scope{Sources: []netip.Prefix{netip.MustParsePrefix("10.203.35.0/24")},
 		Destinations: []netip.Prefix{netip.MustParsePrefix("10.203.36.0/24")}}
 	f := newGatewayFixture(t, ctx, scope)
+	f.allowAutomatic()
 	var disabled gatewayblock.Settings
 	f.client.request("GET", "/gateway-block/settings", "", nil, &disabled, 200)
 	if disabled.Enabled || disabled.Revision != 0 || disabled.PerMinute != gatewayblock.DefaultPerMinute {
@@ -468,6 +475,7 @@ func TestGatewayBlockDispatchRechecksFreshnessPolicyAndReview(t *testing.T) {
 	scope := gatewayblock.Scope{Sources: []netip.Prefix{netip.MustParsePrefix("10.203.35.0/24")},
 		Destinations: []netip.Prefix{netip.MustParsePrefix("10.203.36.0/24")}}
 	f := newGatewayFixture(t, ctx, scope)
+	f.allowAutomatic()
 	rule, _ := f.policies(20)
 	makeRuleAlert := func() model.Alert { return f.observe("1003340", "10.203.35.3", "10.203.36.3", 41015) }
 	a := makeRuleAlert()
@@ -518,6 +526,7 @@ func TestGatewayBlockControlRequiresLiveBindingAndAtomicAudit(t *testing.T) {
 	scope := gatewayblock.Scope{Sources: []netip.Prefix{netip.MustParsePrefix("10.203.35.0/24")},
 		Destinations: []netip.Prefix{netip.MustParsePrefix("10.203.36.0/24")}}
 	f := newGatewayFixture(t, ctx, scope)
+	f.allowAutomatic()
 	link := startGatewayControl(t, f, t.TempDir())
 	rule, _ := f.policies(20)
 	f.settings(true, 2)
@@ -673,6 +682,7 @@ func TestGatewayBlockBoundsCandidateQueueAndConfigurationCatalog(t *testing.T) {
 	scope := gatewayblock.Scope{Sources: []netip.Prefix{netip.MustParsePrefix("10.203.35.0/24")},
 		Destinations: []netip.Prefix{netip.MustParsePrefix("10.203.36.0/24")}}
 	f := newGatewayFixture(t, ctx, scope)
+	f.allowAutomatic()
 	rule, _ := f.policies(20)
 	f.settings(true, 2)
 	indexer := f.indexer()

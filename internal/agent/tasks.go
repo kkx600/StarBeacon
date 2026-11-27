@@ -330,7 +330,7 @@ func (m *TaskManager) validateLocalTask(row LocalTask, id string) error {
 	}
 	switch row.Command.Kind {
 	case "diagnostics", "capture.configure", control.PacketRetentionConfigure, "applications.apply", "rules.validate", "rules.replay", "rules.apply", "rules.reconcile",
-		"response.block", "response.read", "response.revoke", response.PluginTrialCommand, response.PluginApplyCommand, gatewayblock.CommandKind:
+		"response.block", "response.read", "response.revoke", response.PluginTrialCommand, response.PluginApplyCommand, gatewayblock.CommandKind, gatewayblock.RevokeKind:
 	default:
 		return errors.New("本地任务类型无效")
 	}

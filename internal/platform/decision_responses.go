@@ -21,6 +21,8 @@ import (
 
 func decisionResponseFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, response.ErrEmergencyStopped):
+		httpapi.Fail(w, r, 409, "emergency_stopped", err.Error())
 	case errors.Is(err, decision.ErrPlanClosed):
 		httpapi.Fail(w, r, 409, "decision_plan_closed", err.Error())
 	case errors.Is(err, watchlist.ErrProtected):

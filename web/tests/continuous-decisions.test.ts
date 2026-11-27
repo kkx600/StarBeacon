@@ -409,7 +409,7 @@ describe('值守方案核对', () => {
     let failing = true;
     request.mockImplementation(async (path: string) => {
       if (path === '/decision-automation')
-        return { settings: { revision: 1, ceiling: 'approval', paused: false }, scenes: [] };
+        return { settings: { revision: 1, ceiling: 'approval', paused: false, emergency_stopped: false }, scenes: [] };
       if (path.startsWith('/decision-plans/metrics?'))
         return {
           timezone: 'UTC',

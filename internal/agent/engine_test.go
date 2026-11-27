@@ -3,15 +3,47 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/config"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 )
+
+func TestEmergencyGatewayCommandRequiresLocalGatewayAndValidLease(t *testing.T) {
+	engine := &Engine{}
+	if slices.Contains(engine.Capabilities(), gatewayblock.RevokeKind) {
+		t.Fatal("未配置网关的采集器声明了撤销能力")
+	}
+	now := time.Now().UTC()
+	command := control.Command{Kind: gatewayblock.RevokeKind, IssuedAt: now, ExpiresAt: now.Add(gatewayblock.DispatchWindow)}
+	if _, code, err := engine.Execute(t.Context(), command); code != "invalid_gateway_revocation" || !errors.Is(err, gatewayblock.ErrInput) {
+		t.Fatal("无效的撤销命令未在访问设备前拒绝", code, err)
+	}
+	payload, err := json.Marshal(gatewayblock.Revocation{
+		OriginalTaskID: "task_fixture", ConfigSHA256: control.Digest([]byte("配置")), LeaseUntil: now.Add(20 * time.Second),
+		Flow: gatewayblock.Flow{SourceIP: netip.MustParseAddr("192.0.2.12"), SourcePort: 42201,
+			DestinationIP: netip.MustParseAddr("192.0.2.22"), DestinationPort: 8080, Transport: "tcp"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command.Payload = payload
+	if _, code, err := engine.Execute(t.Context(), command); code != "gateway_unavailable" || !errors.Is(err, gatewayblock.ErrUnavailable) {
+		t.Fatal("缺失的网关错误没有明确返回", code, err)
+	}
+	engine.GatewayBlock = gatewayblock.NewService(filepath.Join(t.TempDir(), "gateway.json"))
+	if !slices.Contains(engine.Capabilities(), gatewayblock.RevokeKind) {
+		t.Fatal("已配置网关的采集器缺少撤销能力")
+	}
+}
 
 func TestNativeSuricataRuleValidation(t *testing.T) {
 	binary := os.Getenv("SB_TEST_SURICATA_BINARY")

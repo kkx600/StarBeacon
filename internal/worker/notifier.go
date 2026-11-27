@@ -131,6 +131,11 @@ func (n *Notifier) deliver(ctx context.Context) error {
 				}
 				cancel()
 				work, cancel = context.WithTimeout(ctx, 5*time.Second)
+				if err := n.DB.ExpireEmergencyRevocations(work, tenant); err != nil {
+					slog.Warn("应急撤销超时审计待重试")
+				}
+				cancel()
+				work, cancel = context.WithTimeout(ctx, 5*time.Second)
 				lease, leaseError := n.DB.LeaseNotification(work, tenant, n.Vault)
 				cancel()
 				if errors.Is(leaseError, pgx.ErrNoRows) || lease.ID == "" {

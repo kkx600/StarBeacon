@@ -20,6 +20,10 @@ func (p *Postgres) ExpireDecisionPlans(ctx context.Context, tenant string, vault
 		if err := lockDecisionAutomation(ctx, tx, tenant); err != nil {
 			return err
 		}
+		settings, err := decisionAutomationSettings(ctx, tx, tenant)
+		if err != nil || settings.EmergencyStopped {
+			return err
+		}
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		rows, err := tx.Query(ctx, `SELECT `+planColumns+planTables+` WHERE v.tenant_id=$1 AND v.expires_at>$2
 			AND v.confirmation_deadline IS NOT NULL AND `+actionablePlan+` AND `+planDeadline+`<=$2 ORDER BY `+planDeadline+`,v.id LIMIT 4`, tenant, now)

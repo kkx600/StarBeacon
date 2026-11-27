@@ -233,6 +233,12 @@ func Validate(c Command) error {
 	case gatewayblock.CommandKind:
 		_, err := gatewayblock.ReadAction(c.Payload, c.IssuedAt, c.ExpiresAt)
 		return err
+	case gatewayblock.RevokeKind:
+		v, err := gatewayblock.ReadRevocation(c.Payload, c.IssuedAt, c.ExpiresAt)
+		if err == nil && v.OriginalTaskID == c.ID {
+			return gatewayblock.ErrInput
+		}
+		return err
 	case response.PluginTrialCommand:
 		_, err := response.ReadPluginTrial(c.Payload)
 		return err

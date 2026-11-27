@@ -20,6 +20,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/watchlist"
 	"golang.org/x/sys/unix"
 )
@@ -146,6 +147,7 @@ func TestGatewayBlockLiveDockerObservation(t *testing.T) {
 	scope := gatewayblock.Scope{Sources: []netip.Prefix{netip.MustParsePrefix(source + "/32")},
 		Destinations: []netip.Prefix{netip.MustParsePrefix(destination + "/32")}}
 	f := newGatewayFixture(t, ctx, scope)
+	f.allowAutomatic()
 	startLiveGatewayAgent(t, ctx, f, gatewayblock.LocalConfig{Enabled: true, Scope: scope, ObserveInterface: egress})
 	rule, _ := f.policies(18)
 	f.settings(true, 10)
@@ -274,8 +276,9 @@ func TestGatewayBlockLiveDockerForwarding(t *testing.T) {
 	peer := startGatewayHTTPPeer(t, ctx, pid, os.Getenv("SB_GATEWAY_FIXTURE"), dst.String())
 	scope := gatewayblock.Scope{Sources: []netip.Prefix{netip.PrefixFrom(src, 32)}, Destinations: []netip.Prefix{netip.PrefixFrom(dst, 32)}}
 	f := newGatewayFixture(t, ctx, scope)
+	f.allowAutomatic()
 	startLiveGatewayAgent(t, ctx, f, gatewayblock.LocalConfig{Enabled: true, Scope: scope})
-	f.policies(8)
+	rule, _ := f.policies(8)
 	f.settings(true, 2)
 	indexer := f.indexer()
 
@@ -322,6 +325,34 @@ func TestGatewayBlockLiveDockerForwarding(t *testing.T) {
 	eventually(t, ctx, "真实网关仍可访问，分钟上限拒绝第三条请求", func() bool {
 		return f.gatewayRecord(a.EventID).Code == "rate_limited"
 	})
+
+	f.settings(true, 4)
+	rule.ExpectedRevision, rule.Definition.LeaseSeconds = 1, 28
+	f.client.request("PUT", "/gateway-block/policies/"+testRulePolicy, "", rule, nil, 200)
+	toRevoke := f.observe("1003340", src.String(), dst.String(), peer.ports[0])
+	require(t, f.db.Runtime.RecordGatewayBlockMatches(ctx, f.id.TenantID, []model.Alert{toRevoke}))
+	installed := awaitGatewayNft(t, f, toRevoke.EventID)
+	if peer.exchange(t, 0) || !peer.exchange(t, 1) {
+		t.Fatal("撤销前的目标连接和对照连接不符")
+	}
+	var emergency response.Emergency
+	f.client.request("POST", "/decision-automation/emergency", "emergency_gateway_live",
+		map[string]bool{"revoke_active": true}, &emergency, 200)
+	eventually(t, ctx, "独立回读确认网关租约已撤销", func() bool {
+		var page response.EmergencyPage
+		f.client.request("GET", "/decision-automation/emergency", "", nil, &page, 200)
+		if len(page.Items) != 1 || page.Items[0].State == "failed" || page.Items[0].State == "unknown" {
+			t.Fatal("真实网关撤销未核对", page.Items)
+		}
+		item := page.Items[0]
+		return item.State == "revoked" && item.VerifiedAt != nil && item.VerifiedAt.Before(installed.LeaseUntil)
+	})
+	if !time.Now().Before(installed.LeaseUntil) || !peer.exchange(t, 0) || !peer.exchange(t, 1) {
+		t.Fatal("网关撤销后目标连接未在原租约期限内恢复")
+	}
+	f.client.request("POST", "/decision-automation/emergency/"+emergency.ID+"/resume", "", nil, nil, 200)
+	t.Log("隔离网关的原条目在租约到期前解除，目标与对照连接均正常传输。")
+
 	list := watchlistInput("live_gateway_protection")
 	list.Definition.Sensors = []watchlist.Sensor{{SensorID: f.id.SensorID, RegistrationID: f.id.RegistrationID}}
 	list.Definition.Values = []string{dst.String()}

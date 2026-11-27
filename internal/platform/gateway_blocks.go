@@ -11,6 +11,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
+	"github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
@@ -27,6 +28,8 @@ func (a *API) registerGatewayBlocks(m *http.ServeMux) {
 
 func gatewayFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, response.ErrEmergencyStopped):
+		httpapi.Fail(w, r, 409, "emergency_stopped", err.Error())
 	case errors.Is(err, gatewayblock.ErrInput):
 		httpapi.Fail(w, r, 400, "invalid_gateway_block", "请核对网关配置、策略修订和告警信息")
 	case errors.Is(err, gatewayblock.ErrPermission):

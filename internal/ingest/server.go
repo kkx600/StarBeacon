@@ -263,6 +263,11 @@ func (s *Server) Control(stream grpc.BidiStreamingServer[sensorv1.AgentMessage, 
 		}
 		call, stop := context.WithTimeout(ctx, 3*time.Second)
 		defer stop()
+		if len(s.GatewaySigner) == ed25519.PrivateKeySize {
+			if err := s.DB.QueueEmergencyRevocation(call, id, s.GatewaySigner); err != nil {
+				slog.Warn("应急撤销任务待核对", "sensor_id", id.SensorID)
+			}
+		}
 		var v *store.TaskDelivery
 		if gatewayReady {
 			var err error

@@ -239,6 +239,12 @@ describe('业务导航与路由契约', () => {
     wrapper.unmount();
   });
   it('系统设置从分类进入真实用户管理及功能目录，隐藏尚未交付的设置分类', async () => {
+    const otherSettings = request.getMockImplementation();
+    request.mockImplementation((path, options) =>
+      String(path).startsWith('/decision-automation/emergency?')
+        ? Promise.resolve({ emergency: null, items: [], next_cursor: '' })
+        : otherSettings?.(path, options),
+    );
     const router = await routerFor('/system/settings');
     const wrapper = mount(RouterView, { global: { plugins: [registerAnt, router] } });
     await flushPromises();
@@ -246,6 +252,7 @@ describe('业务导航与路由契约', () => {
     expect(categories.findAll('a').map(link => link.text())).toEqual([
       '用户管理',
       '自动处置',
+      '应急控制',
       '网关阻断',
       '全流量存储',
       '功能目录',
@@ -253,6 +260,13 @@ describe('业务导航与路由契约', () => {
     expect(categories.get('[aria-current="page"]').text()).toBe('用户管理');
     expect(wrapper.get('section[aria-label="用户管理"] h2').text()).toBe('用户管理');
     expect(request.mock.calls.some(([path]) => String(path).startsWith('/users?'))).toBe(true);
+    await categories.get('a[href="/system/settings?section=emergency"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.get('section h2').text()).toBe('应急控制'));
+    expect(categories.get('[aria-current="page"]').text()).toBe('应急控制');
+    expect(request).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/decision-automation\/emergency\?limit=\d+$/),
+      expect.anything(),
+    );
     await categories.get('a[href="/system/settings?section=features"]').trigger('click');
     await vi.waitFor(() => expect(wrapper.get('section[aria-label="功能目录"] h2').text()).toBe('功能目录'));
     expect(wrapper.findAll('.ant-table-wrapper')).toHaveLength(1);

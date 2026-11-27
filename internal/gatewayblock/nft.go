@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
@@ -22,6 +23,7 @@ const configLimit = 8192
 type Service struct {
 	path string
 	nft  func(context.Context, ...string) ([]byte, error)
+	mu   sync.Mutex
 }
 
 func NewService(path string) *Service {
@@ -189,6 +191,8 @@ func (s *Service) Apply(ctx context.Context, commandID string, a Action, expires
 	if s == nil {
 		return Result{}, "gateway_unavailable", ErrUnavailable
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	config, err := s.local()
 	if err != nil {
 		return Result{}, "gateway_unavailable", err
@@ -247,53 +251,70 @@ func (s *Service) observationBindingCurrent(ctx context.Context, commandID strin
 	return err == nil && verifyElement(raw, a.Flow, commandID, int(time.Until(a.LeaseUntil)/time.Second)+1)
 }
 
-func verifyElement(raw []byte, flow Flow, owner string, maxSeconds int) bool {
-	type record struct {
-		Family string
-		Table  string
-		Name   string
-		Flags  []string
-		Elem   []struct {
-			Element struct {
-				Val struct {
-					Concat []json.RawMessage
-				}
-				Comment string
-				Timeout int
-				Expires int
-			} `json:"elem"`
-		}
+type nftElement struct {
+	Val struct {
+		Concat []json.RawMessage
 	}
+	Comment string
+	Timeout int
+	Expires int
+}
+
+type nftSet struct {
+	Family string
+	Table  string
+	Name   string
+	Flags  []string
+	Elem   []struct {
+		Element nftElement `json:"elem"`
+	}
+}
+
+func readTimedSet(raw []byte, flow Flow) *nftSet {
 	var root struct {
 		Nftables []struct {
-			Set *record
+			Set *nftSet
 		}
 	}
-	if json.Unmarshal(raw, &root) != nil || maxSeconds < 1 {
-		return false
+	if json.Unmarshal(raw, &root) != nil {
+		return nil
 	}
+	var set *nftSet
 	for _, row := range root.Nftables {
 		r := row.Set
-		if r == nil || r.Family != "inet" || r.Table != table || r.Name != flow.setName() || !slices.Contains(r.Flags, "timeout") {
-			continue
+		if r != nil && r.Family == "inet" && r.Table == table && r.Name == flow.setName() && slices.Contains(r.Flags, "timeout") {
+			if set != nil {
+				return nil
+			}
+			set = r
 		}
-		for _, element := range r.Elem {
-			item := element.Element
-			if item.Comment != owner {
-				continue
-			}
-			concat := item.Val.Concat
-			if item.Timeout < 1 || item.Timeout > 60 || item.Expires < 1 || item.Expires > maxSeconds || len(concat) != 4 {
-				return false
-			}
-			want := []any{flow.SourceIP, flow.SourcePort, flow.DestinationIP, flow.DestinationPort}
-			for i, field := range want {
-				encoded, _ := json.Marshal(field)
-				if !bytes.Equal(encoded, bytes.TrimSpace(concat[i])) {
-					return false
-				}
-			}
-			return true
+	}
+	return set
+}
+
+func (item nftElement) matches(flow Flow) bool {
+	if len(item.Val.Concat) != 4 {
+		return false
+	}
+	want := []any{flow.SourceIP, flow.SourcePort, flow.DestinationIP, flow.DestinationPort}
+	for i, field := range want {
+		encoded, _ := json.Marshal(field)
+		if !bytes.Equal(encoded, bytes.TrimSpace(item.Val.Concat[i])) {
+			return false
+		}
+	}
+	return true
+}
+
+func verifyElement(raw []byte, flow Flow, owner string, maxSeconds int) bool {
+	set := readTimedSet(raw, flow)
+	if set == nil || maxSeconds < 1 {
+		return false
+	}
+	for _, entry := range set.Elem {
+		item := entry.Element
+		if item.Comment == owner {
+			return item.Timeout >= 1 && item.Timeout <= 60 && item.Expires >= 1 && item.Expires <= maxSeconds && item.matches(flow)
 		}
 	}
 	return false

@@ -10,6 +10,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/playbook"
+	"github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
@@ -28,6 +29,8 @@ func (a *API) registerPlaybooks(m *http.ServeMux) {
 
 func playbookFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, response.ErrEmergencyStopped):
+		httpapi.Fail(w, r, 409, "emergency_stopped", err.Error())
 	case errors.Is(err, playbook.ErrInput):
 		httpapi.Fail(w, r, 400, "invalid_playbook", "请核对编排名、步骤和修订")
 	case errors.Is(err, playbook.ErrPermission):

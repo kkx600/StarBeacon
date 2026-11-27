@@ -11,6 +11,7 @@ export interface AutomationSettings {
   revision: number;
   ceiling: AutomationLevel;
   paused: boolean;
+  emergency_stopped: boolean;
 }
 export interface AutomationScene {
   id: string;
@@ -71,7 +72,14 @@ const date = (v: unknown): v is string => typeof v === 'string' && Number.isFini
 const digest = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
 export const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 export function validSettings(v: unknown): v is AutomationSettings {
-  return record(v) && count(v.revision) && validLevel(v.ceiling) && typeof v.paused === 'boolean';
+  return (
+    record(v) &&
+    Object.keys(v).length === 4 &&
+    count(v.revision) &&
+    validLevel(v.ceiling) &&
+    typeof v.paused === 'boolean' &&
+    typeof v.emergency_stopped === 'boolean'
+  );
 }
 function validScene(v: unknown): v is AutomationScene {
   return (

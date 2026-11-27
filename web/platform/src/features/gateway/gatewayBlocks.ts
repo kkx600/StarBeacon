@@ -289,6 +289,8 @@ export function formatGatewayFlow(flow: GatewayFlow) {
 }
 
 export const gatewayCodes: Record<string, string> = {
+  automation_restricted: '全局自动处置限制',
+  emergency_stopped: '应急停止已生效',
   gateway_block_disabled: '网关阻断已停用',
   gateway_setting_changed: '网关设置已变化',
   policy_changed: '策略修订或授权期限已变化',

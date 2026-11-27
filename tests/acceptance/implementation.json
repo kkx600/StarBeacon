@@ -4,6 +4,36 @@
   "scope": "完整产品 107 项复合需求，原型与协议测试不等同业务全项验收",
   "capabilities": [
     {
+      "id": "response_emergency",
+      "name": "设备动作统一管控与应急撤销",
+      "code": [
+        "internal/store/decision_automation.go",
+        "internal/store/response_emergency.go",
+        "internal/store/response_emergency_dispatch.go",
+        "internal/store/gateway_dispatch.go",
+        "internal/store/gateway_follow_up.go",
+        "internal/gatewayblock/revocation.go",
+        "internal/platform/response_emergency.go",
+        "migrations/00066_response_emergency.sql",
+        "web/platform/src/features/settings/EmergencySettings.vue",
+        "web/platform/src/views/AiOpsView.vue"
+      ],
+      "pages": [
+        "platform:/system/settings?section=emergency",
+        "platform:/ai/ai-ops"
+      ],
+      "tests": [
+        "internal/gatewayblock/revocation_test.go",
+        "internal/platform/response_emergency_test.go",
+        "tests/integration/response_emergency_test.go",
+        "tests/integration/response_tasks_test.go",
+        "tests/integration/gateway_observation_test.go",
+        "tests/integration/gateway_live_test.go",
+        "web/tests/ai-ops.test.ts"
+      ],
+      "boundary": "全局上限和暂停状态约束决策策略、规则即时网关阻断及网关观察后的联动封禁。平台持久登记急停与恢复，冻结待确认操作并阻止新的人工和自动设备处置。可逐条签名解除原有联动封禁及网关租约，按原探针注册身份、配置与归属回读。撤销结果、未取得回执和审计可追溯。"
+    },
+    {
       "id": "playbooks",
       "name": "受控人工编排与设备回执",
       "code": [
@@ -2656,12 +2686,17 @@
     {
       "id": "SB-RSP-007",
       "release_scope": "v1.0",
-      "state": "missing",
+      "state": "partial",
       "acceptance": "pending",
-      "capabilities": [],
-      "implemented": [],
+      "capabilities": [
+        "response_emergency"
+      ],
+      "implemented": [
+        "统一约束现有自动设备签发，急停阻止新人工和自动处置并取消未投递任务",
+        "可选逐条解除仍有效的联动封禁和受控网关条目。平台保存签名任务、独立回读、未知状态与审计，系统设置提供急停与恢复，AI 值守只读显示状态"
+      ],
       "remaining": [
-        "应急停止调度/全部撤销水位",
+        "生产设备矩阵与标准容量下的应急停止时延、全部撤销水位验收",
         "设备层 fencing 与安全故障接管"
       ]
     },

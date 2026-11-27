@@ -161,7 +161,11 @@ func (p *Postgres) CompleteContinuousDecision(ctx context.Context, c DecisionCan
 		if err != nil {
 			return err
 		}
-		if err := assessDecisionPlan(ctx, tx, u, policy, e, job, evidence, settings.Effective(policy.Definition.Level()), &r, signer); err != nil {
+		level := settings.Effective(policy.Definition.Level())
+		if decision.Approval.Below(level) && !settings.AllowsAutomatic(decision.Conditional, minTime(job.CreatedAt, job.Evidence.ObservedAt)) {
+			level = decision.Approval
+		}
+		if err := assessDecisionPlan(ctx, tx, u, policy, e, job, evidence, level, &r, signer); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT $2::timestamptz+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180))`, u.TenantID, now).Scan(&r.ExpiresAt); err != nil {

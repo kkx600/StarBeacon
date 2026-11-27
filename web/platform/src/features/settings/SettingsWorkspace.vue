@@ -5,6 +5,7 @@ import {
   AppstoreOutlined,
   DatabaseOutlined,
   SafetyOutlined,
+  StopOutlined,
   TeamOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons-vue';
@@ -14,6 +15,8 @@ import FeatureDirectory from './FeatureDirectory.vue';
 import PacketStorageSettings from './PacketStorageSettings.vue';
 import GatewayBlockSettings from './GatewayBlockSettings.vue';
 import AutomationSettings from './AutomationSettings.vue';
+import EmergencySettings from './EmergencySettings.vue';
+import { emergencyLocation } from './emergency';
 
 const route = useRoute();
 const sections = [
@@ -24,6 +27,7 @@ const sections = [
     to: { path: '/system/settings', query: { section: 'automation' } },
     icon: ThunderboltOutlined,
   },
+  { key: 'emergency', title: '应急控制', to: emergencyLocation, icon: StopOutlined },
   {
     key: 'gateway-block',
     title: '网关阻断',
@@ -63,6 +67,7 @@ const section = computed(() => {
     <section class="settings-section" aria-label="当前设置分类">
       <UsersWorkspace v-if="section === 'users'" />
       <AutomationSettings v-else-if="section === 'automation'" />
+      <EmergencySettings v-else-if="section === 'emergency'" />
       <GatewayBlockSettings v-else-if="section === 'gateway-block'" />
       <PacketStorageSettings v-else-if="section === 'traffic'" />
       <FeatureDirectory v-else />

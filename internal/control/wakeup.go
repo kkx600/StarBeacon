@@ -1,6 +1,9 @@
 package control
 
-import "sync"
+import (
+	"strings"
+	"sync"
+)
 
 // Wakeup 只缩短本进程任务投递等待；持久任务和跨副本恢复仍以 PostgreSQL 为准。
 type Wakeup struct {
@@ -35,7 +38,24 @@ func (w *Wakeup) Notify(tenant, sensor string) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for c := range w.listeners[tenant+"/"+sensor] {
+	signalListeners(w.listeners[tenant+"/"+sensor])
+}
+
+func (w *Wakeup) NotifyTenant(tenant string) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for key, listeners := range w.listeners {
+		if strings.HasPrefix(key, tenant+"/") {
+			signalListeners(listeners)
+		}
+	}
+}
+
+func signalListeners(listeners map[chan struct{}]struct{}) {
+	for c := range listeners {
 		select {
 		case c <- struct{}{}:
 		default:

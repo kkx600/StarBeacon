@@ -88,9 +88,6 @@ func checkPlaybookGateway(ctx context.Context, tx pgx.Tx, u model.Principal, key
 }
 
 func playbookGatewayAllowed(ctx context.Context, tx pgx.Tx, tenant string) (bool, error) {
-	if err := lockDecisionAutomation(ctx, tx, tenant); err != nil {
-		return false, err
-	}
 	settings, err := decisionAutomationSettings(ctx, tx, tenant)
-	return err == nil && settings.Effective(decision.Approval) == decision.Approval, err
+	return err == nil && !settings.EmergencyStopped && settings.Effective(decision.Approval) == decision.Approval, err
 }

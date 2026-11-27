@@ -362,7 +362,7 @@ func TestDecisionPlanReviewRaceAndSettingsRollback(t *testing.T) {
 		t.Fatal("未核对分页游标归属", err)
 	}
 	change := decision.AutomationChange{Ceiling: decision.Full, Paused: &off}
-	for _, statement := range []string{"SELECT revision,ceiling,paused FROM decision_automation_settings", "INSERT INTO decision_automation_settings", "INSERT INTO operation_audits"} {
+	for _, statement := range []string{"SELECT COALESCE(a.revision,0)", "INSERT INTO decision_automation_settings", "INSERT INTO operation_audits"} {
 		fault, tracer := disconnectedStore(t, ctx, f.RuntimeDSN, statement)
 		_, err := fault.ChangeDecisionAutomation(ctx, u, &change)
 		fault.Close()
@@ -429,7 +429,7 @@ func TestDecisionAutomationUnavailableAndCorruptPlansFailClosed(t *testing.T) {
 	})
 	require(t, err)
 	for _, prefix := range []string{
-		"SELECT revision,ceiling,paused FROM decision_automation_settings",
+		"SELECT COALESCE(a.revision,0)",
 		"SELECT revision,COALESCE((public->>'enabled')",
 		"SELECT EXISTS(SELECT 1 FROM decision_continuous_runs v",
 		"SELECT EXISTS(SELECT 1 FROM inventory_objects n",
@@ -451,7 +451,7 @@ func TestDecisionAutomationUnavailableAndCorruptPlansFailClosed(t *testing.T) {
 	if pending.State != "awaiting_confirmation" {
 		t.Fatal("重试后未保留唯一待确认方案", pending)
 	}
-	for _, prefix := range []string{"SELECT revision,ceiling,paused FROM decision_automation_settings", "SELECT h.id,h.name,h.revision,h.active,v.definition"} {
+	for _, prefix := range []string{"SELECT COALESCE(a.revision,0)", "SELECT h.id,h.name,h.revision,h.active,v.definition"} {
 		fault, tracer := disconnectedStore(t, ctx, f.RuntimeDSN, prefix)
 		_, err := fault.DecisionAutomation(ctx, u)
 		fault.Close()
