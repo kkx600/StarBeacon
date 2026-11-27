@@ -13,6 +13,7 @@ OUTPUT = pathlib.Path("docs/功能实现与验收状态.md")
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options"}
 DOMAINS = {"DAT": "数据接入与质量", "AST": "资产与网络关系", "EXP": "风险与暴露治理", "DET": "检测与狩猎", "TI": "威胁情报", "SRH": "检索与证据", "INC": "案件与协作", "RSP": "决策与响应", "AI": "模型与智能分析", "VIS": "态势与展示", "OPS": "运维与集成", "GOV": "身份与治理", "NET": "捕获与检测质量", "FIL": "文件分析"}
 STATES = {"partial": "部分实现", "missing": "待实现", "implemented": "实现待验收"}
+RELEASE_SCOPES = ("v1.0", "later")
 
 
 def load(root, path):
@@ -49,6 +50,8 @@ def validate_inventory(root, registry, inventory):
             for value in cap[field]:
                 checked_file(root, value)
     for item in rows:
+        if item.get("release_scope") not in RELEASE_SCOPES:
+            raise ValueError(f"需求 {item['id']} 的发布范围必须为 v1.0 或 later")
         if item.get("state") not in STATES or item.get("acceptance") != "pending":
             raise ValueError("实现清单不能冒充功能验收报告；通过状态须由真实验收门禁签认")
         if any(cap not in cap_ids for cap in item["capabilities"]):
@@ -418,7 +421,44 @@ def cell(value):
 def render(root, registry, inventory, api, routes):
     by_id = {item["id"]: item for item in inventory["requirements"]}
     counts = collections.Counter(item["state"] for item in by_id.values())
-    lines = ["# 星烽 StarBeacon 功能实现与验收状态", "", f"核对日期：{inventory['review_date']}。本表以实际代码、HTTP 契约、工程页面和测试入口为依据；覆盖 [107 项正式需求](功能覆盖与验收矩阵.md)。当前 **{counts['partial']} 项部分实现、{counts['missing']} 项待实现、{counts['implemented']} 项完整实现待验收**，全部复合需求仍未取得完整验收记录，不能据此正式发布。", "", "本文由 `tests/acceptance/implementation.json` 与正式需求目录生成。`python3 scripts/check_alignment.py --check` 核对引用、需求、API 和路由偏移；该命令通过只证明这些文件对齐，不证明功能正确、生产可用或性能合格。", "", "## 状态口径", "", "- **部分实现**：已有真实子流程，但没有完成整项需求的对象、权限、异常、页面或验收边界。", "- **待实现**：没有该业务流程。可复用的任务、数据库或原型不算该功能实现。", "- **实现待验收**：全部工程行为已交付，仍需独立真实验收。当前没有此状态条目。", "- **验收通过**：仅由同一提交的真实功能证据、覆盖率、远程部署和发行包门禁确定，不由本清单生成。", "", "原型提供目标交互，协议测试验证适配契约；两者均不能代替真实模型效果、设备封禁、办公渠道送达、对象存储保护或沙箱运行验收。所有业务分类默认保留 180 天，用户自定义策略、全域清理与保全仍须完整实现；短期 WAL/缓存和证书期限不属于业务留存。", "", "## 领域总览", "", "| 领域 | 需求数 | 部分实现 | 待实现 | 完整实现待验收 |", "| --- | ---: | ---: | ---: | ---: |"]
+    scope_counts = {
+        scope: collections.Counter(item["state"] for item in by_id.values() if item["release_scope"] == scope)
+        for scope in RELEASE_SCOPES
+    }
+    v1 = scope_counts["v1.0"]
+    lines = [
+        "# 星烽 StarBeacon 功能实现与验收状态",
+        "",
+        f"核对日期：{inventory['review_date']}。本表以实际代码、HTTP 契约、工程页面和测试入口为依据；"
+        "覆盖 [107 项正式需求](功能覆盖与验收矩阵.md)。"
+        f"当前 **{counts['partial']} 项部分实现、{counts['missing']} 项待实现、{counts['implemented']} 项完整实现待验收**，"
+        "全部复合需求仍未取得完整验收记录，不能据此正式发布。",
+        "",
+        "本文由 `tests/acceptance/implementation.json` 与正式需求目录生成。"
+        "`python3 scripts/check_alignment.py --check` 核对引用、需求、API 和路由偏移；"
+        "该命令通过只证明这些文件对齐，不证明功能正确、生产可用或性能合格。",
+        "",
+        "## 状态口径",
+        "",
+        "- **部分实现**：已有真实子流程，但没有完成整项需求的对象、权限、异常、页面或验收边界。",
+        "- **待实现**：没有该业务流程。可复用的任务、数据库或原型不算该功能实现。",
+        "- **实现待验收**：全部工程行为已交付，仍需独立真实验收。",
+        "- **验收通过**：仅由同一提交的真实功能证据、覆盖率、远程部署和发行包门禁确定，不由本清单生成。",
+        "",
+        "原型提供目标交互，协议测试验证适配契约；两者均不能代替真实模型效果、设备封禁、办公渠道送达、对象存储保护或沙箱运行验收。"
+        "所有业务分类默认保留 180 天，用户自定义策略、全域清理与保全仍须完整实现；短期 WAL/缓存和证书期限不属于业务留存。",
+        "",
+        "## 发布范围",
+        "",
+        f"v1.0 尚有 **{v1['partial'] + v1['missing']} 项需求需要补齐实现**。`later` 表示后续版本。"
+        "范围依据见[正式发布评估](正式发布评估.md#7-需求缺口明细)。",
+        "",
+        "| 范围 | 需求数 | 部分实现 | 待实现 | 完整实现待验收 |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    for scope, scoped in scope_counts.items():
+        lines.append(f"| {scope} | {sum(scoped.values())} | {scoped['partial']} | {scoped['missing']} | {scoped['implemented']} |")
+    lines += ["", "## 领域总览", "", "| 领域 | 需求数 | 部分实现 | 待实现 | 完整实现待验收 |", "| --- | ---: | ---: | ---: | ---: |"]
     for domain, name in DOMAINS.items():
         selected = [item for id, item in by_id.items() if id.startswith("SB-" + domain + "-")]
         c = collections.Counter(item["state"] for item in selected)
@@ -428,14 +468,21 @@ def render(root, registry, inventory, api, routes):
         lines += [f"### {cap['name']}", "", cap["boundary"], "", "代码：" + "、".join(f"[{path}](../{path})" for path in cap["code"]) + "。", "", "测试入口：" + "、".join(f"[{path}](../{path})" for path in cap["tests"]) + "。", ""]
         if cap["pages"]:
             lines += ["工程页面：" + "、".join(f"`{page}`" for page in cap["pages"]) + "。", ""]
-    lines += ["## 当前 HTTP 与工程页面", "", f"[平台 OpenAPI](../api/openapi/platform.json) 包含 {len(api['platform'])} 个业务操作；[采集器 OpenAPI](../api/openapi/collector.json) 包含 {len(api['collector'])} 个业务操作。注册方法与路径逐项比对，认证、CSRF、写入只读凭据、修订冲突和未知结果见接口契约。`/healthz`、`/readyz`、`/metrics` 属于独立运维入口。", "", "[工程验收路由](../tests/acceptance/routes.json) 包含平台 " + str(len(routes["platform"])) + " 个路由/页签状态和采集器 " + str(len(routes["collector"])) + " 个，其中包括登录与 404；列入清单不表示七档 PC 宽度与全部交互已经通过真实浏览器验收。", "", "## 逐项需求", "", "以下均为未完整验收。实现内容和缺口分别记录，不以一个已运行子流程代替整项复合需求。", "", "| 需求 ID／名称 | 工程状态 | 实际子流程／能力引用 | 仍需交付和验收 |", "| --- | --- | --- | --- |"]
+    lines += ["## 当前 HTTP 与工程页面", "", f"[平台 OpenAPI](../api/openapi/platform.json) 包含 {len(api['platform'])} 个业务操作；[采集器 OpenAPI](../api/openapi/collector.json) 包含 {len(api['collector'])} 个业务操作。注册方法与路径逐项比对，认证、CSRF、写入只读凭据、修订冲突和未知结果见接口契约。`/healthz`、`/readyz`、`/metrics` 属于独立运维入口。", "", "[工程验收路由](../tests/acceptance/routes.json) 包含平台 " + str(len(routes["platform"])) + " 个路由/页签状态和采集器 " + str(len(routes["collector"])) + " 个，其中包括登录与 404；列入清单不表示七档 PC 宽度与全部交互已经通过真实浏览器验收。", "", "## 逐项需求", "", "以下均为未完整验收。实现内容和缺口分别记录，不以一个已运行子流程代替整项复合需求。", "", "| 需求 ID／名称 | 范围 | 工程状态 | 实际子流程／能力引用 | 仍需交付和验收 |", "| --- | --- | --- | --- | --- |"]
     cap_names = {item["id"]: item["name"] for item in inventory["capabilities"]}
     for requirement in registry["requirements"]:
         item = by_id[requirement["id"]]
         implemented = "；".join(item["implemented"]) or "尚无对应工程流程"
         if item["capabilities"]:
             implemented += "。依据：" + "、".join(cap_names[id] for id in item["capabilities"])
-        lines.append("| " + " | ".join(cell(text) for text in (requirement["id"] + " " + requirement["name"], STATES[item["state"]], implemented, "；".join(item["remaining"]) or "须完成真实功能验收")) + " |")
+        columns = (
+            f"{requirement['id']} {requirement['name']}",
+            item["release_scope"],
+            STATES[item["state"]],
+            implemented,
+            "；".join(item["remaining"]) or "须完成真实功能验收",
+        )
+        lines.append("| " + " | ".join(cell(text) for text in columns) + " |")
     lines += ["", "## 工程依赖", "", "以下为根 `go.mod` 当前直接模块，未被实际代码调用的候选组件只保留在目标选型文档。版本核定与目标部署见[依赖版本与部署清单](依赖版本与部署清单.md)。", "", "| 当前直接模块 | 锁定版本 |", "| --- | --- |"]
     for name, version in direct_modules(root):
         lines.append(f"| `{name}` | `{version}` |")

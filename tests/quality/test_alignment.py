@@ -33,6 +33,56 @@ class AlignmentTests(unittest.TestCase):
                 inventory["capabilities"][0]["code"] = [value]
                 alignment.validate_inventory(ROOT, self.registry, inventory)
 
+    def test_missing_and_invalid_release_scopes_are_rejected(self):
+        item = self.inventory["requirements"][0]
+        item.pop("release_scope")
+        with self.assertRaisesRegex(ValueError, f"{item['id']} 的发布范围"):
+            alignment.validate_inventory(ROOT, self.registry, self.inventory)
+        for scope in (None, "v1.1+", ["v1.0"]):
+            with self.subTest(scope=scope), self.assertRaisesRegex(ValueError, f"{item['id']} 的发布范围"):
+                item["release_scope"] = scope
+                alignment.validate_inventory(ROOT, self.registry, self.inventory)
+
+    def test_release_scope_matches_v1_decision(self):
+        expected = {"SB-RSP-005", "SB-RSP-006", "SB-RSP-007", "SB-OPS-007"}
+        matrix = (ROOT / "docs/功能覆盖与验收矩阵.md").read_text()
+        for line in matrix.splitlines():
+            if not line.startswith("| SB-"):
+                continue
+            requirement, _, _, _, phase, _ = (cell.strip() for cell in line.split("|")[1:-1])
+            if phase.rsplit("／", 1)[-1] in {"P0", "P0–P1"}:
+                expected.add(requirement)
+        self.assertEqual(len(expected), 54)
+        actual = {item["id"] for item in self.inventory["requirements"] if item["release_scope"] == "v1.0"}
+        self.assertSetEqual(actual, expected)
+
+    def test_report_renders_release_scope_and_counts_each_state(self):
+        cases = (("v1.0", "partial"), ("later", "partial"), ("v1.0", "missing"), ("v1.0", "implemented"))
+        registry = {"requirements": self.registry["requirements"][:len(cases)]}
+        inventory = {
+            **self.inventory,
+            "capabilities": [],
+            "requirements": [
+                {
+                    "id": requirement["id"],
+                    "release_scope": scope,
+                    "state": state,
+                    "capabilities": [],
+                    "implemented": [] if state == "missing" else ["夹具流程"],
+                    "remaining": [] if state == "implemented" else ["夹具缺口"],
+                }
+                for requirement, (scope, state) in zip(registry["requirements"], cases)
+            ],
+        }
+        endpoints = {"platform": [], "collector": []}
+        document = alignment.render(ROOT, registry, inventory, endpoints, endpoints)
+        self.assertIn("| 需求 ID／名称 | 范围 | 工程状态 |", document)
+        for requirement, (scope, state) in zip(registry["requirements"], cases):
+            self.assertIn(f"| {requirement['id']} {requirement['name']} | {scope} | {alignment.STATES[state]} |", document)
+        self.assertIn("v1.0 尚有 **2 项需求需要补齐实现**", document)
+        self.assertIn("| v1.0 | 3 | 1 | 1 | 1 |", document)
+        self.assertIn("| later | 1 | 1 | 0 | 0 |", document)
+
     def test_undocumented_and_unregistered_api_operations_rejected(self):
         actual = alignment.load(ROOT, "api/openapi/platform.json")
         for mutate in (lambda doc: doc["paths"].pop("/api/v1/models/providers"),

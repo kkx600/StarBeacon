@@ -1680,6 +1680,7 @@
   "requirements": [
     {
       "id": "SB-DAT-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1701,6 +1702,7 @@
     },
     {
       "id": "SB-DAT-002",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1721,6 +1723,7 @@
     },
     {
       "id": "SB-DAT-003",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1738,6 +1741,7 @@
     },
     {
       "id": "SB-DAT-004",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1756,6 +1760,7 @@
     },
     {
       "id": "SB-DAT-005",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1767,6 +1772,7 @@
     },
     {
       "id": "SB-DAT-006",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1786,6 +1792,7 @@
     },
     {
       "id": "SB-DAT-007",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1804,6 +1811,7 @@
     },
     {
       "id": "SB-DAT-008",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1822,6 +1830,7 @@
     },
     {
       "id": "SB-AST-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1839,6 +1848,7 @@
     },
     {
       "id": "SB-AST-002",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1857,6 +1867,7 @@
     },
     {
       "id": "SB-AST-003",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1868,6 +1879,7 @@
     },
     {
       "id": "SB-AST-004",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1879,6 +1891,7 @@
     },
     {
       "id": "SB-AST-005",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1890,6 +1903,7 @@
     },
     {
       "id": "SB-AST-006",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -1907,6 +1921,7 @@
     },
     {
       "id": "SB-AST-007",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1918,6 +1933,7 @@
     },
     {
       "id": "SB-AST-008",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1929,6 +1945,7 @@
     },
     {
       "id": "SB-EXP-001",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1940,6 +1957,7 @@
     },
     {
       "id": "SB-EXP-002",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1951,6 +1969,7 @@
     },
     {
       "id": "SB-EXP-003",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1962,6 +1981,7 @@
     },
     {
       "id": "SB-EXP-004",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1973,6 +1993,7 @@
     },
     {
       "id": "SB-EXP-005",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1984,6 +2005,7 @@
     },
     {
       "id": "SB-EXP-006",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -1995,6 +2017,7 @@
     },
     {
       "id": "SB-EXP-007",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2006,6 +2029,7 @@
     },
     {
       "id": "SB-DET-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2028,6 +2052,7 @@
     },
     {
       "id": "SB-DET-002",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2053,6 +2078,7 @@
     },
     {
       "id": "SB-DET-003",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2071,6 +2097,7 @@
     },
     {
       "id": "SB-DET-004",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2082,6 +2109,7 @@
     },
     {
       "id": "SB-DET-005",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2097,6 +2125,7 @@
     },
     {
       "id": "SB-DET-006",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2108,6 +2137,7 @@
     },
     {
       "id": "SB-DET-007",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2119,6 +2149,7 @@
     },
     {
       "id": "SB-DET-008",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2130,6 +2161,7 @@
     },
     {
       "id": "SB-DET-009",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2141,6 +2173,7 @@
     },
     {
       "id": "SB-TI-001",
+      "release_scope": "v1.0",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2152,6 +2185,7 @@
     },
     {
       "id": "SB-TI-002",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2163,6 +2197,7 @@
     },
     {
       "id": "SB-TI-003",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2174,6 +2209,7 @@
     },
     {
       "id": "SB-TI-004",
+      "release_scope": "v1.0",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2185,6 +2221,7 @@
     },
     {
       "id": "SB-TI-005",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2202,6 +2239,7 @@
     },
     {
       "id": "SB-TI-006",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2213,6 +2251,7 @@
     },
     {
       "id": "SB-SRH-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2230,6 +2269,7 @@
     },
     {
       "id": "SB-SRH-002",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2247,6 +2287,7 @@
     },
     {
       "id": "SB-SRH-003",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2266,6 +2307,7 @@
     },
     {
       "id": "SB-SRH-004",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2285,6 +2327,7 @@
     },
     {
       "id": "SB-SRH-005",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2304,6 +2347,7 @@
     },
     {
       "id": "SB-SRH-006",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2321,6 +2365,7 @@
     },
     {
       "id": "SB-SRH-007",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2343,6 +2388,7 @@
     },
     {
       "id": "SB-SRH-008",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2361,6 +2407,7 @@
     },
     {
       "id": "SB-INC-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2377,6 +2424,7 @@
     },
     {
       "id": "SB-INC-002",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2394,6 +2442,7 @@
     },
     {
       "id": "SB-INC-003",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2411,6 +2460,7 @@
     },
     {
       "id": "SB-INC-004",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2425,6 +2475,7 @@
     },
     {
       "id": "SB-INC-005",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2436,6 +2487,7 @@
     },
     {
       "id": "SB-INC-006",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2447,6 +2499,7 @@
     },
     {
       "id": "SB-INC-007",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2463,6 +2516,7 @@
     },
     {
       "id": "SB-RSP-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2491,6 +2545,7 @@
     },
     {
       "id": "SB-RSP-002",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2508,6 +2563,7 @@
     },
     {
       "id": "SB-RSP-003",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2532,6 +2588,7 @@
     },
     {
       "id": "SB-RSP-004",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2553,17 +2610,18 @@
         "模板以设备独立规则标识和所有者为条件，受控 HTTPS 设备协议验证限时封禁、回读和解除",
         "脚本在本地登记的测试终端使用独立 HTTPS 回读验收隔离与恢复",
         "已登记的 Linux 网关可对规则命中和确认研判的五元组应用限时转发阻断，双端保护名单和分钟限额在签发时原子核对",
-        "真实出侧观察以独立结果追溯暂停、重连或未知。暂停且当前策略预授权时可签发既有联动封禁任务并独立核对设备回执"
+        "五秒出侧观察区分流量暂停、仍有流量和结果未知，并识别重连。流量暂停且策略预授权时可签发联动封禁任务并独立核对设备回执",
+        "网关阻断记录页分别展示防火墙条目回读、出侧流量观察与关联设备任务"
       ],
       "remaining": [
         "真实设备到期撤销与真实流量效果验收",
         "生产 EDR 隔离与恢复及跨设备冲突处理",
-        "网关效果观察、重连识别和工程操作页面",
         "自动研判的规模与恢复、多级审批、置信度校准与自动设备动作的整体验收"
       ]
     },
     {
       "id": "SB-RSP-005",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2580,6 +2638,7 @@
     },
     {
       "id": "SB-RSP-006",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2596,6 +2655,7 @@
     },
     {
       "id": "SB-RSP-007",
+      "release_scope": "v1.0",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2607,6 +2667,7 @@
     },
     {
       "id": "SB-AI-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2626,6 +2687,7 @@
     },
     {
       "id": "SB-AI-002",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2647,6 +2709,7 @@
     },
     {
       "id": "SB-AI-003",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2664,6 +2727,7 @@
     },
     {
       "id": "SB-AI-004",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2684,6 +2748,7 @@
     },
     {
       "id": "SB-AI-005",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2700,6 +2765,7 @@
     },
     {
       "id": "SB-AI-006",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2723,6 +2789,7 @@
     },
     {
       "id": "SB-VIS-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2740,6 +2807,7 @@
     },
     {
       "id": "SB-VIS-002",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2751,6 +2819,7 @@
     },
     {
       "id": "SB-VIS-003",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2770,6 +2839,7 @@
     },
     {
       "id": "SB-VIS-004",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2781,6 +2851,7 @@
     },
     {
       "id": "SB-VIS-005",
+      "release_scope": "v1.0",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2792,6 +2863,7 @@
     },
     {
       "id": "SB-VIS-006",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2809,6 +2881,7 @@
     },
     {
       "id": "SB-VIS-007",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2825,6 +2898,7 @@
     },
     {
       "id": "SB-OPS-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2847,6 +2921,7 @@
     },
     {
       "id": "SB-OPS-002",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2868,6 +2943,7 @@
     },
     {
       "id": "SB-OPS-003",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2897,6 +2973,7 @@
     },
     {
       "id": "SB-OPS-004",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2918,6 +2995,7 @@
     },
     {
       "id": "SB-OPS-005",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2935,6 +3013,7 @@
     },
     {
       "id": "SB-OPS-006",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2953,6 +3032,7 @@
     },
     {
       "id": "SB-OPS-007",
+      "release_scope": "v1.0",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2964,6 +3044,7 @@
     },
     {
       "id": "SB-OPS-008",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -2975,6 +3056,7 @@
     },
     {
       "id": "SB-GOV-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -2996,6 +3078,7 @@
     },
     {
       "id": "SB-GOV-002",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3018,6 +3101,7 @@
     },
     {
       "id": "SB-GOV-003",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3035,6 +3119,7 @@
     },
     {
       "id": "SB-GOV-004",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3057,6 +3142,7 @@
     },
     {
       "id": "SB-GOV-005",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3080,6 +3166,7 @@
     },
     {
       "id": "SB-GOV-006",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3103,6 +3190,7 @@
     },
     {
       "id": "SB-GOV-007",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3127,6 +3215,7 @@
     },
     {
       "id": "SB-GOV-008",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3148,6 +3237,7 @@
     },
     {
       "id": "SB-GOV-009",
+      "release_scope": "later",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3172,6 +3262,7 @@
     },
     {
       "id": "SB-GOV-010",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -3183,6 +3274,7 @@
     },
     {
       "id": "SB-NET-001",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3206,6 +3298,7 @@
     },
     {
       "id": "SB-NET-002",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3224,6 +3317,7 @@
     },
     {
       "id": "SB-NET-003",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3242,6 +3336,7 @@
     },
     {
       "id": "SB-NET-004",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3260,6 +3355,7 @@
     },
     {
       "id": "SB-NET-005",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3278,6 +3374,7 @@
     },
     {
       "id": "SB-NET-006",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3299,6 +3396,7 @@
     },
     {
       "id": "SB-NET-007",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3316,6 +3414,7 @@
     },
     {
       "id": "SB-NET-008",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3334,6 +3433,7 @@
     },
     {
       "id": "SB-NET-009",
+      "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
@@ -3353,6 +3453,7 @@
     },
     {
       "id": "SB-NET-010",
+      "release_scope": "v1.0",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -3364,6 +3465,7 @@
     },
     {
       "id": "SB-FIL-001",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -3375,6 +3477,7 @@
     },
     {
       "id": "SB-FIL-002",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -3386,6 +3489,7 @@
     },
     {
       "id": "SB-FIL-003",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -3397,6 +3501,7 @@
     },
     {
       "id": "SB-FIL-004",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -3408,6 +3513,7 @@
     },
     {
       "id": "SB-FIL-005",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
@@ -3419,6 +3525,7 @@
     },
     {
       "id": "SB-FIL-006",
+      "release_scope": "later",
       "state": "missing",
       "acceptance": "pending",
       "capabilities": [],
