@@ -11,9 +11,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,6 +28,12 @@ import (
 
 func fixtureMessage() notify.Message {
 	return notify.Message{ID: "delivery_owned_fixture", TenantID: "tenant_owned_fixture", BatchID: "batch_owned_fixture", CreatedAt: time.Now().UTC(), Alerts: []notify.Summary{{ID: "event_owned_fixture", SensorID: "sensor_owned_fixture", Timestamp: time.Now().UTC(), Severity: "high", RuleID: "100001", RuleName: "HTTP 验收"}}}
+}
+func responseFixtureMessage() notify.Message {
+	m := fixtureMessage()
+	m.Alerts = []notify.Summary{}
+	m.Response = &notify.ResponseEvent{Kind: notify.ResponseEmergencyStarted, ObjectID: m.BatchID, OccurredAt: m.CreatedAt}
+	return m
 }
 func fixtureConfig(kind, endpoint string) notify.Config {
 	return notify.Config{Name: "验收通知", Kind: kind, Enabled: true, Severities: []string{"high"}, Endpoint: endpoint}
@@ -212,12 +220,16 @@ func TestSyslogTLSFrameUsesByteLength(t *testing.T) {
 }
 
 func TestEmailUsesTLSAndStableMessageID(t *testing.T) {
-	verifyEmailTLSMessage(t, false)
+	verifyEmailTLSMessage(t, "alerts", fixtureMessage(), "星烽 StarBeacon 安全告警")
 }
 func TestQualityEmailUsesTLSAndDedicatedSubject(t *testing.T) {
-	verifyEmailTLSMessage(t, true)
+	verifyEmailTLSMessage(t, "quality", qualityMessage(), "星烽 StarBeacon 探针检测质量")
 }
-func verifyEmailTLSMessage(t *testing.T, quality bool) {
+func TestResponseEmailUsesTLSAndDedicatedSubject(t *testing.T) {
+	verifyEmailTLSMessage(t, notify.ResponseStream, responseFixtureMessage(), "星烽 StarBeacon 处置通知")
+}
+func verifyEmailTLSMessage(t *testing.T, stream string, message notify.Message, subject string) {
+	t.Helper()
 	certificate := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer certificate.Close()
 	listener, err := tls.Listen("tcp", "127.0.0.1:0", certificate.TLS)
@@ -274,10 +286,8 @@ func verifyEmailTLSMessage(t *testing.T, quality bool) {
 	host, port, _ := net.SplitHostPort(listener.Addr().String())
 	number, _ := strconv.Atoi(port)
 	config := notify.Config{Name: "邮件验收", Kind: "email", Enabled: true, Severities: []string{"high"}, SMTPHost: host, SMTPPort: number, SMTPUser: "fixture-sender", SMTPPass: "fixture-password", From: "security@example.invalid", Recipients: []string{"recipient@example.invalid"}, ImplicitTLS: true}
-	message := fixtureMessage()
-	if quality {
-		message = qualityMessage()
-		config.Streams = []string{"quality"}
+	config.Streams = []string{stream}
+	if stream != "alerts" {
 		config.Severities = nil
 	}
 	message.Recipient = config.Recipients[0]
@@ -289,6 +299,14 @@ func verifyEmailTLSMessage(t *testing.T, quality bool) {
 	case body := <-received:
 		if !strings.Contains(body, "<"+message.ID+"@starbeacon.local>") {
 			t.Fatal("邮件缺少稳定标识")
+		}
+		received, err := mail.ReadMessage(strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := new(mime.WordDecoder).DecodeHeader(received.Header.Get("Subject"))
+		if err != nil || got != subject {
+			t.Fatal("邮件主题与订阅类别不符", got, err)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("SMTP 未接收邮件")

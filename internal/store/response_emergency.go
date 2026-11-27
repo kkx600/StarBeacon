@@ -9,6 +9,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/notify"
 	responseapi "github.com/kkx600/StarBeacon/internal/response"
 )
 
@@ -71,6 +72,10 @@ func (p *Postgres) StopDeviceActions(ctx context.Context, u model.Principal, key
 				return err
 			}
 		}
+		if err := queueResponseNotice(ctx, tx, u.TenantID, notify.ResponseEvent{Kind: notify.ResponseEmergencyStarted,
+			ObjectID: out.ID, OccurredAt: out.StartedAt}); err != nil {
+			return err
+		}
 		return insertOperationAudit(ctx, tx, u, "response.emergency.stop", out.ID, model.RequestMetadataFrom(ctx).RequestID)
 	})
 	return out, err
@@ -124,6 +129,10 @@ func (p *Postgres) ResumeDeviceActions(ctx context.Context, u model.Principal, i
 				(SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180))
 			WHERE tenant_id=$1 AND id=$2 AND resumed_at IS NULL RETURNING `+emergencyColumns, u.TenantID, id, u.ID))
 		if err != nil {
+			return err
+		}
+		if err := queueResponseNotice(ctx, tx, u.TenantID, notify.ResponseEvent{Kind: notify.ResponseEmergencyResumed,
+			ObjectID: id, OccurredAt: *out.ResumedAt}); err != nil {
 			return err
 		}
 		return insertOperationAudit(ctx, tx, u, "response.emergency.resume", id, model.RequestMetadataFrom(ctx).RequestID)

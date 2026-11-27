@@ -18,8 +18,8 @@ import (
 )
 
 type emergencyLease struct {
-	EmergencyID, OriginalTaskID, Kind, ActorID string
-	LeaseUntil                                 time.Time
+	EmergencyID, OriginalTaskID, Kind, ActorID, NoticeTaskID string
+	LeaseUntil                                               time.Time
 }
 
 // 只调度原注册代次上仍在期限内的设备租约。设备串行任务完成后，控制流再请求下一条。
@@ -119,7 +119,10 @@ func queueEmergencyLease(ctx context.Context, tx pgx.Tx, sensor transport.Sensor
 			sensor.TenantID, lease.EmergencyID, lease.OriginalTaskID, state, code, taskID); err != nil {
 			return err
 		}
-		return insertOperationAudit(ctx, tx, actor, "response.emergency.revoke."+state, lease.OriginalTaskID, lease.EmergencyID)
+		if err := insertOperationAudit(ctx, tx, actor, "response.emergency.revoke."+state, lease.OriginalTaskID, lease.EmergencyID); err != nil {
+			return err
+		}
+		return queueDeviceNotice(ctx, tx, sensor.TenantID, lease.OriginalTaskID, state, time.Now().UTC())
 	}
 	if err := responseTaskActor(ctx, tx, actor); err != nil {
 		if errors.Is(err, responseapi.ErrPermission) || errors.Is(err, pgx.ErrNoRows) {
@@ -214,16 +217,16 @@ func (p *Postgres) ExpireEmergencyRevocations(ctx context.Context, tenant string
 		), marked AS (
 			UPDATE response_emergency_revocations q SET state='unknown',code='receipt_missing' FROM expired
 			WHERE q.tenant_id=$1 AND q.emergency_id=expired.emergency_id AND q.original_task_id=expired.original_task_id
-			RETURNING q.emergency_id,q.original_task_id
+			RETURNING q.emergency_id,q.original_task_id,COALESCE(q.task_id,q.original_task_id) AS notice_task_id
 		)
-		SELECT m.emergency_id,m.original_task_id,e.started_by FROM marked m JOIN response_emergencies e
+		SELECT m.emergency_id,m.original_task_id,e.started_by,m.notice_task_id FROM marked m JOIN response_emergencies e
 		ON e.tenant_id=$1 AND e.id=m.emergency_id`, tenant)
 		if err != nil {
 			return err
 		}
 		leases, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (emergencyLease, error) {
 			var v emergencyLease
-			err := row.Scan(&v.EmergencyID, &v.OriginalTaskID, &v.ActorID)
+			err := row.Scan(&v.EmergencyID, &v.OriginalTaskID, &v.ActorID, &v.NoticeTaskID)
 			return v, err
 		})
 		if err != nil {
@@ -232,6 +235,9 @@ func (p *Postgres) ExpireEmergencyRevocations(ctx context.Context, tenant string
 		for _, lease := range leases {
 			if err := insertOperationAudit(ctx, tx, model.Principal{ID: lease.ActorID, TenantID: tenant},
 				"response.emergency.revoke.unknown", lease.OriginalTaskID, lease.EmergencyID); err != nil {
+				return err
+			}
+			if err := queueDeviceNotice(ctx, tx, tenant, lease.NoticeTaskID, "unknown", time.Now().UTC()); err != nil {
 				return err
 			}
 		}

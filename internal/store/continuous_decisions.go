@@ -13,6 +13,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/notify"
 	responseapi "github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/triage"
 	"github.com/kkx600/StarBeacon/internal/watchlist"
@@ -190,6 +191,12 @@ func (p *Postgres) CompleteContinuousDecision(ctx context.Context, c DecisionCan
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO decision_continuous_runs(tenant_id,id,created_by,evaluation_id,policy_id,policy_revision,triage_id,event_id,raw_sha256,sensor_id,connector_id,state,task_id,created_at,expires_at,record,confirmation_deadline) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`, u.TenantID, r.ID, u.ID, r.EvaluationID, r.PolicyID, r.PolicyRevision, r.TriageID, r.EventID, r.RawSHA256, sensor, connector, r.State, r.TaskID, now, r.ExpiresAt, raw, deadline); err != nil {
 			return err
+		}
+		if r.State == "awaiting_confirmation" {
+			if err := queueResponseNotice(ctx, tx, u.TenantID, notify.ResponseEvent{Kind: notify.ResponseDecisionPending,
+				ObjectID: r.ID, OccurredAt: now, ConfirmUntil: deadline}); err != nil {
+				return err
+			}
 		}
 		return insertOperationAudit(ctx, tx, u, "decision.continuous."+r.State, r.ID, r.ID)
 	})

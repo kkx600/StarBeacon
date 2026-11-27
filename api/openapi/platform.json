@@ -21917,13 +21917,14 @@
                 "alerts",
                 "operations",
                 "logins",
-                "quality"
+                "quality",
+                "response"
               ]
             },
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 5,
             "uniqueItems": true,
-            "description": "所有渠道可显式订阅 quality；仅 Syslog 可订阅 operations/logins。创建省略表示仅 alerts，编辑省略保留原订阅；空数组无效。质量事件不按告警级别过滤，摘要不含原生计数、配置摘要或报文载荷。"
+            "description": "所有渠道可独立订阅 quality（检测质量事件）和 response（处置）；仅 Syslog 可订阅 operations/logins。创建省略表示仅 alerts，编辑省略保留原订阅；空数组无效。检测质量和处置不按告警级别过滤，摘要仅包含应外发的观测或记录引用。"
           }
         },
         "required": [
@@ -22010,13 +22011,14 @@
                 "alerts",
                 "operations",
                 "logins",
-                "quality"
+                "quality",
+                "response"
               ]
             },
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 5,
             "uniqueItems": true,
-            "description": "所有渠道可显式订阅 quality；仅 Syslog 可订阅 operations/logins。创建省略表示仅 alerts，编辑省略保留原订阅；空数组无效。质量事件不按告警级别过滤，摘要不含原生计数、配置摘要或报文载荷。"
+            "description": "渠道当前独立订阅的内容。迁移为原已订阅 quality 的渠道追加 response，保留原配置修订和连接凭据。"
           }
         },
         "required": [
@@ -22161,9 +22163,10 @@
               "operations",
               "logins",
               "test",
-              "quality"
+              "quality",
+              "response"
             ],
-            "description": "投递记录所属类别。"
+            "description": "投递记录所属类别。处置包括待确认、超时、设备动作失败或结果未知、网关继续有流量、编排待确认或结果未知，以及应急停止开始和结束。"
           },
           "record_count": {
             "type": "integer",

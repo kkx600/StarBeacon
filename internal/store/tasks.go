@@ -457,10 +457,19 @@ func (p *Postgres) SaveReceipt(ctx context.Context, id transport.SensorIdentity,
 			revocationState, verifiedAt = result.Observation.State, &result.Observation.ObservedAt
 		}
 		_, e := tx.Exec(ctx, `UPDATE sensor_tasks SET state=$3,receipt=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2`, id.TenantID, receipt.CommandID, receipt.State, raw)
-		if e != nil || receipt.State == "running" || kind != "response.revoke" && kind != gatewayblock.RevokeKind {
+		if e != nil {
 			return e
 		}
-		return recordEmergencyRevocation(ctx, tx, id.TenantID, createdBy, receipt.CommandID, revocationState, receipt.Code, verifiedAt)
+		switch kind {
+		case "response.block", "response.revoke", gatewayblock.CommandKind, gatewayblock.RevokeKind:
+			if err := queueDeviceNotice(ctx, tx, id.TenantID, receipt.CommandID, receipt.State, time.Now().UTC()); err != nil {
+				return err
+			}
+		}
+		if receipt.State != "running" && (kind == "response.revoke" || kind == gatewayblock.RevokeKind) {
+			return recordEmergencyRevocation(ctx, tx, id.TenantID, createdBy, receipt.CommandID, revocationState, receipt.Code, verifiedAt)
+		}
+		return nil
 	})
 }
 func (p *Postgres) CancelTask(ctx context.Context, u model.Principal, id, requestID string) error {

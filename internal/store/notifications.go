@@ -169,7 +169,21 @@ func (p *Postgres) EnqueueQualityNotifications(ctx context.Context, tenant, batc
 
 func enqueueMessageTx(ctx context.Context, tx pgx.Tx, message notify.Message, vault *secrets.Vault, testChannel string) error {
 	tenant := message.TenantID
-	rows, err := tx.Query(ctx, `SELECT id,revision,enabled,muted_until FROM notification_channels WHERE tenant_id=$1 AND ($2='' OR id=$2) ORDER BY id LIMIT 50 FOR SHARE`, tenant, testChannel)
+	stream, upstream := "alerts", message.BatchID
+	switch {
+	case len(message.Quality) > 0:
+		stream, upstream = "quality", "quality:"+message.Quality[0].ID
+	case message.Gateway != nil:
+		stream, upstream = notify.ResponseStream, "gateway:"+message.Gateway.RequestID
+	case message.DecisionTimeout != nil:
+		stream, upstream = notify.ResponseStream, "decision-timeout:"+message.DecisionTimeout.PlanID
+	case message.Response != nil:
+		event := message.Response
+		stream = notify.ResponseStream
+		upstream = "response:" + event.Kind + ":" + event.ObjectID + ":" + strconv.Itoa(event.Step)
+	}
+	rows, err := tx.Query(ctx, `SELECT id,revision,enabled,muted_until FROM notification_channels
+		WHERE tenant_id=$1 AND ($2='' OR id=$2) AND ($2<>'' OR streams ? $3) ORDER BY id LIMIT 50 FOR SHARE`, tenant, testChannel, stream)
 	if err != nil {
 		return err
 	}
@@ -195,28 +209,18 @@ func enqueueMessageTx(ctx context.Context, tx pgx.Tx, message notify.Message, va
 	if testChannel != "" && len(targets) == 0 {
 		return pgx.ErrNoRows
 	}
-	upstream := message.BatchID
-	switch {
-	case len(message.Quality) > 0:
-		upstream = "quality:" + message.Quality[0].ID
-	case message.Gateway != nil:
-		upstream = "gateway:" + message.Gateway.RequestID
-	case message.DecisionTimeout != nil:
-		upstream = "decision-timeout:" + message.DecisionTimeout.PlanID
-	}
-	operational := upstream != message.BatchID
 	message.Test = testChannel != ""
 	for _, target := range targets {
 		config, err := notificationConfig(ctx, tx, vault, tenant, target.id, target.revision)
 		if err != nil {
 			return err
 		}
-		selected := config.Select(message.Alerts)
-		if operational && !config.Accepts("quality") || !operational && len(selected) == 0 && !message.Test {
-			continue
-		}
-		if operational {
-			selected = []notify.Summary{}
+		selected := []notify.Summary{}
+		if stream == "alerts" && !message.Test {
+			selected = config.Select(message.Alerts)
+			if len(selected) == 0 {
+				continue
+			}
 		}
 		id := "notice_" + Hash(tenant + "/" + upstream + "/" + target.id)[:57]
 		copy := message
@@ -305,10 +309,11 @@ func (p *Postgres) NotificationDeliveries(ctx context.Context, tenant, cursor, s
 			jsonb_array_length(b.message->'alerts'),
 			CASE WHEN b.message ? 'logs' THEN jsonb_array_length(b.message->'logs')
 				WHEN b.message ? 'quality' THEN jsonb_array_length(b.message->'quality')
-				WHEN b.message ? 'gateway' OR b.message ? 'decision_timeout' THEN 1
+				WHEN b.message ? 'gateway' OR b.message ? 'decision_timeout' OR b.message ? 'response' THEN 1
 				ELSE jsonb_array_length(b.message->'alerts') END,
 			COALESCE(b.message->'logs'->0->>'stream',CASE
-				WHEN b.message ? 'quality' OR b.message ? 'gateway' OR b.message ? 'decision_timeout' THEN 'quality'
+				WHEN b.message ? 'quality' THEN 'quality'
+				WHEN b.message ? 'gateway' OR b.message ? 'decision_timeout' OR b.message ? 'response' THEN 'response'
 				WHEN (b.message->>'test')::boolean THEN 'test' ELSE 'alerts' END),
 			d.receipt,d.created_at,d.updated_at FROM notification_deliveries d
 			JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id
@@ -380,7 +385,9 @@ func (p *Postgres) LeaseNotification(ctx context.Context, tenant string, vault *
 		var enabled bool
 		var muted *time.Time
 		var nextDelivery time.Time
-		if err := tx.QueryRow(ctx, `SELECT revision,enabled,muted_until,next_delivery_at FROM notification_channels WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenant, channel).Scan(&current, &enabled, &muted, &nextDelivery); err != nil {
+		var streams []string
+		if err := tx.QueryRow(ctx, `SELECT revision,enabled,muted_until,next_delivery_at,streams FROM notification_channels WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenant, channel).
+			Scan(&current, &enabled, &muted, &nextDelivery, &streams); err != nil {
 			return err
 		}
 		if nextDelivery.After(time.Now()) {
@@ -399,6 +406,8 @@ func (p *Postgres) LeaseNotification(ctx context.Context, tenant string, vault *
 		if err != nil {
 			return err
 		}
+		// 订阅迁移更新当前修订的路由字段，原版本密文和连接配置继续按修订核对。
+		lease.Config.Streams = streams
 		// 办公机器人限速不适用于日志流；Syslog 由工作进程的有界投递容量控制。
 		if _, err := tx.Exec(ctx, `UPDATE notification_channels SET next_delivery_at=now()+CASE WHEN kind IN ('syslog_tls','syslog_tcp') THEN interval '0 seconds' ELSE interval '3 seconds' END WHERE tenant_id=$1 AND id=$2`, tenant, channel); err != nil {
 			return err

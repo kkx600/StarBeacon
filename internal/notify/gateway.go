@@ -23,6 +23,6 @@ func validGatewayMessage(c Config, m Message) bool {
 	if m.Gateway == nil {
 		return true
 	}
-	return !m.Test && c.Accepts("quality") && len(m.Alerts) == 0 && len(m.Logs) == 0 && len(m.Quality) == 0 &&
+	return !m.Test && c.Accepts(ResponseStream) && len(m.Alerts) == 0 && len(m.Logs) == 0 && len(m.Quality) == 0 &&
 		contract.ValidID(m.TenantID) && m.Gateway.Valid() && m.BatchID == m.Gateway.RequestID
 }

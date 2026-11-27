@@ -298,10 +298,12 @@ func TestDecisionPlanRejectionFeedbackAndTimeoutNotice(t *testing.T) {
 	vault, err := secrets.New(store.Token())
 	require(t, err)
 	on := true
-	_, err = f.Runtime.SaveNotificationChannel(ctx, u, store.ChannelChange{ID: "channel_plan_timeout", Name: "处置超时测试",
-		Kind: "webhook", Enabled: &on, Streams: []string{"quality"}, Severities: []string{"high"},
-		Connection: &notify.Config{Endpoint: "https://notify.example.com/acceptance"}}, vault, outbound.Policy{}, "decision_timeout_setup")
-	require(t, err)
+	for _, stream := range []string{notify.ResponseStream, "quality"} {
+		_, err = f.Runtime.SaveNotificationChannel(ctx, u, store.ChannelChange{ID: "channel_plan_" + stream, Name: "处置方案测试",
+			Kind: "webhook", Enabled: &on, Streams: []string{stream}, Severities: []string{"high"},
+			Connection: &notify.Config{Endpoint: "https://notify.example.com/acceptance"}}, vault, outbound.Policy{}, "decision_timeout_setup")
+		require(t, err)
+	}
 	for _, statement := range []string{"INSERT INTO decision_plan_reviews", "INSERT INTO operation_audits", "INSERT INTO notification_batches"} {
 		fault, tracer := disconnectedStore(t, ctx, f.RuntimeDSN, statement)
 		err = fault.ExpireDecisionPlans(ctx, u.TenantID, vault)
@@ -321,8 +323,35 @@ func TestDecisionPlanRejectionFeedbackAndTimeoutNotice(t *testing.T) {
 	}
 	deliveries, _, err := f.Runtime.NotificationDeliveries(ctx, u.TenantID, "", "", 20)
 	require(t, err)
-	if len(deliveries) != 1 || deliveries[0].RecordCount != 1 || deliveries[0].Stream != "quality" {
+	if len(deliveries) != 1 || deliveries[0].RecordCount != 1 || deliveries[0].Stream != notify.ResponseStream ||
+		deliveries[0].ChannelID != "channel_plan_response" {
 		t.Fatal("超时通知重复或未按值班渠道投递", deliveries)
+	}
+	for range 2 {
+		require(t, f.Runtime.EnqueueResponseNotices(ctx, u.TenantID, vault))
+	}
+	deliveries, _, err = f.Runtime.NotificationDeliveries(ctx, u.TenantID, "", "", 20)
+	require(t, err)
+	if len(deliveries) != 3 {
+		t.Fatal("两个方案进入待确认时未各通知一次", deliveries)
+	}
+	for _, item := range deliveries {
+		if item.Stream != notify.ResponseStream || item.ChannelID != "channel_plan_response" {
+			t.Fatal("待确认通知投递给了检测质量订阅", item)
+		}
+	}
+	var pendingMessage notify.Message
+	require(t, f.Owner.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		var raw []byte
+		if err := tx.QueryRow(ctx, `SELECT message FROM notification_batches WHERE tenant_id=$1 AND upstream_batch_id=$2`,
+			u.TenantID, "response:decision_pending:"+pending.ID+":0").Scan(&raw); err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, &pendingMessage)
+	}))
+	if pendingMessage.Response == nil || pendingMessage.Response.ConfirmUntil == nil ||
+		pendingMessage.Response.ObjectID != pending.ID || !pendingMessage.Response.ConfirmUntil.Equal(pending.ConfirmationDeadline()) {
+		t.Fatal("待确认摘要未保存原确认截止时间", pendingMessage.Response)
 	}
 	history, err := f.Runtime.DecisionPlans(ctx, u, "history", "", 20)
 	require(t, err)

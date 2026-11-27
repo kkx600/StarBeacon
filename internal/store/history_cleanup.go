@@ -69,6 +69,7 @@ var historyCategories = []historyCategory{
 	{"decision_plan_reviews", "expires_at", "true"},
 	{"playbook_runs", "expires_at", "true"},
 	{"response_emergencies", "expires_at", "resumed_at IS NOT NULL"},
+	{"response_notification_outbox", "expires_at", "true"},
 }
 
 type HistorySweep struct {

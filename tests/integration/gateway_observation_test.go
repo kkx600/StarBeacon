@@ -388,7 +388,7 @@ func TestGatewayObservationFollowUpDeviceAndNotification(t *testing.T) {
 	vault, err := secrets.New(store.Token())
 	require(t, err)
 	enabled := true
-	for _, stream := range []string{"quality", "alerts"} {
+	for _, stream := range []string{notify.ResponseStream, "quality", "alerts"} {
 		_, err = f.db.Runtime.SaveNotificationChannel(ctx, f.user, store.ChannelChange{ID: "gateway_" + stream,
 			Name: "值班验收", Kind: "webhook", Enabled: &enabled, Streams: []string{stream}, Severities: []string{"high"},
 			Connection: &notify.Config{Endpoint: sink.URL}}, vault, policy, "gateway_notice")
@@ -404,7 +404,7 @@ func TestGatewayObservationFollowUpDeviceAndNotification(t *testing.T) {
 	}
 	notice, err := f.db.Runtime.LeaseNotification(ctx, f.id.TenantID, vault)
 	require(t, err)
-	if notice.Message.Gateway == nil || !strings.Contains(notice.Message.Text(), "重连") || notice.Config.Streams[0] != "quality" {
+	if notice.Message.Gateway == nil || !strings.Contains(notice.Message.Text(), "重连") || !notice.Config.Accepts(notify.ResponseStream) {
 		t.Fatal("观察提示未正确进入值班渠道", notice.Message)
 	}
 	out := (notify.Sender{Policy: policy}).Send(ctx, notice.Config, notice.Message)
@@ -414,7 +414,7 @@ func TestGatewayObservationFollowUpDeviceAndNotification(t *testing.T) {
 	require(t, f.db.Runtime.FinishNotification(ctx, notice, out))
 	items, _, err := f.db.Runtime.NotificationDeliveries(ctx, f.id.TenantID, "", "", 10)
 	require(t, err)
-	if len(items) != 1 || items[0].Stream != "quality" || items[0].RecordCount != 1 {
+	if len(items) != 1 || items[0].Stream != notify.ResponseStream || items[0].RecordCount != 1 || items[0].ChannelID != "gateway_response" {
 		t.Fatal("观察通知重复或投递到了未订阅渠道", items)
 	}
 

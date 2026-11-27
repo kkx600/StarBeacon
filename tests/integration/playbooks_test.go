@@ -24,6 +24,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/jobs"
 	"github.com/kkx600/StarBeacon/internal/llm"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/notify"
 	"github.com/kkx600/StarBeacon/internal/outbound"
 	"github.com/kkx600/StarBeacon/internal/platform"
 	"github.com/kkx600/StarBeacon/internal/playbook"
@@ -339,6 +340,62 @@ func TestPlaybookPublicationAndGatewayAuthorizationReceipt(t *testing.T) {
 	f.client.request("GET", "/playbook-runs?limit=10", "", nil, &runs, 200)
 	if len(runs.Items) != 1 || runs.Items[0].ID != run.ID {
 		t.Fatal("运行目录未关联回执", runs)
+	}
+
+	unknownEvent := f.observe("1003341", "10.203.35.8", "10.203.36.8", 42604)
+	unknownRun := start(unknownEvent, "playbook_unknown_start")
+	unknownRequest := prepare(&unknownRun, unknownEvent)
+	f.client.request("POST", "/alerts/"+unknownEvent.EventID+"/gateway-blocks", unknownRun.StepKey, unknownRequest, nil, 202)
+	ack(&unknownRun, 3, 200)
+	unknownDelivery := f.next()
+	f.command(unknownDelivery, gatewayblock.Review)
+	now := time.Now().UTC()
+	require(t, f.db.Runtime.SaveReceipt(ctx, f.id, control.Receipt{CommandID: unknownDelivery.ID,
+		CommandSHA256: control.Digest(unknownDelivery.Command), State: "unknown", Code: "result_unknown",
+		StartedAt: now, FinishedAt: &now, Result: json.RawMessage(`{}`)}))
+	ack(&unknownRun, 4, 200)
+	ack(&unknownRun, 4, 200)
+	if unknownRun.State != "stopped" || unknownRun.Results[4].Outcome != "receipt_unknown" {
+		t.Fatal("编排没有保留未知设备结果", unknownRun)
+	}
+	vault, err := secrets.New(store.Token())
+	require(t, err)
+	on := true
+	for _, stream := range []string{notify.ResponseStream, "quality"} {
+		_, err := f.db.Runtime.SaveNotificationChannel(ctx, f.user, store.ChannelChange{ID: "playbook_" + stream,
+			Kind: "webhook", Name: "编排值班", Enabled: &on, Streams: []string{stream},
+			Connection: &notify.Config{Endpoint: "https://notify.example.invalid/owned"}},
+			vault, outbound.Policy{}, "playbook_notice")
+		require(t, err)
+	}
+	for range 3 {
+		require(t, f.db.Runtime.EnqueueResponseNotices(ctx, f.id.TenantID, vault))
+	}
+	expected := map[string]int{notify.ResponsePlaybookPending: 3, notify.ResponsePlaybookUnknown: 5}
+	require(t, f.db.Owner.TenantTx(ctx, f.id.TenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT channel_id,message FROM notification_batches
+			WHERE tenant_id=$1 AND message->'response'->>'object_id'=$2`, f.id.TenantID, unknownRun.ID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var destination string
+			var raw []byte
+			var message notify.Message
+			if err := rows.Scan(&destination, &raw); err != nil {
+				return err
+			}
+			if json.Unmarshal(raw, &message) != nil || destination != "playbook_response" || message.Response == nil ||
+				expected[message.Response.Kind] != message.Response.Step || message.BatchID != unknownRun.ID {
+				t.Fatal("编排处置摘要分类、运行或步骤不符", destination, message.Response)
+			}
+			delete(expected, message.Response.Kind)
+		}
+		return rows.Err()
+	}))
+	if len(expected) != 0 {
+		t.Fatal("编排待确认或结果未知通知遗漏", expected)
 	}
 
 	event2 := f.observe("1003341", "10.203.35.9", "10.203.36.9", 42602)

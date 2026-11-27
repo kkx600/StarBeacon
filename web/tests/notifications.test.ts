@@ -229,7 +229,7 @@ describe('通知渠道表单和凭据处理', () => {
     await field('input[id$="name"]', '检测质量通知');
     const picker = wrapper.findAllComponents(Select).find(item => item.attributes('aria-label') === '订阅内容')!;
     expect(picker.props('value')).toEqual(['alerts']);
-    expect(picker.props('options')?.map(item => item.value)).toEqual(['alerts', 'quality']);
+    expect(picker.props('options')?.map(item => item.value)).toEqual(['alerts', 'quality', 'response']);
     await picker.setValue(['quality'], 'value');
     await flushPromises();
     expect(document.body.textContent).not.toContain('告警级别');
@@ -241,6 +241,39 @@ describe('通知渠道表单和凭据处理', () => {
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
     expect(wrapper.emitted('save')![0]![0]).toMatchObject({ streams: ['quality'], severities: [] });
     wrapper.unmount();
+  });
+  it('可从旧渠道独立保留处置或检测质量订阅，投递记录显示处置类别', async () => {
+    const wrapper = mount(ChannelForm, {
+      props: {
+        record: { ...channel, streams: ['quality', 'response'], severities: [] },
+        pending: false,
+        error: '',
+        development: false,
+      },
+      global,
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const picker = wrapper.findAllComponents(Select).find(item => item.attributes('aria-label') === '订阅内容')!;
+    expect(picker.props('value')).toEqual(['quality', 'response']);
+    expect(picker.props('options')).toContainEqual({ label: '处置', value: 'response' });
+    for (const [index, stream] of ['response', 'quality'].entries()) {
+      await picker.setValue([stream], 'value');
+      await click('保存渠道');
+      await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(index + 1));
+      expect(wrapper.emitted('save')![index]![0]).toMatchObject({ streams: [stream], severities: [] });
+      expect(wrapper.emitted('save')![index]![0]).not.toHaveProperty('connection');
+    }
+    wrapper.unmount();
+    const record: Delivery = { ...delivery, stream: 'response', record_count: 1, alert_count: 0 };
+    const list = mount(DeliveryTable, { props: { items: [record] }, global });
+    expect(
+      list
+        .get('tr[data-row-key]')
+        .findAll('td')
+        .map(cell => cell.text()),
+    ).toContain('处置');
+    list.unmount();
   });
   it('校验名称、地址和级别，保存失败保留草稿和稳定标识', async () => {
     const wrapper = mount(ChannelForm, {
@@ -389,7 +422,7 @@ describe('审计日志渠道与回执', () => {
     expect(fresh.emitted('save')![0]![0]).toMatchObject({ streams: ['logins'], severities: [] });
     fresh.unmount();
   });
-  it('Syslog 切换办公渠道后只保留告警与质量订阅', async () => {
+  it('Syslog 切换办公渠道后移除日志类别，保留办公渠道可用选项', async () => {
     const fresh = mount(ChannelForm, {
       props: { record: null, pending: false, error: '', development: true },
       global,
@@ -409,7 +442,7 @@ describe('审计日志渠道与回执', () => {
         .find(item => item.attributes('aria-label') === '订阅内容')!
         .props('options')
         ?.map(item => item.value),
-    ).toEqual(['alerts', 'quality']);
+    ).toEqual(['alerts', 'quality', 'response']);
     await field('input[placeholder="https://example.com/webhook"]', 'https://example.invalid/notify');
     await click('保存渠道');
     await vi.waitFor(() => expect(fresh.emitted('save')).toHaveLength(1));

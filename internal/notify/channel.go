@@ -183,6 +183,7 @@ type Message struct {
 	Quality         []QualitySummary `json:"quality,omitempty"`
 	Gateway         *GatewaySummary  `json:"gateway,omitempty"`
 	DecisionTimeout *DecisionTimeout `json:"decision_timeout,omitempty"`
+	Response        *ResponseEvent   `json:"response,omitempty"`
 	Recipient       string           `json:"-"`
 	Test            bool             `json:"test"`
 }
@@ -190,6 +191,9 @@ type Message struct {
 func (m Message) Text() string {
 	if m.Test {
 		return "星烽 StarBeacon 通知渠道测试。该消息用于验证渠道受理情况。"
+	}
+	if m.Response != nil {
+		return m.Response.text(m.ID)
 	}
 	if m.DecisionTimeout != nil {
 		return "星烽 StarBeacon 处置方案超时\n" + m.DecisionTimeout.PlanID + " 已超过确认时限，未签发任务。\n请在 AI 值守核对处置流水。\n投递标识：" + m.ID

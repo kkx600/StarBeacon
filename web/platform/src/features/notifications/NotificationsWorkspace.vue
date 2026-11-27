@@ -82,7 +82,7 @@ function reset() {
 }
 </script>
 <template>
-  <PageHeader :title="pageTitle" description="配置告警通知和日志转发渠道，核对每次投递的处理状态与渠道回执。">
+  <PageHeader :title="pageTitle" description="配置通知与日志转发的订阅，核对投递状态和渠道回执。">
     <a-button :loading="pending" @click="state.refresh">刷新</a-button>
     <a-button
       v-if="view === 'channels'"

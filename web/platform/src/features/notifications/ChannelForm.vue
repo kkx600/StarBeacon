@@ -39,7 +39,9 @@ const options = computed(() =>
     .map(([value, label]) => ({ value, label })),
 );
 const subscriptions = computed(() =>
-  streamOptions.filter(item => model.kind.startsWith('syslog_') || ['alerts', 'quality'].includes(item.value)),
+  streamOptions.filter(
+    item => model.kind.startsWith('syslog_') || ['alerts', 'quality', 'response'].includes(item.value),
+  ),
 );
 watch(
   () => model.kind,
@@ -55,7 +57,7 @@ watch(
     model.recipients = '';
     model.implicitTLS = false;
     if (!model.kind.startsWith('syslog_')) {
-      model.streams = model.streams.filter(item => ['alerts', 'quality'].includes(item));
+      model.streams = model.streams.filter(item => subscriptions.value.some(option => option.value === item));
       if (!model.streams.length) model.streams = ['alerts'];
     }
   },
@@ -184,9 +186,9 @@ function save() {
         {{
           model.kind.startsWith('syslog_')
             ? '按订阅发送脱敏摘要；审计日志不包含操作原因或请求正文。'
-            : '按订阅发送安全告警或检测质量事件摘要。'
+            : '按订阅发送安全告警、检测质量事件和处置摘要。'
         }}
-        检测质量事件须显式选择，原生计数、配置摘要与报文载荷不外发。
+        检测质量事件与处置可分别订阅，原生计数、配置摘要与报文载荷不外发。
       </p>
       <template v-if="updateConnection">
         <template v-if="model.kind === 'email'">

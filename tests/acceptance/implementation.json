@@ -4,6 +4,34 @@
   "scope": "完整产品 107 项复合需求，原型与协议测试不等同业务全项验收",
   "capabilities": [
     {
+      "id": "response_notifications",
+      "name": "处置通知与独立订阅",
+      "code": [
+        "internal/notify/response.go",
+        "internal/store/response_notices.go",
+        "internal/store/notifications.go",
+        "internal/store/decision_plan_notices.go",
+        "internal/store/gateway_notices.go",
+        "internal/worker/notifier.go",
+        "migrations/00067_response_notifications.sql",
+        "web/platform/src/features/notifications/ChannelForm.vue",
+        "web/platform/src/features/notifications/notifications.ts"
+      ],
+      "pages": [
+        "platform:/notifications",
+        "platform:/notifications/deliveries"
+      ],
+      "tests": [
+        "internal/notify/response_test.go",
+        "tests/integration/response_notifications_test.go",
+        "tests/integration/decision_automation_test.go",
+        "tests/integration/gateway_observation_test.go",
+        "tests/integration/playbooks_test.go",
+        "web/tests/notifications.test.ts"
+      ],
+      "boundary": "处置与安全告警、检测质量和审计独立订阅。迁移为历史质量订阅追加处置并保留原配置修订和密文。方案待确认和超时、编排待确认或结果未知、设备动作失败或结果未知、网关继续有流量以及急停开始与解除走处置分类。通知登记随状态事务提交，投递沿用原修订校验、脱敏和回执。"
+    },
+    {
       "id": "response_emergency",
       "name": "设备动作统一管控与应急撤销",
       "code": [
@@ -2554,6 +2582,7 @@
         "decision_response",
         "continuous_decisions",
         "decision_automation",
+        "response_notifications",
         "watchlists"
       ],
       "implemented": [
@@ -2564,7 +2593,7 @@
         "完成本人指定模型新研判的持续判断；人工确认候选与绑定设备的限时自动授权；固定门槛、目标冷却、告警去重、小时预算及独立不可变档案",
         "独立授权的索引后新告警自动研判登记、共享费用预算、队列幂等、执行前许可核对及本人触发记录",
         "有效保护名单在新封禁授权时核对，拒绝目标留下确定性状态；非命中核对摘要绑定原任务，原租约回读与解除不受名单变更阻断。",
-        "租户四级上限和场景级别、自动处置暂停、绑定方案确认、超时通知与人工驳回评测样本",
+        "租户四级上限和场景级别、自动处置暂停、绑定方案确认、待确认和超时处置通知、人工驳回评测样本",
         "值守台的本人待确认目录、处置指标和实际设备回读，系统设置管理自动化级别"
       ],
       "remaining": [
@@ -2629,7 +2658,8 @@
         "watchlists",
         "response_template_plugins",
         "response_plugin_delivery",
-        "gateway_block"
+        "gateway_block",
+        "response_notifications"
       ],
       "implemented": [
         "显式人工授权的单 IP 限时封禁、原租约回读与条件解除；签名任务、固定到期、租约归属、默认 180 天追溯与不重发历史写入",
@@ -2641,7 +2671,8 @@
         "脚本在本地登记的测试终端使用独立 HTTPS 回读验收隔离与恢复",
         "已登记的 Linux 网关可对规则命中和确认研判的五元组应用限时转发阻断，双端保护名单和分钟限额在签发时原子核对",
         "五秒出侧观察区分流量暂停、仍有流量和结果未知，并识别重连。流量暂停且策略预授权时可签发联动封禁任务并独立核对设备回执",
-        "网关阻断记录页分别展示防火墙条目回读、出侧流量观察与关联设备任务"
+        "网关阻断记录页分别展示防火墙条目回读、出侧流量观察与关联设备任务",
+        "设备动作失败或结果未知、网关出侧继续有流量走独立处置订阅"
       ],
       "remaining": [
         "真实设备到期撤销与真实流量效果验收",
@@ -2672,12 +2703,14 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "playbooks"
+        "playbooks",
+        "response_notifications"
       ],
       "implemented": [
         "从原告警启动已发布编排，按本人权限读取和逐步确认",
         "研判不触发后台自动处置，设备操作复用原签名入口，绑定原审批与材料",
-        "重复提交不推进其他步骤，实际设备回执与解除期限分别持久登记"
+        "重复提交不推进其他步骤，实际设备回执与解除期限分别持久登记",
+        "编排进入人工确认与设备效果未知持久登记处置通知"
       ],
       "remaining": [
         "事件自动启动、自动恢复和重试、跨人员审批与完整补偿调度"
@@ -2689,11 +2722,13 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "response_emergency"
+        "response_emergency",
+        "response_notifications"
       ],
       "implemented": [
         "统一约束现有自动设备签发，急停阻止新人工和自动处置并取消未投递任务",
-        "可选逐条解除仍有效的联动封禁和受控网关条目。平台保存签名任务、独立回读、未知状态与审计，系统设置提供急停与恢复，AI 值守只读显示状态"
+        "可选逐条解除仍有效的联动封禁和受控网关条目。平台保存签名任务、独立回读、未知状态与审计，系统设置提供急停与恢复，AI 值守只读显示状态",
+        "应急停止生效、解除以及撤销失败或结果未知走处置订阅"
       ],
       "remaining": [
         "生产设备矩阵与标准容量下的应急停止时延、全部撤销水位验收",
@@ -3034,11 +3069,13 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "notifications"
+        "notifications",
+        "response_notifications"
       ],
       "implemented": [
         "五类办公推送/逐接收人 outbox/静默抑制/推送日志",
-        "受理/失败/未知分态和人工重试"
+        "受理/失败/未知分态和人工重试",
+        "处置与检测质量独立订阅及推送日志分类，兼容旧订阅和投递记录"
       ],
       "remaining": [
         "真实邮件与办公租户验收",
@@ -3052,12 +3089,14 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "notifications"
+        "notifications",
+        "response_notifications"
       ],
       "implemented": [
         "摘要 Syslog RFC 5424/RFC 5425 TLS 与开发 TCP RFC 6587 发送",
         "完整写入帧和未知结果边界",
-        "明确类别订阅的租户操作/登录审计事务 outbox；冻结渠道修订、来源标识、脱敏白名单、推送类别和记录数量"
+        "明确类别订阅的租户操作/登录审计事务 outbox；冻结渠道修订、来源标识、脱敏白名单、推送类别和记录数量",
+        "处置通知使用独立的 Syslog 消息类别和单记录分帧"
       ],
       "remaining": [
         "全部原始日志流式归档",

@@ -1,0 +1,75 @@
+package notify
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/kkx600/StarBeacon/internal/contract"
+)
+
+const (
+	ResponseStream           = "response"
+	ResponseDecisionPending  = "decision_pending"
+	ResponsePlaybookPending  = "playbook_pending"
+	ResponsePlaybookUnknown  = "playbook_unknown"
+	ResponseDeviceFailed     = "device_failed"
+	ResponseDeviceUnknown    = "device_unknown"
+	ResponseEmergencyStarted = "emergency_started"
+	ResponseEmergencyResumed = "emergency_resumed"
+)
+
+// 处置通知仅外发用于平台核对的标识和时间。
+type ResponseEvent struct {
+	Kind         string     `json:"kind"`
+	ObjectID     string     `json:"object_id"`
+	OccurredAt   time.Time  `json:"occurred_at"`
+	ConfirmUntil *time.Time `json:"confirm_until,omitempty"`
+	Step         int        `json:"step,omitempty"`
+}
+
+func (e ResponseEvent) Valid() bool {
+	if !contract.ValidID(e.ObjectID) || e.OccurredAt.Year() < 2000 || e.OccurredAt.Year() > 2100 {
+		return false
+	}
+	switch e.Kind {
+	case ResponseDecisionPending:
+		return e.Step == 0 && e.ConfirmUntil != nil && e.ConfirmUntil.After(e.OccurredAt) && e.ConfirmUntil.Year() <= 2100
+	case ResponsePlaybookPending, ResponsePlaybookUnknown:
+		return e.Step >= 1 && e.Step <= 32 && e.ConfirmUntil == nil
+	case ResponseDeviceFailed, ResponseDeviceUnknown, ResponseEmergencyStarted, ResponseEmergencyResumed:
+		return e.Step == 0 && e.ConfirmUntil == nil
+	default:
+		return false
+	}
+}
+
+func (m Message) HasResponse() bool {
+	return m.Response != nil || m.DecisionTimeout != nil || m.Gateway != nil
+}
+
+func validResponseEvent(c Config, m Message) bool {
+	e := m.Response
+	return e == nil || !m.Test && c.Accepts(ResponseStream) && e.Valid() && contract.ValidID(m.TenantID) &&
+		m.BatchID == e.ObjectID && len(m.Alerts) == 0 && len(m.Logs) == 0 && len(m.Quality) == 0 &&
+		m.DecisionTimeout == nil && m.Gateway == nil
+}
+
+func (e ResponseEvent) text(id string) string {
+	titles := map[string]string{
+		ResponseDecisionPending:  "处置方案进入待确认",
+		ResponsePlaybookPending:  "编排进入待确认",
+		ResponsePlaybookUnknown:  "编排结果未知",
+		ResponseDeviceFailed:     "设备动作失败",
+		ResponseDeviceUnknown:    "设备动作结果未知",
+		ResponseEmergencyStarted: "应急停止已生效",
+		ResponseEmergencyResumed: "应急停止已解除",
+	}
+	text := "星烽 StarBeacon " + titles[e.Kind] + "\n记录 " + e.ObjectID
+	if e.Step > 0 {
+		text += " · 步骤 " + strconv.Itoa(e.Step)
+	}
+	if e.ConfirmUntil != nil {
+		text += "\n确认截止 " + e.ConfirmUntil.UTC().Format(time.RFC3339)
+	}
+	return text + "\n请在平台核对记录。\n投递标识：" + id
+}

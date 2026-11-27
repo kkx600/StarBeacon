@@ -11,6 +11,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/notify"
 	"github.com/kkx600/StarBeacon/internal/playbook"
 	responseapi "github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/watchlist"
@@ -149,6 +150,9 @@ func (p *Postgres) StartPlaybookRun(ctx context.Context, u model.Principal, id, 
 			u.TenantID, out.ID, u.ID, id, input.Revision.Revision, Hash(key), alert, results, out.CreatedAt); err != nil {
 			return err
 		}
+		if err := queuePlaybookNotice(ctx, tx, u.TenantID, out); err != nil {
+			return err
+		}
 		return insertOperationAudit(ctx, tx, u, "playbook.run.start", out.ID, model.RequestMetadataFrom(ctx).RequestID)
 	})
 	return out, err
@@ -194,9 +198,25 @@ func (p *Postgres) AcknowledgePlaybookStep(ctx context.Context, u model.Principa
 		if _, err = tx.Exec(ctx, `UPDATE playbook_runs SET results=$4 WHERE tenant_id=$1 AND owner_id=$2 AND id=$3`, u.TenantID, u.ID, id, raw); err != nil {
 			return err
 		}
+		if err := queuePlaybookNotice(ctx, tx, u.TenantID, out); err != nil {
+			return err
+		}
 		return insertOperationAudit(ctx, tx, u, "playbook.step."+step.Kind, id, model.RequestMetadataFrom(ctx).RequestID)
 	})
 	return out, err
+}
+
+func queuePlaybookNotice(ctx context.Context, tx pgx.Tx, tenant string, run playbook.Run) error {
+	last := run.Results[len(run.Results)-1]
+	if step, ok := run.Current(); ok && step.Kind == "approval" {
+		return queueResponseNotice(ctx, tx, tenant, notify.ResponseEvent{Kind: notify.ResponsePlaybookPending,
+			ObjectID: run.ID, Step: len(run.Results) + 1, OccurredAt: last.At})
+	}
+	if last.Outcome == "receipt_unknown" || last.Outcome == "gateway_effect_unknown" {
+		return queueResponseNotice(ctx, tx, tenant, notify.ResponseEvent{Kind: notify.ResponsePlaybookUnknown,
+			ObjectID: run.ID, Step: len(run.Results), OccurredAt: last.At})
+	}
+	return nil
 }
 
 func playbookStepResult(ctx context.Context, tx pgx.Tx, u model.Principal, r playbook.Run, step playbook.Step) (playbook.Result, error) {

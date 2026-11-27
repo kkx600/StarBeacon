@@ -99,6 +99,15 @@ func TestQualityOfficeNotificationsUseExistingAuthenticatedTransports(t *testing
 }
 
 func TestQualitySyslogUsesSingleUTF8FrameAndDoesNotClaimStorage(t *testing.T) {
+	verifySummarySyslogFrame(t, "quality", qualityMessage())
+}
+
+func TestResponseSyslogIncludesItsOwnMessageCategory(t *testing.T) {
+	verifySummarySyslogFrame(t, notify.ResponseStream, responseFixtureMessage())
+}
+
+func verifySummarySyslogFrame(t *testing.T, stream string, message notify.Message) {
+	t.Helper()
 	certificate := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer certificate.Close()
 	listener, err := tls.Listen("tcp", "127.0.0.1:0", certificate.TLS)
@@ -131,13 +140,13 @@ func TestQualitySyslogUsesSingleUTF8FrameAndDoesNotClaimStorage(t *testing.T) {
 		frames <- string(data)
 	}()
 	c := fixtureConfig("syslog_tls", listener.Addr().String())
-	c.Streams = []string{"quality"}
+	c.Streams = []string{stream}
 	c.Severities = nil
-	result := (notify.Sender{Policy: fixturePolicy(certificate)}).Send(context.Background(), c, qualityMessage())
+	result := (notify.Sender{Policy: fixturePolicy(certificate)}).Send(context.Background(), c, message)
 	if result.State != "transport_written" || result.Frames != 1 || result.FramesWritten != 1 {
 		t.Fatal(result)
 	}
-	if frame := <-frames; !strings.Contains(frame, "StarBeacon - quality - \xef\xbb\xbf") || !strings.Contains(frame, `"quality"`) {
-		t.Fatal("质量事件分帧错误", frame)
+	if frame := <-frames; !strings.Contains(frame, "StarBeacon - "+stream+" - \xef\xbb\xbf") || !strings.Contains(frame, `"`+stream+`"`) {
+		t.Fatal("通知类别分帧错误", frame)
 	}
 }
