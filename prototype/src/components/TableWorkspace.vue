@@ -155,8 +155,21 @@ const formPage = computed<PageSpec>(() =>
       }
     : props.page,
 );
+const columnOptions = computed<ColumnSpec[]>(() =>
+  props.page.family === 'sensor'
+    ? [
+        ...props.page.columns.slice(0, 1),
+        { key: 'site', title: '站点', width: 120 },
+        { key: 'role', title: '角色', width: 120 },
+        ...props.page.columns.slice(1),
+      ]
+    : props.page.columns,
+);
+const hiddenSensorColumns = ['role', 'resources', 'bps', 'drop', 'version'];
 const visibleCols = ref(
-  props.page.columns.filter(c => props.page.family !== 'sensor' || c.key !== 'version').map(c => c.key),
+  columnOptions.value
+    .filter(c => props.page.family !== 'sensor' || !hiddenSensorColumns.includes(c.key))
+    .map(c => c.key),
 );
 const statusOptions = computed(() =>
   [...new Set(records.value.map(r => r.status))].map(value => ({ value, label: value })),
@@ -227,18 +240,11 @@ const sortableKeys = new Set([
   'packets',
 ]);
 const timeKeys = new Set(['time', 'updated', 'created', 'expires', 'lastSeen', 'start', 'end', 'due', 'captureWindow']);
-const extraColumns = computed<ColumnSpec[]>(() =>
-  props.page.family === 'sensor'
-    ? [
-        { key: 'site', title: '站点', width: 120 },
-        { key: 'role', title: '角色', width: 120 },
-      ]
-    : [],
-);
+const actionWidths: Record<string, number> = { sensor: 112, 'packet-archive': 196 };
 const columns = computed<(ColumnSpec & TableColumnType<BusinessRecord>)[]>(() => [
   { title: '编号', key: 'id', dataIndex: 'id', width: 124, kind: 'code' as const, ellipsis: true },
-  ...[...props.page.columns.slice(0, 1), ...extraColumns.value, ...props.page.columns.slice(1)]
-    .filter(c => visibleCols.value.includes(c.key) || extraColumns.value.includes(c))
+  ...columnOptions.value
+    .filter(c => visibleCols.value.includes(c.key))
     .map(c => ({
       ...c,
       dataIndex: c.key,
@@ -249,7 +255,7 @@ const columns = computed<(ColumnSpec & TableColumnType<BusinessRecord>)[]>(() =>
         ? { sorter: (a: BusinessRecord, b: BusinessRecord) => compareCells(a[c.key], b[c.key], c) }
         : {}),
     })),
-  { title: '操作', key: 'actions', width: props.page.family === 'packet-archive' ? 196 : 96, fixed: 'right' as const },
+  { title: '操作', key: 'actions', width: actionWidths[props.page.family ?? ''] ?? 96, fixed: 'right' as const },
 ]);
 const paged = computed(() => pageOf(filtered.value, currentPage.value, pageSize.value));
 const metrics = computed(() =>
@@ -553,7 +559,7 @@ function batch() {
             ><a-checkbox-group
               v-model:value="visibleCols"
               class="column-selector"
-              :options="page.columns.map(c => ({ label: c.title, value: c.key }))"
+              :options="columnOptions.map(c => ({ label: c.title, value: c.key }))"
           /></template>
           <a-button size="small" aria-label="设置表格字段"><SettingOutlined /></a-button>
         </a-popover>

@@ -30,7 +30,7 @@ export const palette = {
   primaryHover: componentColors.colorPrimaryHover,
   primaryActive: componentColors.colorPrimaryActive,
   action: componentColors.colorPrimary,
-  actionHover: componentColors.colorPrimaryHover,
+  actionHover: '#4263eb',
   actionActive: componentColors.colorPrimaryActive,
   link: componentColors.colorPrimary,
   surface: '#ffffff',

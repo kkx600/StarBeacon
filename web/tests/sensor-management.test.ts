@@ -100,8 +100,13 @@ describe('探针目录和管理契约', () => {
       { ...sensor, id: 'a/b' },
       { ...sensor, health: null },
       { ...sensor, status: 'unknown' },
+      { ...sensor, health_summary: null },
+      { ...sensor, health_summary: { state: 'constructor', drop_percent: 0 } },
+      { ...sensor, health_summary: { state: 'normal', drop_percent: '0' } },
+      { ...sensor, health_summary: { state: 'normal', drop_percent: -1 } },
     ])
       expect(validSensor(bad)).toBe(false);
+    expect(validSensor({ ...sensor, health_summary: { state: 'normal', drop_percent: 0 } })).toBe(true);
   });
   it('完整读取后续探针，重复、不前进和超额页面不得作为选项', async () => {
     const second = { ...sensor, id: 'probe_2' };

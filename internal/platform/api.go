@@ -46,6 +46,7 @@ type API struct {
 	Jobs           *river.Client[pgx.Tx]
 	JobsReady      func() bool
 	MCP            *mcpserver.Server
+	MCPBudgetClock func() time.Time
 	Authority      probepki.Authority
 	overviewFlight singleflight.Group
 	exportMu       sync.Mutex

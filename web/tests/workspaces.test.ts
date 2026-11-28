@@ -156,9 +156,25 @@ async function collector(path: string) {
 
 describe('探针列表和诊断', () => {
   it('列表状态操作保持原探针绑定，保存失败明确反馈', async () => {
+    request.mockImplementation(async (path: string) => ({
+      items: path.startsWith('/sensors?')
+        ? [{ ...sensor, health_summary: { state: 'cpu_high', drop_percent: null } }]
+        : [],
+      next_cursor: '',
+    }));
     const { wrapper } = await workspace(SensorsWorkspace, '/sensors/list');
-    expect(wrapper.text()).toContain('10.0%');
-    expect(wrapper.text()).toContain('无数据');
+    expect(wrapper.text()).toContain('CPU 占用高');
+    expect(wrapper.findAll('th').map(cell => cell.text())).toEqual([
+      '探针编号',
+      '探针名称',
+      '分组',
+      '站点',
+      '连接状态',
+      '健康状态',
+      '最后观测时间',
+      '操作',
+    ]);
+    expect(wrapper.get('a[href="/system/settings?section=sensor-health"]').text()).toBe('探针健康设置');
     await click('停用');
     await click('确定');
     expect(request.mock.calls.find(call => call[1]?.method === 'PATCH')?.[1].body).toEqual({ active: false });
@@ -172,6 +188,8 @@ describe('探针列表和诊断', () => {
     const { wrapper, router } = await workspace(SensorsWorkspace, '/sensors/list');
     await click('查看');
     await vi.waitFor(() => expect(document.body.textContent).toContain('18.45 EB'));
+    expect(document.body.textContent).toContain('10.0%');
+    expect(document.body.textContent).toContain('版本');
     await click('运行诊断');
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/sensors/tasks');
@@ -268,7 +286,7 @@ describe('探针列表和诊断', () => {
     expect(document.body.textContent).toContain('持久排空');
     expect(document.body.textContent).toContain('b'.repeat(64));
     await wrapper.setProps({ sensor: { ...sensor, status: 'offline', health: { capture_status: 'eve_reader_only' } } });
-    expect(document.body.textContent).toContain('历史观测');
+    expect(document.body.textContent).toContain('以下数值为最后一次观测');
     expect(document.body.textContent).toContain('外部 EVE 文件');
     expect(document.body.textContent).not.toContain('生效采集网卡');
     await wrapper.setProps({ sensor: { ...sensor, health: {} } });

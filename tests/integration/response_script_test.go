@@ -20,6 +20,8 @@ import (
 	"github.com/kkx600/StarBeacon/internal/responsescript"
 )
 
+const acceptanceBwrap = "/usr/local/bin/bwrap"
+
 func TestResponseScriptIsolation(t *testing.T) {
 	binary := filepath.Join(filepath.Dir(os.Getenv("SB_TEST_MANAGEMENT_BINARY")), "starbeacon-agent")
 	if !filepath.IsAbs(binary) {
@@ -70,6 +72,7 @@ func TestResponseScriptIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := responsescript.Config{
+		BwrapPath: acceptanceBwrap,
 		Source: `
 def health(ctx, check):
     if check == "steps":

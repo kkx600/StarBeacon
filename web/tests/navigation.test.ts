@@ -255,6 +255,7 @@ describe('业务导航与路由契约', () => {
       '应急控制',
       '网关阻断',
       '全流量存储',
+      '探针健康',
       '功能目录',
     ]);
     expect(categories.get('[aria-current="page"]').text()).toBe('用户管理');

@@ -317,7 +317,24 @@ func TestMCPRealDataTLSAuthorizationBudgetsRevocationAndIsolation(t *testing.T) 
 		t.Fatal("告警工具没有遵守精度或证据权限", string(raw))
 	}
 	call(session, "assets.get", map[string]string{"id": "asset_owned"}, false)
-	call(session, "sensors.list", map[string]int{"limit": 100}, true)
+	// 进程验收使用真实 UTC 时钟，连续请求可恰逢分钟交界。精确次数与窗口切换另由固定时钟用例验证。
+	var quotaDenied bool
+	for attempt := 0; attempt < 4; attempt++ {
+		limited, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "sensors.list", Arguments: map[string]int{"limit": 100}})
+		require(t, err)
+		if limited.IsError {
+			reply, err := json.Marshal(limited)
+			require(t, err)
+			if !strings.Contains(string(reply), mcpaccess.ErrQuota.Error()) {
+				t.Fatalf("工具未返回预算拒绝：%s", reply)
+			}
+			quotaDenied = true
+			break
+		}
+	}
+	if !quotaDenied {
+		t.Fatal("未观察到实际进程的 MCP 预算拒绝")
+	}
 	call(foreign, "assets.get", map[string]string{"id": "asset_owned"}, true)
 	result = call(foreign, "alerts.search", window, false)
 	raw, _ = json.Marshal(result.StructuredContent)

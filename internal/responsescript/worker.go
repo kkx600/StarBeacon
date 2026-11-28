@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -17,7 +19,26 @@ const (
 	WorkerCommand = "response-script-worker"
 	workerPath    = "/starbeacon-response-script"
 	workerMemory  = 1572864 * 1024
+	defaultBwrap  = "/usr/bin/bwrap"
 )
+
+// CheckBwrap 在启动时固定可执行文件的绝对路径，解析后不再从 PATH 查找。
+func CheckBwrap(configured string) (string, error) {
+	if configured == "" {
+		configured = defaultBwrap
+	}
+	if runtime.GOOS != "linux" || !filepath.IsAbs(configured) {
+		return "", fmt.Errorf("脚本隔离需要 Linux 和绝对路径的 bwrap：%w", Isolation)
+	}
+	resolved, err := filepath.EvalSymlinks(configured)
+	if err == nil {
+		info, statErr := os.Stat(resolved)
+		if statErr == nil && info.Mode().IsRegular() && unix.Access(resolved, unix.X_OK) == nil {
+			return resolved, nil
+		}
+	}
+	return "", fmt.Errorf("无法执行配置的 bwrap，请核对 SB_RESPONSE_SCRIPT_BWRAP：%w", Isolation)
+}
 
 type wireValue struct {
 	JSON json.RawMessage `json:"json,omitempty"`
@@ -100,11 +121,7 @@ func (r *Runtime) launch(ctx context.Context, start program, b *broker) (Code, j
 	if ctx.Err() != nil {
 		return Timeout, nil
 	}
-	if runtime.GOOS != "linux" {
-		return Isolation, nil
-	}
-	bwrap, err := exec.LookPath("bwrap")
-	if err != nil {
+	if runtime.GOOS != "linux" || r.cfg.BwrapPath == "" {
 		return Isolation, nil
 	}
 	process, stop := context.WithCancel(ctx)
@@ -112,7 +129,7 @@ func (r *Runtime) launch(ctx context.Context, start program, b *broker) (Code, j
 	// 固定 shell 仅下调硬上限。解释器进程只挂载采集器程序和自己的 proc。
 	cmd := exec.CommandContext(process, "/bin/sh", "-c",
 		`ulimit -c 0 && ulimit -t 3 && ulimit -f 0 && ulimit -n 32 && ulimit -v 1572864 && exec "$@"`,
-		"starbeacon-response-script", bwrap, "--clearenv", "--die-with-parent", "--new-session",
+		"starbeacon-response-script", r.cfg.BwrapPath, "--clearenv", "--die-with-parent", "--new-session",
 		"--unshare-all", "--unshare-user", "--cap-drop", "ALL", "--ro-bind", r.binary, workerPath, "--proc", "/proc",
 		"--remount-ro", "/", "--chdir", "/", "--setenv", "GOMAXPROCS", "1",
 		"--setenv", "GOMEMLIMIT", "64MiB", workerPath, WorkerCommand)

@@ -15,8 +15,13 @@ import (
 )
 
 type SensorPage struct {
-	Items      []model.Sensor `json:"items"`
-	NextCursor string         `json:"next_cursor"`
+	Items      []SensorDirectoryRecord `json:"items"`
+	NextCursor string                  `json:"next_cursor"`
+}
+
+type SensorDirectoryRecord struct {
+	model.Sensor
+	HealthSummary sensormanagement.HealthSummary `json:"health_summary"`
 }
 
 // 任务目标通过租户与设备主键读取，不受目录分页或工具结果上限影响。
@@ -115,11 +120,16 @@ func sensorChange(ctx context.Context, tx pgx.Tx, u model.Principal, key, operat
 }
 
 func (p *Postgres) SensorDirectory(ctx context.Context, tenant string, q sensormanagement.Query) (SensorPage, error) {
-	page := SensorPage{Items: []model.Sensor{}}
+	page := SensorPage{Items: []SensorDirectoryRecord{}}
 	if q.Validate(false) != nil {
 		return page, sensormanagement.ErrInput
 	}
 	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		settings, err := sensorHealthSettings(ctx, tx, tenant)
+		if err != nil {
+			return err
+		}
+		now := time.Now()
 		pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(q.Keyword) + "%"
 		rows, err := tx.Query(ctx, `SELECT s.id,s.name,s.registration_id,s.active,s.created_at,s.last_seen,s.health - 'packet_retention',s.metadata_revision,COALESCE(s.group_id,''),COALESCE(g.name,''),s.site,s.description,s.metadata_updated_at,
  CASE WHEN NOT s.active THEN 'disabled' WHEN s.last_seen>now()-interval '35 seconds' THEN 'online' ELSE 'offline' END AS status
@@ -137,7 +147,9 @@ func (p *Postgres) SensorDirectory(ctx context.Context, tenant string, q sensorm
 			if err := rows.Scan(&s.ID, &s.Name, &s.RegistrationID, &s.Active, &s.CreatedAt, &s.LastSeen, &s.Health, &s.MetadataRevision, &s.GroupID, &s.GroupName, &s.Site, &s.Description, &s.MetadataUpdatedAt, &s.Status); err != nil {
 				return err
 			}
-			page.Items = append(page.Items, s)
+			page.Items = append(page.Items, SensorDirectoryRecord{
+				Sensor: s, HealthSummary: sensormanagement.HealthFor(s.Status, s.LastSeen, s.Health, settings.HealthThresholds, now),
+			})
 		}
 		return rows.Err()
 	})

@@ -6,6 +6,17 @@ strong {
 .ant-btn {
   font-weight: 400;
 }
+.ant-btn-primary:not(
+    .ant-btn-dangerous,
+    .ant-btn-background-ghost,
+    .ant-btn-loading,
+    .ant-btn-disabled,
+    :disabled,
+    :active
+  ):hover {
+  background: var(--action-hover);
+  color: var(--surface);
+}
 .ant-form-vertical .ant-form-item-label > label {
   font-size: 14px;
   font-weight: 400;

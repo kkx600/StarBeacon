@@ -1,13 +1,7 @@
 import type { BusinessRecord, MetricSpec } from '../models';
+import { defaultSensorThresholds, type SensorThresholds } from '../../../web/packages/shared/src/sensorHealth.ts';
 
-export interface SensorThresholds {
-  cpu: number;
-  memory: number;
-  disk: number;
-  drop: number;
-  heartbeat: number;
-}
-export const defaultSensorThresholds: SensorThresholds = { cpu: 80, memory: 85, disk: 85, drop: 0.1, heartbeat: 180 };
+export { defaultSensorThresholds, type SensorThresholds };
 
 // 使用固定示例快照计算心跳新鲜度，不能把陈旧资源值当作当前状态。
 export function healthFor(record: BusinessRecord, thresholds: SensorThresholds = defaultSensorThresholds): string {

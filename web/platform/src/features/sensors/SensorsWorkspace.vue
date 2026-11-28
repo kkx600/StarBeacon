@@ -3,6 +3,7 @@ import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('探针管理');
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
+import { RouterLink } from 'vue-router';
 import { Select as ASelect } from 'ant-design-vue';
 import type { Sensor } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -165,7 +166,13 @@ watch(admin, value => {
 });
 </script>
 <template>
-  <PageHeader :title="pageTitle" description="查看连接、资源和版本，维护当前租户的探针分组与部署信息。">
+  <PageHeader :title="pageTitle" description="查看连接与健康状态，维护当前租户的探针分组与部署信息。">
+    <RouterLink
+      v-if="view === 'devices' && admin"
+      class="record-link"
+      :to="{ path: '/system/settings', query: { section: 'sensor-health' } }"
+      >探针健康设置</RouterLink
+    >
     <a-button
       v-if="!['identity', 'quality'].includes(view)"
       :loading="view === 'groups' ? groupPending : pending"

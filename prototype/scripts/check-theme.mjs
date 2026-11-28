@@ -86,7 +86,6 @@ for (const [key, token] of Object.entries({
   primaryHover: 'colorPrimaryHover',
   primaryActive: 'colorPrimaryActive',
   action: 'colorPrimary',
-  actionHover: 'colorPrimaryHover',
   actionActive: 'colorPrimaryActive',
   link: 'colorLink',
   successSurface: 'colorSuccessBg',
@@ -148,6 +147,7 @@ const textPairs = [
   ['selectionText', 'selectionSurface'],
   // 主色文字、按钮白字与语义标签属于强制项。
   ['surface', 'action'],
+  ['surface', 'actionHover'],
   ['link', 'surface'],
   ['link', 'tableHeader'],
   ['link', 'navSelected'],

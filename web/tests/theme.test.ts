@@ -33,7 +33,7 @@ describe('共享组件配色', () => {
     expect(getComputedStyle(wrapper.get('.ant-btn-link').element).color).toBe('rgb(47, 84, 235)');
   });
 
-  it('主按钮、开关与选择状态使用主色，交互色由默认算法生成', () => {
+  it('普通主按钮采用独立悬停色，通用组件交互色沿用默认算法', () => {
     const tokens = theme.defaultAlgorithm({ ...theme.defaultSeed, ...appTheme.token });
     expect(componentSeeds).toEqual({
       colorPrimary: '#2f54eb',
@@ -43,7 +43,9 @@ describe('共享组件配色', () => {
       colorInfo: '#2f54eb',
     });
     expect(palette.action).toBe(tokens.colorPrimary);
-    expect(palette.actionHover).toBe(tokens.colorPrimaryHover);
+    expect(palette.actionHover).toBe('#4263eb');
+    expect(palette.primaryHover).toBe(tokens.colorPrimaryHover);
+    expect(appTheme.token.colorLinkHover).toBe(tokens.colorPrimaryHover);
     expect(palette.actionActive).toBe(tokens.colorPrimaryActive);
     expect(palette.selectionSurface).toBe(tokens.colorPrimaryBg);
   });

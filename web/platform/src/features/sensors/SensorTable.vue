@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { Popconfirm as APopconfirm } from 'ant-design-vue';
 import type { Sensor } from '@starbeacon/shared/types.ts';
-import { formatTime, formatPercent } from '@starbeacon/shared/types.ts';
+import { formatTime } from '@starbeacon/shared/types.ts';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { sensorConnectionTones, statusTone } from '@starbeacon/shared/statusTones.ts';
+import SensorHealthTag from './SensorHealthTag.vue';
 const props = defineProps<{ items: readonly Sensor[]; admin: boolean; saving: boolean }>();
 const emit = defineEmits<{ view: [sensor: Sensor]; toggle: [sensor: Sensor]; edit: [sensor: Sensor] }>();
 function action(kind: 'view' | 'toggle' | 'edit', id: string) {
@@ -22,16 +23,13 @@ const columns = [
   { title: '分组', key: 'group', width: 100, ellipsis: true },
   { title: '站点', key: 'site', width: 98, ellipsis: true },
   { title: '连接状态', key: 'status', width: 86 },
-  { title: 'CPU', key: 'cpu', width: 70 },
-  { title: '内存', key: 'memory', width: 70 },
-  { title: '磁盘', key: 'disk', width: 70 },
-  { title: '版本', key: 'version', width: 70, className: 'technical', ellipsis: true },
+  { title: '健康状态', key: 'health', width: 118 },
   { title: '最后观测时间', key: 'seen', width: 162 },
   { title: '操作', key: 'action', width: 156, fixed: 'right' as const },
 ];
 </script>
 <template>
-  <ListTable :columns="columns" :data-source="[...items]" :scroll="{ x: 1182 }">
+  <ListTable :columns="columns" :data-source="[...items]" :scroll="{ x: 1040 }">
     <template #bodyCell="{ column, record }">
       <button
         v-if="column.key === 'name'"
@@ -51,12 +49,7 @@ const columns = [
         record.group_name || (record.group_id ? '分组名称待核查' : '未分组')
       }}</span>
       <span v-else-if="column.key === 'site'" :title="record.site">{{ record.site || '未填写站点' }}</span>
-      <template v-else-if="column.key === 'cpu'">{{ formatPercent(record.health.cpu_percent) }}</template>
-      <template v-else-if="column.key === 'memory'">{{ formatPercent(record.health.memory_percent) }}</template>
-      <template v-else-if="column.key === 'disk'">{{ formatPercent(record.health.disk_percent) }}</template>
-      <span v-else-if="column.key === 'version'" :title="record.health.version">{{
-        record.health.version || '—'
-      }}</span>
+      <SensorHealthTag v-else-if="column.key === 'health'" :summary="record.health_summary" />
       <template v-else-if="column.key === 'seen'">{{ formatTime(record.last_seen) }}</template>
       <div v-else-if="column.key === 'action'" class="table-row-actions">
         <a-button type="link" size="small" @click="action('view', record.id)">查看</a-button

@@ -14,14 +14,14 @@ import MetricBar from './MetricBar.vue';
 import StatusTag from './StatusTag.vue';
 import { tablePagination } from '../pagination';
 import { statusTone, type StatusToneMap } from '../statusTones';
-const props = defineProps<{ result: CorrelationResult; definition: CorrelationDefinition; detailID?: string }>(),
+const props = defineProps<{ result: CorrelationResult; definition: CorrelationDefinition; detailId?: string }>(),
   emit = defineEmits<{ close: [] }>();
 const selected = shallowRef<CorrelationWindow | null>(null),
   copyError = shallowRef('');
 watch(
-  () => [props.result, props.detailID],
+  () => [props.result, props.detailId],
   () => {
-    selected.value = props.result.windows.find(w => w.detection_id === props.detailID) ?? null;
+    selected.value = props.result.windows.find(w => w.detection_id === props.detailId) ?? null;
     copyError.value = '';
   },
   { immediate: true },

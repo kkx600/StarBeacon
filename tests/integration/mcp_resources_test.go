@@ -115,7 +115,9 @@ func TestMCPResourcesRealScopesSharedBudgetsRevocationAndAudit(t *testing.T) {
 	roots.AddCert(issuer.Certificate())
 	networks, err := outbound.ParseNetworks("127.0.0.0/8")
 	require(t, err)
-	backend := &platform.API{DB: db, Redis: cache}
+	var quotaTime atomic.Int64
+	quotaTime.Store(time.Now().UTC().Truncate(time.Minute).Add(59 * time.Second).Unix())
+	backend := &platform.API{DB: db, Redis: cache, MCPBudgetClock: func() time.Time { return time.Unix(quotaTime.Load(), 0) }}
 	for index := range handlers {
 		server, err := mcpserver.New(mcpserver.Config{Origin: endpoint.URL, Issuer: issuer.URL, IntrospectionURL: issuer.URL + "/introspect", ClientID: "resource-reader", ClientSecret: "private-introspection-secret"}, backend, outbound.Policy{Roots: roots, PrivateNetworks: networks})
 		require(t, err)
@@ -203,15 +205,6 @@ func TestMCPResourcesRealScopesSharedBudgetsRevocationAndAudit(t *testing.T) {
 		t.Fatal("停用绑定的客户端仍能读取元数据", value, err)
 	}
 	quota := connect("resource-quota")
-	if remaining := time.Until(time.Now().Truncate(time.Minute).Add(time.Minute)); remaining < 3*time.Second {
-		timer := time.NewTimer(remaining + 10*time.Millisecond)
-		defer timer.Stop()
-		select {
-		case <-timer.C:
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		}
-	}
 	var succeeded, refused atomic.Int32
 	var workers sync.WaitGroup
 	for range 6 {
@@ -227,6 +220,17 @@ func TestMCPResourcesRealScopesSharedBudgetsRevocationAndAudit(t *testing.T) {
 	workers.Wait()
 	if succeeded.Load() != 2 || refused.Load() != 4 {
 		t.Fatal("双实例资源调用绕过共享原子预算", succeeded.Load(), refused.Load())
+	}
+	quotaTime.Add(1)
+	for range 2 {
+		value, err := quota.ReadResource(ctx, &mcp.ReadResourceParams{URI: mcpserver.AlertsFieldsURI})
+		require(t, err)
+		if value == nil || len(value.Contents) != 1 {
+			t.Fatal("跨 UTC 分钟后没有获得新的调用预算")
+		}
+	}
+	if value, err := quota.ReadResource(ctx, &mcp.ReadResourceParams{URI: mcpserver.AlertsFieldsURI}); err == nil || value != nil {
+		t.Fatal("新 UTC 分钟的共享调用预算仍须有界", value, err)
 	}
 	audits, err := db.Audits(ctx, tenants[0], "operations", store.AuditQuery{Start: time.Now().Add(-time.Hour), End: time.Now().Add(time.Minute), Limit: 100})
 	require(t, err)

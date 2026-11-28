@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -205,13 +206,16 @@ func TestPluginStarlarkReservedCapabilityTrials(t *testing.T) {
 		bad, err := json.Marshal(map[string]any{"schema_version": "response.plugin-bindings.v1", "profiles": []any{profile}})
 		require(t, err)
 		require(t, os.WriteFile(file, bad, 0600))
-		if _, err := agent.NewPluginService(wal, file, binary, pub); err == nil {
+		if _, err := agent.NewPluginService(wal, file, binary, acceptanceBwrap, pub); err == nil {
 			t.Fatal("生产允许名单接受了试运行保留终端或格式错误的终端")
 		}
 	}
 	profile["isolation"] = policy
 	require(t, os.WriteFile(file, raw, 0600))
-	service, err := agent.NewPluginService(wal, file, binary, pub, "127.0.0.1:443")
+	if _, err := agent.NewPluginService(wal, file, binary, filepath.Join(t.TempDir(), "missing-bwrap"), pub); !errors.Is(err, responsescript.Isolation) {
+		t.Fatal("脚本绑定启动时没有拒绝不可用的 bwrap", err)
+	}
+	service, err := agent.NewPluginService(wal, file, binary, acceptanceBwrap, pub, "127.0.0.1:443")
 	require(t, err)
 	defer service.Close()
 	engine := &agent.Engine{WAL: wal, Plugins: service}
@@ -301,7 +305,7 @@ func TestPluginStarlarkReservedCapabilityTrials(t *testing.T) {
 	delete(profile["script"].(map[string]any), "device_health")
 	plainProfile, _ := json.Marshal(map[string]any{"schema_version": "response.plugin-bindings.v1", "profiles": []any{profile}})
 	require(t, os.WriteFile(file, plainProfile, 0600))
-	readService, err := agent.NewPluginService(wal, file, binary, pub)
+	readService, err := agent.NewPluginService(wal, file, binary, acceptanceBwrap, pub)
 	require(t, err)
 	defer readService.Close()
 	readEngine := &agent.Engine{WAL: wal, Plugins: readService}
@@ -342,7 +346,7 @@ func TestPluginStarlarkReservedCapabilityTrials(t *testing.T) {
 	mu.Unlock()
 	// 生产流程使用同一已发布版本，重新加载采集器以隔开两组独立的协议请求预算。
 	require(t, os.WriteFile(file, raw, 0600))
-	production, err := agent.NewPluginService(wal, file, binary, pub, "127.0.0.1:443")
+	production, err := agent.NewPluginService(wal, file, binary, acceptanceBwrap, pub, "127.0.0.1:443")
 	require(t, err)
 	defer production.Close()
 	t.Run("生产签名租约", func(t *testing.T) {

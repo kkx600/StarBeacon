@@ -227,7 +227,7 @@
     "/api/v1/sensors": {
       "get": {
         "summary": "列出租户探针",
-        "description": "按探针标识升序进行有界分页，每页默认 20 台、最多 100 台；35 秒内收到有效心跳为在线。活动配置独立保存，所有请求不接受自报租户。",
+        "description": "按探针标识升序进行有界分页，每页默认 20 台、最多 100 台；35 秒内收到有效心跳为在线。健康摘要使用本租户阈值和新鲜观测，阈值维护采用独立接口。",
         "responses": {
           "200": {
             "description": "请求成功",
@@ -9416,6 +9416,71 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/sensor-health-thresholds": {
+      "get": {
+        "summary": "读取探针健康阈值",
+        "description": "读取当前租户的健康阈值。未保存时返回修订 0 和默认阈值。",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "当前阈值与修订",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SensorHealthSettings"}}}
+          },
+          "400": {
+            "description": "请求范围无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "管理员权限不足",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "探针健康设置暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "put": {
+        "summary": "保存探针健康阈值",
+        "description": "按预期修订更新本租户的全部五项阈值。已保存且内容相同的相邻修订可用于确认原提交。",
+        "x-required-role": "admin",
+        "parameters": [{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SensorHealthChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "已保存的阈值与修订",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SensorHealthSettings"}}}
+          },
+          "400": {
+            "description": "输入或请求范围无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "管理员、来源或 CSRF 权限不足",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "当前阈值修订冲突",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "探针健康设置暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
       }
@@ -20665,6 +20730,20 @@
             "description": "未收到心跳时为 {}；收到心跳后字段见 HostHealth。",
             "additionalProperties": true
           },
+          "health_summary": {
+            "type": "object",
+            "properties": {
+              "state": {"type": "string", "enum": ["no_data", "partial", "normal", "disk_high", "cpu_high", "memory_high", "drop_high"]},
+              "drop_percent": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "maximum": 100,
+                "description": "托管 AF_PACKET 的新鲜配对区间计数所得比例，无法计算时为 null。"
+              }
+            },
+            "required": ["state", "drop_percent"],
+            "additionalProperties": false
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -20708,6 +20787,7 @@
           "created_at",
           "last_seen",
           "health",
+          "health_summary",
           "status",
           "metadata_revision",
           "group_id",
@@ -20716,6 +20796,32 @@
           "description",
           "metadata_updated_at"
         ],
+        "additionalProperties": false
+      },
+      "SensorHealthSettings": {
+        "type": "object",
+        "properties": {
+          "revision": {"type": "integer", "minimum": 0, "maximum": 1000000},
+          "cpu": {"type": "integer", "minimum": 1, "maximum": 100, "default": 80},
+          "memory": {"type": "integer", "minimum": 1, "maximum": 100, "default": 85},
+          "disk": {"type": "integer", "minimum": 1, "maximum": 100, "default": 85},
+          "drop": {"type": "number", "minimum": 0.01, "maximum": 100, "multipleOf": 0.01, "default": 0.1},
+          "heartbeat": {"type": "integer", "minimum": 30, "maximum": 3600, "default": 180, "description": "秒"}
+        },
+        "required": ["revision", "cpu", "memory", "disk", "drop", "heartbeat"],
+        "additionalProperties": false
+      },
+      "SensorHealthChange": {
+        "type": "object",
+        "properties": {
+          "expected_revision": {"type": "integer", "minimum": 0, "maximum": 999999},
+          "cpu": {"type": "integer", "minimum": 1, "maximum": 100},
+          "memory": {"type": "integer", "minimum": 1, "maximum": 100},
+          "disk": {"type": "integer", "minimum": 1, "maximum": 100},
+          "drop": {"type": "number", "minimum": 0.01, "maximum": 100, "multipleOf": 0.01},
+          "heartbeat": {"type": "integer", "minimum": 30, "maximum": 3600, "description": "秒"}
+        },
+        "required": ["expected_revision", "cpu", "memory", "disk", "drop", "heartbeat"],
         "additionalProperties": false
       },
       "Alert": {

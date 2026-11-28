@@ -13,10 +13,12 @@ import CollectorCapabilityPreview from '../../prototype/src/components/Collector
 import CollectorView from '../../prototype/src/views/CollectorView.vue';
 import MCPAccessPreview from '../../prototype/src/components/MCPAccessPreview.vue';
 import ResponseActionsPreview from '../../prototype/src/components/ResponseActionsPreview.vue';
+import TableWorkspace from '../../prototype/src/components/TableWorkspace.vue';
 import TaskTable from '../packages/shared/src/components/TaskTable.vue';
 import { validResponseProtection } from '../packages/shared/src/responseProtection';
 import { goJSONDigest } from '../packages/shared/src/utils/goJSONDigest';
 import { watchlistExamples, previewWatchlistExample, watchlistExampleClock } from '../../prototype/src/data/watchlists';
+import { pageById } from '../../prototype/src/data/catalog';
 import { collectorPrototypeScreens } from '../../prototype/src/data/collectorNavigation';
 import { helpEntries } from '../../prototype/src/composables/pageHelp';
 import { incidentRecord, incidentClosed } from './incidentFixtures';
@@ -65,6 +67,32 @@ const field = async (label: string, value: string) => {
   input.dispatchEvent(new Event('input', { bubbles: true }));
   await flushPromises();
 };
+
+it('原型探针列表默认收起低频列，仍可按需显示资源和角色', async () => {
+  const router = await routing();
+  const wrapper = mount(TableWorkspace, {
+    props: { page: pageById.get('sensors')!, state: 'data' },
+    attachTo: document.body,
+    global: { plugins: [Antd, router] },
+  });
+  try {
+    const header = () =>
+      wrapper
+        .findAll('th')
+        .map(cell => cell.text())
+        .filter(Boolean);
+    expect(header()).toEqual(['编号', '探针', '站点', '探针分组', '连接', '健康', '最近心跳', '操作']);
+    await wrapper.get('button[aria-label="设置表格字段"]').trigger('click');
+    for (const key of ['resources', 'role']) {
+      await vi.waitFor(() => expect(scope().find(`.column-selector input[value="${key}"]`).exists()).toBe(true));
+      await scope().get(`.column-selector input[value="${key}"]`).setValue(true);
+    }
+    expect(header()).toContain('资源（CPU / 内存 / 磁盘）');
+    expect(header()).toContain('角色');
+  } finally {
+    wrapper.unmount();
+  }
+});
 
 describe('名单合成示例与工程契约', () => {
   it('所有目录与有效、过期、停用示例经过生产记录校验，预览不授予执行资格', async () => {

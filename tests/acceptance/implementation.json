@@ -176,9 +176,14 @@
         "web/packages/shared/src/components/CaptureResult.vue",
         "internal/agent/audit.go",
         "internal/sensormanagement/catalog.go",
+        "internal/sensormanagement/health.go",
         "internal/store/sensor_management.go",
+        "internal/store/sensor_health.go",
         "internal/platform/sensor_management.go",
         "migrations/00031_sensor_groups.sql",
+        "migrations/00070_sensor_health_thresholds.sql",
+        "web/platform/src/features/settings/SensorHealthSettings.vue",
+        "web/platform/src/features/sensors/SensorTable.vue",
         "web/platform/src/features/sensors/ManagementForm.vue",
         "web/packages/shared/src/sensors.ts",
         "web/collector/src/navigation.ts",
@@ -189,6 +194,7 @@
       "pages": [
         "platform:/sensors",
         "platform:/sensors/groups",
+        "platform:/system/settings?section=sensor-health",
         "collector:/network",
         "collector:/network/capture",
         "collector:/overview/status",
@@ -216,14 +222,16 @@
         "web/tests/capture-configuration.test.ts",
         "internal/agent/audit_metadata_test.go",
         "internal/sensormanagement/catalog_test.go",
+        "internal/sensormanagement/health_test.go",
         "internal/platform/sensor_management_test.go",
         "tests/integration/sensor_management_test.go",
         "web/tests/sensor-management.test.ts",
+        "web/tests/sensor-health-settings.test.ts",
         "internal/agent/capture_spool_recovery_test.go",
         "web/tests/collector-navigation.test.ts",
         "tests/quality/test_collector_routes.py"
       ],
-      "boundary": "设备证书和注册代次隔离；CPU、内存、磁盘、网络接口、版本、WAL 与托管引擎实际状态上报。本机和平台均可配置 AF_PACKET 网卡、线程、混杂模式与 BPF；平台签名任务在数据库事务和设备配置事务中核对冻结修订及摘要，成功回执必须包含生效参数和原生进程状态。实时捕获、手动规则发布、固定批准修订的自动同步与有界多探针分批发布具有工程流程；现场 CLI 支持 Agent 程序切换、失败回退和恢复核对。平台升级编排、规则源订阅、系统／引擎升级、生产规模及具体设备兼容验收仍未完成；通用 HTTP 联动工程由 response_http 提供。 独立原包捕获和目录见原包捕获与归档能力，完整验收仍待完成。 管理目录支持有界分页、分组与站点筛选；分组和管理信息通过注册代次、CAS、租户权限、原请求回执与原子审计维护，分组不改变采集或执行范围。 任务目标按租户与探针主键查询，不受目录上限影响；有界 MCP 列表不用于设备授权或任务选择。 EVE 容量保护停机后保留原始来源，只有写端标记消失、同一文件核对及 WAL 持久排空后回收；来源丢失仍拒绝推进检查点。该恢复路径的本地回归通过，最新远程资格仍待核验。 采集器实际提供运行状态、网卡、采集、归档、Syslog、只读通信身份、样本、任务与联动设备九个分级视图；本机 API 均要求管理员，页面不把只读身份展示当作密钥编辑或管理网配置。"
+      "boundary": "设备证书和注册代次隔离；CPU、内存、磁盘、网络接口、版本、WAL 与托管引擎实际状态上报。本机和平台均可配置 AF_PACKET 网卡、线程、混杂模式与 BPF；平台签名任务在数据库事务和设备配置事务中核对冻结修订及摘要，成功回执必须包含生效参数和原生进程状态。实时捕获、手动规则发布、固定批准修订的自动同步与有界多探针分批发布具有工程流程；现场 CLI 支持 Agent 程序切换、失败回退和恢复核对。平台升级编排、规则源订阅、系统／引擎升级、生产规模及具体设备兼容验收仍未完成；通用 HTTP 联动工程由 response_http 提供。 独立原包捕获和目录见原包捕获与归档能力，完整验收仍待完成。 管理目录支持有界分页、分组与站点筛选；分组和管理信息通过注册代次、CAS、租户权限、原请求回执与原子审计维护，分组不改变采集或执行范围。 系统设置提供按租户保存的五项探针健康阈值，保存与审计同事务，目录依据新鲜宿主机数据与托管 AF_PACKET 区间计数返回健康状态。 任务目标按租户与探针主键查询，不受目录上限影响；有界 MCP 列表不用于设备授权或任务选择。 EVE 容量保护停机后保留原始来源，只有写端标记消失、同一文件核对及 WAL 持久排空后回收；来源丢失仍拒绝推进检查点。该恢复路径的本地回归通过，最新远程资格仍待核验。 采集器实际提供运行状态、网卡、采集、归档、Syslog、只读通信身份、样本、任务与联动设备九个分级视图；本机 API 均要求管理员，页面不把只读身份展示当作密钥编辑或管理网配置。"
     },
     {
       "id": "pipeline",
@@ -1580,6 +1588,8 @@
       "name": "联动脚本运行与隔离",
       "code": [
         "cmd/starbeacon-agent/main.go",
+        "internal/config/config.go",
+        "internal/agent/plugin_service.go",
         "internal/responsescript/runtime.go",
         "internal/responsescript/worker.go",
         "internal/responsescript/broker.go",
@@ -1588,9 +1598,11 @@
       "pages": [],
       "tests": [
         "internal/responsescript/runtime_test.go",
+        "internal/config/boundaries_test.go",
+        "tests/integration/plugin_script_trial_test.go",
         "tests/integration/response_script_test.go"
       ],
-      "boundary": "采集器工作进程使用锁定版 Starlark、Linux bubblewrap 和硬资源限额。HTTP 由采集器按本地固定的 HTTPS、管理 IP、入口、方法、路径和字段代理。写入还要求本次任务冻结授权。凭据保留在父进程，日志记录拒绝原因。HTTPS 夹具核验越界、步数、实际超时、响应大小和凭据隔离。"
+      "boundary": "采集器工作进程使用锁定版 Starlark、Linux bubblewrap 和硬资源限额。启用脚本绑定时，采集器启动核对部署配置的 bwrap 绝对路径，随后按固定路径启动。HTTP 由采集器按本地固定的 HTTPS、管理 IP、入口、方法、路径和字段代理。写入还要求本次任务冻结授权。凭据保留在父进程，日志记录拒绝原因。HTTPS 夹具核验越界、步数、实际超时、响应大小和凭据隔离。"
     },
     {
       "id": "response_plugin_delivery",
@@ -1720,6 +1732,7 @@
         "internal/store/correlation_rules.go",
         "internal/store/search_snapshot.go",
         "internal/platform/correlation_rules.go",
+        "web/packages/shared/src/components/CorrelationResultTable.vue",
         "web/platform/src/views/CorrelationView.vue"
       ],
       "pages": [
@@ -3066,6 +3079,7 @@
         "缺测非零与最后观察时间",
         "采集器本机 Suricata 实际进程、配置摘要、捕获统计、观察时间和暂存占用",
         "平台设备心跳及探针详情展示捕获状态、有效规则摘要和配置修订；离线明确为历史观测",
+        "系统设置维护租户健康阈值，保存核对管理权限和修订并原子写入审计；探针列表根据新鲜遥测标注健康状态，低频指标收进详情",
         "托管 EVE 统计的进程／配置绑定与持久后观察；捕获、检查、告警、策略四类区间及累计，缺测、复位、采样断档、停止和过期分态；双端检测质量弹窗"
       ],
       "remaining": [

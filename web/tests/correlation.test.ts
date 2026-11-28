@@ -456,10 +456,10 @@ describe('关联规则与窗口回测', () => {
     const truncated = clone(result);
     truncated.windows[0]!.evidence_truncated = true;
     truncated.windows[0]!.missing_metric = 1;
-    await w.setProps({ result: truncated, detailID: truncated.windows[0]!.detection_id });
+    await w.setProps({ result: truncated, detailId: truncated.windows[0]!.detection_id });
     expect(body().text()).toContain('当前展示按事件标识排序');
     expect(body().text()).toContain('计量值未知');
-    await w.setProps({ result: empty, detailID: undefined });
+    await w.setProps({ result: empty, detailId: undefined });
     expect(body().find('.ant-modal-content').exists()).toBe(false);
     expect(w.text()).toContain('不代表流量安全');
   });

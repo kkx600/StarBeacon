@@ -81,13 +81,14 @@ type Readback struct {
 
 // Config 将不可变源码绑定到采集器本地核准的设备、接口和凭据。
 type Config struct {
-	Source   string
-	Origin   string
-	DeviceIP netip.Addr
-	Roots    *x509.CertPool
-	Routes   []Route
-	Login    *Login
-	Secrets  map[string]Secret
+	Source    string
+	Origin    string
+	DeviceIP  netip.Addr
+	Roots     *x509.CertPool
+	Routes    []Route
+	Login     *Login
+	Secrets   map[string]Secret
+	BwrapPath string
 }
 
 type Route struct {
@@ -185,6 +186,11 @@ func makeRuntime(cfg Config, workerBinary string, replay http.RoundTripper) (*Ru
 	if !filepath.IsAbs(workerBinary) {
 		return nil, Isolation
 	}
+	bwrapPath, err := CheckBwrap(cfg.BwrapPath)
+	if err != nil {
+		return nil, err
+	}
+	cfg.BwrapPath = bwrapPath
 	policy := outbound.Policy{}
 	origin, err := policy.URL(cfg.Origin)
 	if err != nil || origin.String() != cfg.Origin || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || strings.Contains(cfg.Origin, "#") {

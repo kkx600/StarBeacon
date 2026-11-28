@@ -208,6 +208,97 @@ func TestSensorManagementHTTPGroupingPaginationIsolationAndIdempotency(t *testin
 	}
 }
 
+func TestSensorHealthThresholdsHTTPIsolationAuditAndConflicts(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	f, u, b, password := accountFixture(t, ctx)
+	a := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, u.Username, password)
+	other := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, b.Username, password)
+	active := true
+	viewerPass := store.Token()
+	viewerRecord, err := f.Runtime.CreateUser(ctx, u, "sensor_health_viewer", accounts.Create{Username: "sensor_health_reader", Password: viewerPass, Role: "viewer", Active: &active})
+	require(t, err)
+	viewer := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, viewerRecord.Username, viewerPass)
+	const path = "/sensor-health-thresholds"
+	var got sensormanagement.HealthSettings
+	a.request("GET", path, "", nil, &got, 200)
+	defaults := sensormanagement.DefaultHealthThresholds()
+	if got.Revision != 0 || got.HealthThresholds != defaults {
+		t.Fatal("未配置租户缺少原型默认值", got)
+	}
+	viewer.request("GET", path, "", nil, nil, 403)
+	a.request("GET", path+"?tenant_id="+b.TenantID, "", nil, nil, 400)
+	revision := int64(0)
+	change := sensormanagement.HealthChange{ExpectedRevision: &revision, HealthThresholds: defaults}
+	change.CPU = 75
+	change.Drop = .25
+	viewer.request("PUT", path, "", change, nil, 403)
+	noCSRF := *a
+	noCSRF.csrf = ""
+	noCSRF.request("PUT", path, "", change, nil, 403)
+	a.request("PUT", path, "", change.HealthThresholds, nil, 400)
+	invalid := change
+	invalid.Drop = .255
+	a.request("PUT", path, "", invalid, nil, 400)
+
+	broken, tracer := disconnectedStore(t, ctx, f.RuntimeDSN, "INSERT INTO operation_audits")
+	_, err = broken.SaveSensorHealthSettings(ctx, u, change)
+	broken.Close()
+	if err == nil || !tracer.fired.Load() {
+		t.Fatal("未覆盖阈值保存期间审计写入失败")
+	}
+	a.request("GET", path, "", nil, &got, 200)
+	if got.Revision != 0 || got.HealthThresholds != defaults {
+		t.Fatal("审计失败后遗留了阈值写入")
+	}
+	a.request("PUT", path, "", change, &got, 200)
+	if got.Revision != 1 || got.HealthThresholds != change.HealthThresholds {
+		t.Fatal("阈值保存回执有误", got)
+	}
+	a.request("PUT", path, "", change, &got, 200)
+	if got.Revision != 1 {
+		t.Fatal("原提交重试推进了阈值修订")
+	}
+	stale := change
+	stale.CPU = 73
+	a.request("PUT", path, "", stale, nil, 409)
+	other.request("GET", path, "", nil, &got, 200)
+	if got.Revision != 0 || got.HealthThresholds != defaults {
+		t.Fatal("探针健康阈值串租户", got)
+	}
+	require(t, f.Runtime.TenantTx(ctx, b.TenantID, func(tx pgx.Tx) error {
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM sensor_health_thresholds WHERE tenant_id=$1`, u.TenantID).Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			t.Fatal("行级隔离允许其他租户读取阈值")
+		}
+		return nil
+	}))
+	for _, tenant := range []string{u.TenantID, b.TenantID} {
+		_, err := f.Owner.Pool.Exec(ctx, `INSERT INTO sensors(tenant_id,id,name,registration_id,active,last_seen,health)
+			VALUES($1,'probe_health','健康探针',$1||'_health',true,now(),jsonb_build_object('observed_at',now(),'cpu_percent',77,'memory_percent',37,'disk_percent',53))`, tenant)
+		require(t, err)
+	}
+	var directory store.SensorPage
+	viewer.request("GET", "/sensors", "", nil, &directory, 200)
+	if len(directory.Items) != 1 || directory.Items[0].HealthSummary.State != "cpu_high" {
+		t.Fatal("读取探针目录时未应用当前租户阈值", directory)
+	}
+	other.request("GET", "/sensors", "", nil, &directory, 200)
+	if len(directory.Items) != 1 || directory.Items[0].HealthSummary.State != "normal" {
+		t.Fatal("其他租户没有继续使用默认阈值", directory)
+	}
+	var audits int
+	require(t, f.Runtime.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM operation_audits WHERE tenant_id=$1 AND action='sensor.health_thresholds.save' AND object_id=$1 AND user_id=$2 AND request_id<>''`, u.TenantID, u.ID).Scan(&audits)
+	}))
+	if audits != 1 {
+		t.Fatal("阈值操作的审计缺失或重复", audits)
+	}
+}
+
 func TestSensorManagementTransactionsConcurrencyQuotaAndRecovery(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

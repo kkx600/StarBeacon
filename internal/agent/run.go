@@ -141,7 +141,7 @@ func Run(ctx context.Context, c config.Config) error {
 		wal.responseConfigCheck = engine.Response.CheckConfiguration
 	}
 	if c.ResponsePluginBindings != "" {
-		engine.Plugins, e = NewPluginService(wal, c.ResponsePluginBindings, "", publicKey, c.PlatformAddr, c.IngestAddr)
+		engine.Plugins, e = NewPluginService(wal, c.ResponsePluginBindings, "", c.ResponseScriptBwrap, publicKey, c.PlatformAddr, c.IngestAddr)
 		if e != nil {
 			return e
 		}

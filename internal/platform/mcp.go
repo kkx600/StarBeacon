@@ -116,7 +116,11 @@ func (a *API) MCPAllow(ctx context.Context, tenant, binding string, limit int) e
 	if a.Redis == nil {
 		return errors.New("MCP 调用预算服务不可用")
 	}
-	window := time.Now().UTC().Format("200601021504")
+	now := time.Now
+	if a.MCPBudgetClock != nil {
+		now = a.MCPBudgetClock
+	}
+	window := now().UTC().Format("200601021504")
 	keys := []string{"sb:mcp:quota:global:" + window}
 	limits := []any{600}
 	if tenant != "" || binding != "" {

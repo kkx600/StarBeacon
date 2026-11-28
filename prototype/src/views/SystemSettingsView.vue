@@ -17,6 +17,7 @@ import FeatureDirectory from '../../../web/platform/src/features/settings/Featur
 import type { BusinessRecord, PageSpec, PreviewState } from '../models';
 import { pageById } from '../data/catalog';
 import { defaultSensorThresholds, type SensorThresholds } from '../data/sensorHealth';
+import { sensorThresholdFields as thresholdFields } from '../../../web/packages/shared/src/sensorHealth.ts';
 import { useRecords } from '../composables/useRecords';
 import { sensorThresholds } from '../composables/useSensorHealth';
 import { expiryFromDuration } from '../composables/formValues';
@@ -241,20 +242,6 @@ const trafficDraft = reactive({
 });
 
 // 探针健康：与探针列表、详情和总览共用同一份阈值。
-const thresholdFields: {
-  key: keyof SensorThresholds;
-  label: string;
-  suffix: string;
-  min: number;
-  max: number;
-  step: number;
-}[] = [
-  { key: 'cpu', label: 'CPU 使用率', suffix: '%', min: 1, max: 100, step: 1 },
-  { key: 'memory', label: '内存使用率', suffix: '%', min: 1, max: 100, step: 1 },
-  { key: 'disk', label: '磁盘使用率', suffix: '%', min: 1, max: 100, step: 1 },
-  { key: 'drop', label: '丢包率', suffix: '%', min: 0.01, max: 100, step: 0.01 },
-  { key: 'heartbeat', label: '心跳超时', suffix: '秒', min: 30, max: 3600, step: 30 },
-];
 const thresholdDraft = reactive<SensorThresholds>({ ...sensorThresholds });
 function resetThresholds() {
   Object.assign(thresholdDraft, defaultSensorThresholds);

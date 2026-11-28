@@ -41,14 +41,44 @@ func fixture(t *testing.T, handler http.HandlerFunc) Config {
 	t.Cleanup(server.Close)
 	roots := x509.NewCertPool()
 	roots.AddCert(server.Certificate())
+	// 此夹具直接调用工作进程协议，不启动隔离进程。真实 bwrap 由远程集成测试覆盖。
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	return Config{
-		Source: "def health(ctx): return True", Origin: server.URL, Roots: roots,
+		Source: "def health(ctx): return True", Origin: server.URL, Roots: roots, BwrapPath: executable,
 		Secrets: map[string]Secret{
 			"password": {File: privateSecret(t, samplePassword)},
 			"api":      {File: privateSecret(t, sampleAPIKey)},
 			"signing":  {File: privateSecret(t, strings.Repeat("\xff", 32)), HMAC: true},
 		},
 		Login: &Login{Path: "/login", Secrets: map[string]string{"password": "password"}, TokenField: "access"},
+	}
+}
+
+func TestCheckBwrapRequiresExecutableAbsolutePath(t *testing.T) {
+	root := t.TempDir()
+	file := filepath.Join(root, "bwrap")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range []string{"bwrap", filepath.Join(root, "missing"), root, file} {
+		if _, err := CheckBwrap(candidate); !errors.Is(err, Isolation) {
+			t.Errorf("不可用路径 %q 未被拒绝：%v", candidate, err)
+		}
+	}
+	if err := os.Chmod(file, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "symlink")
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	got, err := CheckBwrap(link)
+	want, resolveErr := filepath.EvalSymlinks(file)
+	if resolveErr != nil || err != nil || got != want {
+		t.Fatal("没有固定有效的实际路径", got, err, resolveErr)
 	}
 }
 

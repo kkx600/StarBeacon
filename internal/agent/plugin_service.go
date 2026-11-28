@@ -24,6 +24,7 @@ type PluginService struct {
 	wal          *WAL
 	key          ed25519.PublicKey
 	workerBinary string
+	workerBwrap  string
 	profiles     map[string]pluginProfile
 	bindings     []response.PluginBinding
 	protection   ResponseService
@@ -33,7 +34,7 @@ type PluginService struct {
 	connectors   map[string]response.Health
 }
 
-func NewPluginService(wal *WAL, filename, workerBinary string, key ed25519.PublicKey, management ...string) (*PluginService, error) {
+func NewPluginService(wal *WAL, filename, workerBinary, bwrapPath string, key ed25519.PublicKey, management ...string) (*PluginService, error) {
 	profiles, err := readPluginProfiles(filename)
 	if err != nil || wal == nil || len(key) != ed25519.PublicKeySize {
 		return nil, response.ErrInput
@@ -42,6 +43,12 @@ func NewPluginService(wal *WAL, filename, workerBinary string, key ed25519.Publi
 		profiles: make(map[string]pluginProfile), running: make(map[string]*pluginRuntime), connectors: make(map[string]response.Health),
 		protection: ResponseService{management: management, addresses: net.InterfaceAddrs, resolve: net.DefaultResolver.LookupNetIP}}
 	for _, profile := range profiles {
+		if profile.Script != nil && s.workerBwrap == "" {
+			s.workerBwrap, err = responsescript.CheckBwrap(bwrapPath)
+			if err != nil {
+				return nil, err
+			}
+		}
 		s.profiles[profile.PluginID] = profile
 		s.bindings = append(s.bindings, profile.binding())
 	}
@@ -178,7 +185,7 @@ func (s *PluginService) open(profile pluginProfile, v response.PluginVersion, re
 		}
 		return r, err
 	}
-	cfg := responsescript.Config{Source: v.Script.Source, Origin: profile.Device.Origin, Login: profile.Script.Login, Secrets: profile.Script.Secrets}
+	cfg := responsescript.Config{Source: v.Script.Source, Origin: profile.Device.Origin, Login: profile.Script.Login, Secrets: profile.Script.Secrets, BwrapPath: s.workerBwrap}
 	for _, route := range profile.Script.Routes {
 		if v.Supports(route.Entry) {
 			cfg.Routes = append(cfg.Routes, route)

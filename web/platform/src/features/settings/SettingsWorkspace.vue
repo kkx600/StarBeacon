@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import {
   AppstoreOutlined,
+  DashboardOutlined,
   DatabaseOutlined,
   SafetyOutlined,
   StopOutlined,
@@ -16,6 +17,7 @@ import PacketStorageSettings from './PacketStorageSettings.vue';
 import GatewayBlockSettings from './GatewayBlockSettings.vue';
 import AutomationSettings from './AutomationSettings.vue';
 import EmergencySettings from './EmergencySettings.vue';
+import SensorHealthSettings from './SensorHealthSettings.vue';
 import { emergencyLocation } from './emergency';
 
 const route = useRoute();
@@ -41,6 +43,12 @@ const sections = [
     icon: DatabaseOutlined,
   },
   {
+    key: 'sensor-health',
+    title: '探针健康',
+    to: { path: '/system/settings', query: { section: 'sensor-health' } },
+    icon: DashboardOutlined,
+  },
+  {
     key: 'features',
     title: '功能目录',
     to: { path: '/system/settings', query: { section: 'features' } },
@@ -54,7 +62,7 @@ const section = computed(() => {
 </script>
 
 <template>
-  <PageHeader title="系统设置" description="管理本租户的用户账号、自动处置、网关阻断和全流量存储。" />
+  <PageHeader title="系统设置" description="管理本租户的用户账号、处置控制、全流量存储和探针健康阈值。" />
   <div class="settings-layout">
     <nav class="panel settings-nav" aria-label="设置分类">
       <RouterLink v-for="item in sections" :key="item.key" :to="item.to" custom v-slot="{ href, navigate }">
@@ -70,6 +78,7 @@ const section = computed(() => {
       <EmergencySettings v-else-if="section === 'emergency'" />
       <GatewayBlockSettings v-else-if="section === 'gateway-block'" />
       <PacketStorageSettings v-else-if="section === 'traffic'" />
+      <SensorHealthSettings v-else-if="section === 'sensor-health'" />
       <FeatureDirectory v-else />
     </section>
   </div>

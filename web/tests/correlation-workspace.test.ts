@@ -14,6 +14,7 @@ import CorrelationView from '../platform/src/views/CorrelationView.vue';
 import CorrelationRuleForm from '../packages/shared/src/components/CorrelationRuleForm.vue';
 import CorrelationRuleDetail from '../packages/shared/src/components/CorrelationRuleDetail.vue';
 import CorrelationScopeForm from '../packages/shared/src/components/CorrelationScopeForm.vue';
+import CorrelationResultTable from '../packages/shared/src/components/CorrelationResultTable.vue';
 import { definitionShape, type CorrelationChange } from '../packages/shared/src/correlation';
 import {
   correlationRule as rule,
@@ -101,6 +102,19 @@ async function run(w: VueWrapper) {
   w.getComponent(CorrelationScopeForm).vm.$emit('run', query);
   await flushPromises();
 }
+it('回测证据详情接受短横线属性，打开弹窗时没有 Vue 属性警告', async () => {
+  const warning = vi.spyOn(console, 'warn');
+  const wrapper = mount(CorrelationResultTable, {
+    props: { result, definition: rule.definition },
+    attrs: { 'detail-id': result.windows[0]!.detection_id },
+    attachTo: document.body,
+    global: { plugins: [registerAnt] },
+  });
+  wrappers.push(wrapper);
+  await flushPromises();
+  expect(document.body.textContent).toContain('窗口证据');
+  expect(warning.mock.calls.flat().join(' ')).not.toContain('Extraneous non-props attributes');
+});
 beforeEach(() => {
   request.mockReset();
   user.value = principal;

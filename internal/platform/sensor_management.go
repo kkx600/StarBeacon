@@ -16,6 +16,38 @@ func (a *API) registerSensorManagement(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/sensor-groups", a.Auth.Require(false, a.sensorGroups))
 	m.HandleFunc("POST /api/v1/sensor-groups", a.Auth.Require(true, a.saveSensorGroup))
 	m.HandleFunc("PUT /api/v1/sensors/{id}/metadata", a.Auth.Require(true, a.saveSensorMetadata))
+	m.HandleFunc("GET /api/v1/sensor-health-thresholds", a.Auth.Require(true, a.sensorHealthSettings))
+	m.HandleFunc("PUT /api/v1/sensor-health-thresholds", a.Auth.Require(true, a.sensorHealthSettings))
+}
+
+func (a *API) sensorHealthSettings(w http.ResponseWriter, r *http.Request) {
+	var change sensormanagement.HealthChange
+	write := r.Method == http.MethodPut
+	if r.URL.RawQuery != "" || write && (httpapi.Decode(w, r, &change) != nil || !change.Valid()) {
+		httpapi.Fail(w, r, 400, "invalid_sensor_health_thresholds", "请核对探针健康阈值和修订")
+		return
+	}
+	if !a.sensorManagementReady(w, r) {
+		return
+	}
+	u := httpapi.Principal(r)
+	var result sensormanagement.HealthSettings
+	var err error
+	if write {
+		result, err = a.DB.SaveSensorHealthSettings(r.Context(), u, change)
+	} else {
+		result, err = a.DB.SensorHealthSettings(r.Context(), u)
+	}
+	switch {
+	case err == nil:
+		httpapi.JSON(w, 200, result)
+	case errors.Is(err, sensormanagement.ErrHealthPermission), errors.Is(err, pgx.ErrNoRows):
+		httpapi.Fail(w, r, 403, "forbidden", "当前账号无权管理探针健康阈值")
+	case errors.Is(err, store.ErrConflict):
+		httpapi.Fail(w, r, 409, "sensor_health_conflict", "探针健康阈值已变更，请重新读取后核对")
+	default:
+		httpapi.Fail(w, r, 503, "sensor_health_unavailable", "暂时无法读取或保存探针健康阈值")
+	}
 }
 
 func sensorQuery(r *http.Request, groups bool) (sensormanagement.Query, error) {

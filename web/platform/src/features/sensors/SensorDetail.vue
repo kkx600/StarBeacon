@@ -8,6 +8,7 @@ import type { Sensor } from '@starbeacon/shared/types.ts';
 import ProtocolCapabilitiesDialog from '@starbeacon/shared/components/ProtocolCapabilitiesDialog.vue';
 import DetectionQualityDialog from '@starbeacon/shared/components/DetectionQualityDialog.vue';
 import EngineHealthSummary from '@starbeacon/shared/components/EngineHealthSummary.vue';
+import SensorHealthTag from './SensorHealthTag.vue';
 import { basicApplicationState } from '@starbeacon/shared/application.ts';
 import { formatBytes } from '@starbeacon/shared/utils/format.ts';
 import { packetStates } from '@starbeacon/shared/packetArchives.ts';
@@ -101,10 +102,10 @@ onScopeDispose(() => {
         class="section-gap"
       />
       <a-alert
-        v-if="sensor.status !== 'online'"
+        v-if="sensor.status !== 'online' || sensor.health_summary?.state === 'no_data'"
         type="warning"
         show-icon
-        message="探针当前未在线，以下健康信息为历史观测，不能确认设备当前状态。"
+        message="当前没有新鲜的健康数据，以下数值为最后一次观测。"
         class="section-gap"
       />
       <div class="filter-actions section-gap">
@@ -156,11 +157,18 @@ onScopeDispose(() => {
           ><span class="technical">{{ sensor.registration_id }}</span></a-descriptions-item
         >
         <a-descriptions-item label="主机名">{{ sensor.health.hostname ?? '无数据' }}</a-descriptions-item>
+        <a-descriptions-item label="版本">{{ sensor.health.version || '无数据' }}</a-descriptions-item>
         <a-descriptions-item label="最后观测时间">{{ formatTime(sensor.last_seen) }}</a-descriptions-item>
+        <a-descriptions-item label="健康状态">
+          <SensorHealthTag :summary="sensor.health_summary" />
+        </a-descriptions-item>
         <a-descriptions-item label="CPU / 内存 / 磁盘"
           >{{ formatPercent(sensor.health.cpu_percent) }} / {{ formatPercent(sensor.health.memory_percent) }} /
           {{ formatPercent(sensor.health.disk_percent) }}</a-descriptions-item
         >
+        <a-descriptions-item v-if="capture?.managed" label="区间捕获丢包率">{{
+          sensor.health_summary?.drop_percent == null ? '无数据' : sensor.health_summary.drop_percent.toFixed(2) + '%'
+        }}</a-descriptions-item>
         <a-descriptions-item label="待传队列">{{
           sensor.health.wal_pending == null ? '无数据' : `${sensor.health.wal_pending} 条`
         }}</a-descriptions-item>

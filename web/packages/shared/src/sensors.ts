@@ -1,5 +1,6 @@
 import type { ApiClient } from './api';
 import type { Sensor } from './types';
+import { validSensorHealth } from './sensorHealth';
 
 export function validSensor(value: unknown): value is Sensor {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -16,7 +17,8 @@ export function validSensor(value: unknown): value is Sensor {
     ['online', 'offline', 'disabled'].includes(v.status) &&
     !!v.health &&
     typeof v.health === 'object' &&
-    !Array.isArray(v.health)
+    !Array.isArray(v.health) &&
+    (v.health_summary === undefined || validSensorHealth(v.health_summary))
   );
 }
 

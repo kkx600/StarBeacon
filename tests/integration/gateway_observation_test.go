@@ -98,7 +98,7 @@ func gatewayPluginFixture(t *testing.T, f *gatewayFixture) (*agent.TaskManager, 
 	require(t, err)
 	t.Cleanup(func() { require(t, wal.Close()) })
 	public := f.signer.Public().(ed25519.PublicKey)
-	service, err := agent.NewPluginService(wal, path, "", public)
+	service, err := agent.NewPluginService(wal, path, "", acceptanceBwrap, public)
 	require(t, err)
 	t.Cleanup(service.Close)
 	effect, err := agent.NewResponseService(wal, "")

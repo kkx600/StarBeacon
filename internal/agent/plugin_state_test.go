@@ -238,7 +238,7 @@ func TestSignedTemplatePluginUsesExistingResponseLeaseProtection(t *testing.T) {
 	w, err := OpenWAL(filepath.Join(dir, "agent.db"), "tenant_owned", "sensor_owned", "reg_owned", 4*1024*1024)
 	requirePlugin(t, err)
 	defer w.Close()
-	plugins, err := NewPluginService(w, writeProfileFixture(t, profile), "", pub, "127.0.0.1:443")
+	plugins, err := NewPluginService(w, writeProfileFixture(t, profile), "", "", pub, "127.0.0.1:443")
 	requirePlugin(t, err)
 	defer plugins.Close()
 	s, err := NewResponseService(w, "")
@@ -267,7 +267,7 @@ func TestSignedTemplatePluginUsesExistingResponseLeaseProtection(t *testing.T) {
 	if _, code, err := plugins.execute(ctx, newCommand("task_changed_binding", response.PluginTrialCommand, changed)); err == nil || code != "plugin_binding" {
 		t.Fatal("本机绑定不匹配仍能试运行", code, err)
 	}
-	blocked, err := NewPluginService(w, writeProfileFixture(t, profile), "", pub, profile.TestAddress+":443")
+	blocked, err := NewPluginService(w, writeProfileFixture(t, profile), "", "", pub, profile.TestAddress+":443")
 	requirePlugin(t, err)
 	if _, code, err := blocked.execute(ctx, trial); err == nil || code != "plugin_test_address" {
 		t.Fatal("保留验收地址与管理地址冲突时仍能试运行", code, err)
@@ -360,7 +360,7 @@ func TestSignedTemplatePluginUsesExistingResponseLeaseProtection(t *testing.T) {
 
 	incompatible := profile
 	incompatible.Device.MaxTTLSeconds = 120
-	reopened, err := NewPluginService(w, writeProfileFixture(t, incompatible), "", pub)
+	reopened, err := NewPluginService(w, writeProfileFixture(t, incompatible), "", "", pub)
 	requirePlugin(t, err)
 	defer reopened.Close()
 	if r, err := reopened.current(version.ID); err == nil || r != nil {

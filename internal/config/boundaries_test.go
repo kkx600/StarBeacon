@@ -29,6 +29,21 @@ func completeProduction(t *testing.T) {
 	}
 }
 
+func TestResponseScriptBwrapPathConfiguration(t *testing.T) {
+	completeDevelopment(t)
+	t.Setenv("SB_RESPONSE_SCRIPT_BWRAP", "bin/bwrap")
+	if _, err := Load("agent"); err == nil || !strings.Contains(err.Error(), "SB_RESPONSE_SCRIPT_BWRAP") {
+		t.Fatal("采集器未拒绝 bwrap 相对路径", err)
+	}
+	for _, value := range []string{"", "/opt/starbeacon/bin/bwrap"} {
+		t.Setenv("SB_RESPONSE_SCRIPT_BWRAP", value)
+		c, err := Load("agent")
+		if err != nil || c.ResponseScriptBwrap != value {
+			t.Fatal("未保留 bwrap 部署配置", c.ResponseScriptBwrap, err)
+		}
+	}
+}
+
 func TestPacketSegmentsAndColdBackendConfiguration(t *testing.T) {
 	for _, row := range []struct {
 		bytes, rotate, spool string

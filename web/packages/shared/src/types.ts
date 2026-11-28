@@ -40,6 +40,7 @@ export interface Sensor {
   created_at: string;
   last_seen: string | null;
   health: Partial<HostHealth>;
+  health_summary?: import('./sensorHealth').SensorHealthSummary;
   status: 'online' | 'offline' | 'disabled';
   metadata_revision?: number;
   group_id?: string;

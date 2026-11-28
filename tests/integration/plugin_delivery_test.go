@@ -110,7 +110,7 @@ func TestPluginReleaseQualificationRollbackAndDurableDeviceAlerts(t *testing.T) 
 	wal, err := agent.OpenWAL(walFile, identity.TenantID, identity.SensorID, identity.RegistrationID, 8*1024*1024)
 	require(t, err)
 	t.Cleanup(func() { require(t, wal.Close()) })
-	service, err := agent.NewPluginService(wal, path, "", public)
+	service, err := agent.NewPluginService(wal, path, "", acceptanceBwrap, public)
 	require(t, err)
 	t.Cleanup(func() { service.Close() })
 	engine := &agent.Engine{WAL: wal, Plugins: service}
@@ -321,7 +321,7 @@ func TestPluginReleaseQualificationRollbackAndDurableDeviceAlerts(t *testing.T) 
 		t.Fatal("插件目录未展示真实执行记录和设备异常")
 	}
 	// 新运行实例从同一 WAL 恢复签名版本；重叠设备页只新增后一条告警。
-	resumed, err := agent.NewPluginService(wal, path, "", public)
+	resumed, err := agent.NewPluginService(wal, path, "", acceptanceBwrap, public)
 	require(t, err)
 	defer resumed.Close()
 	runPoll(resumed, 2)
@@ -369,7 +369,7 @@ func verifyPluginProbeControl(t *testing.T, ctx context.Context, f *isolatedData
 		TLSCert: filepath.Join(probeDir, "agent.crt"), TLSKey: filepath.Join(probeDir, "agent.key"), CommandPublicKey: pub,
 		LocalPassword: store.Token(), CookieName: "plugin_local_session", StatePath: filepath.Join(dir, "agent.db"), EVEPath: eve,
 		IngestAddr: listener.Addr().String(), PlatformAddr: listener.Addr().String(), WALBytes: 8 << 20, HeartbeatInterval: time.Second,
-		ReplayDir: filepath.Join(dir, "replay"), ReplayBytes: 100 << 20, ReplayRetentionDays: 180, TaskRetentionDays: 180, ResponsePluginBindings: bindings}
+		ReplayDir: filepath.Join(dir, "replay"), ReplayBytes: 100 << 20, ReplayRetentionDays: 180, TaskRetentionDays: 180, ResponsePluginBindings: bindings, ResponseScriptBwrap: acceptanceBwrap}
 	active, stop := context.WithCancel(ctx)
 	finished := make(chan error, 1)
 	go func() { finished <- agent.Run(active, cfg) }()
