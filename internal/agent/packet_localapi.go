@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
@@ -21,7 +20,7 @@ func registerLocalPackets(m *http.ServeMux, wal *WAL, auth *httpapi.Auth) {
 	m.HandleFunc("GET /api/local/v1/packet-archives/{id}/packets/{number}", auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
 		number, err := packetarchive.InspectionNumber(r.PathValue("number"), r.URL.Query())
 		if err != nil || !contract.ValidID(r.PathValue("id")) {
-			httpapi.Fail(w, r, 400, "invalid_packet_number", "请选择有效归档和 1–1,048,576 范围内的整数包序号")
+			httpapi.Fail(w, r, 400, "invalid_packet_number", "请选择有效归档和范围内的整数包序号")
 			return
 		}
 		if wal.packetArchives == nil {
@@ -35,14 +34,15 @@ func registerLocalPackets(m *http.ServeMux, wal *WAL, auth *httpapi.Auth) {
 			httpapi.Fail(w, r, 429, "packet_download_busy", "本机原包读取额度已满，请稍后重试")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
 		file, row, err := wal.packetArchives.Spool.OpenStored(r.PathValue("id"))
 		if err != nil {
 			httpapi.Fail(w, r, 409, "packet_not_available", "本机仅可查看尚待主平台确认的完整制品；已确认数据请在主平台查看")
 			return
 		}
 		defer file.Close()
+		ctx, cancel := context.WithTimeout(r.Context(), packetarchive.TransferTimeout(row.Manifest.Encoding))
+		defer cancel()
+		httpapi.SetLargePacketWriteDeadline(w, row.Manifest.Encoding, false)
 		result, err := packetarchive.InspectPacket(ctx, packetarchive.RangeFile(file), *row.Manifest, wal.packetArchives.Spool.Dir, number)
 		if err != nil {
 			if errors.Is(err, packetarchive.ErrPacketNotFound) {
@@ -108,14 +108,21 @@ func registerLocalPackets(m *http.ServeMux, wal *WAL, auth *httpapi.Auth) {
 			httpapi.Fail(w, r, 429, "packet_download_busy", "本机原包下载额度已满，请稍后重试")
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
 		file, row, err := wal.packetArchives.Spool.OpenStored(r.PathValue("id"))
 		if err != nil {
 			httpapi.Fail(w, r, 409, "packet_not_available", "本机仅可下载尚待主平台确认的完整制品；已确认数据请在主平台查看")
 			return
 		}
 		defer file.Close()
+		ctx, cancel := context.WithTimeout(r.Context(), packetarchive.TransferTimeout(row.Manifest.Encoding))
+		defer cancel()
+		httpapi.SetLargePacketWriteDeadline(w, row.Manifest.Encoding, true)
+		release, err := packetarchive.ReserveStaging(wal.packetArchives.Spool.Dir, row.Manifest.Encoding.RawBytes)
+		if err != nil {
+			httpapi.Fail(w, r, 503, "packet_staging_unavailable", "原包下载暂存服务异常，请稍后重试")
+			return
+		}
+		defer release()
 		decoded, err := os.CreateTemp(wal.packetArchives.Spool.Dir, ".packet-download-")
 		if err != nil {
 			httpapi.Fail(w, r, 503, "packet_staging_unavailable", "原包下载暂存服务异常，请稍后重试")

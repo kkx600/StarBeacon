@@ -147,7 +147,7 @@ func TestSessionSourceAndDestinationFailuresDoNotConfirmExport(t *testing.T) {
 			t.Fatal("失败制品写入被报告为成功", e)
 		}
 	}
-	limited := &boundedSessionWriter{target: io.Discard, size: MaxSegmentBytes - 1}
+	limited := &boundedSessionWriter{target: io.Discard, size: maxSessionOutputBytes - 1}
 	if n, e := limited.Write([]byte{1, 2}); n != 0 || !errors.Is(e, ErrLimit) {
 		t.Fatal("制品超过输出预算仍写入", n, e)
 	}

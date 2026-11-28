@@ -103,14 +103,14 @@ func TestPacketStorageReclaimsGloballyOldestAcrossTenants(t *testing.T) {
 		}
 		return nil
 	}))
-	status, err := f.Runtime.PacketStorageStatus(ctx, u, "filesystem", plenty, pool)
+	status, err := f.Runtime.PacketStorageStatus(ctx, u, "filesystem", plenty, pool, false)
 	require(t, err)
 	if status.Archives != "1" || status.StoredBytes != fmt.Sprint(sizes["pool_a_second"]) || status.Oldest == nil || status.RetentionDays != 180 || !status.Measured || status.FloorBytes != fmt.Sprint(pool.Floor(total)) {
 		t.Fatal("存储状态未只统计当前租户或缺少容量阈值", status)
 	}
 	other, _, err := f.Runtime.Password(ctx, "pool_b_admin")
 	require(t, err)
-	if status, err = f.Runtime.PacketStorageStatus(ctx, other, "filesystem", plenty, pool); err != nil || status.Archives != "0" || status.Oldest != nil {
+	if status, err = f.Runtime.PacketStorageStatus(ctx, other, "filesystem", plenty, pool, false); err != nil || status.Archives != "0" || status.Oldest != nil {
 		t.Fatal("其他租户看到了不属于自己的原包统计", status, err)
 	}
 	result, err = f.Runtime.SweepPacketArchives(ctx, low, pool)

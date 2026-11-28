@@ -3,9 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
-	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
@@ -15,7 +13,7 @@ import (
 func (a *API) inspectPacketArchive(w http.ResponseWriter, r *http.Request) {
 	number, err := packetarchive.InspectionNumber(r.PathValue("number"), r.URL.Query())
 	if err != nil || !contract.ValidID(r.PathValue("id")) {
-		httpapi.Fail(w, r, 400, "invalid_packet_number", "请选择有效归档和 1–1,048,576 范围内的整数包序号")
+		httpapi.Fail(w, r, 400, "invalid_packet_number", "请选择有效归档和范围内的整数包序号")
 		return
 	}
 	if a.DB == nil || a.Packets == nil || a.PacketStaging == "" {
@@ -29,7 +27,7 @@ func (a *API) inspectPacketArchive(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 429, "packet_download_busy", "原包读取额度已满，请稍后重试")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), packetarchive.MaxTransferTimeout)
 	defer cancel()
 	u := httpapi.Principal(r)
 	row, err := a.DB.PacketArchive(ctx, u, r.PathValue("id"))
@@ -37,10 +35,18 @@ func (a *API) inspectPacketArchive(w http.ResponseWriter, r *http.Request) {
 		operationError(w, r, err)
 		return
 	}
-	source := func(ctx context.Context, start, length int64) (io.ReadCloser, error) {
-		return a.Packets.Range(ctx, row.ObjectKey, row.ObjectVersion, start, length)
+	object := row.ReadObject()
+	httpapi.SetLargePacketWriteDeadline(w, object.Encoding, false)
+	manifest := row.Manifest
+	manifest.Encoding = object.Encoding
+	_, readDigest, err := manifest.JSON()
+	if err != nil {
+		httpapi.Fail(w, r, 503, "packet_object_unconfirmed", "指定原包目录无法核验")
+		return
 	}
-	result, err := packetarchive.InspectPacket(ctx, source, row.Manifest, a.PacketStaging, number)
+	verify, finish := context.WithTimeout(ctx, packetarchive.TransferTimeout(object.Encoding))
+	defer finish()
+	result, err := packetarchive.InspectPacket(verify, object.Source(a.Packets, a.ColdPackets), manifest, a.PacketStaging, number)
 	if err != nil {
 		if errors.Is(err, packetarchive.ErrPacketNotFound) {
 			httpapi.Fail(w, r, 404, "packet_not_found", "所选归档中不存在该包序号")
@@ -55,10 +61,12 @@ func (a *API) inspectPacketArchive(w http.ResponseWriter, r *http.Request) {
 		operationError(w, r, err)
 		return
 	}
-	if current.ManifestSHA256 != row.ManifestSHA256 || current.ObjectVersion != row.ObjectVersion || result.ManifestSHA256 != row.ManifestSHA256 {
+	latest := current.ReadObject()
+	if current.ManifestSHA256 != row.ManifestSHA256 || latest.Version != object.Version || latest.Cold != object.Cold || result.ManifestSHA256 != readDigest {
 		httpapi.Fail(w, r, 409, "packet_directory_changed", "原包目录状态已变化，请重新读取")
 		return
 	}
+	result.ManifestSHA256 = row.ManifestSHA256
 	a.Auth.Require(true, func(w http.ResponseWriter, latest *http.Request) {
 		principal := httpapi.Principal(latest)
 		if principal.ID != u.ID || principal.TenantID != u.TenantID {

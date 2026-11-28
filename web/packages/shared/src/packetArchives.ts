@@ -75,7 +75,7 @@ export interface PacketRetentionSession {
   first_packet: number;
   started_at: string;
   ended_at: string;
-  protocol: 'tcp' | 'udp' | 'http' | 'tls' | 'ssh' | 'quic';
+  protocol: 'tcp' | 'udp' | 'http' | 'tls' | 'ssh' | 'quic' | 'smb' | 'ftp-data' | 'nfs';
   state: 'retained' | 'policy_truncated' | 'metadata_only';
   original_bytes: number;
   retained_bytes: number;
@@ -228,7 +228,12 @@ export const packetUnsealed = (row: PacketRecord) =>
   row.capture?.ended_at === unsealedTime;
 const id = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
 const time = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
-const size = (value: unknown, maximum = 64 * 1024 * 1024) =>
+export const maxCapturePackets = 2 ** 26;
+export const maxBrowserPacketBytes = 64 * 1024 ** 2;
+const maxArchiveBytes = 4 * 1024 ** 3;
+const maxStoredBytes = maxArchiveBytes + 64 * 1024 ** 2;
+const maxArchiveFrames = 5504;
+const size = (value: unknown, maximum = maxArchiveBytes) =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 const counter = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9]{1,20}$/.test(value) && BigInt(value) <= 18446744073709551615n;
@@ -242,7 +247,7 @@ function validRetention(retention: PacketRetention) {
     (retention.policy_revision === 0
       ? retention.network_domain === '' && retention.degradation === 'packet_seal_policy_unavailable'
       : id(retention.network_domain)) &&
-    size(retention.original_packets, 1048576) &&
+    size(retention.original_packets, maxCapturePackets) &&
     size(retention.original_bytes) &&
     retention.original_bytes >= retention.original_packets &&
     size(retention.retained_bytes, retention.original_bytes) &&
@@ -263,7 +268,9 @@ function validRetentionSessions(rows: PacketRetentionSession[], summary: PacketR
       !object(row) ||
       ![row.endpoint_a, row.endpoint_b].every(endpoint => typeof endpoint === 'string' && endpoint.length <= 56) ||
       !['tcp', 'udp'].includes(row.transport) ||
-      !(row.transport === 'tcp' ? ['tcp', 'http', 'tls', 'ssh'] : ['udp', 'quic']).includes(row.protocol) ||
+      !(
+        row.transport === 'tcp' ? ['tcp', 'http', 'tls', 'ssh', 'smb', 'ftp-data', 'nfs'] : ['udp', 'quic', 'nfs']
+      ).includes(row.protocol) ||
       (row.vlan !== undefined && !/^[0-9]{1,4}(,[0-9]{1,4}){0,7}$/.test(row.vlan)) ||
       !size(row.first_packet, summary.original_packets) ||
       row.first_packet <= previous ||
@@ -302,7 +309,7 @@ export function validSessionReport(value: unknown): value is SessionExportReport
     ['not_observed', 'fin_verified', 'rst_observed', 'active_at_cutoff'].includes(r.termination_status) &&
     r.checksum_validation === 'not_checked' &&
     size(r.packets, 1048576) &&
-    size(r.packet_bytes) &&
+    size(r.packet_bytes, maxBrowserPacketBytes) &&
     (r.first_packet_at === null || time(r.first_packet_at)) &&
     (r.last_packet_at === null || time(r.last_packet_at)) &&
     Array.isArray(r.reasons) &&
@@ -355,7 +362,7 @@ export function validPacketRecord(value: unknown, local = false, detail = false)
       ![ack.manifest_sha256, ack.raw_sha256, ack.stored_sha256].every(
         value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value),
       ) ||
-      !size(ack.stored_bytes, 128 * 1024 * 1024) ||
+      !size(ack.stored_bytes, maxStoredBytes) ||
       ack.stored_bytes < 1 ||
       typeof ack.object_version !== 'string' ||
       ack.object_version.length < 1 ||
@@ -398,7 +405,7 @@ export function validPacketRecord(value: unknown, local = false, detail = false)
     !id(capture.run_id) ||
     !time(capture.started_at) ||
     capture.started_at === unsealedTime ||
-    !size(capture.packets, 1048576) ||
+    !size(capture.packets, maxCapturePackets) ||
     !size(capture.packet_bytes) ||
     !size(capture.truncated_packets, capture.packets) ||
     !size(capture.vlan_offload_packets, capture.packets) ||
@@ -428,7 +435,7 @@ export function validPacketRecord(value: unknown, local = false, detail = false)
       capture.vlan_offload_packets === 0 &&
       capture.first_packet_at === null &&
       capture.last_packet_at === null &&
-      size(row.reserved_bytes, 3 * 64 * 1024 * 1024 + 512 * 1024) &&
+      size(row.reserved_bytes, 3 * maxArchiveBytes + 512 * 1024) &&
       (row.reserved_bytes ?? 0) > 0 &&
       row.acknowledgement === undefined &&
       row.manifest_sha256 === undefined
@@ -481,7 +488,7 @@ export function validPacketRecord(value: unknown, local = false, detail = false)
     (!time(row.expires_at) ||
       !size(row.raw_bytes ?? row.manifest?.encoding?.raw_bytes) ||
       (row.raw_bytes ?? row.manifest?.encoding?.raw_bytes ?? 0) < 24 ||
-      !size(row.stored_bytes ?? row.manifest?.encoding?.stored_bytes, 128 * 1024 * 1024) ||
+      !size(row.stored_bytes ?? row.manifest?.encoding?.stored_bytes, maxStoredBytes) ||
       (row.stored_bytes ?? row.manifest?.encoding?.stored_bytes ?? 0) < 1)
   )
     return false;
@@ -495,7 +502,7 @@ export function validPacketRecord(value: unknown, local = false, detail = false)
       !size(row.manifest.encoding.raw_bytes) ||
       !Array.isArray(row.manifest.encoding.frames) ||
       row.manifest.encoding.frames.length < 1 ||
-      row.manifest.encoding.frames.length > 1024)
+      row.manifest.encoding.frames.length > maxArchiveFrames)
   )
     return false;
   return true;

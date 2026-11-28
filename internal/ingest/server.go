@@ -41,6 +41,7 @@ type Server struct {
 	Wakeup        *control.Wakeup
 	Samples       replay.Storage
 	Packets       packetarchive.ObjectStorage
+	ColdPackets   packetarchive.ObjectStorage
 	PacketStaging string
 	// PacketPool 是全部租户共享的原包存储回收阈值；PacketPressure 在准入拒绝时唤醒回收。
 	PacketPool     packetarchive.Pool

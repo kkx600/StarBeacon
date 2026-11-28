@@ -235,7 +235,7 @@ func TestPacketArchivesMTLSUploadImmutableDownloadRLSAndRetentionRecovery(t *tes
 			}
 		}
 		httpA.request("GET", "/packet-archives/"+row.ID+"/packets/10", "", nil, nil, 404)
-		for _, suffix := range []string{"0", "01", "1048577", "1?unknown=1"} {
+		for _, suffix := range []string{"0", "01", "67108865", "1?unknown=1"} {
 			httpA.request("GET", "/packet-archives/"+row.ID+"/packets/"+suffix, "", nil, nil, 400)
 		}
 		httpB.request("GET", "/packet-archives/"+row.ID+"/packets/1", "", nil, nil, 404)

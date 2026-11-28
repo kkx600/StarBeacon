@@ -244,11 +244,16 @@ func TestPackedSegmentUDPSnapshotAndUnclassifiedFrame(t *testing.T) {
 	}
 	key, _ := orderedFlow(netip.MustParseAddrPort("192.0.2.10:40000"), netip.MustParseAddrPort("198.51.100.20:80"), "udp", "")
 	count, size := uint64(maxSessionPackets), int64(0)
-	if _, err = readIndexedSession(ctx, input, key, proof, &count, &size); !errors.Is(err, ErrLimit) {
+	budget := MaxSessionInputBytes
+	if _, err = readIndexedSession(ctx, input, key, proof, &count, &size, &budget); !errors.Is(err, ErrLimit) {
 		t.Fatal("按帧读取超出扫描预算", err)
 	}
-	count, size = 0, MaxSegmentBytes-65536
-	if _, err = readIndexedSession(ctx, input, key, proof, &count, &size); !errors.Is(err, ErrLimit) {
+	count, size = 0, maxSessionOutputBytes-65536
+	if _, err = readIndexedSession(ctx, input, key, proof, &count, &size, &budget); !errors.Is(err, ErrLimit) {
 		t.Fatal("按帧读取超出导出预算", err)
+	}
+	count, size, budget = 0, 0, 1
+	if _, err = readIndexedSession(ctx, input, key, proof, &count, &size, &budget); !errors.Is(err, ErrLimit) {
+		t.Fatal("读取相关帧必须遵守输入字节预算", err)
 	}
 }

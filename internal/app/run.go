@@ -74,7 +74,11 @@ func serveGRPC(ctx context.Context, c config.Config, service *ingest.Server) err
 	if e != nil {
 		return e
 	}
-	s := grpc.NewServer(grpc.Creds(credentials.NewTLS(t)), grpc.MaxRecvMsgSize(4*1024*1024), grpc.MaxConcurrentStreams(16), grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: 5 * time.Minute, MaxConnectionAgeGrace: 30 * time.Second}))
+	connectionGrace := 30 * time.Second
+	if service.ControlOnly && service.Packets != nil {
+		connectionGrace = packetarchive.MaxTransferTimeout
+	}
+	s := grpc.NewServer(grpc.Creds(credentials.NewTLS(t)), grpc.MaxRecvMsgSize(4*1024*1024), grpc.MaxConcurrentStreams(16), grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: 5 * time.Minute, MaxConnectionAgeGrace: connectionGrace}))
 	sensorv1.RegisterSensorServiceServer(s, service)
 	done := make(chan struct{})
 	go func() {
@@ -128,6 +132,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 	var signer ed25519.PrivateKey
 	var samples replay.Storage
 	var packets packetarchive.ObjectStorage
+	var coldPackets packetarchive.ObjectStorage
 	var redisOptions *redis.Options
 	packetStaging := filepath.Join(c.PacketDir, "validation")
 	if role == "platform" {
@@ -163,6 +168,10 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			} else {
 				packets, e = packetarchive.NewLocalObjects(filepath.Join(c.PacketDir, "objects"))
 			}
+			if e != nil {
+				return e
+			}
+			coldPackets, e = openColdPackets(c, packetStaging)
 			if e != nil {
 				return e
 			}
@@ -219,7 +228,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 		wakeup := &control.Wakeup{}
 		packetPool := packetarchive.Pool{FreeBytes: c.PacketFreeBytes, FreePercent: c.PacketFreePercent, LimitBytes: c.PacketPoolBytes}
 		packetPressure := make(chan struct{}, 1)
-		api := &platform.API{Wakeup: wakeup, DB: db, ES: es, Redis: redisClient, Auth: auth, Signer: signer, Samples: samples, SampleQuota: c.ReplayBytes, Vault: vault, Outbound: policy, Packets: packets, PacketStaging: packetStaging, PacketBackend: c.PacketBackend, PacketPool: packetPool}
+		api := &platform.API{Wakeup: wakeup, DB: db, ES: es, Redis: redisClient, Auth: auth, Signer: signer, Samples: samples, SampleQuota: c.ReplayBytes, Vault: vault, Outbound: policy, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketBackend: c.PacketBackend, PacketPool: packetPool}
 		if c.ProbeCAURL != "" {
 			api.Authority, e = probepki.NewStep(probepki.StepConfig{URL: c.ProbeCAURL, RootFile: c.ProbeCARoot, Provisioner: c.ProbeCAProvisioner, JWKFile: c.ProbeCAJWK, Lifetime: c.ProbeCertificateLifetime})
 			if e != nil {
@@ -241,7 +250,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 					// 积压或空间不足时连续回收，轮次之间短暂让出，期间仍响应退出。
 					for run.Err() == nil {
 						call, cancel := context.WithTimeout(run, 20*time.Second)
-						result, err := db.SweepPacketArchives(call, packets, packetPool)
+						result, err := db.SweepPacketArchives(call, packets, packetPool, coldPackets)
 						cancel()
 						if err != nil && run.Err() == nil {
 							slog.Warn("原包到期或容量回收未完成", "deleted", result.Deleted, "evicted", result.Evicted, "error", err)
@@ -255,6 +264,22 @@ func Run(ctx context.Context, role string, c config.Config) error {
 						case <-run.Done():
 							return nil
 						case <-time.After(time.Second):
+						}
+					}
+				}
+			})
+		}
+		if coldPackets != nil {
+			group.Go(func() error {
+				ticker := time.NewTicker(time.Minute)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-run.Done():
+						return nil
+					case <-ticker.C:
+						if _, err := db.MigratePacketArchive(run, packets, coldPackets, packetStaging); err != nil && run.Err() == nil {
+							slog.Warn("原包冷层迁移待重试", "error", err)
 						}
 					}
 				}
@@ -394,7 +419,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 				default:
 				}
 			}
-			return serveGRPC(run, c, &ingest.Server{DB: db, ControlOnly: true, TasksEnabled: len(signer) > 0, GatewaySigner: signer, Wakeup: wakeup, Samples: samples, Packets: packets, PacketStaging: packetStaging, PacketPool: packetPool, PacketPressure: pressure, Authority: api.Authority})
+			return serveGRPC(run, c, &ingest.Server{DB: db, ControlOnly: true, TasksEnabled: len(signer) > 0, GatewaySigner: signer, Wakeup: wakeup, Samples: samples, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketPool: packetPool, PacketPressure: pressure, Authority: api.Authority})
 		})
 	case "ingest":
 		httpapi.Health(m, func(ctx context.Context) error {

@@ -1,6 +1,7 @@
 package replay
 
 import (
+	"bufio"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -31,20 +32,22 @@ type packetReader interface {
 }
 
 // 库负责容器与协议解析。前置块边界检查限制 PCAPNG 头部声明导致的分配，不复制协议解析器。
-func checkNG(ctx context.Context, f *os.File, size int64) error {
+func checkNG(ctx context.Context, f *os.File, size int64, maxBlocks int) error {
 	var offset int64
 	var order binary.ByteOrder
 	interfaces, blocks := 0, 0
-	header := make([]byte, 32)
+	reader := bufio.NewReaderSize(io.NewSectionReader(f, 0, size), 64<<10)
+	var tail [4]byte
 	for offset < size {
 		if e := ctx.Err(); e != nil {
 			return e
 		}
 		blocks++
-		if blocks > 1000000 {
+		if blocks > maxBlocks {
 			return errors.New("PCAPNG 块数量超过边界")
 		}
-		if _, e := f.ReadAt(header[:12], offset); e != nil {
+		header, e := reader.Peek(12)
+		if e != nil {
 			return errors.New("PCAPNG 块头不完整")
 		}
 		section := binary.BigEndian.Uint32(header[:4]) == 0x0a0d0d0a
@@ -66,10 +69,6 @@ func checkNG(ctx context.Context, f *os.File, size int64) error {
 		if length < 12 || length%4 != 0 || length > MaxFrameBytes+4096 || int64(length) > size-offset {
 			return errors.New("PCAPNG 块长度无效或超过 1 MiB 帧边界")
 		}
-		tail := make([]byte, 4)
-		if _, e := f.ReadAt(tail, offset+int64(length)-4); e != nil || order.Uint32(tail) != length {
-			return errors.New("PCAPNG 块尾长度不一致")
-		}
 		switch kind {
 		case 0x0a0d0d0a:
 			if length < 28 {
@@ -80,7 +79,7 @@ func checkNG(ctx context.Context, f *os.File, size int64) error {
 			if interfaces > 256 || length < 20 {
 				return errors.New("PCAPNG 接口数量或长度无效")
 			}
-			if _, e := f.ReadAt(header[:16], offset); e != nil {
+			if header, e = reader.Peek(16); e != nil {
 				return e
 			}
 			if order.Uint32(header[12:16]) > MaxFrameBytes {
@@ -90,7 +89,7 @@ func checkNG(ctx context.Context, f *os.File, size int64) error {
 			if length < 32 {
 				return errors.New("PCAPNG 数据块不完整")
 			}
-			if _, e := f.ReadAt(header[:28], offset); e != nil {
+			if header, e = reader.Peek(28); e != nil {
 				return e
 			}
 			captured, original := order.Uint32(header[20:24]), order.Uint32(header[24:28])
@@ -107,6 +106,12 @@ func checkNG(ctx context.Context, f *os.File, size int64) error {
 		case 10:
 			return errors.New("重放不接受包含解密密钥块的 PCAPNG，请移除密钥块后导入")
 		}
+		if _, e = reader.Discard(int(length) - 4); e != nil {
+			return e
+		}
+		if _, e = io.ReadFull(reader, tail[:]); e != nil || order.Uint32(tail[:]) != length {
+			return errors.New("PCAPNG 块尾长度不一致")
+		}
 		offset += int64(length)
 	}
 	_, e := f.Seek(0, io.SeekStart)
@@ -114,8 +119,8 @@ func checkNG(ctx context.Context, f *os.File, size int64) error {
 }
 
 // CheckPCAPNGBounds 复用样本读取器的分配边界检查，随后仍由 pcapgo 解析正式容器语义。
-func CheckPCAPNGBounds(ctx context.Context, f *os.File, size int64) error {
-	return checkNG(ctx, f, size)
+func CheckPCAPNGBounds(ctx context.Context, f *os.File, size int64, maxBlocks int) error {
+	return checkNG(ctx, f, size, maxBlocks)
 }
 func Inspect(ctx context.Context, path string) (out Metadata, err error) {
 	return inspect(ctx, path, nil)
@@ -150,7 +155,7 @@ func inspect(ctx context.Context, path string, observe func(int64, []byte, layer
 	var link layers.LinkType
 	handshakes := newHandshakeTracker()
 	if kind == "pcapng" {
-		if e = checkNG(ctx, f, info.Size()); e != nil {
+		if e = checkNG(ctx, f, info.Size(), 1000000); e != nil {
 			return out, e
 		}
 		ng, e := pcapgo.NewNgReader(f, pcapgo.NgReaderOptions{ErrorOnMismatchingLinkType: true, SectionEndCallback: func([]pcapgo.NgInterface, pcapgo.NgSectionInfo) { handshakes.section++ }})

@@ -9,19 +9,21 @@ import (
 	"errors"
 	"io"
 
+	"github.com/kkx600/StarBeacon/internal/packetpolicy"
 	"github.com/klauspost/compress/zstd"
 )
 
 const (
-	Schema                  = "packet.archive.v1"
-	PackedSchema            = "packet.archive.v2"
-	CodecVersion            = "klauspost/compress/v1.20.1"
-	MaxSegmentBytes   int64 = 64 * 1024 * 1024
-	MaxStoredBytes    int64 = 128 * 1024 * 1024
-	MinFrameBytes           = 64 * 1024
-	DefaultFrameBytes       = 256 * 1024
-	MaxFrameBytes           = 1024 * 1024
-	MaxFrames               = 1024
+	Schema            = "packet.archive.v1"
+	PackedSchema      = "packet.archive.v2"
+	CodecVersion      = "klauspost/compress/v1.20.1"
+	ColdLevel         = "zstd-9"
+	MaxSegmentBytes   = packetpolicy.MaxSegmentBytes
+	MaxStoredBytes    = MaxSegmentBytes + 64<<20
+	MinFrameBytes     = 64 * 1024
+	DefaultFrameBytes = 256 * 1024
+	MaxFrameBytes     = 1024 * 1024
+	MaxFrames         = 5504
 )
 
 var ErrIntegrity = errors.New("原包归档内容与持久目录不一致")
@@ -69,7 +71,8 @@ func (index Encoding) Validate() error {
 		if index.Implementation != "identity" || index.Level != "none" || index.RawBytes != index.StoredBytes || index.RawSHA256 != index.StoredSHA256 {
 			return ErrIntegrity
 		}
-	} else if index.Codec != "zstd" || index.Implementation != CodecVersion || !packed && index.Level != "SpeedFastest" || packed && index.Level != "zstd-3" {
+	} else if index.Codec != "zstd" || index.Implementation != CodecVersion ||
+		index.Level != ColdLevel && (!packed && index.Level != "SpeedFastest" || packed && index.Level != "zstd-3") {
 		return ErrIntegrity
 	}
 	var rawOffset, storedOffset int64
@@ -167,11 +170,15 @@ func EncodeFrames(ctx context.Context, target io.Writer, source io.Reader, codec
 // RangeSource 必须绑定已授权对象的不可变版本；目录来自受信持久存储，不能由下载者提供。
 type RangeSource func(context.Context, int64, int64) (io.ReadCloser, error)
 
-func frameDecoder(codec string) (*zstd.Decoder, error) {
-	if codec != "zstd" {
+func frameDecoder(encoding Encoding) (*zstd.Decoder, error) {
+	if encoding.Codec != "zstd" {
 		return nil, nil
 	}
-	return zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(2*MaxFrameBytes), zstd.WithDecoderMaxWindow(MaxFrameBytes), zstd.WithDecodeAllCapLimit(true))
+	window := uint64(MaxFrameBytes)
+	if encoding.Level == ColdLevel {
+		window = coldWindowBytes
+	}
+	return zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(window+MaxFrameBytes), zstd.WithDecoderMaxWindow(window), zstd.WithDecodeAllCapLimit(true))
 }
 
 func readArchiveFrame(ctx context.Context, source RangeSource, frame Frame, codec string, decoder *zstd.Decoder) (raw, stored []byte, err error) {
@@ -211,7 +218,7 @@ func ReadRange(ctx context.Context, target io.Writer, source RangeSource, index 
 	if index.Validate() != nil || target == nil || source == nil || offset < 0 || length < 1 || offset >= index.RawBytes || length > index.RawBytes-offset {
 		return ErrIntegrity
 	}
-	decoder, err := frameDecoder(index.Codec)
+	decoder, err := frameDecoder(index)
 	if err != nil {
 		return err
 	}

@@ -13,7 +13,58 @@ import (
 	"github.com/kkx600/StarBeacon/internal/admin"
 	"github.com/kkx600/StarBeacon/internal/config"
 	"github.com/kkx600/StarBeacon/internal/ingest"
+	"github.com/kkx600/StarBeacon/internal/packetarchive"
 )
+
+func TestColdPacketStorageOpensDistinctBackend(t *testing.T) {
+	c := config.Config{PacketDir: t.TempDir()}
+	warm := filepath.Join(c.PacketDir, "objects")
+	staging := filepath.Join(c.PacketDir, "validation")
+	for _, dir := range []string{warm, staging} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if backend, err := openColdPackets(c, staging); err != nil || backend != nil {
+		t.Fatal("缺少配置时意外开启冷层", err)
+	}
+	c.PacketColdDir = warm
+	if _, err := openColdPackets(c, staging); !errors.Is(err, packetarchive.ErrIntegrity) {
+		t.Fatal("温冷目录指向同一位置", err)
+	}
+	c.PacketColdDir = filepath.Join(c.PacketDir, "cold")
+	if backend, err := openColdPackets(c, staging); err != nil || backend == nil {
+		t.Fatal("独立冷目录没有启用", err)
+	}
+	if _, err := openColdPackets(c, filepath.Join(c.PacketDir, "missing")); !os.IsNotExist(err) {
+		t.Fatal("缺失的暂存目录没有报告", err)
+	}
+	c.PacketColdDir = filepath.Join(warm, "bad")
+	if err := os.WriteFile(c.PacketColdDir, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openColdPackets(c, staging); err == nil {
+		t.Fatal("普通文件被当作冷层目录")
+	}
+
+	c = config.Config{PacketColdBucket: "cold-fixtures"}
+	if _, err := openColdPackets(c, staging); err == nil {
+		t.Fatal("无端点凭据的冷层被开启")
+	}
+	c.ReplayS3Endpoint = "objects.example:9000"
+	c.ReplayS3AccessKey = "fixture-access"
+	c.ReplayS3SecretKey = "fixture-secret"
+	c.ReplayS3Secure = true
+	c.PacketColdClass = "STANDARD_IA"
+	backend, err := openColdPackets(c, staging)
+	if err != nil {
+		t.Fatal(err)
+	}
+	object, ok := backend.(*packetarchive.S3Objects)
+	if !ok || object.Bucket != c.PacketColdBucket || object.StorageClass != c.PacketColdClass {
+		t.Fatal("冷层未绑定指定版本桶与存储类别")
+	}
+}
 
 func TestStartupConfigurationFailureNeverReportsServiceStarted(t *testing.T) {
 	for _, tc := range []struct {

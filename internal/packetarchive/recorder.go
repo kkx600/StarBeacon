@@ -90,7 +90,7 @@ func (r *Recorder) write(ci gopacket.CaptureInfo, data []byte, opts pcapgo.NgPac
 	}
 	// 锁定的 pcapgo 使用 4 KiB 缓冲；额外留出 8 KiB 覆盖未刷写字节、选项和统计块。
 	// 捕获循环不为每个包强制刷新，不依赖压缩后的大小决定能否捕获。
-	if int64(len(data))+8192 > r.limit-r.bytes.size || r.Capture.Packets >= 1048576 {
+	if int64(len(data))+8192 > r.limit-r.bytes.size || r.Capture.Packets >= MaxCapturePackets {
 		return ErrRotate
 	}
 	if err := r.writer.WritePacketWithOptions(ci, data, opts); err != nil {

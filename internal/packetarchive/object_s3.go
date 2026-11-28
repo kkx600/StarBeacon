@@ -13,8 +13,9 @@ import (
 func splitObjectKey(value string) []string { return strings.Split(value, "/") }
 
 type S3Objects struct {
-	Client *minio.Client
-	Bucket string
+	Client       *minio.Client
+	Bucket       string
+	StorageClass string
 }
 
 func NewS3Objects(endpoint, access, secret, bucket string, secure bool) (*S3Objects, error) {
@@ -25,7 +26,7 @@ func NewS3Objects(endpoint, access, secret, bucket string, secure bool) (*S3Obje
 	if err != nil {
 		return nil, err
 	}
-	return &S3Objects{client, bucket}, nil
+	return &S3Objects{Client: client, Bucket: bucket}, nil
 }
 func ValidObjectVersion(version string) bool {
 	return version != "" && version != "null" && len(version) <= 1024 && !strings.ContainsAny(version, "\x00\r\n")
@@ -67,7 +68,7 @@ func (s *S3Objects) Put(ctx context.Context, key string, source io.Reader, size 
 	if !policy.Enabled() {
 		return "", ErrIntegrity
 	}
-	options := minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true, UserMetadata: map[string]string{"stored-sha256": digest}}
+	options := minio.PutObjectOptions{ContentType: "application/octet-stream", StorageClass: s.StorageClass, DisableMultipart: true, UserMetadata: map[string]string{"stored-sha256": digest}}
 	options.SetMatchETagExcept("*")
 	result, err := s.Client.PutObject(ctx, s.Bucket, key, source, size, options)
 	if err != nil {

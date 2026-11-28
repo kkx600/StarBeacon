@@ -90,7 +90,7 @@ func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.D
 			return readErr
 		}
 		observed := now()
-		if observed.Sub(pending.Recorder.Capture.StartedAt) >= rotate || len(data) > 0 && pending.Recorder.Capture.Packets >= 1048576 {
+		if observed.Sub(pending.Recorder.Capture.StartedAt) >= rotate || len(data) > 0 && pending.Recorder.Capture.Packets >= MaxCapturePackets {
 			if err = seal("rotation"); err != nil {
 				return err
 			}

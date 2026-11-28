@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func completeDevelopment(t *testing.T) {
@@ -25,6 +26,73 @@ func completeProduction(t *testing.T) {
 	completeDevelopment(t)
 	for k, v := range map[string]string{"MODE": "production", "NATS_REPLICAS": "3", "DATABASE_URL": "postgres://app@db/db?sslmode=verify-full", "NATS_URL": "tls://bus:4222", "REDIS_URL": "rediss://cache:6379", "ES_URL": "https://search:9200", "ES_API_KEY": "test-api-key-only", "ALLOWED_ORIGIN": "https://console.example"} {
 		t.Setenv("SB_"+k, v)
+	}
+}
+
+func TestPacketSegmentsAndColdBackendConfiguration(t *testing.T) {
+	for _, row := range []struct {
+		bytes, rotate, spool string
+		size                 int64
+		valid                bool
+	}{
+		{"16MiB", "1", "1GiB", 16 << 20, true},
+		{"256MiB", "60", "", 256 << 20, true},
+		{"1GiB", "", "", 1 << 30, true},
+		{"4GiB", "1800", "13GiB", 4 << 30, true},
+		{"4GiB", "300", "12GiB", 0, false},
+		{"5GiB", "300", "", 0, false},
+		{"255MiB", "300", "", 0, false},
+		{"256MiB", "59", "", 0, false},
+		{"256MiB", "1801", "", 0, false},
+	} {
+		t.Run(row.bytes+"/"+row.rotate+"/"+row.spool, func(t *testing.T) {
+			completeDevelopment(t)
+			t.Setenv("SB_PACKET_SEGMENT_BYTES", row.bytes)
+			t.Setenv("SB_PACKET_ROTATE_SECONDS", row.rotate)
+			t.Setenv("SB_PACKET_SPOOL_BYTES", row.spool)
+			c, err := Load("agent")
+			if (err == nil) != row.valid {
+				t.Fatal("封段大小、时间或暂存额度判定不一致", err)
+			}
+			if row.valid && (c.PacketSegmentBytes != row.size || row.rotate == "" && c.PacketRotateInterval != 5*time.Minute) {
+				t.Fatal("封段大小或默认时间不一致")
+			}
+		})
+	}
+	completeDevelopment(t)
+	root := t.TempDir()
+	t.Setenv("SB_PACKET_DIR", root)
+	t.Setenv("SB_PACKET_COLD_DIR", filepath.Join(root, "objects"))
+	if _, err := Load("platform"); err == nil {
+		t.Fatal("冷层与温层使用了同一个对象目录")
+	}
+	t.Setenv("SB_PACKET_COLD_DIR", filepath.Join(root, "cold"))
+	if _, err := Load("platform"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SB_PACKET_COLD_DIR", "")
+	for key, value := range map[string]string{
+		"PACKET_BACKEND": "s3", "REPLAY_S3_ENDPOINT": "s3.example:9000", "REPLAY_S3_BUCKET": "warm-fixture",
+		"REPLAY_S3_ACCESS_KEY": "fixture-access", "REPLAY_S3_SECRET_KEY": "fixture-secret",
+		"PACKET_COLD_BUCKET": "cold-fixture", "PACKET_COLD_STORAGE_CLASS": "GLACIER_IR",
+	} {
+		t.Setenv("SB_"+key, value)
+	}
+	if c, err := Load("platform"); err != nil || c.PacketColdBucket != "cold-fixture" {
+		t.Fatal("可即时读取的独立版本桶未被接受", err)
+	}
+	t.Setenv("SB_PACKET_COLD_BUCKET", "warm-fixture")
+	if _, err := Load("platform"); err == nil {
+		t.Fatal("冷层与温层使用了同一个桶")
+	}
+	t.Setenv("SB_PACKET_COLD_BUCKET", "")
+	if _, err := Load("platform"); err == nil {
+		t.Fatal("冷存储类别缺少桶仍通过")
+	}
+	t.Setenv("SB_PACKET_COLD_BUCKET", "cold-fixture")
+	t.Setenv("SB_PACKET_COLD_STORAGE_CLASS", "DEEP_ARCHIVE")
+	if _, err := Load("platform"); err == nil {
+		t.Fatal("需要恢复的介质被误认为可即时读取")
 	}
 }
 

@@ -12,6 +12,7 @@ import {
   packetTones,
   packetCodes,
   canDownloadPacket,
+  maxBrowserPacketBytes,
   type PacketRecord,
 } from '../packetArchives';
 import { usePacketArchives } from '../usePacketArchives';
@@ -86,14 +87,24 @@ function revoke() {
 async function download(row: PacketRecord) {
   if (downloading.value || !canDownloadPacket(row)) return;
   downloadError.value = '';
+  const path = '/packet-archives/' + encodeURIComponent(row.id) + '/download';
+  const size = row.raw_bytes ?? row.manifest?.encoding.raw_bytes ?? 0;
+  if (size > maxBrowserPacketBytes) {
+    const anchor = document.createElement('a');
+    anchor.href = props.api.prefix + path;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener';
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    message.info('服务端核验完成后，浏览器开始保存原包');
+    return;
+  }
   downloading.value = row.id;
   const controller = new AbortController();
   downloadController = controller;
   try {
-    const blob = await props.api.downloadPacket(
-      '/packet-archives/' + encodeURIComponent(row.id) + '/download',
-      controller.signal,
-    );
+    const blob = await props.api.downloadPacket(path, controller.signal);
     if (controller.signal.aborted) return;
     revoke();
     downloadURL = URL.createObjectURL(blob);

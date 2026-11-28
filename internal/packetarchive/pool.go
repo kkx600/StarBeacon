@@ -2,6 +2,7 @@ package packetarchive
 
 import (
 	"errors"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -28,6 +29,36 @@ type Usage struct {
 // Measurer 由能够读取所在文件系统容量的对象存储实现。
 type Measurer interface {
 	Usage() (Usage, error)
+}
+
+var stagingMu sync.Mutex
+var stagingReserved = make(map[string]uint64)
+
+// ReserveStaging 把并发传输、读取和冷层转码的临时文件计入同一进程的磁盘预算。
+func ReserveStaging(dir string, size int64) (func(), error) {
+	if dir == "" || size <= 0 || size > 3*MaxStoredBytes {
+		return nil, ErrLimit
+	}
+	stagingMu.Lock()
+	defer stagingMu.Unlock()
+	usage, err := (&LocalObjects{Dir: dir}).Usage()
+	if err != nil {
+		return nil, err
+	}
+	reserved := stagingReserved[dir]
+	if reserved+uint64(size)+(64<<20) > usage.Free {
+		return nil, ErrStorageFull
+	}
+	stagingReserved[dir] += uint64(size)
+	return sync.OnceFunc(func() {
+		stagingMu.Lock()
+		defer stagingMu.Unlock()
+		if remaining := stagingReserved[dir] - uint64(size); remaining == 0 {
+			delete(stagingReserved, dir)
+		} else {
+			stagingReserved[dir] = remaining
+		}
+	}), nil
 }
 
 // Usage 读取对象目录所在文件系统对非特权进程可用的空间。

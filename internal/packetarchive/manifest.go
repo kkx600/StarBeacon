@@ -12,7 +12,8 @@ import (
 )
 
 const SnapLength = 262144
-const MaxManifestBytes = 512 * 1024
+const MaxManifestBytes = 3 << 20
+const MaxCapturePackets = 1 << 26
 
 // Capture 描述独立原包捕获的实际观测范围；镜像源是否漏包及网卡卸载仍属于外部限制。
 type Capture struct {
@@ -56,7 +57,7 @@ func (c Capture) Validate() error {
 		}
 	}
 	mac, err := net.ParseMAC(c.InterfaceMAC)
-	if err != nil || len(mac) != 6 || mac.String() != c.InterfaceMAC || len(c.Interface) < 1 || len(c.Interface) > 15 || strings.ContainsAny(c.Interface, "/\\\x00\r\n ") || len(c.BPFFilter) > 2048 || strings.ContainsAny(c.BPFFilter, "\x00\r\n") || !validDigest(c.SettingsSHA256) || c.StartedAt.IsZero() || c.EndedAt.Before(c.StartedAt) || c.EndedAt.IsZero() || c.EndedAt.Sub(c.StartedAt) > time.Hour || c.Format != "pcapng" || c.Source != "AF_PACKET" || c.SnapLength != SnapLength || c.Packets > 1048576 || c.PacketBytes > uint64(MaxSegmentBytes) || c.TruncatedPackets > c.Packets || c.VLANOffloadPackets > c.Packets {
+	if err != nil || len(mac) != 6 || mac.String() != c.InterfaceMAC || len(c.Interface) < 1 || len(c.Interface) > 15 || strings.ContainsAny(c.Interface, "/\\\x00\r\n ") || len(c.BPFFilter) > 2048 || strings.ContainsAny(c.BPFFilter, "\x00\r\n") || !validDigest(c.SettingsSHA256) || c.StartedAt.IsZero() || c.EndedAt.Before(c.StartedAt) || c.EndedAt.IsZero() || c.EndedAt.Sub(c.StartedAt) > time.Hour || c.Format != "pcapng" || c.Source != "AF_PACKET" || c.SnapLength != SnapLength || c.Packets > MaxCapturePackets || c.PacketBytes > uint64(MaxSegmentBytes) || c.TruncatedPackets > c.Packets || c.VLANOffloadPackets > c.Packets {
 		return ErrIntegrity
 	}
 	if c.Packets == 0 {

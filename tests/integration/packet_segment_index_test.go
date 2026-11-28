@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -74,12 +75,15 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 	objects, err := packetarchive.NewLocalObjects(filepath.Join(root, "objects"))
 	require(t, err)
 	ranges := &segmentRangeLog{ObjectStorage: objects}
+	coldObjects, err := packetarchive.NewLocalObjects(filepath.Join(root, "cold"))
+	require(t, err)
+	coldRanges := &segmentRangeLog{ObjectStorage: coldObjects}
 	tls, err := transport.TLS(filepath.Join(pki, "ca.crt"), filepath.Join(pki, "server.crt"), filepath.Join(pki, "server.key"), true)
 	require(t, err)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require(t, err)
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(tls)))
-	sensorv1.RegisterSensorServiceServer(server, &ingest.Server{DB: f.Runtime, ControlOnly: true, Packets: objects, PacketStaging: staging})
+	sensorv1.RegisterSensorServiceServer(server, &ingest.Server{DB: f.Runtime, ControlOnly: true, Packets: objects, ColdPackets: coldObjects, PacketStaging: staging})
 	go server.Serve(listener)
 	defer server.Stop()
 
@@ -145,7 +149,7 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 		return err
 	}))
 
-	httpA := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime, Packets: ranges, PacketStaging: staging}, username, password)
+	httpA := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime, Packets: ranges, ColdPackets: coldRanges, PacketStaging: staging, PacketBackend: "filesystem"}, username, password)
 	httpB := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime, Packets: ranges, PacketStaging: staging}, other, password)
 	query := packetarchive.SessionRequest{ArchiveIDs: []string{row.ID}, Mode: "full_session", ClientIP: "192.0.2.10", ClientPort: 40000, ServerIP: "198.51.100.20", ServerPort: 80, ClientMAC: "02:00:00:00:00:01", ServerMAC: "02:00:00:00:00:02", VLANs: []uint16{}}
 	httpB.request("POST", "/packet-archives/session-export", "", query, nil, 404)
@@ -154,6 +158,7 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 	}
 	body, err := json.Marshal(query)
 	require(t, err)
+	expectedSourceVersion := ack.ObjectVersion
 	download := func() time.Duration {
 		t.Helper()
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, httpA.origin+httpA.prefix+"/packet-archives/session-export", bytes.NewReader(body))
@@ -175,7 +180,7 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 		require(t, err)
 		var report packetarchive.SessionReport
 		require(t, json.Unmarshal([]byte(reader.SectionInfo().Comment), &report))
-		if len(report.Sources) != 1 || report.Sources[0].ObjectVersion != ack.ObjectVersion || report.Sources[0].ManifestSHA256 != manifestSHA {
+		if len(report.Sources) != 1 || report.Sources[0].ObjectVersion != expectedSourceVersion || report.Sources[0].ManifestSHA256 != manifestSHA {
 			t.Fatal("会话未保留对象版本与归档清单证据")
 		}
 		for _, want := range selected {
@@ -337,6 +342,178 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 		h.request("POST", "/traffic/search", "", request, &empty, 200)
 		if empty.Total != 0 {
 			t.Fatal("旧协议查询混入派生会话分段")
+		}
+	})
+
+	t.Run("冷层核验切换、失败重试及原证据读取", func(t *testing.T) {
+		advanced, err := f.Runtime.MigratePacketArchive(ctx, objects, coldObjects, staging)
+		require(t, err)
+		if advanced {
+			t.Fatal("未满三十天的对象提前转层")
+		}
+		_, err = f.Owner.Pool.Exec(ctx, "UPDATE packet_archives SET created_at=now()-interval '31 days' WHERE tenant_id=$1 AND id=$2", tenant, row.ID)
+		require(t, err)
+		caller := model.Principal{TenantID: tenant, Role: "admin"}
+		require(t, f.Owner.Pool.QueryRow(ctx, "SELECT id FROM users WHERE tenant_id=$1 AND username=$2", tenant, username).Scan(&caller.ID))
+		load := func() store.PacketArchive {
+			t.Helper()
+			item, err := f.Runtime.PacketArchive(ctx, caller, row.ID)
+			require(t, err)
+			return item
+		}
+		retryNow := func() {
+			t.Helper()
+			_, err := f.Owner.Pool.Exec(ctx, "UPDATE packet_archives SET lease_until=now() WHERE tenant_id=$1 AND id=$2", tenant, row.ID)
+			require(t, err)
+		}
+		readErr := errors.New("受控冷对象回读失败")
+		failRead := func() error { return readErr }
+		fault := &inspectionObjectBoundary{ObjectStorage: coldObjects}
+		fault.setHook(failRead)
+		advanced, err = f.Runtime.MigratePacketArchive(ctx, objects, fault, staging)
+		if !advanced || !errors.Is(err, readErr) {
+			t.Fatal("冷制品没有实际核验或错误被吞没", err)
+		}
+		if item := load(); item.ColdEncoding == nil || item.ReadObject().Cold || item.WarmRemoved {
+			t.Fatal("未核验的冷对象提前切换或温层被回收")
+		}
+		download()
+		ranges.take()
+		retryNow()
+
+		reclaimErr := errors.New("受控温对象删除失败")
+		advanced, err = f.Runtime.MigratePacketArchive(ctx, packetRemovalFailure{ObjectStorage: objects, err: reclaimErr}, coldObjects, staging)
+		if !advanced || !errors.Is(err, reclaimErr) {
+			t.Fatal("未知上传结果未复用冻结冷制品", err)
+		}
+		item := load()
+		active := item.ReadObject()
+		if !active.Cold || item.WarmRemoved || !item.Manifest.Encoding.ColdMatches(active.Encoding) ||
+			item.ManifestSHA256 != manifestSHA || !item.ExpiresAt.Equal(ack.ExpiresAt.AsTime()) {
+			t.Fatal("切换改变了上传凭证、保留期或逻辑帧目录")
+		}
+		retryNow()
+		fault.setHook(failRead)
+		advanced, err = f.Runtime.MigratePacketArchive(ctx, objects, fault, staging)
+		if !advanced || !errors.Is(err, readErr) || load().WarmRemoved {
+			t.Fatal("冷层暂时不可读时回收了剩余温层副本", err)
+		}
+		retryNow()
+		advanced, err = f.Runtime.MigratePacketArchive(ctx, objects, coldObjects, staging)
+		require(t, err)
+		if !advanced || !load().WarmRemoved {
+			t.Fatal("温层回收失败后没有恢复")
+		}
+		if _, exists, err := objects.Locate(ctx, item.ObjectKey, encoding.StoredBytes, encoding.StoredSHA256); err != nil || exists {
+			t.Fatal("温层对象仍在", err)
+		}
+		expectedSourceVersion = active.Version
+		coldRanges.take()
+		download()
+		coldFrame := active.Encoding.Frames[1]
+		if got := coldRanges.take(); !slices.Equal(got, []archiveRange{{coldFrame.StoredOffset, coldFrame.StoredLength}}) ||
+			len(ranges.take()) != 0 {
+			t.Fatal("冷层导出未按所选帧读取或使用了温层", got)
+		}
+		checkIndex()
+		confirmed, err := sendPacket(t, ctx, client, manifest, stored, 0)
+		require(t, err)
+		if confirmed.ObjectVersion != ack.ObjectVersion || confirmed.StoredSha256 != ack.StoredSha256 ||
+			confirmed.ManifestSha256 != ack.ManifestSha256 || !confirmed.ExpiresAt.AsTime().Equal(ack.ExpiresAt.AsTime()) {
+			t.Fatal("迁移后重投改变了原上传确认")
+		}
+		var inspection packetarchive.PacketInspection
+		httpA.request("GET", "/packet-archives/"+row.ID+"/packets/1", "", nil, &inspection, 200)
+		if inspection.ManifestSHA256 != manifestSHA || inspection.RawSHA256 != encoding.RawSHA256 ||
+			inspection.PacketSHA256 != packetarchive.Digest(frames[0].Raw) {
+			t.Fatal("冷对象查看丢失原始包或凭证", inspection.Number)
+		}
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, httpA.origin+httpA.prefix+"/packet-archives/"+row.ID+"/download", nil)
+		require(t, err)
+		response, err := httpA.client.Do(request)
+		require(t, err)
+		raw, err := io.ReadAll(io.LimitReader(response.Body, encoding.RawBytes+1))
+		response.Body.Close()
+		require(t, err)
+		if response.StatusCode != 200 || response.Header.Get("X-Content-SHA256") != encoding.RawSHA256 ||
+			int64(len(raw)) != encoding.RawBytes || packetarchive.Digest(raw) != encoding.RawSHA256 {
+			t.Fatal("冷层整段下载未返回原始证据", response.StatusCode)
+		}
+		flowRequest := map[string]string{"endpoint_a": "192.0.2.10:40000", "endpoint_b": "198.51.100.20:80",
+			"transport": "tcp", "vlan": "", "manifest_sha256": manifestSHA, "archive_raw_sha256": encoding.RawSHA256}
+		var flowPacket packetarchive.SegmentFlowInspection
+		httpA.request("POST", "/packet-archives/"+row.ID+"/flow-packets/1", "", flowRequest, &flowPacket, 200)
+		if flowPacket.ManifestSHA256 != manifestSHA || flowPacket.PacketSHA256 != packetarchive.Digest(selected[0].Raw) {
+			t.Fatal("冷层分段查看丢失原始包或凭证", flowPacket.Number)
+		}
+		var settings struct {
+			ColdState string                    `json:"cold_state"`
+			Cold      store.PacketColdUsage     `json:"cold"`
+			Warm      store.PacketStorageStatus `json:"warm"`
+		}
+		httpA.request("GET", "/packet-storage", "", nil, &settings, 200)
+		if settings.ColdState != "ready" || settings.Cold.Archives != "1" ||
+			settings.Cold.StoredBytes != strconv.FormatInt(active.Encoding.StoredBytes, 10) || settings.Warm.Archives != "2" {
+			t.Fatal("冷暖层使用量未隔离", settings)
+		}
+		allStorage, err := f.Runtime.PacketStorageStatus(ctx, caller, "filesystem", objects, packetarchive.Pool{}, true)
+		require(t, err)
+		if allStorage.Archives != "3" || allStorage.Oldest == nil || !allStorage.Oldest.Equal(item.CreatedAt) {
+			t.Fatal("运行状态回溯范围遗漏冷层归档", allStorage)
+		}
+		otherUsage, err := f.Runtime.PacketColdUsage(ctx, other)
+		require(t, err)
+		if otherUsage.Archives != "0" || otherUsage.StoredBytes != "0" {
+			t.Fatal("冷层用量跨租户泄露", otherUsage)
+		}
+		var audits int
+		require(t, f.Owner.Pool.QueryRow(ctx, "SELECT count(*) FROM operation_audits WHERE tenant_id=$1 AND object_id=$2 AND action IN ('pcap.cold.migrate','pcap.cold.warm_reclaimed')", tenant, row.ID).Scan(&audits))
+		if audits != 2 {
+			t.Fatal("冷层操作审计缺失或重试重复写入", audits)
+		}
+		_, err = f.Owner.Pool.Exec(ctx, "UPDATE packet_archives SET expires_at=now()-interval '1 second' WHERE tenant_id=$1 AND id=$2", tenant, row.ID)
+		require(t, err)
+		result, err := f.Runtime.SweepPacketArchives(ctx, objects, packetarchive.Pool{}, coldObjects)
+		require(t, err)
+		if result.Deleted != 1 {
+			t.Fatal("到期冷对象未按原保留期回收", result)
+		}
+		if _, exists, err := coldObjects.Locate(ctx, active.Key, active.Encoding.StoredBytes, active.Encoding.StoredSHA256); err != nil || exists {
+			t.Fatal("冷层指定版本仍在", err)
+		}
+
+		material, _, body := packetMaterial(t, id, "warm_pending_expiry")
+		manifest, _, err := material.JSON()
+		require(t, err)
+		_, err = sendPacket(t, ctx, client, manifest, body, 0)
+		require(t, err)
+		_, err = f.Owner.Pool.Exec(ctx, "UPDATE packet_archives SET created_at=now()-interval '31 days' WHERE tenant_id=$1 AND id=$2", tenant, material.Capture.ID)
+		require(t, err)
+		fault.setHook(failRead)
+		advanced, err = f.Runtime.MigratePacketArchive(ctx, objects, fault, staging)
+		if !advanced || !errors.Is(err, readErr) {
+			t.Fatal("受控冷对象未停留在待核验状态", err)
+		}
+		pending, err := f.Runtime.PacketArchive(ctx, caller, material.Capture.ID)
+		require(t, err)
+		if pending.ColdEncoding == nil || pending.ColdVersion != "" || pending.WarmRemoved {
+			t.Fatal("待核验对象的原证据状态错误")
+		}
+		coldMaterial := material
+		coldMaterial.Encoding = *pending.ColdEncoding
+		coldKey := packetarchive.ObjectKey(coldMaterial)
+		_, err = f.Owner.Pool.Exec(ctx, "UPDATE packet_archives SET expires_at=now()-interval '1 second',lease_until=now() WHERE tenant_id=$1 AND id=$2", tenant, pending.ID)
+		require(t, err)
+		if result, err = f.Runtime.SweepPacketArchives(ctx, objects, packetarchive.Pool{}); !errors.Is(err, packetarchive.ErrIntegrity) || result.Deleted != 0 {
+			t.Fatal("无法清理冷对象时错误删除证据目录", err)
+		}
+		result, err = f.Runtime.SweepPacketArchives(ctx, objects, packetarchive.Pool{}, coldObjects)
+		require(t, err)
+		if result.Deleted != 1 {
+			t.Fatal("未移除过期的待核验制品", result)
+		}
+		if _, exists, err := coldObjects.Locate(ctx, coldKey, coldMaterial.Encoding.StoredBytes, coldMaterial.Encoding.StoredSHA256); err != nil || exists {
+			t.Fatal("待核验的冷对象仍在", err)
 		}
 	})
 }

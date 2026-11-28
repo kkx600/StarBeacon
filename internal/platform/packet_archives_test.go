@@ -62,7 +62,7 @@ func TestPacketInspectionHTTPRejectsInvalidNumberScopeStorageAndBusyReads(t *tes
 		t.Fatal(err)
 	}
 	api := &API{DB: &store.Postgres{}, Packets: objects, PacketStaging: t.TempDir()}
-	for _, raw := range []string{"0", "01", "-1", "1.5", "1048577"} {
+	for _, raw := range []string{"0", "01", "-1", "1.5", "67108865"} {
 		r := httptest.NewRequest("GET", "/api/v1/packet-archives/packet_one/packets/"+raw, nil)
 		r.SetPathValue("id", "packet_one")
 		r.SetPathValue("number", raw)

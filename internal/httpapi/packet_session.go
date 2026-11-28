@@ -9,9 +9,22 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
 )
+
+// 扩展大段的响应期限，小段和其他路由沿用全局 HTTP 时限。
+func SetLargePacketWriteDeadline(w http.ResponseWriter, encoding packetarchive.Encoding, download bool) {
+	if encoding.RawBytes <= 64<<20 && encoding.StoredBytes <= 64<<20 {
+		return
+	}
+	wait := packetarchive.TransferTimeout(encoding)
+	if download {
+		wait *= 2
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(wait))
+}
 
 func ReadPacketSession(w http.ResponseWriter, r *http.Request) (request packetarchive.SessionRequest, valid bool) {
 	if r.URL.RawQuery != "" || Decode(w, r, &request) != nil || request.Validate() != nil {

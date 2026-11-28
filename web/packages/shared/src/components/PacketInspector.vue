@@ -7,7 +7,7 @@ import {
   InputNumber as AInputNumber,
 } from 'ant-design-vue';
 import type { ApiClient } from '../api';
-import { packetCapture, type PacketRecord } from '../packetArchives';
+import { maxCapturePackets, packetCapture, type PacketRecord } from '../packetArchives';
 import {
   inspectionStates,
   verifyPacketInspection,
@@ -124,7 +124,7 @@ watch(
     if (
       !Number.isSafeInteger(selected) ||
       selected < 1 ||
-      selected > 1048576 ||
+      selected > maxCapturePackets ||
       (total.value > 0 && selected > total.value)
     ) {
       error.value = '包序号不在所选归档的有效范围内，请重新选择';

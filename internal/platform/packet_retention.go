@@ -43,12 +43,23 @@ func (a *API) packetStorageSettings(w http.ResponseWriter, r *http.Request) {
 	var warm *store.PacketStorageStatus
 	if a.Packets != nil {
 		warmState = "unavailable"
-		if status, err := a.DB.PacketStorageStatus(ctx, u, a.PacketBackend, a.Packets, a.PacketPool); err == nil {
+		if status, err := a.DB.PacketStorageStatus(ctx, u, a.PacketBackend, a.Packets, a.PacketPool, false); err == nil {
 			warmState, warm = "ready", &status
 		}
 	}
+	coldState := "not_configured"
+	var cold *store.PacketColdUsage
+	if a.ColdPackets != nil {
+		coldState = "unavailable"
+		if status, err := a.DB.PacketColdUsage(ctx, u.TenantID); err == nil {
+			coldState, cold = "ready", &status
+		}
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpapi.JSON(w, 200, map[string]any{"sensors": sensors[:min(len(sensors), 500)], "sensors_limited": len(sensors) > 500, "warm": warm, "warm_state": warmState, "cold_state": "unmanaged"})
+	httpapi.JSON(w, 200, map[string]any{
+		"sensors": sensors[:min(len(sensors), 500)], "sensors_limited": len(sensors) > 500,
+		"warm": warm, "warm_state": warmState, "cold": cold, "cold_state": coldState,
+	})
 }
 
 func (a *API) applyPacketRetention(w http.ResponseWriter, r *http.Request) {

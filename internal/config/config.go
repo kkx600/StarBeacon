@@ -14,6 +14,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/clientip"
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/packetpolicy"
 )
 
 // parseSize 接受字节数或带 KiB、MiB、GiB、TiB 后缀的容量。
@@ -71,6 +72,7 @@ type Config struct {
 	PacketCapture                                                             bool
 	PacketDir, PacketBackend, PacketCodec                                     string
 	PacketRetentionFile                                                       string
+	PacketColdDir, PacketColdBucket, PacketColdClass                          string
 	PacketSpoolBytes, PacketSegmentBytes, PacketPoolBytes, PacketFreeBytes    int64
 	PacketFreePercent                                                         int
 	ESIndex                                                                   contract.IndexLayout
@@ -257,13 +259,17 @@ func Load(role string) (Config, error) {
 	if c.PacketCodec != "zstd" && c.PacketCodec != "none" {
 		return c, fmt.Errorf("原包编码仅支持 zstd 或 none")
 	}
-	c.PacketSpoolBytes, err = strconv.ParseInt(env("PACKET_SPOOL_BYTES", "1073741824"), 10, 64)
+	c.PacketSegmentBytes, err = parseSize(env("PACKET_SEGMENT_BYTES", "16MiB"))
+	if err != nil || !packetpolicy.ValidSegmentSize(c.PacketSegmentBytes) {
+		return c, fmt.Errorf("原包封段支持 256 MiB–4 GiB 或既有 1–64 MiB 切片")
+	}
+	spoolDefault := max(int64(1<<30), 4*c.PacketSegmentBytes+packetpolicy.SegmentReserveOverhead)
+	c.PacketSpoolBytes, err = parseSize(env("PACKET_SPOOL_BYTES", strconv.FormatInt(spoolDefault, 10)))
 	if err != nil || c.PacketSpoolBytes < 100*1024*1024 {
 		return c, fmt.Errorf("原包暂存额度至少为 100 MiB")
 	}
-	c.PacketSegmentBytes, err = strconv.ParseInt(env("PACKET_SEGMENT_BYTES", "16777216"), 10, 64)
-	if err != nil || c.PacketSegmentBytes < 1024*1024 || c.PacketSegmentBytes > 64*1024*1024 || c.PacketSegmentBytes*3+512*1024 > c.PacketSpoolBytes {
-		return c, fmt.Errorf("原包切片需为 1–64 MiB，且暂存区须容纳原件和校验制品")
+	if c.PacketSegmentBytes*3+packetpolicy.SegmentReserveOverhead > c.PacketSpoolBytes {
+		return c, fmt.Errorf("暂存区须容纳三份最大原包段及目录预留")
 	}
 	// 原包存储由全部租户共享：文件系统按剩余空间阈值回收最早的原包，对象存储可另设目录总量上限。
 	c.PacketFreeBytes, c.PacketFreePercent, err = parseFreeSpace(env("PACKET_FREE_SPACE", "5%"))
@@ -275,12 +281,12 @@ func Load(role string) (Config, error) {
 		return c, fmt.Errorf("SB_PACKET_POOL_BYTES 为 0（不限）或至少 100 MiB")
 	}
 	packetRotate := "30"
-	if c.PacketRetentionFile != "" {
+	if c.PacketRetentionFile != "" || c.PacketSegmentBytes >= packetpolicy.MinSegmentBytes {
 		packetRotate = "300"
 	}
 	seconds, e := strconv.Atoi(env("PACKET_ROTATE_SECONDS", packetRotate))
-	if e != nil || seconds < 1 || seconds > 3600 {
-		return c, fmt.Errorf("原包轮转间隔需为 1–3600 秒")
+	if e != nil || !packetpolicy.ValidRotation(c.PacketSegmentBytes, seconds) {
+		return c, fmt.Errorf("原包封段间隔需为 1–30 分钟，既有小切片支持 1–3600 秒")
 	}
 	c.PacketRotateInterval = time.Duration(seconds) * time.Second
 	if role == "platform" {
@@ -302,6 +308,26 @@ func Load(role string) (Config, error) {
 		}
 		if c.PacketBackend == "s3" && (c.ReplayS3Endpoint == "" || c.ReplayS3Bucket == "" || c.ReplayS3AccessKey == "" || c.ReplayS3SecretKey == "" || c.Mode == "production" && !c.ReplayS3Secure) {
 			return c, fmt.Errorf("原包对象存储配置不完整或未启用 TLS")
+		}
+		c.PacketColdDir = env("PACKET_COLD_DIR", "")
+		c.PacketColdBucket = env("PACKET_COLD_BUCKET", "")
+		c.PacketColdClass = env("PACKET_COLD_STORAGE_CLASS", "")
+		if c.PacketColdDir != "" && (c.PacketBackend != "filesystem" || !filepath.IsAbs(c.PacketColdDir) ||
+			filepath.Clean(c.PacketColdDir) == filepath.Join(c.PacketDir, "objects") ||
+			filepath.Clean(c.PacketColdDir) == filepath.Join(c.PacketDir, "validation")) {
+			return c, fmt.Errorf("原包冷层目录必须为独立的绝对路径，且温层须使用文件系统")
+		}
+		if c.PacketColdBucket != "" && (c.PacketBackend != "s3" || c.PacketColdBucket == c.ReplayS3Bucket) {
+			return c, fmt.Errorf("原包冷层需要与温层分开的 S3 版本桶")
+		}
+		switch c.PacketColdClass {
+		case "":
+		case "STANDARD", "STANDARD_IA", "ONEZONE_IA", "GLACIER_IR":
+			if c.PacketColdBucket == "" {
+				return c, fmt.Errorf("配置冷存储类别时须启用 S3 冷层桶")
+			}
+		default:
+			return c, fmt.Errorf("原包冷层存储类别须支持指定版本的即时范围读取")
 		}
 	}
 	c.WALBytes, err = strconv.ParseUint(env("WAL_BYTES", "268435456"), 10, 64)

@@ -106,7 +106,7 @@ func TestPacketInspectionPreservesActualFramesAndRejectsCorruptArchive(t *testin
 
 func TestPacketInspectionBoundariesCancellationAndUnavailableStaging(t *testing.T) {
 	m, stored, _ := inspectionSource(t)
-	for _, raw := range []string{"", "0", "-1", "+1", "01", "1.0", "1048577", "999999999999999999999"} {
+	for _, raw := range []string{"", "0", "-1", "+1", "01", "1.0", "67108865", "999999999999999999999"} {
 		if _, err := InspectionNumber(raw, url.Values{}); !errors.Is(err, ErrPacketNumber) {
 			t.Fatal("非规范包序号被接受", raw)
 		}
@@ -117,7 +117,7 @@ func TestPacketInspectionBoundariesCancellationAndUnavailableStaging(t *testing.
 	if _, err := InspectionNumber("1", url.Values{"unknown": {"1"}}); err == nil {
 		t.Fatal("未知筛选参数被接受")
 	}
-	for _, number := range []int{0, -1, 1048577, 10} {
+	for _, number := range []int{0, -1, 67108865, 10} {
 		if _, err := InspectPacket(context.Background(), byteRanges(stored), m, t.TempDir(), number); err == nil {
 			t.Fatal("无效或不存在的序号仍读取原包")
 		}

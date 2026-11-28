@@ -32,9 +32,9 @@ func StageSessionSource(ctx context.Context, staging string, manifest Manifest, 
 }
 
 // 候选帧只从指定版本读取一次。捕获摘要和单帧摘要独立核验，导出只使用匹配的实际帧。
-func readIndexedSession(ctx context.Context, input SessionInput, key flowKey, proof *sessionProof, count *uint64, size *int64) ([]retrievedPacket, error) {
+func readIndexedSession(ctx context.Context, input SessionInput, key flowKey, proof *sessionProof, count *uint64, size, budget *int64) ([]retrievedPacket, error) {
 	var packets []retrievedPacket
-	err := walkIndexedFlow(ctx, input, key, func(data []byte, ci gopacket.CaptureInfo, options pcapgo.NgPacketOptions) error {
+	err := walkIndexedFlow(ctx, input, key, budget, func(data []byte, ci gopacket.CaptureInfo, options pcapgo.NgPacketOptions) error {
 		*count += 1
 		if *count > maxSessionPackets {
 			return ErrLimit
@@ -44,7 +44,7 @@ func readIndexedSession(ctx context.Context, input SessionInput, key flowKey, pr
 			return nil
 		}
 		*size += int64(len(data))
-		if *size > MaxSegmentBytes-65536 {
+		if *size > maxSessionOutputBytes-65536 {
 			return ErrLimit
 		}
 		packets = append(packets, retainPacket(data, ci, options))
@@ -71,12 +71,18 @@ func retainPacket(data []byte, ci gopacket.CaptureInfo, options pcapgo.NgPacketO
 
 type archivePacketVisitor func([]byte, gopacket.CaptureInfo, pcapgo.NgPacketOptions) error
 
-func walkIndexedFlow(ctx context.Context, input SessionInput, key flowKey, visit archivePacketVisitor) error {
+func walkIndexedFlow(ctx context.Context, input SessionInput, key flowKey, budget *int64, visit archivePacketVisitor) error {
 	if input.Range == nil || input.Index == nil || !input.Index.valid(input.Manifest) {
 		return ErrIntegrity
 	}
 	encoding := input.Manifest.Encoding
-	decoder, err := frameDecoder(encoding.Codec)
+	if input.ReadEncoding != nil {
+		if !encoding.ColdMatches(*input.ReadEncoding) {
+			return ErrIntegrity
+		}
+		encoding = *input.ReadEncoding
+	}
+	decoder, err := frameDecoder(encoding)
 	if err != nil {
 		return err
 	}
@@ -87,6 +93,10 @@ func walkIndexedFlow(ctx context.Context, input SessionInput, key flowKey, visit
 	for i, frame := range encoding.Frames {
 		if !hasFrame(selected, i) {
 			continue
+		}
+		*budget -= frame.RawLength
+		if *budget < 0 {
+			return ErrLimit
 		}
 		raw, _, err := readArchiveFrame(ctx, input.Range, frame, encoding.frameCodec(frame), decoder)
 		if err != nil {

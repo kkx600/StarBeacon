@@ -42,7 +42,9 @@ func localPacketSession(wal *WAL, auth *httpapi.Auth) http.HandlerFunc {
 			}
 			defer file.Close()
 			rows, files = append(rows, row), append(files, file)
-			rawBytes += row.Manifest.Encoding.RawBytes
+			if row.Manifest.Encoding.Schema != packetarchive.PackedSchema {
+				rawBytes += row.Manifest.Encoding.RawBytes
+			}
 		}
 		if rawBytes > packetarchive.MaxSessionInputBytes {
 			httpapi.PacketSessionFailure(w, r, request, packetarchive.SessionReport{}, packetarchive.ErrLimit)

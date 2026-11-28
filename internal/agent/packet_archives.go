@@ -207,7 +207,7 @@ func (p *PacketArchiveController) Upload(ctx context.Context, client sensorv1.Se
 					p.state.LastSeal = last
 					p.mu.Unlock()
 				}
-				call, cancel := context.WithTimeout(ctx, 90*time.Second)
+				call, cancel := context.WithTimeout(ctx, packetarchive.TransferTimeout(row.Manifest.Encoding))
 				err = p.uploadOne(call, client, row)
 				cancel()
 			}

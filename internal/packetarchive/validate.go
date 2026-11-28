@@ -40,7 +40,7 @@ func validateRawFile(ctx context.Context, f *os.File, c Capture, grouped bool, s
 	if info.Size() > MaxSegmentBytes || !info.Mode().IsRegular() {
 		return ErrLimit
 	}
-	if err = replay.CheckPCAPNGBounds(ctx, f, info.Size()); err != nil {
+	if err = replay.CheckPCAPNGBounds(ctx, f, info.Size(), int(c.Packets)+3); err != nil {
 		return err
 	}
 	sections := 0
@@ -93,7 +93,7 @@ func validateRawFile(ctx context.Context, f *os.File, c Capture, grouped bool, s
 		if ci.Length > ci.CaptureLength {
 			truncated++
 		}
-		if packets > 1048576 || bytes > uint64(MaxSegmentBytes) || opts.PacketID == nil || *opts.PacketID == 0 || *opts.PacketID > originalPackets {
+		if packets > MaxCapturePackets || bytes > uint64(MaxSegmentBytes) || opts.PacketID == nil || *opts.PacketID == 0 || *opts.PacketID > originalPackets {
 			return ErrIntegrity
 		}
 		if grouped {

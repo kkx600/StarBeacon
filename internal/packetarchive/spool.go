@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/packetpolicy"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -182,7 +183,7 @@ type PendingCapture struct {
 }
 
 func NewSpool(db *bolt.DB, dir, tenant, sensor, registration string, quota, segmentBytes int64) (*Spool, error) {
-	if db == nil || !contract.ValidID(tenant) || !contract.ValidID(sensor) || !contract.ValidID(registration) || segmentBytes < 1024*1024 || segmentBytes > MaxSegmentBytes || quota < segmentBytes*3+MaxManifestBytes {
+	if db == nil || !contract.ValidID(tenant) || !contract.ValidID(sensor) || !contract.ValidID(registration) || !packetpolicy.ValidSegmentSize(segmentBytes) || quota < segmentBytes*3+packetReservationOverhead {
 		return nil, ErrQuota
 	}
 	dir, err := filepath.Abs(dir)
@@ -434,6 +435,9 @@ func (s *Spool) untrackedBytes(tx *bolt.Tx) (int64, error) {
 	return total, nil
 }
 
+// 保留既有暂存账目的三份归档和固定目录预留，允许重启后继续处理旧记录。
+const packetReservationOverhead = packetpolicy.SegmentReserveOverhead
+
 func (s *Spool) Begin(header Capture) (*PendingCapture, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -455,7 +459,7 @@ func (s *Spool) Begin(header Capture) (*PendingCapture, error) {
 		return nil, err
 	}
 	// 容量同时预留原始副本、压缩制品和派生目录，不以假设压缩率承诺空间。
-	reserve := s.SegmentBytes*3 + MaxManifestBytes
+	reserve := s.SegmentBytes*3 + packetReservationOverhead
 	row := LocalRecord{ID: header.ID, State: "capturing", Capture: header, ReservedBytes: reserve, CreatedAt: time.Now().UTC()}
 	err = s.DB.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(spoolBucket)
@@ -694,7 +698,7 @@ func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, err
 	}
 	rawPath, _ := s.path(id, ".raw")
 	targetPath, _ := s.path(id, ".stored")
-	source, err := openFile(rawPath, (row.ReservedBytes-MaxManifestBytes)/3)
+	source, err := openFile(rawPath, (row.ReservedBytes-packetReservationOverhead)/3)
 	if err != nil {
 		return row, err
 	}
@@ -718,10 +722,17 @@ func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, err
 	defer os.Remove(temporary)
 	var index Encoding
 	var directory SegmentIndex
+	if capture.Retention != nil && capture.Packets > maxClusterPackets && capture.Retention.Degradation == "" {
+		capture.Retention.Degradation = skipClustering
+	}
 	if capture.Retention != nil && (capture.Retention.Degradation == "" || capture.Retention.Degradation == skipClustering || capture.Retention.Degradation == skipCompression) {
 		index, directory, err = encodePackedSegment(ctx, file, input, capture, sessions, codec, capture.Retention.Degradation == "")
 	} else {
-		index, err = EncodeFrames(ctx, file, input, codec, DefaultFrameBytes)
+		frameBytes := DefaultFrameBytes
+		if row.ReservedBytes > packetpolicy.LegacySegmentBytes*3+packetReservationOverhead {
+			frameBytes = MaxFrameBytes
+		}
+		index, err = EncodeFrames(ctx, file, input, codec, frameBytes)
 	}
 	if err == nil {
 		err = file.Sync()

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const MaxFlowIndexBytes = 1 << 20
+const MaxFlowIndexBytes = 2 << 20
 const flowIndexSchema = "packet.flow.v1"
 
 type IndexedFlow struct {
@@ -162,23 +162,23 @@ func (index SegmentIndex) framesFor(key flowKey) []byte {
 	return selected
 }
 
-func indexSegmentBlocks(ctx context.Context, blocks segmentBlocks, encoding Encoding, c Capture, sessions []RetentionSession) (SegmentIndex, error) {
-	frameCount := len(encoding.Frames)
-	index := SegmentIndex{Schema: flowIndexSchema, RawSHA256: encoding.RawSHA256, Header: blocks.header, Unclassified: make([]byte, bitmapSize(frameCount)), Flows: []IndexedFlow{}}
-	if frameCount < 2 || len(sessions) > maxSessionRecords || encoding.Frames[0].RawLength != int64(len(blocks.header)) ||
-		encoding.Frames[frameCount-1].RawOffset != blocks.end.offset || encoding.Frames[frameCount-1].RawLength != int64(blocks.end.size) {
-		return index, ErrIntegrity
-	}
-	positions := make(map[flowKey]int, len(sessions))
-	retained := make(map[flowKey]uint64, len(sessions))
+type segmentIndexBuilder struct {
+	index     SegmentIndex
+	positions map[flowKey]int
+	retained  map[flowKey]uint64
+}
+
+func newSegmentIndexBuilder(sessions []RetentionSession) segmentIndexBuilder {
+	index := SegmentIndex{Schema: flowIndexSchema, Flows: []IndexedFlow{}}
+	b := segmentIndexBuilder{index: index, positions: make(map[flowKey]int, len(sessions)), retained: make(map[flowKey]uint64, len(sessions))}
 	for _, session := range sessions {
-		pos, exists := positions[session.flowKey]
+		pos, exists := b.positions[session.flowKey]
 		if !exists {
-			pos = len(index.Flows)
-			positions[session.flowKey] = pos
-			index.Flows = append(index.Flows, IndexedFlow{flowKey: session.flowKey, StartedAt: session.StartedAt, EndedAt: session.EndedAt, Frames: make([]byte, bitmapSize(frameCount))})
+			pos = len(b.index.Flows)
+			b.positions[session.flowKey] = pos
+			b.index.Flows = append(b.index.Flows, IndexedFlow{flowKey: session.flowKey, StartedAt: session.StartedAt, EndedAt: session.EndedAt})
 		}
-		flow := &index.Flows[pos]
+		flow := &b.index.Flows[pos]
 		if session.StartedAt.Before(flow.StartedAt) {
 			flow.StartedAt = session.StartedAt
 		}
@@ -186,40 +186,53 @@ func indexSegmentBlocks(ctx context.Context, blocks segmentBlocks, encoding Enco
 			flow.EndedAt = session.EndedAt
 		}
 		flow.OriginalBytes += session.OriginalBytes
-		retained[session.flowKey] += session.RetainedBytes
+		b.retained[session.flowKey] += session.RetainedBytes
 	}
-	frame := 1
-	for _, block := range blocks.data {
-		if err := ctx.Err(); err != nil {
-			return index, err
-		}
-		for frame < frameCount-1 && block.offset >= encoding.Frames[frame].RawOffset+encoding.Frames[frame].RawLength {
-			frame++
-		}
-		if frame >= frameCount-1 || block.offset < encoding.Frames[frame].RawOffset ||
-			block.offset+int64(block.size) > encoding.Frames[frame].RawOffset+encoding.Frames[frame].RawLength {
-			return index, ErrIntegrity
-		}
-		if block.uncertain {
-			setFrame(index.Unclassified, frame)
-		}
-		if block.flow.A.IsValid() {
-			pos, exists := positions[block.flow]
-			if !exists {
-				return index, ErrIntegrity
-			}
-			flow := &index.Flows[pos]
-			flow.Packets++
-			flow.RetainedBytes += block.bytes
-			setFrame(flow.Frames, frame)
-		}
+	return b
+}
+
+func growBitmap(bitmap []byte, length int) []byte {
+	if len(bitmap) < length {
+		bitmap = append(bitmap, make([]byte, length-len(bitmap))...)
 	}
+	return bitmap
+}
+
+func (b *segmentIndexBuilder) add(block segmentBlock, frame int) error {
+	if frame < 1 || frame >= MaxFrames-1 {
+		return ErrIntegrity
+	}
+	length := bitmapSize(frame + 1)
+	if block.uncertain {
+		b.index.Unclassified = growBitmap(b.index.Unclassified, length)
+		setFrame(b.index.Unclassified, frame)
+	}
+	if block.flow.A.IsValid() {
+		pos, exists := b.positions[block.flow]
+		if !exists {
+			return ErrIntegrity
+		}
+		flow := &b.index.Flows[pos]
+		flow.Packets++
+		flow.RetainedBytes += block.bytes
+		flow.Frames = growBitmap(flow.Frames, length)
+		setFrame(flow.Frames, frame)
+	}
+	return nil
+}
+
+func (b *segmentIndexBuilder) finish(header []byte, c Capture, encoding Encoding, sessions []RetentionSession) (SegmentIndex, error) {
+	index := b.index
+	index.RawSHA256, index.Header = encoding.RawSHA256, header
+	length := bitmapSize(len(encoding.Frames))
+	index.Unclassified = growBitmap(index.Unclassified, length)
 	for i := range index.Flows {
 		flow := &index.Flows[i]
-		if flow.RetainedBytes != retained[flow.flowKey] {
+		if flow.RetainedBytes != b.retained[flow.flowKey] {
 			return index, ErrIntegrity
 		}
 		flow.State = retentionState(flow.OriginalBytes, flow.RetainedBytes)
+		flow.Frames = growBitmap(flow.Frames, length)
 	}
 	slices.SortFunc(index.Flows, func(a, b IndexedFlow) int { return flowOrder(a.flowKey, b.flowKey) })
 	index.Addresses, index.Endpoints = indexBlooms(index.Flows)
@@ -233,11 +246,27 @@ func BuildSegmentIndex(ctx context.Context, file *os.File, m Manifest) (IndexRec
 	if m.Validate() != nil || m.Encoding.Schema != PackedSchema {
 		return IndexRecord{}, ErrIntegrity
 	}
-	blocks, err := scanSegmentBlocks(ctx, file, m.Capture)
+	frames := m.Encoding.Frames
+	frame := 1
+	builder := newSegmentIndexBuilder(m.Sessions)
+	blocks, err := walkSegmentBlocks(ctx, file, m.Capture, func(block segmentBlock) error {
+		for frame < len(frames)-1 && block.offset >= frames[frame].RawOffset+frames[frame].RawLength {
+			frame++
+		}
+		if frame >= len(frames)-1 || block.offset < frames[frame].RawOffset ||
+			block.offset+int64(block.size) > frames[frame].RawOffset+frames[frame].RawLength {
+			return ErrIntegrity
+		}
+		return builder.add(block, frame)
+	})
 	if err != nil {
 		return IndexRecord{}, err
 	}
-	index, err := indexSegmentBlocks(ctx, blocks, m.Encoding, m.Capture, m.Sessions)
+	tail := frames[len(frames)-1]
+	if tail.RawOffset != blocks.end.offset || tail.RawLength != int64(blocks.end.size) {
+		return IndexRecord{}, ErrIntegrity
+	}
+	index, err := builder.finish(blocks.header, m.Capture, m.Encoding, m.Sessions)
 	if err != nil {
 		return IndexRecord{}, err
 	}
@@ -252,6 +281,11 @@ func ResolveSegmentIndex(ctx context.Context, record IndexRecord, m Manifest, so
 	if index, err := record.Decode(m); err == nil {
 		return index, nil
 	}
+	release, err := ReserveStaging(staging, m.Encoding.RawBytes)
+	if err != nil {
+		return SegmentIndex{}, err
+	}
+	defer release()
 	file, err := os.CreateTemp(staging, ".packet-index-rebuild-")
 	if err != nil {
 		return SegmentIndex{}, err

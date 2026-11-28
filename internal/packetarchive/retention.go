@@ -1,7 +1,9 @@
 package packetarchive
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gopacket/gopacket"
 	"github.com/gopacket/gopacket/pcapgo"
 )
 
@@ -19,8 +22,11 @@ type retentionFlowState struct {
 	synDir     int
 	synSeq     uint32
 	synSeen    bool
+	synAt      time.Time
 	protected  bool
 	alert      bool
+	plain      plainRetentionFlow
+	ftpData    bool
 }
 
 func (f *retentionFlowState) protocol() string {
@@ -32,19 +38,23 @@ func (f *retentionFlowState) protocol() string {
 			return proto
 		}
 	}
+	if f.ftpData {
+		return "ftp-data"
+	}
+	if kind := f.plain.protocol(); kind != "" {
+		return kind
+	}
 	return f.Transport
 }
 
 type retentionMark struct {
-	flow      int
-	size      uint64
-	offset    int64
-	direction int
-	stamp     int64
-	digest    [32]byte
-	mirror    bool
-	uncertain bool
-	keep      bool
+	flow           int
+	size           uint64
+	offset         int64
+	datagramOffset int64
+	direction      int
+	stamp          int64
+	uncertain      bool
 }
 
 func captureVLAN(options pcapgo.NgPacketOptions) *uint16 {
@@ -62,77 +72,84 @@ func captureVLAN(options pcapgo.NgPacketOptions) *uint16 {
 	return nil
 }
 
-func scanRetention(ctx context.Context, source *os.File, c Capture, policy RetentionPolicy) ([]retentionMark, []retentionFlowState, error) {
+type retentionVisitor func(retentionMark, retentionFrame, []byte, gopacket.CaptureInfo, pcapgo.NgPacketOptions) error
+
+// 两次扫描共用会话边界和载荷偏移计算。封段不为每个报文分配一条内存记录。
+func walkRetention(ctx context.Context, source *os.File, c Capture, policy RetentionPolicy, classify bool, visit retentionVisitor) ([]retentionFlowState, error) {
+	if _, err := source.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
 	reader, err := pcapgo.NewNgReader(source, pcapgo.DefaultNgReaderOptions)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	marks := make([]retentionMark, 0, c.Packets)
 	flows := make([]retentionFlowState, 0, min(c.Packets, maxSessionRecords))
 	active := make(map[flowKey]int)
-	mirrorEnabled := policy.Mode == RetentionSmart && *policy.DedupMillis > 0
 	for order := uint64(1); order <= c.Packets; order++ {
 		if err = ctx.Err(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		data, info, options, e := reader.ZeroCopyReadPacketDataWithOptions()
 		if e != nil {
-			return nil, nil, e
+			return nil, e
 		}
 		frame := retentionFlow(data, captureVLAN(options))
 		stamp := info.Timestamp.UTC()
 		mark := retentionMark{flow: -1, size: uint64(len(data)), stamp: stamp.UnixNano(), uncertain: frame.uncertain}
-		if !frame.key.A.IsValid() {
-			marks = append(marks, mark)
-			continue
-		}
-		index, exists := active[frame.key]
-		syn := frame.tcp != nil && frame.tcp.SYN && !frame.tcp.ACK
-		newSession := !exists
-		if exists {
-			previous := &flows[index]
-			newSession = syn && (!previous.synSeen || previous.synSeq != frame.tcp.Seq || previous.synDir != frame.direction) ||
-				frame.key.Transport == "udp" && stamp.Sub(previous.EndedAt) > 30*time.Second
-		}
-		if newSession {
-			if len(flows) == maxSessionRecords {
-				return nil, nil, ErrLimit
+		if frame.key.A.IsValid() {
+			index, exists := active[frame.key]
+			syn := frame.tcp != nil && frame.tcp.SYN && !frame.tcp.ACK
+			newSession := !exists
+			if exists {
+				previous := &flows[index]
+				newSession = syn && (!previous.synSeen || previous.synSeq != frame.tcp.Seq || previous.synDir != frame.direction) ||
+					frame.key.Transport == "udp" && stamp.Sub(previous.EndedAt) > 30*time.Second
 			}
-			index = len(flows)
-			active[frame.key] = index
-			flows = append(flows, retentionFlowState{
-				RetentionSession: RetentionSession{flowKey: frame.key, FirstPacket: order, StartedAt: stamp, EndedAt: stamp, PolicyRevision: policy.Revision},
-				protected:        retentionProtects(policy, frame.key),
-			})
+			if newSession {
+				if len(flows) == maxSessionRecords {
+					return nil, ErrLimit
+				}
+				index = len(flows)
+				active[frame.key] = index
+				flows = append(flows, retentionFlowState{
+					RetentionSession: RetentionSession{flowKey: frame.key, FirstPacket: order, StartedAt: stamp, EndedAt: stamp, PolicyRevision: policy.Revision},
+					protected:        classify && retentionProtects(policy, frame.key),
+				})
+			}
+			flow := &flows[index]
+			if syn && !flow.synSeen {
+				flow.synSeen, flow.synSeq, flow.synDir, flow.synAt = true, frame.tcp.Seq, frame.direction, stamp
+			}
+			if stamp.Before(flow.StartedAt) {
+				flow.StartedAt = stamp
+			}
+			if stamp.After(flow.EndedAt) {
+				flow.EndedAt = stamp
+			}
+			flow.OriginalBytes += mark.size
+			mark.flow, mark.direction = index, frame.direction
+			prefix := &flow.directions[frame.direction]
+			if frame.tcp != nil {
+				mark.offset = prefix.observeTCP(frame.tcp, classify, func(raw []byte) {
+					flow.plain.tcp(frame.key, frame.direction, stamp, raw)
+				})
+			} else {
+				mark.offset = prefix.udp(frame.payload)
+				mark.datagramOffset = prefix.datagramBytes
+				prefix.datagramBytes += int64(len(frame.payload))
+				if classify {
+					flow.plain.udp(frame.key, frame.direction, frame.payload)
+				}
+			}
+			if frame.uncertain || info.Length > info.CaptureLength {
+				prefix.gap = true
+			}
 		}
-		flow := &flows[index]
-		if syn {
-			flow.synSeen, flow.synSeq, flow.synDir = true, frame.tcp.Seq, frame.direction
+		if err = visit(mark, frame, data, info, options); err != nil {
+			return nil, err
 		}
-		if stamp.Before(flow.StartedAt) {
-			flow.StartedAt = stamp
-		}
-		if stamp.After(flow.EndedAt) {
-			flow.EndedAt = stamp
-		}
-		flow.OriginalBytes += mark.size
-		mark.flow, mark.direction = index, frame.direction
-		prefix := &flow.directions[frame.direction]
-		if frame.tcp != nil {
-			mark.offset = prefix.tcp(frame.tcp)
-		} else {
-			mark.offset = prefix.udp(frame.payload)
-		}
-		if frame.uncertain || info.Length > info.CaptureLength {
-			prefix.gap = true
-		}
-		if mirrorEnabled && !mark.uncertain && info.Length == info.CaptureLength {
-			mark.mirror = true
-			mark.digest = frame.mirrorDigest()
-		}
-		marks = append(marks, mark)
 	}
-	return marks, flows, nil
+	return flows, nil
 }
 
 func bindRetentionAlerts(flows []retentionFlowState, alerts []retentionAlert) {
@@ -158,91 +175,85 @@ func bindRetentionAlerts(flows []retentionFlowState, alerts []retentionAlert) {
 }
 
 func retainSmart(mark retentionMark, flow *retentionFlowState, policy RetentionPolicy) bool {
-	prefix := flow.directions[mark.direction]
-	if mark.offset < 0 || prefix.gap || prefix.unknown {
+	prefix := &flow.directions[mark.direction]
+	offset := mark.offset
+	if flow.Protocol == "nfs" && flow.Transport == "udp" {
+		offset = mark.datagramOffset
+	}
+	if offset < 0 || prefix.gap || prefix.unknown {
 		return true
 	}
 	switch flow.Protocol {
 	case "http":
-		return !prefix.seenSYN || prefix.kind != "http" || mark.offset < int64(policy.PlainBytes)
+		return !prefix.seenSYN || prefix.kind != "http" || offset < int64(policy.PlainBytes)
+	case "smb", "ftp-data", "nfs":
+		return !flow.plainKnown() || flow.Transport == "tcp" && !prefix.seenSYN || offset < int64(policy.PlainBytes)
 	case "ssh", "tls":
-		return prefix.kind != flow.Protocol || prefix.application == 0 || mark.offset < prefix.application+int64(*policy.EncryptedBytes)
+		return prefix.kind != flow.Protocol || prefix.application == 0 || offset < prefix.application+int64(*policy.EncryptedBytes)
 	case "quic":
-		return !prefix.quicLong || mark.offset < int64(*policy.EncryptedBytes)
+		return !prefix.quicLong || offset < int64(*policy.EncryptedBytes)
 	default:
 		return true
 	}
 }
 
-// 用较早保留的副本去重。新副本不会延长第一个副本的去重窗口。
-type mirrorWindow struct {
-	entries map[[32]byte]int
-	ring    [8192]int
-	next    int
+// 窗口内按实测包速增长，在明确的内存上限处保留更多副本。
+const maxMirrorEntries = 1 << 18
+
+type mirrorEntry struct {
+	digest [32]byte
+	stamp  int64
 }
 
-func (w *mirrorWindow) duplicate(marks []retentionMark, n int, maxAge int64, preserve bool) bool {
-	mark := &marks[n]
-	if !mark.mirror {
+type mirrorWindow struct {
+	entries map[[32]byte]struct{}
+	ring    []mirrorEntry
+	first   int
+	count   int
+	last    int64
+}
+
+func (w *mirrorWindow) evict() {
+	entry := w.ring[w.first]
+	delete(w.entries, entry.digest)
+	w.first = (w.first + 1) % len(w.ring)
+	w.count--
+}
+
+// 较早保留的副本决定窗口；重复包不续期，时间乱序时保留该包。
+func (w *mirrorWindow) duplicate(digest [32]byte, stamp, maxAge int64, preserve bool) bool {
+	if stamp < w.last {
 		return false
 	}
-	if found, ok := w.entries[mark.digest]; ok {
-		gap := mark.stamp - marks[found].stamp
-		if gap >= 0 && gap <= maxAge {
-			return !preserve
+	w.last = stamp
+	for w.count > 0 && w.ring[w.first].stamp < stamp-maxAge {
+		w.evict()
+	}
+	if _, exists := w.entries[digest]; exists {
+		return !preserve
+	}
+	if w.entries == nil {
+		w.entries = make(map[[32]byte]struct{})
+	}
+	if w.count == len(w.ring) {
+		if len(w.ring) == maxMirrorEntries {
+			w.evict()
+		} else {
+			grown := make([]mirrorEntry, min(max(256, len(w.ring)*2), maxMirrorEntries))
+			if w.count > 0 {
+				n := copy(grown, w.ring[w.first:])
+				copy(grown[n:], w.ring[:w.first])
+			}
+			w.ring, w.first = grown, 0
 		}
 	}
-	if id := w.ring[w.next]; id != 0 {
-		key := marks[id-1].digest
-		if registered, ok := w.entries[key]; ok && registered == id-1 {
-			delete(w.entries, key)
-		}
-	}
-	w.ring[w.next] = n + 1
-	w.next = (w.next + 1) % len(w.ring)
-	w.entries[mark.digest] = n
+	w.ring[(w.first+w.count)%len(w.ring)] = mirrorEntry{digest, stamp}
+	w.count++
+	w.entries[digest] = struct{}{}
 	return false
 }
 
-func chooseRetained(marks []retentionMark, flows []retentionFlowState, alerts []retentionAlert, policy RetentionPolicy, summary *RetentionSummary) []RetentionSession {
-	bindRetentionAlerts(flows, alerts)
-	for i := range flows {
-		flows[i].Protocol = flows[i].protocol()
-	}
-	var retained uint64
-	mirrors := mirrorWindow{entries: make(map[[32]byte]int)}
-	dedupWindow := int64(time.Duration(*policy.DedupMillis) * time.Millisecond)
-	for i := range marks {
-		mark := &marks[i]
-		if mark.flow < 0 {
-			summary.UnclassifiedBytes += mark.size
-			if policy.Mode != RetentionAlertOnly || mark.uncertain && len(alerts) > 0 {
-				mark.keep = true
-				retained += mark.size
-				summary.UnclassifiedRetainedBytes += mark.size
-			}
-			continue
-		}
-		flow := &flows[mark.flow]
-		switch policy.Mode {
-		case RetentionFull:
-			mark.keep = true
-		case RetentionAlertOnly:
-			mark.keep = flow.alert
-		case RetentionSmart:
-			preserve := flow.alert || flow.protected
-			mark.keep = preserve || retainSmart(*mark, flow, policy)
-			if mark.keep && mirrors.duplicate(marks, i, dedupWindow, preserve) {
-				mark.keep = false
-				summary.DuplicateBytes += mark.size
-			}
-		}
-		if mark.keep {
-			retained += mark.size
-			flow.RetainedBytes += mark.size
-		}
-	}
-	summary.RetainedBytes = retained
+func finishRetention(flows []retentionFlowState) []RetentionSession {
 	sessions := make([]RetentionSession, 0, len(flows))
 	for _, flow := range flows {
 		flow.State = retentionState(flow.OriginalBytes, flow.RetainedBytes)
@@ -251,45 +262,90 @@ func chooseRetained(marks []retentionMark, flows []retentionFlowState, alerts []
 	return sessions
 }
 
-func rewriteRetained(ctx context.Context, in *os.File, out *os.File, c Capture, marks []retentionMark, limit int64) (Capture, error) {
-	if _, err := in.Seek(0, io.SeekStart); err != nil {
-		return c, err
+const retentionCommentPrefix = "StarBeacon 留存策略 "
+const retentionCommentBytes = 512
+
+// 选包结束后同步导出注释。固定长度的 PCAPNG 选项避免重写大段和变更报文偏移。
+func writeRetentionComment(out *os.File, summary *RetentionSummary, marker string) error {
+	raw, err := json.Marshal(summary)
+	if err != nil || len(raw) > retentionCommentBytes {
+		return ErrIntegrity
 	}
-	reader, err := pcapgo.NewNgReader(in, pcapgo.DefaultNgReaderOptions)
-	if err != nil {
-		return c, err
+	var header [8]byte
+	if _, err = out.ReadAt(header[:], 0); err != nil {
+		return err
 	}
+	size := binary.LittleEndian.Uint32(header[4:])
+	if binary.LittleEndian.Uint32(header[:4]) != sectionBlock || size < 12 || size > maxSectionBytes {
+		return ErrIntegrity
+	}
+	section := make([]byte, size)
+	if _, err = out.ReadAt(section, 0); err != nil {
+		return err
+	}
+	at := bytes.Index(section, []byte(marker))
+	if at < 0 {
+		return ErrIntegrity
+	}
+	_, err = out.WriteAt([]byte(retentionCommentPrefix+string(raw)+strings.Repeat(" ", retentionCommentBytes-len(raw))), int64(at))
+	return err
+}
+
+func rewriteRetained(ctx context.Context, in, out *os.File, c Capture, flows []retentionFlowState,
+	policy RetentionPolicy, summary *RetentionSummary, haveAlerts bool, limit int64,
+) (Capture, error) {
 	header := c
 	header.Packets, header.PacketBytes, header.FirstPacketAt, header.LastPacketAt = 0, 0, nil, nil
 	header.TruncatedPackets, header.VLANOffloadPackets = 0, 0
 	header.Retention = nil
-	metadata, err := json.Marshal(c.Retention)
+	marker := retentionCommentPrefix + strings.Repeat(" ", retentionCommentBytes)
+	recorder, err := newRecorder(out, header, limit, marker)
 	if err != nil {
 		return c, err
 	}
-	recorder, err := newRecorder(out, header, limit, "StarBeacon 留存策略 "+string(metadata))
-	if err != nil {
-		return c, err
-	}
-	for _, mark := range marks {
-		if err := ctx.Err(); err != nil {
-			return c, err
-		}
-		data, info, options, err := reader.ZeroCopyReadPacketDataWithOptions()
-		if err != nil {
-			return c, err
-		}
-		if mark.keep {
-			if err = recorder.write(info, data, options, captureVLAN(options) != nil); err != nil {
-				return c, err
+	var mirrors mirrorWindow
+	dedupWindow := int64(time.Duration(*policy.DedupMillis) * time.Millisecond)
+	_, err = walkRetention(ctx, in, c, policy, false, func(mark retentionMark, frame retentionFrame, data []byte,
+		info gopacket.CaptureInfo, options pcapgo.NgPacketOptions,
+	) error {
+		if mark.flow < 0 {
+			if policy.Mode == RetentionAlertOnly && !(mark.uncertain && haveAlerts) {
+				return nil
 			}
+			summary.UnclassifiedRetainedBytes += mark.size
+		} else {
+			flow := &flows[mark.flow]
+			if policy.Mode == RetentionAlertOnly {
+				if !flow.alert {
+					return nil
+				}
+			} else {
+				preserve := flow.alert || flow.protected
+				if !preserve && !retainSmart(mark, flow, policy) {
+					return nil
+				}
+				if dedupWindow > 0 && !mark.uncertain && info.Length == info.CaptureLength &&
+					mirrors.duplicate(frame.mirrorDigest(), mark.stamp, dedupWindow, preserve) {
+					summary.DuplicateBytes += mark.size
+					return nil
+				}
+			}
+			flow.RetainedBytes += mark.size
 		}
+		summary.RetainedBytes += mark.size
+		return recorder.write(info, data, options, captureVLAN(options) != nil)
+	})
+	if err != nil {
+		return c, err
 	}
 	result, err := recorder.Seal(c.EndedAt, c.Termination, c.KernelDrops)
 	if err != nil {
 		return c, err
 	}
-	result.Retention = c.Retention
+	result.Retention = summary
+	if err = writeRetentionComment(out, summary, marker); err != nil {
+		return c, err
+	}
 	if err = ValidateRawFile(ctx, out, result); err != nil {
 		return c, err
 	}
@@ -330,27 +386,47 @@ func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.
 			return capture, nil, nil, err
 		}
 	}
-	marks, flows, err := scanRetention(ctx, raw, capture, plan.Policy)
+	flows, err := walkRetention(ctx, raw, capture, plan.Policy, true,
+		func(mark retentionMark, _ retentionFrame, _ []byte, _ gopacket.CaptureInfo, _ pcapgo.NgPacketOptions) error {
+			if mark.flow < 0 {
+				summary.UnclassifiedBytes += mark.size
+			}
+			return nil
+		})
 	if errors.Is(err, ErrLimit) {
 		return fallback(sessionBudget)
 	}
 	if err != nil {
 		return capture, nil, nil, err
 	}
-	sessions := chooseRetained(marks, flows, alerts, plan.Policy, &summary)
-	if summary.RetainedBytes == summary.OriginalBytes {
-		_, err = raw.Seek(0, io.SeekStart)
-		return capture, sessions, raw, err
+	bindRetentionAlerts(flows, alerts)
+	bindFTPData(flows)
+	for i := range flows {
+		flows[i].Protocol = flows[i].protocol()
 	}
+	if plan.Policy.Mode == RetentionFull {
+		summary.UnclassifiedRetainedBytes = summary.UnclassifiedBytes
+		for i := range flows {
+			flows[i].RetainedBytes = flows[i].OriginalBytes
+		}
+		_, err = raw.Seek(0, io.SeekStart)
+		return capture, finishRetention(flows), raw, err
+	}
+	summary.RetainedBytes = 0
 	staged, err := os.CreateTemp(s.Dir, row.ID+".retained-")
 	if err != nil {
 		return capture, nil, nil, err
 	}
-	compacted, err := rewriteRetained(ctx, raw, staged, capture, marks, (row.ReservedBytes-MaxManifestBytes)/3)
-	if err != nil {
+	compacted, err := rewriteRetained(ctx, raw, staged, capture, flows, plan.Policy, &summary, len(alerts) != 0,
+		(row.ReservedBytes-packetReservationOverhead)/3)
+	if err != nil || summary.RetainedBytes == summary.OriginalBytes {
 		_ = staged.Close()
 		_ = os.Remove(staged.Name())
-		return capture, nil, nil, err
+		if err != nil {
+			return capture, nil, nil, err
+		}
+		_, err = raw.Seek(0, io.SeekStart)
+		return capture, finishRetention(flows), raw, err
 	}
-	return compacted, sessions, staged, nil
+	return compacted, finishRetention(flows), staged, nil
 }

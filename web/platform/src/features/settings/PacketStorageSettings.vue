@@ -45,6 +45,7 @@ const metrics = computed<MetricSpec[]>(() => {
   const current = sensor.value;
   const hot = current?.fresh ? current.status : null;
   const warm = settings.value?.warm;
+  const cold = settings.value?.cold;
   return [
     {
       label: '热层 · 所选采集器已预留',
@@ -58,7 +59,12 @@ const metrics = computed<MetricSpec[]>(() => {
       note: warm ? `保留期上限 ${warm.retention_days} 天` : '',
       missingReason: settings.value?.warm_state === 'not_configured' ? '平台未配置原包存储' : '存储统计无数据',
     },
-    { label: '冷层 · 使用量', value: null, missingReason: '平台未纳管冷层用量' },
+    {
+      label: '冷层 · 本租户原包',
+      value: cold ? formatBytes(cold.stored_bytes, true) : null,
+      note: cold ? `${cold.archives} 段归档` : '',
+      missingReason: settings.value?.cold_state === 'unavailable' ? '存储统计无数据' : '平台未配置冷层存储',
+    },
   ];
 });
 

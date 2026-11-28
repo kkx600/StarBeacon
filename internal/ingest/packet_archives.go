@@ -29,18 +29,30 @@ func (s *Server) UploadPacketArchive(stream grpc.ClientStreamingServer[sensorv1.
 	default:
 		return status.Error(codes.ResourceExhausted, "原包传输额度已满，请保留本地原包重试")
 	}
-	ctx, cancel := context.WithTimeout(stream.Context(), 90*time.Second)
+	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { defer func() { <-packetTransfers }(); done <- s.receivePacketArchive(ctx, stream) }()
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-		return status.Error(codes.DeadlineExceeded, "原包传输超时，请保留本地原包")
+	budget := make(chan time.Duration, 1)
+	go func() {
+		defer func() { <-packetTransfers }()
+		done <- s.receivePacketArchive(ctx, stream, budget)
+	}()
+	timer := time.NewTimer(packetarchive.TransferStartTimeout)
+	defer timer.Stop()
+	for {
+		select {
+		case duration := <-budget:
+			timer.Reset(duration)
+		case err := <-done:
+			return err
+		case <-timer.C:
+			return status.Error(codes.DeadlineExceeded, "原包传输超时，请保留本地原包")
+		case <-ctx.Done():
+			return status.FromContextError(ctx.Err()).Err()
+		}
 	}
 }
-func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStreamingServer[sensorv1.PacketArchiveChunk, sensorv1.PacketArchiveAck]) error {
+func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStreamingServer[sensorv1.PacketArchiveChunk, sensorv1.PacketArchiveAck], budget chan<- time.Duration) error {
 	id, err := s.identity(ctx)
 	if err != nil {
 		return err
@@ -53,9 +65,10 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 		return status.Error(codes.InvalidArgument, "原包首个消息需为有界冻结目录")
 	}
 	manifest, err := packetarchive.ParseManifest(first.ManifestJson)
-	if err != nil {
+	if err != nil || manifest.Encoding.Level == packetarchive.ColdLevel {
 		return status.Error(codes.InvalidArgument, "原包目录格式无效")
 	}
+	budget <- packetarchive.TransferTimeout(manifest.Encoding)
 	// 共享存储低于准入保留空间时先拒绝新数据并触发回收，避免在回收前写满磁盘。
 	if measurer, ok := s.Packets.(packetarchive.Measurer); ok {
 		usage, err := measurer.Usage()
@@ -83,6 +96,12 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 			_ = s.DB.ReleasePacketLease(release, id, row)
 		}()
 	}
+	size := manifest.Encoding.StoredBytes
+	release, err := packetarchive.ReserveStaging(s.PacketStaging, manifest.Encoding.RawBytes+2*size)
+	if err != nil {
+		return status.Error(codes.ResourceExhausted, "原包校验暂存空间不足，请保留本地原包重试")
+	}
+	defer release()
 	file, err := os.CreateTemp(s.PacketStaging, ".packet-transfer-")
 	if err != nil {
 		return status.Error(codes.Unavailable, "原包验证暂存不可用")
@@ -140,10 +159,8 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 		return status.Error(codes.DataLoss, "原包解码或捕获目录不一致，本地原件不得回收")
 	}
 	if !acquired {
-		source := func(ctx context.Context, start, length int64) (io.ReadCloser, error) {
-			return s.Packets.Range(ctx, row.ObjectKey, row.ObjectVersion, start, length)
-		}
-		if err = packetarchive.ReadRange(ctx, io.Discard, source, row.Manifest.Encoding, 0, row.Manifest.Encoding.RawBytes); err != nil {
+		object := row.ReadObject()
+		if err = packetarchive.ReadRange(ctx, io.Discard, object.Source(s.Packets, s.ColdPackets), object.Encoding, 0, manifest.Encoding.RawBytes); err != nil {
 			return status.Error(codes.Unavailable, "原包既有对象版本无法确认")
 		}
 	} else {

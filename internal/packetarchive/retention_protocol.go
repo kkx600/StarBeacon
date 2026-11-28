@@ -141,17 +141,25 @@ func (p *streamPrefix) ssh(raw []byte) {
 
 type directionPrefix struct {
 	streamPrefix
-	next     uint32
-	bytes    int64
-	started  bool
-	seenSYN  bool
-	gap      bool
-	quicLong bool
+	next          uint32
+	bytes         int64
+	datagramBytes int64
+	started       bool
+	seenSYN       bool
+	gap           bool
+	quicLong      bool
 }
 
 func (p *directionPrefix) tcp(tcp *layers.TCP) int64 {
+	return p.observeTCP(tcp, true, nil)
+}
+
+func (p *directionPrefix) observeTCP(tcp *layers.TCP, classify bool, observe func([]byte)) int64 {
 	if tcp.SYN {
 		p.seenSYN = true
+		if !p.started {
+			p.started, p.next = true, tcp.Seq+1
+		}
 	}
 	if len(tcp.Payload) == 0 {
 		return -1
@@ -170,7 +178,12 @@ func (p *directionPrefix) tcp(tcp *layers.TCP) int64 {
 		return -1
 	}
 	if fresh := tcp.Payload[min(-delta, int64(len(tcp.Payload))):]; len(fresh) != 0 {
-		p.consume(fresh)
+		if classify {
+			p.consume(fresh)
+			if observe != nil {
+				observe(fresh)
+			}
+		}
 		p.next += uint32(len(fresh))
 		p.bytes += int64(len(fresh))
 	}

@@ -1,4 +1,4 @@
-import { packetCapture, type PacketRecord } from './packetArchives';
+import { maxCapturePackets, packetCapture, type PacketRecord } from './packetArchives';
 import { instant } from './utils/instant';
 
 export type PacketLayer = {
@@ -137,7 +137,7 @@ async function verifyInspection(
     (scope.rawSHA256 && r.raw_sha256 !== scope.rawSHA256) ||
     !digest(r.packet_sha256) ||
     r.number !== number ||
-    !integer(r.number, 1, 1048576) ||
+    !integer(r.number, 1, maxCapturePackets) ||
     r.total !== scope.count ||
     r.interface !== scope.interface ||
     stamp === null ||

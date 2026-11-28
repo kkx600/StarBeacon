@@ -58,7 +58,8 @@ export interface PacketStorageSettings {
   sensors_limited: boolean;
   warm: PacketStorage | null;
   warm_state: 'ready' | 'unavailable' | 'not_configured';
-  cold_state: 'unmanaged';
+  cold?: { archives: string; stored_bytes: string } | null;
+  cold_state: 'ready' | 'unavailable' | 'not_configured' | 'unmanaged';
 }
 
 export function sameRetentionPolicy(a: PacketRetentionPolicy, b: PacketRetentionPolicy): boolean {
@@ -147,8 +148,16 @@ export function validPacketStorage(value: unknown): value is PacketStorageSettin
     !packetObject(value) ||
     !Array.isArray(value.sensors) ||
     value.sensors.length > 500 ||
-    typeof value.sensors_limited !== 'boolean' ||
-    value.cold_state !== 'unmanaged'
+    typeof value.sensors_limited !== 'boolean'
+  )
+    return false;
+  const cold = value.cold;
+  if (
+    value.cold_state === 'ready'
+      ? !packetObject(cold) || !packetCount(cold.archives) || !packetCount(cold.stored_bytes)
+      : value.cold_state === 'unmanaged'
+        ? cold !== undefined && cold !== null
+        : !['not_configured', 'unavailable'].includes(String(value.cold_state)) || cold !== null
   )
     return false;
   const ids = new Set<string>();

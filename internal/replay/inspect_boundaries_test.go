@@ -98,7 +98,7 @@ func TestPCAPNGBlockBoundariesRejectAllocationAndKeyMaterial(t *testing.T) {
 				cancel()
 				ctx = cancelled
 			}
-			if checkNG(ctx, f, int64(len(raw))) == nil {
+			if checkNG(ctx, f, int64(len(raw)), 1000000) == nil {
 				t.Fatal("PCAPNG 边界无效仍被接受", mode)
 			}
 		})
@@ -113,7 +113,7 @@ func TestPCAPNGBlockBoundariesRejectAllocationAndKeyMaterial(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := checkNG(context.Background(), f, int64(len(raw))); err != nil {
+		if err := checkNG(context.Background(), f, int64(len(raw)), 1000000); err != nil {
 			t.Fatal("合法字节序被拒绝", err)
 		}
 		_ = f.Close()

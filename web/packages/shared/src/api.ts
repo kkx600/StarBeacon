@@ -2,7 +2,12 @@ import type { SegmentFlowSource } from './packetInspection';
 import { readonly, shallowRef } from 'vue';
 import type { Principal, SearchRequest } from './types';
 import { instant } from './utils/instant';
-import { validSessionReport, type SessionExportRequest, type SessionExportReport } from './packetArchives';
+import {
+  maxBrowserPacketBytes,
+  validSessionReport,
+  type SessionExportRequest,
+  type SessionExportReport,
+} from './packetArchives';
 
 export class ApiError extends Error {
   constructor(
@@ -147,7 +152,7 @@ export class ApiClient {
     return this.verifiedFile(response, signal, epoch, {
       type: 'application/x-pcapng',
       min: 24,
-      max: 64 * 1024 * 1024,
+      max: maxBrowserPacketBytes,
       label: '原包',
       code: 'invalid_packet_download',
       unavailable: 'packet_verification_unavailable',

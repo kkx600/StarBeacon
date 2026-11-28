@@ -322,7 +322,12 @@ describe('全流量工程页面', () => {
     };
     let current = observation;
     request.mockImplementation((path: string) => {
-      if (path === '/packet-storage') return Promise.resolve(storage(current));
+      if (path === '/packet-storage')
+        return Promise.resolve(
+          current === observation
+            ? storage(current)
+            : { ...storage(current), cold: { archives: '2', stored_bytes: '1073741824' }, cold_state: 'ready' },
+        );
       if (path === '/tasks/task_f')
         return Promise.resolve({
           id: 'task_f',
@@ -338,7 +343,7 @@ describe('全流量工程页面', () => {
     try {
       await flushPromises();
       expect(wrapper.text()).toContain('热层 · 所选采集器已预留');
-      expect(wrapper.text()).toContain('平台未纳管冷层用量');
+      expect(wrapper.text()).toContain('平台未配置冷层存储');
       wrapper
         .getComponent(PacketRetentionEditor)
         .vm.$emit('save', { expected_revision: 2, expected_sha256: digest, policy: next.policy });
@@ -359,6 +364,9 @@ describe('全流量工程页面', () => {
         .trigger('click');
       await flushPromises();
       expect(wrapper.text()).toContain('采集器已回读修订 3');
+      expect(wrapper.text()).toContain('冷层 · 本租户原包');
+      expect(wrapper.text()).toContain('1 GiB');
+      expect(wrapper.text()).toContain('2 段归档');
     } finally {
       wrapper.unmount();
     }

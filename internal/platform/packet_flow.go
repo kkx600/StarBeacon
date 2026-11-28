@@ -3,7 +3,6 @@ package platform
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"time"
@@ -48,25 +47,36 @@ func (a *API) packetFlow(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	u := httpapi.Principal(r)
 	var flow packetarchive.SegmentFlow
-	var version string
+	var object store.PacketObject
 	err := a.DB.WithPacketFlowIndexes(ctx, u, []string{id}, func(rows []store.PacketArchive, save func(string, packetarchive.IndexRecord) error) error {
 		row := rows[0]
 		if row.ManifestSHA256 != request.ManifestSHA256 || row.Manifest.Encoding.RawSHA256 != request.RawSHA256 {
 			return errFlowDirectoryChanged
 		}
-		version = row.ObjectVersion
-		source := func(ctx context.Context, start, length int64) (io.ReadCloser, error) {
-			return a.Packets.Range(ctx, row.ObjectKey, version, start, length)
+		object = row.ReadObject()
+		source := object.Source(a.Packets, a.ColdPackets)
+		manifest := row.Manifest
+		manifest.Encoding = object.Encoding
+		input := packetarchive.SessionInput{Manifest: row.Manifest, ObjectVersion: object.Version, Range: source}
+		if object.Cold {
+			input.ReadEncoding = &object.Encoding
 		}
-		input := packetarchive.SessionInput{Manifest: row.Manifest, ObjectVersion: version, Range: source}
 		if row.Manifest.Encoding.Schema == packetarchive.PackedSchema {
-			index, err := packetarchive.ResolveSegmentIndex(ctx, row.Index, row.Manifest, source, a.PacketStaging, func(rebuilt packetarchive.IndexRecord) error { return save(id, rebuilt) })
+			index, err := packetarchive.ResolveSegmentIndex(ctx, row.Index, manifest, source, a.PacketStaging, func(rebuilt packetarchive.IndexRecord) error { return save(id, rebuilt) })
 			if err != nil {
 				return err
 			}
 			input.Index = &index
 		} else {
-			file, err := packetarchive.StageSessionSource(ctx, a.PacketStaging, row.Manifest, source)
+			if manifest.Encoding.RawBytes > packetarchive.MaxSessionInputBytes {
+				return packetarchive.ErrLimit
+			}
+			release, err := packetarchive.ReserveStaging(a.PacketStaging, manifest.Encoding.RawBytes)
+			if err != nil {
+				return err
+			}
+			defer release()
+			file, err := packetarchive.StageSessionSource(ctx, a.PacketStaging, manifest, source)
 			if err != nil {
 				return err
 			}
@@ -91,7 +101,8 @@ func (a *API) packetFlow(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			row, err := a.DB.PacketArchive(ctx, principal, id)
-			if err == nil && (row.ManifestSHA256 != request.ManifestSHA256 || row.ObjectVersion != version) {
+			currentObject := row.ReadObject()
+			if err == nil && (row.ManifestSHA256 != request.ManifestSHA256 || currentObject.Version != object.Version || currentObject.Cold != object.Cold) {
 				err = errFlowDirectoryChanged
 			}
 			if err == nil {

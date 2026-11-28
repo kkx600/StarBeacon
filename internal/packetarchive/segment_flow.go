@@ -86,6 +86,9 @@ func ReadSegmentFlow(ctx context.Context, request SegmentFlowRequest, input Sess
 		}
 		seen[*opts.PacketID] = struct{}{}
 		matchedBytes += uint64(len(raw))
+		if matchedBytes > uint64(maxSessionOutputBytes-65536) || len(out.packets) >= maxSessionPackets {
+			return ErrLimit
+		}
 		if matchedBytes > m.Capture.PacketBytes || uint64(len(out.packets)) >= m.Capture.Packets {
 			return ErrIntegrity
 		}
@@ -102,7 +105,8 @@ func ReadSegmentFlow(ctx context.Context, request SegmentFlowRequest, input Sess
 		}
 		flow := input.Index.Flows[i]
 		out.Retention = flow.State
-		if err := walkIndexedFlow(ctx, input, key, visit); err != nil {
+		budget := MaxSessionInputBytes
+		if err := walkIndexedFlow(ctx, input, key, &budget, visit); err != nil {
 			return out, err
 		}
 		if uint64(len(out.packets)) != flow.Packets || matchedBytes != flow.RetainedBytes {
@@ -111,6 +115,9 @@ func ReadSegmentFlow(ctx context.Context, request SegmentFlowRequest, input Sess
 	} else {
 		if input.File == nil {
 			return out, ErrIntegrity
+		}
+		if m.Encoding.RawBytes > MaxSessionInputBytes {
+			return out, ErrLimit
 		}
 		if err := verifySessionFile(ctx, input); err != nil {
 			return out, err

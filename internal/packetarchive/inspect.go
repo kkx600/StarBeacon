@@ -60,7 +60,7 @@ type PacketInspection struct {
 
 func InspectionNumber(raw string, query url.Values) (int, error) {
 	number, err := strconv.Atoi(raw)
-	if err != nil || strconv.Itoa(number) != raw || number < 1 || number > 1048576 || len(query) != 0 {
+	if err != nil || strconv.Itoa(number) != raw || number < 1 || number > MaxCapturePackets || len(query) != 0 {
 		return 0, ErrPacketNumber
 	}
 	return number, nil
@@ -68,7 +68,7 @@ func InspectionNumber(raw string, query url.Values) (int, error) {
 
 // 每次读取指定版本、完整摘要和原生目录后才解析一个包；私有暂存由函数回收。
 func InspectPacket(ctx context.Context, source RangeSource, m Manifest, staging string, number int) (out PacketInspection, err error) {
-	if number < 1 || number > 1048576 {
+	if number < 1 || number > MaxCapturePackets {
 		return out, ErrPacketNumber
 	}
 	if m.Validate() != nil || source == nil || staging == "" {
@@ -80,6 +80,11 @@ func InspectPacket(ctx context.Context, source RangeSource, m Manifest, staging 
 	if uint64(number) > m.Capture.Packets {
 		return out, ErrPacketNotFound
 	}
+	release, err := ReserveStaging(staging, m.Encoding.RawBytes)
+	if err != nil {
+		return out, err
+	}
+	defer release()
 	file, err := os.CreateTemp(staging, ".packet-inspect-")
 	if err != nil {
 		return out, err

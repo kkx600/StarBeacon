@@ -10538,7 +10538,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 1048576
+              "maximum": 67108864
             }
           }
         ],
@@ -19118,7 +19118,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 1048576
+              "maximum": 67108864
             }
           },
           {
@@ -26118,22 +26118,22 @@
           "packets": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1048576
+            "maximum": 67108864
           },
           "packet_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "truncated_packets": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1048576
+            "maximum": 67108864
           },
           "vlan_offload_packets": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1048576
+            "maximum": 67108864
           },
           "kernel_drops": {
             "type": [
@@ -26210,7 +26210,7 @@
           "raw_offset": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "raw_length": {
             "type": "integer",
@@ -26220,7 +26220,7 @@
           "stored_offset": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 134217728
+            "maximum": 4362076160
           },
           "stored_length": {
             "type": "integer",
@@ -26299,12 +26299,12 @@
           "raw_bytes": {
             "type": "integer",
             "minimum": 24,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "stored_bytes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 134217728
+            "maximum": 4362076160
           },
           "raw_sha256": {
             "type": "string",
@@ -26317,7 +26317,7 @@
           "frames": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 1024,
+            "maxItems": 5504,
             "items": {
               "$ref": "#/components/schemas/PacketArchiveFrame"
             }
@@ -26408,7 +26408,7 @@
           "stored_bytes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 134217728
+            "maximum": 4362076160
           },
           "object_version": {
             "type": "string",
@@ -26507,12 +26507,12 @@
           "raw_bytes": {
             "type": "integer",
             "minimum": 24,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "stored_bytes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 134217728
+            "maximum": 4362076160
           },
           "manifest_sha256": {
             "type": "string",
@@ -28272,12 +28272,12 @@
           "number": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1048576
+            "maximum": 67108864
           },
           "total": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1048576
+            "maximum": 67108864
           },
           "captured_at": {
             "type": "string",
@@ -35802,32 +35802,32 @@
           "original_packets": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 1048576
+            "maximum": 67108864
           },
           "original_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "retained_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "unclassified_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "unclassified_retained_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "duplicate_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "degradation": {
             "type": "string",
@@ -35885,7 +35885,7 @@
           "first_packet": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 1048576
+            "maximum": 67108864
           },
           "started_at": {
             "type": "string",
@@ -35903,7 +35903,10 @@
               "http",
               "tls",
               "ssh",
-              "quic"
+              "quic",
+              "smb",
+              "ftp-data",
+              "nfs"
             ]
           },
           "state": {
@@ -35917,12 +35920,12 @@
           "original_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "retained_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "policy_revision": {
             "type": "integer",
@@ -35970,12 +35973,12 @@
           "original_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           },
           "retained_bytes": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 67108864
+            "maximum": 4294967296
           }
         },
         "required": [
@@ -36303,7 +36306,36 @@
           },
           "cold_state": {
             "type": "string",
-            "const": "unmanaged"
+            "enum": [
+              "ready",
+              "unavailable",
+              "not_configured"
+            ]
+          },
+          "cold": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "archives": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,19})$"
+                  },
+                  "stored_bytes": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,19})$"
+                  }
+                },
+                "required": [
+                  "archives",
+                  "stored_bytes"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -36311,6 +36343,7 @@
           "sensors_limited",
           "warm",
           "warm_state",
+          "cold",
           "cold_state"
         ],
         "additionalProperties": false

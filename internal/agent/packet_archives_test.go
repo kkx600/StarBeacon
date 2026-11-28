@@ -378,8 +378,8 @@ func TestLocalPacketDirectoryAuthenticationDownloadAuditAndUnavailableStates(t *
 	if err = json.Unmarshal(view.Body.Bytes(), &inspected); err != nil || inspected.ArchiveID != row.ID || inspected.Number != 1 || inspected.Total != row.Capture.Packets || inspected.ManifestSHA256 != row.ManifestSHA256 || inspected.Packet == "" || inspected.ChecksumValidation != "not_checked" || view.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("本机逐包查看没有核对实际回执", inspected, err)
 	}
-	request("/api/local/v1/packet-archives/packet_owned/packets/1048576", true, 404)
-	for _, suffix := range []string{"/0", "/01", "/1048577", "/1?unknown=1"} {
+	request("/api/local/v1/packet-archives/packet_owned/packets/67108864", true, 404)
+	for _, suffix := range []string{"/0", "/01", "/67108865", "/1?unknown=1"} {
 		request("/api/local/v1/packet-archives/packet_owned/packets"+suffix, true, 400)
 	}
 	response = request("/api/local/v1/packet-archives/packet_owned/download", true, 200)

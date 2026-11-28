@@ -29,17 +29,20 @@ type PacketArchive struct {
 	LeaseToken     string                    `json:"-"`
 	CreatedAt      time.Time                 `json:"created_at"`
 	ExpiresAt      time.Time                 `json:"expires_at"`
+	ColdEncoding   *packetarchive.Encoding   `json:"-"`
+	ColdVersion    string                    `json:"-"`
+	WarmRemoved    bool                      `json:"-"`
 }
 
 func (v PacketArchive) Acknowledgement() packetarchive.Acknowledgement {
 	return packetarchive.Acknowledgement{ID: v.ID, ManifestSHA256: v.ManifestSHA256, RawSHA256: v.Manifest.Encoding.RawSHA256, StoredSHA256: v.Manifest.Encoding.StoredSHA256, StoredBytes: v.Manifest.Encoding.StoredBytes, ObjectVersion: v.ObjectVersion, ExpiresAt: v.ExpiresAt}
 }
 
-const packetArchiveColumns = `id,state,manifest,manifest_sha256,object_key,object_version,lease_token,created_at,expires_at`
+const packetArchiveColumns = `id,state,manifest,manifest_sha256,object_key,object_version,lease_token,created_at,expires_at,cold_encoding,cold_version,warm_removed`
 
 func scanPacketArchive(row pgx.Row) (v PacketArchive, err error) {
-	var raw []byte
-	err = row.Scan(&v.ID, &v.State, &raw, &v.ManifestSHA256, &v.ObjectKey, &v.ObjectVersion, &v.LeaseToken, &v.CreatedAt, &v.ExpiresAt)
+	var raw, cold []byte
+	err = row.Scan(&v.ID, &v.State, &raw, &v.ManifestSHA256, &v.ObjectKey, &v.ObjectVersion, &v.LeaseToken, &v.CreatedAt, &v.ExpiresAt, &cold, &v.ColdVersion, &v.WarmRemoved)
 	if err != nil {
 		return v, err
 	}
@@ -49,6 +52,16 @@ func scanPacketArchive(row pgx.Row) (v PacketArchive, err error) {
 	}
 	_, digest, err := v.Manifest.JSON()
 	if err != nil || digest != v.ManifestSHA256 || v.ID != v.Manifest.Capture.ID || v.ObjectKey != packetarchive.ObjectKey(v.Manifest) {
+		return v, packetarchive.ErrIntegrity
+	}
+	if len(cold) != 0 {
+		var encoding packetarchive.Encoding
+		if len(cold) > packetarchive.MaxManifestBytes || json.Unmarshal(cold, &encoding) != nil || !v.Manifest.Encoding.ColdMatches(encoding) {
+			return v, packetarchive.ErrIntegrity
+		}
+		v.ColdEncoding = &encoding
+	}
+	if v.ColdVersion != "" && (v.ColdEncoding == nil || !packetarchive.ValidObjectVersion(v.ColdVersion)) || v.WarmRemoved && v.ColdVersion == "" {
 		return v, packetarchive.ErrIntegrity
 	}
 	return v, nil
@@ -68,6 +81,7 @@ func (p *Postgres) BeginPacketArchive(ctx context.Context, id transport.SensorId
 	if err != nil || m.Capture.TenantID != id.TenantID || m.Capture.SensorID != id.SensorID || m.Capture.RegistrationID != id.RegistrationID || m.Capture.EndedAt.After(time.Now().Add(5*time.Minute)) {
 		return v, false, packetarchive.ErrIntegrity
 	}
+	leaseSeconds := max(3*time.Minute, packetarchive.TransferTimeout(m.Encoding)+time.Minute).Seconds()
 	err = p.TenantTx(ctx, id.TenantID, func(tx pgx.Tx) error {
 		if e := packetSensor(ctx, tx, id); e != nil {
 			return e
@@ -85,7 +99,7 @@ func (p *Postgres) BeginPacketArchive(ctx context.Context, id transport.SensorId
 				v = existing
 				return nil
 			}
-			tag, e := tx.Exec(ctx, `UPDATE packet_archives SET lease_token=$3,lease_until=now()+interval '3 minutes' WHERE tenant_id=$1 AND id=$2 AND lease_until<=now()`, id.TenantID, m.Capture.ID, lease)
+			tag, e := tx.Exec(ctx, `UPDATE packet_archives SET lease_token=$3,lease_until=now()+make_interval(secs=>$4) WHERE tenant_id=$1 AND id=$2 AND lease_until<=now()`, id.TenantID, m.Capture.ID, lease, leaseSeconds)
 			if e != nil {
 				return e
 			}
@@ -97,7 +111,7 @@ func (p *Postgres) BeginPacketArchive(ctx context.Context, id transport.SensorId
 				return e
 			}
 			// 同一原包的并发首次登记只有一方成功，另一方按传输进行中返回并稍后重试。
-			tag, e := tx.Exec(ctx, `INSERT INTO packet_archives(tenant_id,id,sensor_id,registration_id,manifest,manifest_sha256,object_key,stored_bytes,state,lease_token,lease_until,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'uploading',$9,now()+interval '3 minutes',now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='pcap'),180))) ON CONFLICT(tenant_id,id) DO NOTHING`, id.TenantID, m.Capture.ID, id.SensorID, id.RegistrationID, raw, digest, packetarchive.ObjectKey(m), m.Encoding.StoredBytes, lease)
+			tag, e := tx.Exec(ctx, `INSERT INTO packet_archives(tenant_id,id,sensor_id,registration_id,manifest,manifest_sha256,object_key,stored_bytes,state,lease_token,lease_until,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'uploading',$9,now()+make_interval(secs=>$10),now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='pcap'),180))) ON CONFLICT(tenant_id,id) DO NOTHING`, id.TenantID, m.Capture.ID, id.SensorID, id.RegistrationID, raw, digest, packetarchive.ObjectKey(m), m.Encoding.StoredBytes, lease, leaseSeconds)
 			if e != nil {
 				return e
 			}
@@ -369,10 +383,14 @@ func (p *Postgres) AuditPacketSessionExport(ctx context.Context, u model.Princip
 
 // SweepPacketArchives 先按共享存储容量把全局最早的原包提前到期，再删除全部到期原包。
 // 删除先持久标记，再删除指定版本，最终提交目录；失败保留目录并在后续轮次重试。
-func (p *Postgres) SweepPacketArchives(ctx context.Context, objects packetarchive.ObjectStorage, pool packetarchive.Pool) (PacketSweep, error) {
+func (p *Postgres) SweepPacketArchives(ctx context.Context, objects packetarchive.ObjectStorage, pool packetarchive.Pool, cold ...packetarchive.ObjectStorage) (PacketSweep, error) {
 	var result PacketSweep
-	if objects == nil {
+	if objects == nil || len(cold) > 1 {
 		return result, packetarchive.ErrIntegrity
+	}
+	var coldObjects packetarchive.ObjectStorage
+	if len(cold) == 1 {
+		coldObjects = cold[0]
 	}
 	if !p.packetSweepMu.TryLock() {
 		return result, ErrPacketBusy
@@ -421,6 +439,10 @@ func (p *Postgres) SweepPacketArchives(ctx context.Context, objects packetarchiv
 				break
 			}
 			after = packetCursor{row.ExpiresAt, row.ID}
+			if err = row.removeCold(ctx, coldObjects); err != nil {
+				all = errors.Join(all, err)
+				continue
+			}
 			version := row.ObjectVersion
 			if version == "" {
 				var exists bool
@@ -448,7 +470,7 @@ func (p *Postgres) SweepPacketArchives(ctx context.Context, objects packetarchiv
 					row.ObjectVersion = version
 				}
 			}
-			if version != "" {
+			if version != "" && !row.WarmRemoved {
 				err = objects.Remove(ctx, row.ObjectKey, version)
 			} else {
 				err = nil
@@ -472,7 +494,12 @@ func (p *Postgres) SweepPacketArchives(ctx context.Context, objects packetarchiv
 				break
 			}
 			result.Deleted++
-			result.DeletedBytes += row.Manifest.Encoding.StoredBytes
+			if !row.WarmRemoved {
+				result.DeletedBytes += row.Manifest.Encoding.StoredBytes
+			}
+			if row.ColdVersion != "" {
+				result.DeletedBytes += row.ColdEncoding.StoredBytes
+			}
 			telemetry.PacketDeleted.Inc()
 		}
 		if attempts == packetSweepBatch {

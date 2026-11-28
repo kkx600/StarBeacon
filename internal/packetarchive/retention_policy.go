@@ -119,7 +119,7 @@ func (r RetentionSummary) valid(c Capture) bool {
 	} else if r.PolicyRevision > packetpolicy.MaxRevision || !contract.ValidID(r.NetworkDomain) {
 		return false
 	}
-	return packetpolicy.ValidMode(r.Mode) && r.OriginalPackets >= c.Packets && r.OriginalPackets <= 1048576 &&
+	return packetpolicy.ValidMode(r.Mode) && r.OriginalPackets >= c.Packets && r.OriginalPackets <= MaxCapturePackets &&
 		r.OriginalBytes >= r.OriginalPackets && r.OriginalBytes <= uint64(MaxSegmentBytes) && r.OriginalBytes >= r.RetainedBytes &&
 		r.RetainedBytes == c.PacketBytes && r.DuplicateBytes <= r.OriginalBytes-r.RetainedBytes &&
 		r.UnclassifiedBytes <= r.OriginalBytes && r.UnclassifiedRetainedBytes <= r.UnclassifiedBytes &&
@@ -139,7 +139,7 @@ func (m Manifest) validRetention() bool {
 	var previous uint64
 	for _, flow := range m.Sessions {
 		switch flow.Protocol {
-		case "tcp", "http", "tls", "ssh":
+		case "tcp", "http", "tls", "ssh", "smb", "ftp-data":
 			if flow.Transport != "tcp" {
 				return false
 			}
@@ -147,6 +147,8 @@ func (m Manifest) validRetention() bool {
 			if flow.Transport != "udp" {
 				return false
 			}
+		case "nfs":
+			// NFS 的 ONC RPC 请求和回执都可以用 TCP 或 UDP 承载。
 		default:
 			return false
 		}

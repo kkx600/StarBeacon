@@ -65,31 +65,45 @@ func (a *API) exportPacketSession(w http.ResponseWriter, r *http.Request) {
 	err = a.DB.WithPacketFlowIndexes(ctx, u, request.ArchiveIDs, func(rows []store.PacketArchive, save func(string, packetarchive.IndexRecord) error) error {
 		var total int64
 		for _, row := range rows {
-			total += row.Manifest.Encoding.RawBytes
+			if row.Manifest.Encoding.Schema != packetarchive.PackedSchema {
+				total += row.Manifest.Encoding.RawBytes
+			}
 		}
 		if total > packetarchive.MaxSessionInputBytes {
 			return packetarchive.ErrLimit
 		}
 		inputs := make([]packetarchive.SessionInput, 0, len(rows))
 		for _, row := range rows {
-			source := func(ctx context.Context, start, length int64) (io.ReadCloser, error) {
-				return a.Packets.Range(ctx, row.ObjectKey, row.ObjectVersion, start, length)
+			object := row.ReadObject()
+			source := object.Source(a.Packets, a.ColdPackets)
+			readManifest := row.Manifest
+			readManifest.Encoding = object.Encoding
+			input := packetarchive.SessionInput{Manifest: row.Manifest, ObjectVersion: object.Version, Range: source}
+			if object.Cold {
+				input.ReadEncoding = &object.Encoding
 			}
 			if row.Manifest.Encoding.Schema == packetarchive.PackedSchema {
-				index, e := packetarchive.ResolveSegmentIndex(ctx, row.Index, row.Manifest, source, a.PacketStaging, func(rebuilt packetarchive.IndexRecord) error { return save(row.ID, rebuilt) })
+				index, e := packetarchive.ResolveSegmentIndex(ctx, row.Index, readManifest, source, a.PacketStaging, func(rebuilt packetarchive.IndexRecord) error { return save(row.ID, rebuilt) })
 				if e != nil {
 					return e
 				}
-				inputs = append(inputs, packetarchive.SessionInput{Manifest: row.Manifest, ObjectVersion: row.ObjectVersion, Range: source, Index: &index})
+				input.Index = &index
+				inputs = append(inputs, input)
 				continue
 			}
-			file, e := packetarchive.StageSessionSource(ctx, a.PacketStaging, row.Manifest, source)
+			release, e := packetarchive.ReserveStaging(a.PacketStaging, readManifest.Encoding.RawBytes)
+			if e != nil {
+				return e
+			}
+			defer release()
+			file, e := packetarchive.StageSessionSource(ctx, a.PacketStaging, readManifest, source)
 			if e != nil {
 				return e
 			}
 			defer file.Close()
 			defer os.Remove(file.Name())
-			inputs = append(inputs, packetarchive.SessionInput{Manifest: row.Manifest, ObjectVersion: row.ObjectVersion, File: file})
+			input.File = file
+			inputs = append(inputs, input)
 		}
 		var e error
 		report, e = packetarchive.ExportSession(ctx, output, request, inputs)
@@ -169,13 +183,23 @@ func (a *API) downloadPacketArchive(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 429, "packet_download_busy", "原包下载额度已满，请稍后重试")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), packetarchive.MaxTransferTimeout)
 	defer cancel()
 	row, err := a.DB.PacketArchive(ctx, httpapi.Principal(r), r.PathValue("id"))
 	if err != nil {
 		operationError(w, r, err)
 		return
 	}
+	object := row.ReadObject()
+	httpapi.SetLargePacketWriteDeadline(w, object.Encoding, true)
+	verify, finish := context.WithTimeout(ctx, packetarchive.TransferTimeout(object.Encoding))
+	defer finish()
+	release, err := packetarchive.ReserveStaging(a.PacketStaging, row.Manifest.Encoding.RawBytes)
+	if err != nil {
+		httpapi.Fail(w, r, 503, "packet_staging_unavailable", "原包下载暂存服务异常，请稍后重试")
+		return
+	}
+	defer release()
 	file, err := os.CreateTemp(a.PacketStaging, ".packet-download-")
 	if err != nil {
 		httpapi.Fail(w, r, 503, "packet_staging_unavailable", "原包下载暂存服务异常，请稍后重试")
@@ -183,11 +207,8 @@ func (a *API) downloadPacketArchive(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 	defer os.Remove(file.Name())
-	source := func(ctx context.Context, start, length int64) (io.ReadCloser, error) {
-		return a.Packets.Range(ctx, row.ObjectKey, row.ObjectVersion, start, length)
-	}
-	if err = packetarchive.ReadRange(ctx, file, source, row.Manifest.Encoding, 0, row.Manifest.Encoding.RawBytes); err == nil {
-		err = packetarchive.ValidateManifestRawFile(ctx, file, row.Manifest)
+	if err = packetarchive.ReadRange(verify, file, object.Source(a.Packets, a.ColdPackets), object.Encoding, 0, row.Manifest.Encoding.RawBytes); err == nil {
+		err = packetarchive.ValidateManifestRawFile(verify, file, row.Manifest)
 	}
 	if err != nil {
 		httpapi.Fail(w, r, 503, "packet_object_unconfirmed", "指定原包对象版本无法完整核验，请稍后重试")
@@ -199,7 +220,8 @@ func (a *API) downloadPacketArchive(w http.ResponseWriter, r *http.Request) {
 		operationError(w, r, err)
 		return
 	}
-	if current.ManifestSHA256 != row.ManifestSHA256 || current.ObjectVersion != row.ObjectVersion {
+	latest := current.ReadObject()
+	if current.ManifestSHA256 != row.ManifestSHA256 || latest.Version != object.Version || latest.Cold != object.Cold {
 		httpapi.Fail(w, r, 409, "packet_directory_changed", "原包目录状态已变化，请重新读取")
 		return
 	}

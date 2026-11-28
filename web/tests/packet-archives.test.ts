@@ -160,7 +160,7 @@ const exportReport: SessionExportReport = {
 const page = (): PacketPage => ({ items: [structuredClone(record)], available: true, next: 'cursor-owned' });
 const request = vi.fn(),
   downloadPacket = vi.fn(),
-  api = { request, downloadPacket } as unknown as ApiClient;
+  api = { request, downloadPacket, prefix: '/api/v1' } as unknown as ApiClient;
 beforeEach(() => {
   request.mockReset();
   downloadPacket.mockReset();
@@ -267,6 +267,7 @@ describe('原包目录响应边界', () => {
   });
   it('未封存身份与固定空字段必须完整，缺损不得绕过平台或可下载制品检查', () => {
     const active = unsealedRecord();
+    const maxReservation = 3 * 4 * 1024 ** 3 + 512 * 1024;
     const mutations: Record<string, unknown>[] = [
       { id: 'packet_other' },
       { sensor_id: '' },
@@ -291,7 +292,7 @@ describe('原包目录响应边界', () => {
       { reserved_bytes: undefined },
       { reserved_bytes: 0 },
       { reserved_bytes: -1 },
-      { reserved_bytes: 3 * (64 << 20) + (512 << 10) + 1 },
+      { reserved_bytes: maxReservation + 1 },
       { manifest_sha256: 'b'.repeat(64) },
       { acknowledgement: {} },
       { created_at: '0001-01-01T00:00:00Z' },
@@ -300,7 +301,7 @@ describe('原包目录响应边界', () => {
       { state: 'confirmed' },
     ])
       expect(validPacketRecord({ ...active, ...patch }, true, true)).toBe(false);
-    expect(validPacketRecord({ ...active, reserved_bytes: 3 * (64 << 20) + (512 << 10) }, true)).toBe(true);
+    expect(validPacketRecord({ ...active, reserved_bytes: maxReservation }, true)).toBe(true);
     for (const ended_at of ['invalid', '0001-01-01T00:00:00Z', '2026-10-03T00:59:59Z', '2026-10-03T02:00:01Z'])
       expect(validPacketRecord({ ...record, capture: { ...capture, ended_at } })).toBe(false);
   });
@@ -432,7 +433,7 @@ describe('原包确认摘要', () => {
       ),
       { ...acknowledgement, id: 'packet_other' },
       ...['bad', '0'.repeat(63)].map(value => ({ ...acknowledgement, stored_sha256: value })),
-      ...[0, -1, 0.5, 129 * 1024 * 1024].map(stored_bytes => ({ ...acknowledgement, stored_bytes })),
+      ...[0, -1, 0.5, 4 * 1024 ** 3 + 64 * 1024 ** 2 + 1].map(stored_bytes => ({ ...acknowledgement, stored_bytes })),
       ...['', 'null', 'x'.repeat(1025), 'v\0', 'v\n', 'v\r'].map(object_version => ({
         ...acknowledgement,
         object_version,
@@ -441,8 +442,14 @@ describe('原包确认摘要', () => {
     ];
     for (const ack of invalid) {
       expect(() => validPacketRecord({ ...confirmed, acknowledgement: ack }, true, true)).not.toThrow();
-      expect(validPacketRecord({ ...confirmed, acknowledgement: ack }, true, true)).toBe(false);
+      expect(validPacketRecord({ ...confirmed, stored_bytes: undefined, acknowledgement: ack }, true, true)).toBe(
+        false,
+      );
     }
+    const largeAcknowledgement = { ...acknowledgement, stored_bytes: 4 * 1024 ** 3 + 64 * 1024 ** 2 };
+    expect(
+      validPacketRecord({ ...confirmed, stored_bytes: undefined, acknowledgement: largeAcknowledgement }, true, true),
+    ).toBe(true);
     for (const changed of [
       { manifest_sha256: 'e'.repeat(64) },
       { stored_bytes: 2501 },
@@ -628,6 +635,20 @@ describe('原包目录工作区', () => {
     late.resolve(new Blob(['late']));
     await flushPromises();
     expect(save).toHaveBeenCalledOnce();
+  });
+  it('大分段交给浏览器直接下载', async () => {
+    const large = { ...record, raw_bytes: 4 * 1024 ** 3, stored_bytes: 400 * 1024 ** 2 };
+    request.mockResolvedValue({ available: true, items: [large] });
+    const open = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const wrapper = mount(PacketWorkspace, { props: { api }, global, attachTo: document.body });
+    await flushPromises();
+    await click('下载', wrapper.element);
+    expect(downloadPacket).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledOnce();
+    expect(open.mock.contexts[0]).toMatchObject({
+      href: new URL(`/api/v1/packet-archives/${record.id}/download`, window.location.href).href,
+      target: '_blank',
+    });
   });
   it('缺失计数、卸载、未知版本与未知错误不制造完整性结论', async () => {
     const wrapper = mount(PacketDetail, {

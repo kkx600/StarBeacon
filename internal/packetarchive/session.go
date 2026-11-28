@@ -24,6 +24,7 @@ import (
 
 const MaxSessionInputs = 16
 const MaxSessionInputBytes int64 = 256 * 1024 * 1024
+const maxSessionOutputBytes int64 = 64 << 20
 const maxSessionPackets = 1048576
 const maxDirectionBytes = 32 * 1024 * 1024
 
@@ -102,6 +103,7 @@ func (r SessionRequest) Validate() error {
 type SessionInput struct {
 	Manifest      Manifest
 	ObjectVersion string
+	ReadEncoding  *Encoding
 	File          *os.File
 	Range         RangeSource
 	Index         *SegmentIndex
@@ -188,7 +190,7 @@ func prepareSession(ctx context.Context, request SessionRequest, inputs []Sessio
 	}
 	target, _ := orderedFlow(netip.AddrPortFrom(p.ips[0], request.ClientPort), netip.AddrPortFrom(p.ips[1], request.ServerPort), protocol, vlanScope(request.VLANs))
 	seen := map[string]bool{}
-	var total int64
+	inputBudget := MaxSessionInputBytes
 	var indexedCount uint64
 	var indexedBytes int64
 	base := ordered[0].Manifest.Capture
@@ -205,10 +207,6 @@ func prepareSession(ctx context.Context, request SessionRequest, inputs []Sessio
 			}
 			domain = c.Retention.NetworkDomain
 		}
-		total += v.Manifest.Encoding.RawBytes
-		if total > MaxSessionInputBytes {
-			return nil, nil, ErrLimit
-		}
 		if i > 0 && c.StartedAt.Before(ordered[i-1].Manifest.Capture.EndedAt) {
 			p.reason("overlapping_capture_windows")
 		}
@@ -224,13 +222,19 @@ func prepareSession(ctx context.Context, request SessionRequest, inputs []Sessio
 			p.reason("vlan_bytes_unavailable")
 		}
 		if v.Index != nil {
-			packets, e := readIndexedSession(ctx, v, target, p, &indexedCount, &indexedBytes)
+			packets, e := readIndexedSession(ctx, v, target, p, &indexedCount, &indexedBytes, &inputBudget)
 			if e != nil {
 				return nil, nil, e
 			}
 			ordered[i].packets = packets
-		} else if e := verifySessionFile(ctx, v); e != nil {
-			return nil, nil, e
+		} else {
+			inputBudget -= v.Manifest.Encoding.RawBytes
+			if inputBudget < 0 {
+				return nil, nil, ErrLimit
+			}
+			if e := verifySessionFile(ctx, v); e != nil {
+				return nil, nil, e
+			}
 		}
 		_, manifestSHA, e := v.Manifest.JSON()
 		if e != nil {
@@ -309,7 +313,7 @@ func walkSession(ctx context.Context, inputs []SessionInput, proof *sessionProof
 		if observe {
 			proof.report.Packets++
 			proof.report.PacketBytes += uint64(len(raw))
-			if proof.report.PacketBytes > uint64(MaxSegmentBytes-65536) {
+			if proof.report.PacketBytes > uint64(maxSessionOutputBytes-65536) {
 				return ErrLimit
 			}
 			stamp := ci.Timestamp.UTC()
@@ -494,7 +498,7 @@ func (p *sessionProof) observe(tcp *layers.TCP, direction int) error {
 	}
 	if len(tcp.Payload) > 0 {
 		h.bytes += int64(len(tcp.Payload))
-		if h.bytes > int64(MaxSegmentBytes) {
+		if h.bytes > int64(maxSessionOutputBytes) {
 			return ErrLimit
 		}
 		h.spans = append(h.spans, sessionSpan{offset, bytes.Clone(tcp.Payload)})
@@ -650,7 +654,7 @@ type boundedSessionWriter struct {
 }
 
 func (w *boundedSessionWriter) Write(p []byte) (int, error) {
-	if int64(len(p)) > MaxSegmentBytes-w.size {
+	if int64(len(p)) > maxSessionOutputBytes-w.size {
 		return 0, ErrLimit
 	}
 	n, e := w.target.Write(p)

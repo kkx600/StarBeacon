@@ -34,12 +34,14 @@ type segmentBlock struct {
 
 type segmentBlocks struct {
 	header []byte
-	data   []segmentBlock
 	end    segmentBlock
 }
 
+// 聚簇需要保存报文位置。高包数的段按捕获顺序流式封帧，照常生成索引。
+const maxClusterPackets = 128 * 1024
+
 // 只编排本机记录器产生的单接口 PCAPNG 块。报文块连同原始时间、选项和捕获序号原样移动。
-func scanSegmentBlocks(ctx context.Context, file *os.File, c Capture) (segmentBlocks, error) {
+func walkSegmentBlocks(ctx context.Context, file *os.File, c Capture, take func(segmentBlock) error) (segmentBlocks, error) {
 	var out segmentBlocks
 	info, err := file.Stat()
 	if err != nil {
@@ -54,8 +56,7 @@ func scanSegmentBlocks(ctx context.Context, file *os.File, c Capture) (segmentBl
 	if err != nil {
 		return out, err
 	}
-	out.data = make([]segmentBlock, 0, c.Packets)
-	groups := make(map[flowKey]int)
+	var count uint64
 	position := int64(0)
 	for position < size {
 		if err = ctx.Err(); err != nil {
@@ -72,7 +73,7 @@ func scanSegmentBlocks(ctx context.Context, file *os.File, c Capture) (segmentBl
 		block := segmentBlock{offset: position, size: length}
 		switch kind {
 		case sectionBlock, interfaceBlock:
-			if kind == sectionBlock && position != 0 || kind == interfaceBlock && (position == 0 || len(out.data) > 0 || out.end.size != 0) || len(out.header)+length > maxSectionBytes {
+			if kind == sectionBlock && position != 0 || kind == interfaceBlock && (position == 0 || count > 0 || out.end.size != 0) || len(out.header)+length > maxSectionBytes {
 				return out, ErrIntegrity
 			}
 			before := len(out.header)
@@ -81,7 +82,7 @@ func scanSegmentBlocks(ctx context.Context, file *os.File, c Capture) (segmentBl
 				return out, err
 			}
 		case packetBlockType:
-			if len(out.header) == 0 || out.end.size != 0 || uint64(len(out.data)) >= c.Packets {
+			if len(out.header) == 0 || out.end.size != 0 || count >= c.Packets {
 				return out, ErrIntegrity
 			}
 			raw, _, options, err := reader.ZeroCopyReadPacketDataWithOptions()
@@ -90,14 +91,10 @@ func scanSegmentBlocks(ctx context.Context, file *os.File, c Capture) (segmentBl
 			}
 			flow := retentionFlow(raw, captureVLAN(options))
 			block.flow, block.bytes, block.uncertain = flow.key, uint64(len(raw)), flow.uncertain
-			if block.flow.A.IsValid() {
-				block.group = groups[block.flow]
-				if block.group == 0 {
-					block.group = len(groups) + 1
-					groups[block.flow] = block.group
-				}
+			if err = take(block); err != nil {
+				return out, err
 			}
-			out.data = append(out.data, block)
+			count++
 		case statisticsBlock:
 			if position+int64(length) != size || out.end.size != 0 {
 				return out, ErrIntegrity
@@ -111,7 +108,7 @@ func scanSegmentBlocks(ctx context.Context, file *os.File, c Capture) (segmentBl
 		}
 		position += int64(length)
 	}
-	if len(out.header) == 0 || out.end.size == 0 || uint64(len(out.data)) != c.Packets {
+	if len(out.header) == 0 || out.end.size == 0 || count != c.Packets {
 		return out, ErrIntegrity
 	}
 	return out, nil
@@ -122,13 +119,8 @@ func encodePackedSegment(ctx context.Context, stored io.Writer, raw *os.File, c 
 	if codec != "none" && codec != "zstd" {
 		return index, SegmentIndex{}, ErrLimit
 	}
-	blocks, err := scanSegmentBlocks(ctx, raw, c)
-	if err != nil {
-		return index, SegmentIndex{}, err
-	}
-	if cluster {
-		sort.SliceStable(blocks.data, func(i, j int) bool { return blocks.data[i].group < blocks.data[j].group })
-	}
+	builder := newSegmentIndexBuilder(sessions)
+	var err error
 	var encoder *zstd.Encoder
 	if codec == "zstd" {
 		encoder, err = zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(3)), zstd.WithEncoderConcurrency(1), zstd.WithWindowSize(MaxFrameBytes), zstd.WithEncoderCRC(true))
@@ -141,6 +133,9 @@ func encodePackedSegment(ctx context.Context, stored io.Writer, raw *os.File, c 
 	rawHash, storedHash := sha256.New(), sha256.New()
 	var compressed []byte
 	flush := func(raw []byte) error {
+		if len(index.Frames) == MaxFrames {
+			return ErrLimit
+		}
 		body, method := raw, "none"
 		if encoder != nil {
 			sample := raw[:min(64<<10, len(raw))]
@@ -165,29 +160,70 @@ func encodePackedSegment(ctx context.Context, stored io.Writer, raw *os.File, c 
 		index.StoredBytes += int64(len(body))
 		return nil
 	}
-	if err = flush(blocks.header); err != nil {
-		return index, SegmentIndex{}, err
-	}
 	frame := make([]byte, 0, MaxFrameBytes)
-	logicalOffset := int64(len(blocks.header))
-	for i := range blocks.data {
-		if err = ctx.Err(); err != nil {
-			return index, SegmentIndex{}, err
+	appendPacket := func(block segmentBlock) error {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		block := &blocks.data[i]
 		if len(frame)+block.size > MaxFrameBytes {
-			if err = flush(frame); err != nil {
-				return index, SegmentIndex{}, err
+			if err := flush(frame); err != nil {
+				return err
 			}
 			frame = frame[:0]
 		}
 		used := len(frame)
 		frame = frame[:used+block.size]
-		if _, err = raw.ReadAt(frame[used:], block.offset); err != nil {
+		if _, err := raw.ReadAt(frame[used:], block.offset); err != nil {
+			return err
+		}
+		return builder.add(block, len(index.Frames))
+	}
+
+	// 聚簇列表按固定的报文预算分配。大段直接编排，避免内存随段大小增长。
+	var ordered []segmentBlock
+	groups := make(map[flowKey]int)
+	if cluster {
+		ordered = make([]segmentBlock, 0, c.Packets)
+	}
+	blocks, err := walkSegmentBlocks(ctx, raw, c, func(block segmentBlock) error {
+		if cluster {
+			if block.flow.A.IsValid() {
+				group, exists := groups[block.flow]
+				if !exists {
+					group = len(groups) + 1
+					groups[block.flow] = group
+				}
+				block.group = group
+			}
+			ordered = append(ordered, block)
+			return nil
+		}
+		if len(index.Frames) == 0 {
+			header := make([]byte, block.offset)
+			if _, err := raw.ReadAt(header, 0); err != nil {
+				return err
+			}
+			if err := flush(header); err != nil {
+				return err
+			}
+		}
+		return appendPacket(block)
+	})
+	if err != nil {
+		return index, SegmentIndex{}, err
+	}
+	if len(index.Frames) == 0 {
+		if err = flush(blocks.header); err != nil {
 			return index, SegmentIndex{}, err
 		}
-		block.offset = logicalOffset
-		logicalOffset += int64(block.size)
+	}
+	if cluster {
+		sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].group < ordered[j].group })
+		for _, block := range ordered {
+			if err = appendPacket(block); err != nil {
+				return index, SegmentIndex{}, err
+			}
+		}
 	}
 	if len(frame) != 0 {
 		if err = flush(frame); err != nil {
@@ -198,7 +234,6 @@ func encodePackedSegment(ctx context.Context, stored io.Writer, raw *os.File, c 
 	if _, err = raw.ReadAt(frame, blocks.end.offset); err != nil {
 		return index, SegmentIndex{}, err
 	}
-	blocks.end.offset = logicalOffset
 	if err = flush(frame); err != nil {
 		return index, SegmentIndex{}, err
 	}
@@ -206,6 +241,6 @@ func encodePackedSegment(ctx context.Context, stored io.Writer, raw *os.File, c 
 	if err = index.Validate(); err != nil {
 		return index, SegmentIndex{}, err
 	}
-	directory, err := indexSegmentBlocks(ctx, blocks, index, c, sessions)
+	directory, err := builder.finish(blocks.header, c, index, sessions)
 	return index, directory, err
 }

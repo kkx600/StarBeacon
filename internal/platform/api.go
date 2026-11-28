@@ -36,6 +36,7 @@ type API struct {
 	Wakeup         *control.Wakeup
 	Samples        replay.Storage
 	Packets        packetarchive.ObjectStorage
+	ColdPackets    packetarchive.ObjectStorage
 	PacketStaging  string
 	PacketBackend  string
 	PacketPool     packetarchive.Pool
@@ -213,7 +214,7 @@ func (a *API) health(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{"services": states, "observed_at": time.Now().UTC(), "runtime": runtime}
 	// 原包存储由全部租户共享：容量为部署存储，原包数量与最早时间只统计当前租户。
 	if a.Packets != nil && a.DB != nil {
-		if storage, err := a.DB.PacketStorageStatus(ctx, httpapi.Principal(r), a.PacketBackend, a.Packets, a.PacketPool); err == nil {
+		if storage, err := a.DB.PacketStorageStatus(ctx, httpapi.Principal(r), a.PacketBackend, a.Packets, a.PacketPool, a.ColdPackets != nil); err == nil {
 			body["packet_storage"] = storage
 		} else {
 			states["packet_storage"] = "unavailable"

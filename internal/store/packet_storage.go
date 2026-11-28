@@ -47,14 +47,23 @@ func (p *Postgres) packetTenants(ctx context.Context) ([]string, error) {
 
 type packetTotals struct {
 	Archives, StoredBytes, ExpiredBytes int64
-	Oldest                              *time.Time
+	AllArchives, ColdBytes              int64
+	Oldest, AllOldest                   *time.Time
 }
 
 // tenantPacketTotals 在租户自己的 RLS 事务内汇总目录；跨租户合计只在平台进程内计算，不向租户返回其他租户数据。
 func (p *Postgres) tenantPacketTotals(ctx context.Context, tenant string) (packetTotals, error) {
 	var v packetTotals
 	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE state='ready' AND expires_at>now()),COALESCE(sum(stored_bytes),0),COALESCE(sum(stored_bytes) FILTER(WHERE expires_at<=now()),0),min(created_at) FILTER(WHERE state='ready' AND expires_at>now()) FROM packet_archives WHERE tenant_id=$1`, tenant).Scan(&v.Archives, &v.StoredBytes, &v.ExpiredBytes, &v.Oldest)
+		return tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE state='ready' AND expires_at>now() AND cold_version=''),
+		 COALESCE(sum(stored_bytes) FILTER(WHERE NOT warm_removed),0),
+		 COALESCE(sum(stored_bytes) FILTER(WHERE NOT warm_removed AND expires_at<=now()),0),
+		 min(created_at) FILTER(WHERE state='ready' AND expires_at>now() AND cold_version=''),
+		 count(*) FILTER(WHERE state='ready' AND expires_at>now()),
+		 COALESCE(sum((cold_encoding->>'stored_bytes')::bigint) FILTER(WHERE state='ready' AND expires_at>now() AND cold_version<>''),0),
+		 min(created_at) FILTER(WHERE state='ready' AND expires_at>now())
+		 FROM packet_archives WHERE tenant_id=$1`, tenant).
+			Scan(&v.Archives, &v.StoredBytes, &v.ExpiredBytes, &v.Oldest, &v.AllArchives, &v.ColdBytes, &v.AllOldest)
 	})
 	return v, err
 }
@@ -94,7 +103,7 @@ func (p *Postgres) reclaimPacketStorage(ctx context.Context, tenants []string, o
 		candidates := []packetCandidate{}
 		for _, tenant := range tenants {
 			err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-				rows, err := tx.Query(ctx, `SELECT id,stored_bytes,created_at FROM packet_archives WHERE tenant_id=$1 AND state='ready' AND expires_at>now() AND lease_until<=now() ORDER BY created_at,id LIMIT $2`, tenant, packetSweepBatch)
+				rows, err := tx.Query(ctx, `SELECT id,stored_bytes,created_at FROM packet_archives WHERE tenant_id=$1 AND state='ready' AND cold_version='' AND expires_at>now() AND lease_until<=now() ORDER BY created_at,id LIMIT $2`, tenant, packetSweepBatch)
 				if err != nil {
 					return err
 				}
@@ -130,7 +139,7 @@ func (p *Postgres) reclaimPacketStorage(ctx context.Context, tenants []string, o
 		marked := 0
 		for tenant, ids := range chosen {
 			err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-				rows, err := tx.Query(ctx, `UPDATE packet_archives SET expires_at=now() WHERE tenant_id=$1 AND id IN(SELECT id FROM packet_archives WHERE tenant_id=$1 AND id=ANY($2) AND state='ready' AND expires_at>now() AND lease_until<=now() FOR UPDATE SKIP LOCKED) RETURNING stored_bytes`, tenant, ids)
+				rows, err := tx.Query(ctx, `UPDATE packet_archives SET expires_at=now() WHERE tenant_id=$1 AND id IN(SELECT id FROM packet_archives WHERE tenant_id=$1 AND id=ANY($2) AND state='ready' AND cold_version='' AND expires_at>now() AND lease_until<=now() FOR UPDATE SKIP LOCKED) RETURNING stored_bytes`, tenant, ids)
 				if err != nil {
 					return err
 				}
@@ -179,7 +188,7 @@ type PacketStorageStatus struct {
 	RetentionDays int        `json:"retention_days"`
 }
 
-func (p *Postgres) PacketStorageStatus(ctx context.Context, u model.Principal, backend string, objects packetarchive.ObjectStorage, pool packetarchive.Pool) (PacketStorageStatus, error) {
+func (p *Postgres) PacketStorageStatus(ctx context.Context, u model.Principal, backend string, objects packetarchive.ObjectStorage, pool packetarchive.Pool, includeCold bool) (PacketStorageStatus, error) {
 	status := PacketStorageStatus{Backend: backend, FreeBytes: "0", TotalBytes: "0", FloorBytes: "0", LimitBytes: strconv.FormatInt(pool.LimitBytes, 10)}
 	if measurer, ok := objects.(packetarchive.Measurer); ok {
 		usage, err := measurer.Usage()
@@ -193,6 +202,10 @@ func (p *Postgres) PacketStorageStatus(ctx context.Context, u model.Principal, b
 	totals, err := p.tenantPacketTotals(ctx, u.TenantID)
 	if err != nil {
 		return status, err
+	}
+	if includeCold {
+		totals.Archives, totals.Oldest = totals.AllArchives, totals.AllOldest
+		totals.StoredBytes += totals.ColdBytes
 	}
 	status.Archives, status.StoredBytes, status.Oldest = strconv.FormatInt(totals.Archives, 10), strconv.FormatInt(totals.StoredBytes-totals.ExpiredBytes, 10), totals.Oldest
 	err = p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {

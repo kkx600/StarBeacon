@@ -23,6 +23,24 @@ const (
 	MaxBytes    = 16 * 1024
 )
 
+const (
+	LegacySegmentBytes     int64 = 64 << 20
+	MinSegmentBytes        int64 = 256 << 20
+	MaxSegmentBytes        int64 = 4 << 30
+	SegmentReserveOverhead int64 = 512 << 10
+)
+
+func ValidSegmentSize(size int64) bool {
+	return size >= 1<<20 && size <= LegacySegmentBytes || size >= MinSegmentBytes && size <= MaxSegmentBytes
+}
+
+func ValidRotation(size int64, seconds int) bool {
+	if size <= LegacySegmentBytes {
+		return seconds >= 1 && seconds <= 3600
+	}
+	return seconds >= 60 && seconds <= 1800
+}
+
 var ErrInput = errors.New("留存策略参数、修订或摘要无效")
 
 func validDigest(value string) bool {
@@ -171,11 +189,11 @@ func (s Status) Valid() bool {
 		return false
 	}
 	quota, ok := retentionByteCount(s.QuotaBytes)
-	if !ok || quota < 100<<20 || s.RotateSeconds < 1 || s.RotateSeconds > 3600 {
+	if !ok || quota < 100<<20 {
 		return false
 	}
 	segment, ok := retentionByteCount(s.SegmentBytes)
-	if !ok || segment < 1<<20 || segment > 64<<20 || segment*3+512*1024 > quota {
+	if !ok || !ValidSegmentSize(segment) || !ValidRotation(segment, s.RotateSeconds) || segment*3+SegmentReserveOverhead > quota {
 		return false
 	}
 	if s.ReservedBytes != nil {
