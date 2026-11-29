@@ -12,6 +12,7 @@ import {
   policyModes,
   policyChangeError,
   automationLevels,
+  isResponseChannel,
   modeLevels,
   type AutomationLevel,
   policyID,
@@ -40,12 +41,14 @@ const form = reactive({
   threshold: d?.threshold ?? 0.8,
   action: d?.candidate_action ?? 'investigate',
   age: d?.max_age_seconds ?? 3600,
+  approvalCount: d?.approval_count ?? 1,
   prefixes: d?.protected_prefixes.join('\n') ?? '',
 });
 const continuous = reactive({
   mode: d?.mode ?? 'shadow',
   provider_id: d?.continuous?.provider_id ?? '',
   provider_revision: d?.continuous?.provider_revision ?? 0,
+  gateway: d?.continuous?.gateway,
   sensor_id: d?.continuous?.automatic?.sensor_id ?? '',
   registration_id: d?.continuous?.automatic?.registration_id ?? '',
   connector_id: d?.continuous?.automatic?.connector_id ?? '',
@@ -64,13 +67,25 @@ const trigger = reactive({
   max_daily_jobs: d?.continuous?.trigger?.max_daily_jobs ?? 100,
   allow_model_context: d?.continuous?.trigger?.allow_model_context ?? false,
 });
-const providers = shallowRef<ModelProvider[]>([]),
+type ProviderOption = Pick<ModelProvider, 'id' | 'name' | 'revision' | 'enabled'>;
+type GatewayOption = NonNullable<NonNullable<PolicyRecord['definition']['continuous']>['gateway']> & {
+  sensor_id: string;
+  registration_id: string;
+};
+const providers = shallowRef<ProviderOption[]>([]),
   sensors = shallowRef<Sensor[]>([]),
+  gateways = shallowRef<GatewayOption[]>([]),
   bindingsPending = ref(false),
   bindingsError = ref('');
+const channel = computed(() => isResponseChannel(form.action));
+const gateway = computed(() => form.action === 'block_connection');
 const executionKind = computed(() => (form.action === 'isolate_host' ? ('isolate' as const) : ('block' as const)));
 const eligibleSensors = computed(() =>
-  sensors.value.filter(v => eligibleResponseSensor(v, Date.now(), executionKind.value)),
+  sensors.value.filter(v =>
+    channel.value
+      ? v.active && v.status === 'online' && policyID(v.registration_id)
+      : eligibleResponseSensor(v, Date.now(), executionKind.value),
+  ),
 );
 const selectedSensor = computed(() => eligibleSensors.value.find(v => v.id === continuous.sensor_id)),
   connectors = computed(() =>
@@ -125,14 +140,17 @@ function input(): PolicyChange {
             continuous: {
               provider_id: continuous.provider_id,
               provider_revision: continuous.provider_revision,
+              ...(gateway.value && continuous.mode !== 'shadow' && continuous.gateway
+                ? { gateway: continuous.gateway }
+                : {}),
               ...(continuous.mode === 'automatic'
                 ? {
                     automatic: {
                       sensor_id: continuous.sensor_id,
                       registration_id: continuous.registration_id,
-                      connector_id: continuous.connector_id,
-                      config_sha256: continuous.config_sha256,
-                      ttl_seconds: continuous.ttl_seconds,
+                      connector_id: channel.value ? '' : continuous.connector_id,
+                      config_sha256: channel.value ? '' : continuous.config_sha256,
+                      ttl_seconds: channel.value ? 0 : continuous.ttl_seconds,
                       cooldown_seconds: continuous.cooldown_seconds,
                       max_hourly_actions: continuous.max_hourly_actions,
                       accept_uncalibrated_score: continuous.accept_uncalibrated_score,
@@ -152,18 +170,26 @@ function input(): PolicyChange {
           }),
       ...(requestedLevel ? { automation_level: requestedLevel } : {}),
       ...(limit !== undefined ? { small_block_max_seconds: limit } : {}),
+      ...(form.approvalCount > 1 ? { approval_count: form.approvalCount } : {}),
     },
   };
 }
 async function readBindings() {
-  if (locked.value || bindingsPending.value || stopped) return;
+  if (locked.value || stopped) return;
   bindingRead?.abort();
   const c = new AbortController();
   bindingRead = c;
   bindingsPending.value = true;
   bindingsError.value = '';
   try {
-    const value = await session.api.request<{ items: ModelProvider[] }>('/models/providers', { signal: c.signal });
+    const path = session.current.value?.role === 'admin' ? '/models/providers' : '/decision-policies/providers';
+    const [value, rows, gatewayOptions] = await Promise.all([
+      session.api.request<{ items: ProviderOption[] }>(path, { signal: c.signal }),
+      continuous.mode === 'automatic' && !gateway.value ? readSensorDirectory(session.api, c.signal) : [],
+      gateway.value
+        ? session.api.request<{ items: GatewayOption[] }>('/decision-policies/gateways', { signal: c.signal })
+        : { items: [] },
+    ]);
     if (c.signal.aborted) return;
     if (
       !Array.isArray(value.items) ||
@@ -179,11 +205,20 @@ async function readBindings() {
     )
       throw new Error('模型目录不完整，请刷新后核对。');
     providers.value = value.items.filter(v => v.enabled);
-    if (continuous.mode === 'automatic') {
-      const rows = await readSensorDirectory(session.api, c.signal);
-      if (c.signal.aborted) return;
-      sensors.value = rows;
-    }
+    if (
+      !Array.isArray(gatewayOptions.items) ||
+      !gatewayOptions.items.every(
+        v =>
+          policyID(v.id) &&
+          Number.isSafeInteger(v.revision) &&
+          v.revision > 0 &&
+          policyID(v.sensor_id) &&
+          policyID(v.registration_id),
+      )
+    )
+      throw new Error('网关策略目录不完整，请刷新后核对。');
+    sensors.value = rows;
+    gateways.value = gatewayOptions.items;
   } catch (e) {
     if (!c.signal.aborted) bindingsError.value = e instanceof Error ? e.message : '模型与探针目录读取失败。';
   } finally {
@@ -216,6 +251,14 @@ function chooseConnector(value: unknown) {
   trigger.allow_model_context = false;
   if (c) continuous.ttl_seconds = Math.min(continuous.ttl_seconds, c.max_ttl_seconds);
 }
+function chooseGateway(value: unknown) {
+  const option = gateways.value.find(v => v.id === value);
+  continuous.gateway = option ? { id: option.id, revision: option.revision } : undefined;
+  continuous.sensor_id = option?.sensor_id ?? '';
+  continuous.registration_id = option?.registration_id ?? '';
+  continuous.accept_uncalibrated_score = false;
+  trigger.allow_model_context = false;
+}
 function focusError() {
   void nextTick(() => errorPanel.value?.focus());
 }
@@ -227,7 +270,7 @@ watch(
   { flush: 'post' },
 );
 watch(
-  () => [form.expression, form.threshold, form.action, form.age, form.prefixes],
+  () => [form.expression, form.threshold, form.action, form.age, form.prefixes, form.approvalCount],
   () => {
     validation.value = '';
     read?.abort();
@@ -242,10 +285,21 @@ watch(trigger, () => {
   read?.abort();
 });
 watch(
-  () => continuous.mode,
-  mode => {
-    if (mode === 'automatic' && !['block_source', 'isolate_host'].includes(form.action)) form.action = 'block_source';
-    if (mode !== 'shadow') void readBindings();
+  () => form.action,
+  () => {
+    continuous.accept_uncalibrated_score = false;
+    trigger.allow_model_context = false;
+  },
+);
+watch(
+  () => [continuous.mode, gateway.value] as const,
+  ([mode]) => {
+    if (mode === 'automatic' && form.action === 'investigate') form.action = 'block_source';
+    if (mode !== 'shadow') {
+      void readBindings();
+    } else {
+      bindingRead?.abort();
+    }
     if (!allowedLevels.value.includes(level.value)) level.value = 'observe';
   },
   { immediate: true },
@@ -375,9 +429,7 @@ onScopeDispose(() => {
             :disabled="locked"
             :options="
               Object.entries(policyActions)
-                .filter(
-                  ([value]) => continuous.mode !== 'automatic' || ['block_source', 'isolate_host'].includes(value),
-                )
+                .filter(([value]) => continuous.mode !== 'automatic' || value !== 'investigate')
                 .map(([value, label]) => ({ value, label }))
             "
             @keydown.esc.stop
@@ -390,7 +442,10 @@ onScopeDispose(() => {
               :options="allowedLevels.map(value => ({ value, label: automationLevels[value] }))"
             />
           </a-form-item>
-          <a-form-item v-if="form.action !== 'isolate_host'" label="小影响封禁上限（秒）">
+          <a-form-item
+            v-if="form.action === 'block_source' || gateway"
+            :label="gateway ? '小影响阻断上限（秒）' : '小影响封禁上限（秒）'"
+          >
             <a-input-number
               v-model:value="smallBlock"
               aria-label="小影响封禁上限"
@@ -423,6 +478,16 @@ onScopeDispose(() => {
       <template v-if="continuous.mode !== 'shadow'">
         <h3 class="form-section-title">模型与执行范围</h3>
         <a-alert v-if="bindingsError" type="error" show-icon :message="bindingsError" class="section-gap" />
+        <a-form-item label="人工处置确认人数" html-for="decision-approval-count">
+          <a-input-number
+            id="decision-approval-count"
+            v-model:value="form.approvalCount"
+            :min="1"
+            :max="3"
+            :precision="0"
+          />
+          <p class="muted">同租户具备决策策略权限的不同账号依次确认。</p>
+        </a-form-item>
         <a-form-item label="指定模型" required extra="固定提供方修订。模型停用或修订变化后，本策略不再授权执行。"
           ><a-select
             :value="continuous.provider_id || undefined"
@@ -442,9 +507,26 @@ onScopeDispose(() => {
             >刷新模型与探针</a-button
           >
         </p>
+        <a-form-item
+          v-if="gateway"
+          label="受控网关策略"
+          required
+          extra="固定已发布且启用的研判策略修订，沿用其观测范围和阻断期限。"
+        >
+          <a-select
+            :value="continuous.gateway?.id"
+            aria-label="受控网关策略"
+            :disabled="locked"
+            :loading="bindingsPending"
+            :options="gateways.map(v => ({ value: v.id, label: v.id + ' · 修订 ' + v.revision }))"
+            placeholder="选择已发布的网关策略"
+            @update:value="chooseGateway"
+          />
+        </a-form-item>
         <template v-if="continuous.mode === 'automatic'">
           <a-form-item
-            label="执行探针"
+            v-if="!gateway"
+            :label="channel ? '观测探针' : '执行探针'"
             required
             :extra="
               form.action === 'isolate_host'
@@ -456,10 +538,10 @@ onScopeDispose(() => {
               aria-label="自动执行探针"
               :disabled="locked"
               :options="eligibleSensors.map(v => ({ value: v.id, label: v.name + ' · ' + v.id }))"
-              placeholder="选择具有就绪联动设备的在线探针"
+              :placeholder="channel ? '选择在线观测探针' : '选择具有就绪联动设备的在线探针'"
               @update:value="chooseSensor"
           /></a-form-item>
-          <a-form-item label="联动设备" required
+          <a-form-item v-if="!channel" label="联动设备" required
             ><a-select
               :value="continuous.connector_id || undefined"
               aria-label="自动执行联动设备"
@@ -469,18 +551,21 @@ onScopeDispose(() => {
               @update:value="chooseConnector"
           /></a-form-item>
           <div class="policy-grid">
-            <a-form-item label="封禁期限（秒）" required
+            <a-form-item v-if="!channel" label="封禁期限（秒）" required
               ><a-input-number
                 v-model:value="continuous.ttl_seconds"
                 aria-label="自动封禁期限"
                 :min="30"
                 :max="3600"
                 :precision="0" /></a-form-item
-            ><a-form-item label="同一目标冷却时间（秒）" required extra="不短于封禁期限，跨策略共享目标冷却。"
+            ><a-form-item
+              label="同一目标冷却时间（秒）"
+              required
+              :extra="channel ? '同一告警在冷却期内只受理一次。' : '不短于封禁期限，跨策略共享目标冷却。'"
               ><a-input-number
                 v-model:value="continuous.cooldown_seconds"
                 aria-label="自动封禁冷却时间"
-                :min="continuous.ttl_seconds"
+                :min="channel ? 30 : continuous.ttl_seconds"
                 :max="86400"
                 :precision="0" /></a-form-item
             ><a-form-item label="每小时授权上限" required
@@ -495,11 +580,15 @@ onScopeDispose(() => {
           <a-alert
             type="warning"
             show-icon
-            message="模型分数未经领域校准。自动执行同时要求策略命中、达到分数阈值、确认攻击尝试、建议源 IP 封禁，以及源地址和规则的事实引用；不会把攻击尝试认定为入侵成功。"
+            :message="
+              channel
+                ? '模型分数未经领域校准。触发时核对策略、告警来源、模型修订和事实引用。'
+                : '模型分数未经领域校准。自动执行同时核对策略、告警来源、阈值、处置建议和事实引用。'
+            "
             class="section-gap"
           />
           <a-checkbox v-model:checked="continuous.accept_uncalibrated_score" :disabled="locked"
-            >授权在上述范围内使用模型自报分数自动提交限时封禁任务</a-checkbox
+            >授权在上述范围内使用模型自报分数自动{{ channel ? '发起所选动作' : '提交限时处置任务' }}</a-checkbox
           >
           <div class="section-gap">
             <a-checkbox v-model:checked="trigger.enabled" aria-label="自动提交新告警研判" :disabled="locked"

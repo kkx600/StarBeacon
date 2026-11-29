@@ -44,6 +44,7 @@ onScopeDispose(() => clearInterval(timer));
       <p class="page-description section-gap">
         设备管理地址和凭据保留在执行采集器。本地配置文件调整后需重启采集器；设备配置回读与实际流量阻断效果分别核验。
       </p>
+      <slot name="device-scope" />
       <div class="filter-actions">
         <a-button type="primary" :disabled="!usableDevice(device, now)" @click="emit('respond', device)"
           >限时封禁</a-button

@@ -3,8 +3,14 @@ export interface Principal {
   tenant_id: string;
   username: string;
   role: 'admin' | 'viewer';
+  decision_policy_access?: boolean;
   csrf_token: string;
 }
+
+export function canManageDecisionPolicies(user: Principal | null | undefined): boolean {
+  return user?.role === 'admin' || (user?.role === 'viewer' && user.decision_policy_access === true);
+}
+
 export interface HostHealth {
   engine_health?: import('./engineHealth').EngineHealth;
   protocol_capabilities?: import('./protocols').ProtocolReport;

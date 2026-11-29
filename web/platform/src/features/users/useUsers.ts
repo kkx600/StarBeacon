@@ -134,6 +134,8 @@ export function useUsers() {
         result.revision !== revision ||
         result.role !== frozen.input.role ||
         result.active !== frozen.input.active ||
+        (frozen.input.decision_policy_access !== undefined &&
+          (result.decision_policy_access ?? false) !== frozen.input.decision_policy_access) ||
         ('username' in frozen.input && result.username !== frozen.input.username)
       )
         throw new Error('用户操作回执不完整，请核对原提交。');

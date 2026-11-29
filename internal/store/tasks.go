@@ -57,6 +57,18 @@ func (p *Postgres) CreateTask(ctx context.Context, u model.Principal, sensor, ki
 
 // 同一事务供人工任务与研判处置确认复用，保持签名、预算、审计及在途约束一致。
 func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kind, key string, payload json.RawMessage, signer ed25519.PrivateKey, mustCreate bool) (string, error) {
+	return createAuthorizedTaskTx(ctx, tx, u, sensor, kind, key, payload, signer, mustCreate, false)
+}
+
+// 策略权限仅供已经核对固定评估及设备绑定的处置路径调用。
+func createDecisionTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kind, key string, payload json.RawMessage, signer ed25519.PrivateKey, mustCreate bool) (string, error) {
+	if kind != "response.block" && kind != responseapi.IsolateKind {
+		return "", responseapi.ErrPermission
+	}
+	return createAuthorizedTaskTx(ctx, tx, u, sensor, kind, key, payload, signer, mustCreate, true)
+}
+
+func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kind, key string, payload json.RawMessage, signer ed25519.PrivateKey, mustCreate, decisionTask bool) (string, error) {
 	if kind == gatewayblock.CommandKind || kind == gatewayblock.RevokeKind {
 		return "", gatewayblock.ErrPermission
 	}
@@ -78,7 +90,11 @@ func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kin
 				return err
 			}
 		}
-		if strings.HasPrefix(kind, "response.") {
+		if decisionTask {
+			if err := decisionPolicyUser(ctx, tx, u, true); err != nil {
+				return err
+			}
+		} else if strings.HasPrefix(kind, "response.") {
 			if err := responseTaskActor(ctx, tx, u); err != nil {
 				return err
 			}
@@ -107,7 +123,7 @@ func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kin
 				return err
 			}
 		}
-		if kind == responseapi.IsolateKind {
+		if responseapi.CreatesLease(kind) {
 			if err := lockInventoryAddresses(ctx, tx, u.TenantID); err != nil {
 				return err
 			}

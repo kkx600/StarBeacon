@@ -4,7 +4,11 @@ import {
   decisionConfirmationWindowMs,
   orderedContinuous,
   validContinuous,
+  isResponseChannel,
+  validResponseChannel,
+  orderedResponseChannel,
   policyID,
+  type ResponseChannelRecord,
   type AutomationLevel,
   type ContinuousConfig,
   type PolicyResult,
@@ -13,7 +17,7 @@ import type { EvaluationRecord } from './decisionEvaluations';
 import { orderedIsolation, sameIsolation, type IsolationBinding } from './isolation';
 export const continuousCodes = {
   policy_authorized: '策略已授权签名任务',
-  manual_confirmation_required: '等待管理员确认候选',
+  manual_confirmation_required: '等待人工确认候选',
   policy_not_matched: '当前策略或材料未满足判断条件',
   model_binding_changed: '模型处于停用状态或绑定修订已变化',
   score_below_threshold: '模型自报分数未达到固定阈值',
@@ -74,6 +78,7 @@ export interface ContinuousRecord {
   expires_at: string;
   sha256: string;
   plan?: DecisionPlanSummary;
+  channel?: ResponseChannelRecord;
 }
 function orderedPlan(plan: DecisionPlanSummary): DecisionPlanSummary {
   return {
@@ -101,7 +106,11 @@ function validPlan(r: ContinuousRecord, e: EvaluationRecord) {
     p.action !== e.result.candidate_action ||
     (p.action === 'block_source'
       ? !['small', 'high'].includes(p.impact)
-      : p.impact !== (p.action === 'isolate_host' ? 'high' : 'none')) ||
+      : isResponseChannel(p.action)
+        ? p.impact !== 'small' &&
+          !(p.action === 'notify' && p.impact === 'none' && r.state === 'skipped') &&
+          !(p.action === 'block_connection' && p.impact === 'high')
+        : p.impact !== (p.action === 'isolate_host' ? 'high' : 'none')) ||
     (Object.hasOwn(p, 'isolation') && (p.action !== 'isolate_host' || !sameIsolation(p.isolation, e.isolation))) ||
     !Number.isFinite(p.confidence) ||
     p.confidence < 0 ||
@@ -122,7 +131,7 @@ function validPlan(r: ContinuousRecord, e: EvaluationRecord) {
     Number.isFinite(deadline) &&
     deadline >= created &&
     deadline <= Math.min(created + decisionConfirmationWindowMs, Date.parse(r.expires_at)) &&
-    (p.action === 'block_source' || (p.action === 'isolate_host' && !!p.isolation)) &&
+    (isResponseChannel(p.action) || p.action === 'block_source' || (p.action === 'isolate_host' && !!p.isolation)) &&
     (p.level === 'approval' || (p.level === 'conditional' && p.impact === 'high'))
   );
 }
@@ -149,6 +158,7 @@ export function orderedContinuousRecord(r: ContinuousRecord): ContinuousRecord {
     expires_at: r.expires_at,
     sha256: '',
     ...(r.plan ? { plan: orderedPlan(r.plan) } : {}),
+    ...(r.channel ? { channel: orderedResponseChannel(r.channel) } : {}),
   };
 }
 export async function validContinuousRecord(
@@ -160,8 +170,15 @@ export async function validContinuousRecord(
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const r = v as ContinuousRecord;
   const hasPlan = Object.hasOwn(r, 'plan');
+  const hasChannel = Object.hasOwn(r, 'channel');
   if (
-    Object.keys(r).length !== 20 + Number(hasPlan) ||
+    Object.keys(r).length !== 20 + Number(hasPlan) + Number(hasChannel) ||
+    (hasChannel &&
+      (!validResponseChannel(r.channel) ||
+        r.state !== 'queued' ||
+        r.task_id !== '' ||
+        r.target_ip !== '' ||
+        r.channel.action !== r.plan?.action)) ||
     r.schema_version !== 'decision-continuous.v1' ||
     r.tenant_id !== tenant ||
     r.created_by !== owner ||
@@ -197,8 +214,7 @@ export async function validContinuousRecord(
     if (
       !r.config.automatic ||
       r.code !== 'policy_authorized' ||
-      !policyID(r.task_id) ||
-      (!r.target_ip && !r.plan?.isolation) ||
+      (!hasChannel && (!policyID(r.task_id) || (!r.target_ip && !r.plan?.isolation))) ||
       e.result.status !== 'matched' ||
       (r.plan && r.plan.level !== 'full' && !(r.plan.level === 'conditional' && r.plan.impact === 'small'))
     )

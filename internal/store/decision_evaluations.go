@@ -35,6 +35,10 @@ func readDecisionEvaluation(row interface{ Scan(...any) error }) (decision.Evalu
 	return record, nil
 }
 
+func scopedDecisionEvaluation(ctx context.Context, tx pgx.Tx, u model.Principal, id string) (decision.Evaluation, error) {
+	return readDecisionEvaluation(tx.QueryRow(ctx, `SELECT `+decisionEvaluationColumns+` FROM decision_evaluations v WHERE v.tenant_id=$1 AND v.id=$2 AND (v.created_by=$3 OR $4) AND v.expires_at>now()`, u.TenantID, id, u.ID, u.DecisionPolicyAccess))
+}
+
 func (p *Postgres) DecisionEvaluation(ctx context.Context, u model.Principal, id string) (decision.Evaluation, error) {
 	var record decision.Evaluation
 	if !contract.ValidID(id) {
@@ -45,14 +49,14 @@ func (p *Postgres) DecisionEvaluation(ctx context.Context, u model.Principal, id
 			return err
 		}
 		var err error
-		record, err = readDecisionEvaluation(tx.QueryRow(ctx, `SELECT `+decisionEvaluationColumns+` FROM decision_evaluations v WHERE v.tenant_id=$1 AND v.id=$2 AND v.created_by=$3 AND v.expires_at>now()`, u.TenantID, id, u.ID))
+		record, err = scopedDecisionEvaluation(ctx, tx, u, id)
 		return err
 	})
 	return record, err
 }
 
 // 序号在租户评估锁内分配，目录按持久提交顺序倒序；新增记录只在刷新首屏时出现。
-// 游标必须是本人尚未到期的记录，不能借其他租户或账号的标识探测目录位置。
+// 游标和结果使用同一租户及同一策略权限。
 func (p *Postgres) DecisionEvaluations(ctx context.Context, u model.Principal, q decision.EvaluationQuery) (decision.EvaluationPage, error) {
 	page := decision.EvaluationPage{Items: []decision.Evaluation{}}
 	if q.Validate() != nil {
@@ -67,11 +71,11 @@ func (p *Postgres) DecisionEvaluations(ctx context.Context, u model.Principal, q
 		}
 		var after int64
 		if q.Cursor != "" {
-			if err := tx.QueryRow(ctx, `SELECT sequence FROM decision_evaluations WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now()`, u.TenantID, q.Cursor, u.ID).Scan(&after); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT sequence FROM decision_evaluations WHERE tenant_id=$1 AND id=$2 AND (created_by=$3 OR $4) AND expires_at>now()`, u.TenantID, q.Cursor, u.ID, u.DecisionPolicyAccess).Scan(&after); err != nil {
 				return err
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT `+decisionEvaluationColumns+` FROM decision_evaluations v WHERE v.tenant_id=$1 AND v.created_by=$2 AND v.expires_at>now() AND ($3::bigint=0 OR v.sequence<$3) AND ($4='' OR v.policy_id=$4) AND ($5='' OR v.triage_id=$5) AND ($6='' OR v.status=$6) ORDER BY v.sequence DESC LIMIT $7`, u.TenantID, u.ID, after, q.PolicyID, q.TriageID, q.Status, q.Limit+1)
+		rows, err := tx.Query(ctx, `SELECT `+decisionEvaluationColumns+` FROM decision_evaluations v WHERE v.tenant_id=$1 AND (v.created_by=$2 OR $8) AND v.expires_at>now() AND ($3::bigint=0 OR v.sequence<$3) AND ($4='' OR v.policy_id=$4) AND ($5='' OR v.triage_id=$5) AND ($6='' OR v.status=$6) ORDER BY v.sequence DESC LIMIT $7`, u.TenantID, u.ID, after, q.PolicyID, q.TriageID, q.Status, q.Limit+1, u.DecisionPolicyAccess)
 		if err != nil {
 			return err
 		}

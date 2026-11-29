@@ -8,14 +8,15 @@ import (
 )
 
 const (
-	ResponseStream           = "response"
-	ResponseDecisionPending  = "decision_pending"
-	ResponsePlaybookPending  = "playbook_pending"
-	ResponsePlaybookUnknown  = "playbook_unknown"
-	ResponseDeviceFailed     = "device_failed"
-	ResponseDeviceUnknown    = "device_unknown"
-	ResponseEmergencyStarted = "emergency_started"
-	ResponseEmergencyResumed = "emergency_resumed"
+	ResponseStream               = "response"
+	ResponseDecisionPending      = "decision_pending"
+	ResponseDecisionNotification = "decision_notification"
+	ResponsePlaybookPending      = "playbook_pending"
+	ResponsePlaybookUnknown      = "playbook_unknown"
+	ResponseDeviceFailed         = "device_failed"
+	ResponseDeviceUnknown        = "device_unknown"
+	ResponseEmergencyStarted     = "emergency_started"
+	ResponseEmergencyResumed     = "emergency_resumed"
 )
 
 // 处置通知仅外发用于平台核对的标识和时间。
@@ -36,7 +37,7 @@ func (e ResponseEvent) Valid() bool {
 		return e.Step == 0 && e.ConfirmUntil != nil && e.ConfirmUntil.After(e.OccurredAt) && e.ConfirmUntil.Year() <= 2100
 	case ResponsePlaybookPending, ResponsePlaybookUnknown:
 		return e.Step >= 1 && e.Step <= 32 && e.ConfirmUntil == nil
-	case ResponseDeviceFailed, ResponseDeviceUnknown, ResponseEmergencyStarted, ResponseEmergencyResumed:
+	case ResponseDecisionNotification, ResponseDeviceFailed, ResponseDeviceUnknown, ResponseEmergencyStarted, ResponseEmergencyResumed:
 		return e.Step == 0 && e.ConfirmUntil == nil
 	default:
 		return false
@@ -56,13 +57,14 @@ func validResponseEvent(c Config, m Message) bool {
 
 func (e ResponseEvent) text(id string) string {
 	titles := map[string]string{
-		ResponseDecisionPending:  "处置方案进入待确认",
-		ResponsePlaybookPending:  "编排进入待确认",
-		ResponsePlaybookUnknown:  "编排结果未知",
-		ResponseDeviceFailed:     "设备动作失败",
-		ResponseDeviceUnknown:    "设备动作结果未知",
-		ResponseEmergencyStarted: "应急停止已生效",
-		ResponseEmergencyResumed: "应急停止已解除",
+		ResponseDecisionPending:      "处置方案进入待确认",
+		ResponseDecisionNotification: "决策策略通知",
+		ResponsePlaybookPending:      "编排进入待确认",
+		ResponsePlaybookUnknown:      "编排结果未知",
+		ResponseDeviceFailed:         "设备动作失败",
+		ResponseDeviceUnknown:        "设备动作结果未知",
+		ResponseEmergencyStarted:     "应急停止已生效",
+		ResponseEmergencyResumed:     "应急停止已解除",
 	}
 	text := "星烽 StarBeacon " + titles[e.Kind] + "\n记录 " + e.ObjectID
 	if e.Step > 0 {

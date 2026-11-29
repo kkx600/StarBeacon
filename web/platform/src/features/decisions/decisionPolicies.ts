@@ -5,7 +5,22 @@ export const policyActions = {
   notify: '建议通知安全人员',
   block_source: '建议评估源 IP 封禁',
   isolate_host: '建议评估主机隔离',
+  block_connection: '受控网关连接阻断',
 } as const;
+export type ResponseChannelAction = 'notify' | 'block_connection';
+export function isResponseChannel(action: unknown): action is ResponseChannelAction {
+  return action === 'notify' || action === 'block_connection';
+}
+export interface ResponseChannelRecord {
+  action: ResponseChannelAction;
+  record_id: string;
+}
+export function validResponseChannel(v: unknown): v is ResponseChannelRecord {
+  return object(v) && Object.keys(v).length === 2 && isResponseChannel(v.action) && policyID(v.record_id);
+}
+export function orderedResponseChannel(v: ResponseChannelRecord): ResponseChannelRecord {
+  return { action: v.action, record_id: v.record_id };
+}
 export const policyStatuses = {
   matched: '策略命中',
   not_matched: '策略未命中',
@@ -66,6 +81,7 @@ export interface ContinuousConfig {
   provider_revision: number;
   automatic?: AutomaticConfig;
   trigger?: TriageTrigger;
+  gateway?: { id: string; revision: number };
 }
 export interface PolicyDefinition {
   schema_version: 'decision-policy.v1';
@@ -78,6 +94,7 @@ export interface PolicyDefinition {
   continuous?: ContinuousConfig;
   automation_level?: AutomationLevel;
   small_block_max_seconds?: number;
+  approval_count?: number;
 }
 export interface PolicyChange {
   id: string;
@@ -166,6 +183,7 @@ export function orderedContinuous(c: ContinuousConfig): ContinuousConfig {
           },
         }
       : {}),
+    ...(c.gateway ? { gateway: { id: c.gateway.id, revision: c.gateway.revision } } : {}),
   };
 }
 export function validTriageTrigger(v: unknown): v is TriageTrigger {
@@ -191,23 +209,35 @@ export function validContinuous(v: unknown, mode: string): v is ContinuousConfig
     Number(v.provider_revision) < 1
   )
     return false;
-  if (mode === 'approval' || mode === 'shadow') return Object.keys(v).length === 2 && !Object.hasOwn(v, 'automatic');
+  const gateway = Object.hasOwn(v, 'gateway') ? 1 : 0;
+  if (
+    gateway &&
+    (!object(v.gateway) ||
+      !policyID(v.gateway.id) ||
+      !Number.isSafeInteger(v.gateway.revision) ||
+      Number(v.gateway.revision) < 1 ||
+      Object.keys(v.gateway).length !== 2)
+  )
+    return false;
+  if (mode === 'approval' || mode === 'shadow') return Object.keys(v).length === 2 + gateway;
   if (Object.hasOwn(v, 'trigger') && !validTriageTrigger(v.trigger)) return false;
   const a = v.automatic;
   return (
     mode === 'automatic' &&
-    Object.keys(v).length === (Object.hasOwn(v, 'trigger') ? 4 : 3) &&
+    Object.keys(v).length === (Object.hasOwn(v, 'trigger') ? 4 : 3) + gateway &&
     object(a) &&
     Object.keys(a).length === 8 &&
     policyID(a.sensor_id) &&
     policyID(a.registration_id) &&
-    policyID(a.connector_id) &&
-    digest(a.config_sha256) &&
-    Number.isSafeInteger(a.ttl_seconds) &&
-    Number(a.ttl_seconds) >= 30 &&
-    Number(a.ttl_seconds) <= 3600 &&
+    (a.connector_id === ''
+      ? a.config_sha256 === '' && a.ttl_seconds === 0
+      : policyID(a.connector_id) &&
+        digest(a.config_sha256) &&
+        Number.isSafeInteger(a.ttl_seconds) &&
+        Number(a.ttl_seconds) >= 30 &&
+        Number(a.ttl_seconds) <= 3600) &&
     Number.isSafeInteger(a.cooldown_seconds) &&
-    Number(a.cooldown_seconds) >= Number(a.ttl_seconds) &&
+    Number(a.cooldown_seconds) >= Math.max(30, Number(a.ttl_seconds)) &&
     Number(a.cooldown_seconds) <= 86400 &&
     Number.isSafeInteger(a.max_hourly_actions) &&
     Number(a.max_hourly_actions) >= 1 &&
@@ -227,6 +257,7 @@ export function orderedPolicy(d: PolicyDefinition): PolicyDefinition {
     ...(d.continuous ? { continuous: orderedContinuous(d.continuous) } : {}),
     ...(d.automation_level ? { automation_level: d.automation_level } : {}),
     ...(d.small_block_max_seconds ? { small_block_max_seconds: d.small_block_max_seconds } : {}),
+    ...(d.approval_count ? { approval_count: d.approval_count } : {}),
   };
 }
 export function validPolicyDefinition(v: unknown): v is PolicyDefinition {
@@ -234,16 +265,24 @@ export function validPolicyDefinition(v: unknown): v is PolicyDefinition {
   const mode = v.mode as keyof typeof policyModes,
     continuous = Object.hasOwn(v, 'continuous'),
     level = Object.hasOwn(v, 'automation_level'),
-    limit = Object.hasOwn(v, 'small_block_max_seconds');
+    limit = Object.hasOwn(v, 'small_block_max_seconds'),
+    approvals = Object.hasOwn(v, 'approval_count');
   return (
-    Object.keys(v).length === 7 + Number(continuous) + Number(level) + Number(limit) &&
+    Object.keys(v).length === 7 + Number(continuous) + Number(level) + Number(limit) + Number(approvals) &&
     v.schema_version === 'decision-policy.v1' &&
-    (continuous ? validContinuous(v.continuous, mode) : mode === 'shadow') &&
+    (continuous
+      ? validContinuous(v.continuous, mode) &&
+        !!v.continuous.gateway === (v.candidate_action === 'block_connection' && mode !== 'shadow') &&
+        (!v.continuous.automatic ||
+          isResponseChannel(v.candidate_action) === (v.continuous.automatic.connector_id === ''))
+      : mode === 'shadow') &&
     (!level || modeLevels[mode].includes(v.automation_level as AutomationLevel)) &&
     (!limit ||
       (Number.isSafeInteger(v.small_block_max_seconds) &&
         Number(v.small_block_max_seconds) >= 0 &&
         Number(v.small_block_max_seconds) <= 7200)) &&
+    (!approvals ||
+      (Number.isSafeInteger(v.approval_count) && Number(v.approval_count) >= 1 && Number(v.approval_count) <= 3)) &&
     text(v.expression, 2048, true, true) &&
     new TextEncoder().encode(v.expression).length <= 2048 &&
     typeof v.threshold === 'number' &&
@@ -251,7 +290,10 @@ export function validPolicyDefinition(v: unknown): v is PolicyDefinition {
     v.threshold > 0 &&
     v.threshold <= 1 &&
     (v.mode !== 'automatic' ||
-      ((v.candidate_action === 'block_source' || v.candidate_action === 'isolate_host') && v.threshold >= 0.5)) &&
+      ((v.candidate_action === 'block_source' ||
+        v.candidate_action === 'isolate_host' ||
+        isResponseChannel(v.candidate_action)) &&
+        v.threshold >= 0.5)) &&
     Object.hasOwn(policyActions, String(v.candidate_action)) &&
     Number.isSafeInteger(v.max_age_seconds) &&
     Number(v.max_age_seconds) >= 60 &&

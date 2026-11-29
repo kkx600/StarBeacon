@@ -6,6 +6,7 @@ import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
+import { canManageDecisionPolicies } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import DecisionPolicyForm from '../decisions/DecisionPolicyForm.vue';
 import {
@@ -30,6 +31,7 @@ const loading = shallowRef(true);
 const error = shallowRef('');
 const saveError = shallowRef('');
 const sceneError = shallowRef('');
+const isAdmin = computed(() => session.current.value?.role === 'admin');
 const saving = shallowRef(false);
 const ceiling = shallowRef<AutomationLevel>('approval');
 const paused = shallowRef(false);
@@ -71,7 +73,7 @@ async function load() {
   }
 }
 async function save() {
-  if (!state.value || !dirty.value || saving.value || loading.value) return;
+  if (!isAdmin.value || !state.value || !dirty.value || saving.value || loading.value) return;
   const request = new AbortController();
   writer = request;
   saving.value = true;
@@ -96,7 +98,7 @@ async function save() {
 }
 async function openScene(scene: AutomationScene) {
   const user = session.current.value;
-  if (user?.role !== 'admin' || policies.busy.value || policies.unconfirmed.value) return;
+  if (!user || !canManageDecisionPolicies(user) || policies.busy.value || policies.unconfirmed.value) return;
   sceneReader?.abort();
   const request = new AbortController();
   sceneReader = request;
@@ -143,12 +145,21 @@ onScopeDispose(() => {
         <Alert v-if="saveError" show-icon type="error" :message="saveError" />
         <div class="automation-controls">
           <label for="automation-ceiling">全局自动化上限</label>
-          <Select id="automation-ceiling" v-model:value="ceiling" :options="levelOptions" :disabled="saving" />
-          <Checkbox v-model:checked="paused" :disabled="saving">暂停自动处置</Checkbox>
-          <Button type="primary" html-type="submit" :disabled="!dirty" :loading="saving">保存设置</Button>
+          <Select
+            id="automation-ceiling"
+            v-model:value="ceiling"
+            :options="levelOptions"
+            :disabled="saving || !isAdmin"
+          />
+          <Checkbox v-model:checked="paused" :disabled="saving || !isAdmin">暂停自动处置</Checkbox>
+          <Button v-if="isAdmin" type="primary" html-type="submit" :disabled="!dirty" :loading="saving"
+            >保存设置</Button
+          >
           <Button :disabled="saving" @click="load">刷新设置</Button>
         </div>
-        <p class="muted">全局上限约束所有场景。取消暂停并保存后，具备原授权的场景按有效级别处理新告警。</p>
+        <p class="muted">
+          全局上限约束所有场景。{{ isAdmin ? '取消暂停并保存后，具备原授权的场景按有效级别处理新告警。' : '' }}
+        </p>
       </form>
     </StatePanel>
   </section>

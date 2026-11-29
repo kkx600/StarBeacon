@@ -12,7 +12,11 @@ import { bindingState, type Binding, type MCPInfo } from '../platform/src/featur
 import { click, closedMessage, deferred } from './fixtures';
 import { platformScreenRoutes } from './routeFixtures';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock('../platform/src/session', () => ({ session: { api: { request } } }));
+vi.mock('../platform/src/session', async () => {
+  const { shallowRef } = await import('vue');
+  const { principal } = await import('./fixtures');
+  return { session: { api: { request }, current: shallowRef(principal) } };
+});
 const global = { plugins: [registerAnt] };
 const info: MCPInfo = {
   enabled: true,

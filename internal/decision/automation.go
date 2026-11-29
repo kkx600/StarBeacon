@@ -106,6 +106,7 @@ func (d Definition) ShadowCriteria() Definition {
 	d.Mode = "shadow"
 	d.AutomationLevel = ""
 	d.SmallBlockMaxSeconds = 0
+	d.ApprovalCount = 0
 	d.Continuous = nil
 	return d
 }
@@ -142,6 +143,8 @@ func SummarizePlan(level Level, action, evidenceSHA256 string, answer triage.Ans
 	impact := "none"
 	if action == "block_source" || action == IsolateHost {
 		impact = "high"
+	} else if UsesResponseChannel(action) {
+		impact = "small"
 	}
 	return &PlanSummary{Level: level, Impact: impact, Action: action, Confidence: answer.Confidence,
 		Verdict: answer.Verdict, Outcome: answer.Outcome, References: append([]string{}, answer.References...),
@@ -149,11 +152,15 @@ func SummarizePlan(level Level, action, evidenceSHA256 string, answer triage.Ans
 }
 
 func (p PlanSummary) valid() bool {
-	if !p.Level.Valid() || !slices.Contains([]string{"investigate", "notify", "block_source", IsolateHost}, p.Action) ||
+	if !p.Level.Valid() || !slices.Contains([]string{"investigate", NotifyResponse, "block_source", IsolateHost, BlockConnection}, p.Action) ||
 		!slices.Contains([]string{"confirmed", "undetermined", "false_positive"}, p.Verdict) ||
 		!slices.Contains([]string{"attempt", "unknown"}, p.Outcome) || math.IsNaN(p.Confidence) || p.Confidence < 0 || p.Confidence > 1 ||
 		p.References == nil || len(p.References) > 8 || p.Missing == nil || len(p.Missing) > 8 || !assessment.ValidDigest(p.EvidenceSHA256) {
 		return false
+	}
+	if UsesResponseChannel(p.Action) {
+		return (p.Impact == "small" || p.Action == NotifyResponse && p.Impact == "none" ||
+			p.Action == BlockConnection && p.Impact == "high") && p.Isolation == nil
 	}
 	if p.Action == IsolateHost {
 		return p.Impact == "high" && (p.Isolation == nil || p.Isolation.Valid())

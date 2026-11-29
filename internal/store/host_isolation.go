@@ -140,19 +140,20 @@ func checkIsolationProtection(ctx context.Context, tx pgx.Tx, policy decision.Re
 	return checkResponseTargets(ctx, tx, policy.TenantID, targets, now)
 }
 
-// 与同租户的其他探针共享终端活动租约约束。回读失败不能清除仍在期限内的原租约。
+// 按同租户资产和设备终端核对活动租约。回读失败不能清除仍在期限内的原租约。
 func requireFreeHostLease(ctx context.Context, tx pgx.Tx, tenant string, action responseapi.Action) error {
 	var exists bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sensor_tasks t
 		WHERE t.tenant_id=$1 AND t.kind='response.isolate' AND t.expires_at>now()-interval '1 hour'
 		AND t.state IN ('queued','delivered','running','succeeded','unknown')
-		AND convert_from(t.command,'UTF8')::jsonb->'payload'->>'device_id'=$2
-		AND convert_from(t.command,'UTF8')::jsonb->'payload'->'host'->>'host_id'=$3
+		AND (convert_from(t.command,'UTF8')::jsonb->'payload'->'host'->>'asset_id'=$4
+		 OR (convert_from(t.command,'UTF8')::jsonb->'payload'->>'device_id'=$2
+		 AND convert_from(t.command,'UTF8')::jsonb->'payload'->'host'->>'host_id'=$3))
 		AND (convert_from(t.command,'UTF8')::jsonb->'payload'->>'expires_at')::timestamptz>now()
 		AND NOT EXISTS (SELECT 1 FROM sensor_tasks r WHERE r.tenant_id=t.tenant_id AND r.sensor_id=t.sensor_id
 		 AND r.registration_id=t.registration_id AND r.kind IN ('response.isolation.read','response.release') AND r.state='succeeded'
 		 AND r.receipt->'result'->'observation'->>'lease_id'=t.id AND r.receipt->'result'->'observation'->>'state' IN ('revoked','expired')))`,
-		tenant, action.DeviceID, action.Host.HostID).Scan(&exists)
+		tenant, action.DeviceID, action.Host.HostID, action.Host.AssetID).Scan(&exists)
 	if err == nil && exists {
 		return ErrConflict
 	}

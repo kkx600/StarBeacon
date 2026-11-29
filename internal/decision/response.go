@@ -23,9 +23,18 @@ type ResponseRequest struct {
 	Reason           string                `json:"reason"`
 	Confirmed        bool                  `json:"confirmed"`
 	Asset            *responseapi.AssetRef `json:"asset,omitempty"`
+	Channel          string                `json:"channel,omitempty"`
 }
 
 func (r ResponseRequest) Validate() error {
+	if r.Channel != "" {
+		if !UsesResponseChannel(r.Channel) || !assessment.ValidDigest(r.EvaluationSHA256) || !r.Confirmed ||
+			!text(r.Reason, 500, true, false) || r.Asset != nil || r.SensorID != "" || r.RegistrationID != "" ||
+			r.ConnectorID != "" || r.ConfigSHA256 != "" || r.TTLSeconds != 0 {
+			return ErrInput
+		}
+		return nil
+	}
 	if !assessment.ValidDigest(r.EvaluationSHA256) || !contract.ValidID(r.SensorID) || !contract.ValidID(r.RegistrationID) || !contract.ValidID(r.ConnectorID) || !assessment.ValidDigest(r.ConfigSHA256) || r.TTLSeconds < 30 || r.TTLSeconds > responseapi.MaxTTLSeconds || !text(r.Reason, 500, true, false) || !r.Confirmed || r.Asset != nil && !r.Asset.Valid() {
 		return ErrInput
 	}
@@ -118,31 +127,36 @@ func verifyResponseEvidence(ctx context.Context, e Evaluation, policy Record, jo
 }
 
 type ResponseRecord struct {
-	SchemaVersion    string            `json:"schema_version"`
-	TenantID         string            `json:"tenant_id"`
-	ID               string            `json:"id"`
-	CreatedBy        string            `json:"created_by"`
-	CreatedAt        time.Time         `json:"created_at"`
-	ExpiresAt        time.Time         `json:"expires_at"`
-	EvaluationID     string            `json:"evaluation_id"`
-	EvaluationSHA256 string            `json:"evaluation_sha256"`
-	PolicyID         string            `json:"policy_id"`
-	PolicyRevision   int64             `json:"policy_revision"`
-	DefinitionSHA256 string            `json:"definition_sha256"`
-	TriageID         string            `json:"triage_id"`
-	EvidenceSHA256   string            `json:"evidence_sha256"`
-	TargetIP         string            `json:"target_ip"`
-	Request          ResponseRequest   `json:"request"`
-	TaskID           string            `json:"task_id"`
-	SHA256           string            `json:"sha256"`
-	Isolation        *IsolationBinding `json:"isolation,omitempty"`
+	SchemaVersion    string                 `json:"schema_version"`
+	TenantID         string                 `json:"tenant_id"`
+	ID               string                 `json:"id"`
+	CreatedBy        string                 `json:"created_by"`
+	CreatedAt        time.Time              `json:"created_at"`
+	ExpiresAt        time.Time              `json:"expires_at"`
+	EvaluationID     string                 `json:"evaluation_id"`
+	EvaluationSHA256 string                 `json:"evaluation_sha256"`
+	PolicyID         string                 `json:"policy_id"`
+	PolicyRevision   int64                  `json:"policy_revision"`
+	DefinitionSHA256 string                 `json:"definition_sha256"`
+	TriageID         string                 `json:"triage_id"`
+	EvidenceSHA256   string                 `json:"evidence_sha256"`
+	TargetIP         string                 `json:"target_ip"`
+	Request          ResponseRequest        `json:"request"`
+	TaskID           string                 `json:"task_id"`
+	SHA256           string                 `json:"sha256"`
+	Isolation        *IsolationBinding      `json:"isolation,omitempty"`
+	Channel          *ResponseChannelRecord `json:"channel,omitempty"`
 }
 
 func (r ResponseRecord) Seal() (ResponseRecord, error) {
-	if r.SchemaVersion != ResponseSchema || !contract.ValidID(r.TenantID) || !contract.ValidID(r.ID) || !contract.ValidID(r.CreatedBy) || r.CreatedAt.IsZero() || r.CreatedAt.Location() != time.UTC || !r.ExpiresAt.After(r.CreatedAt) || r.ExpiresAt.Location() != time.UTC || !contract.ValidID(r.EvaluationID) || !assessment.ValidDigest(r.EvaluationSHA256) || !contract.ValidID(r.PolicyID) || r.PolicyRevision < 1 || r.PolicyRevision > MaxRevision || !assessment.ValidDigest(r.DefinitionSHA256) || !contract.ValidID(r.TriageID) || !assessment.ValidDigest(r.EvidenceSHA256) || r.Request.Validate() != nil || r.Request.EvaluationSHA256 != r.EvaluationSHA256 || !contract.ValidID(r.TaskID) {
+	if r.SchemaVersion != ResponseSchema || !contract.ValidID(r.TenantID) || !contract.ValidID(r.ID) || !contract.ValidID(r.CreatedBy) || r.CreatedAt.IsZero() || r.CreatedAt.Location() != time.UTC || !r.ExpiresAt.After(r.CreatedAt) || r.ExpiresAt.Location() != time.UTC || !contract.ValidID(r.EvaluationID) || !assessment.ValidDigest(r.EvaluationSHA256) || !contract.ValidID(r.PolicyID) || r.PolicyRevision < 1 || r.PolicyRevision > MaxRevision || !assessment.ValidDigest(r.DefinitionSHA256) || !contract.ValidID(r.TriageID) || !assessment.ValidDigest(r.EvidenceSHA256) || r.Request.Validate() != nil || r.Request.EvaluationSHA256 != r.EvaluationSHA256 || r.Channel == nil && !contract.ValidID(r.TaskID) {
 		return ResponseRecord{}, ErrSource
 	}
-	if r.Isolation == nil && (!responseapi.ValidTarget(r.TargetIP) || r.Request.Asset != nil) || r.Isolation != nil && (r.TargetIP != "" || !r.Isolation.Valid() || !r.Isolation.Matches(r.Request)) {
+	if r.Channel != nil {
+		if !r.Channel.Valid() || r.Channel.Action != r.Request.Channel || r.TaskID != "" || r.Isolation != nil || r.TargetIP != "" {
+			return ResponseRecord{}, ErrSource
+		}
+	} else if r.Request.Channel != "" || r.Isolation == nil && (!responseapi.ValidTarget(r.TargetIP) || r.Request.Asset != nil) || r.Isolation != nil && (r.TargetIP != "" || !r.Isolation.Valid() || !r.Isolation.Matches(r.Request)) {
 		return ResponseRecord{}, ErrSource
 	}
 	r.SHA256 = ""

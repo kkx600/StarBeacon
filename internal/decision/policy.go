@@ -78,6 +78,7 @@ type Definition struct {
 	Continuous           *ContinuousConfig `json:"continuous,omitempty"`
 	AutomationLevel      Level             `json:"automation_level,omitempty"`
 	SmallBlockMaxSeconds int               `json:"small_block_max_seconds,omitempty"`
+	ApprovalCount        int               `json:"approval_count,omitempty"`
 }
 
 func (d Definition) Validate() error {
@@ -86,17 +87,25 @@ func (d Definition) Validate() error {
 	}
 	if d.AutomationLevel != "" && (!d.AutomationLevel.Valid() || d.Mode == "shadow" && d.AutomationLevel != Observe ||
 		d.Mode == "approval" && Approval.Below(d.AutomationLevel)) ||
-		d.SmallBlockMaxSeconds < 0 || d.SmallBlockMaxSeconds > MaxSmallBlock {
+		d.SmallBlockMaxSeconds < 0 || d.SmallBlockMaxSeconds > MaxSmallBlock || d.ApprovalCount < 0 || d.ApprovalCount > MaxApprovals {
 		return ErrInput
 	}
 	if d.Mode != "shadow" && d.Continuous == nil || d.Continuous != nil && d.Continuous.Validate(d.Mode) != nil {
 		return ErrMode
 	}
-	if d.Mode == "automatic" && (d.CandidateAction != "block_source" && d.CandidateAction != IsolateHost || d.Threshold < 0.5) {
+	if d.Mode == "automatic" && (d.CandidateAction != "block_source" && d.CandidateAction != IsolateHost && !UsesResponseChannel(d.CandidateAction) || d.Threshold < 0.5) {
 		return ErrInput
 	}
-	if d.SchemaVersion != Schema || math.IsNaN(d.Threshold) || math.IsInf(d.Threshold, 0) || d.Threshold <= 0 || d.Threshold > 1 || !slices.Contains([]string{"investigate", "notify", "block_source", IsolateHost}, d.CandidateAction) || d.MaxAgeSeconds < 60 || d.MaxAgeSeconds > 86400 || d.ProtectedPrefixes == nil || len(d.ProtectedPrefixes) > 32 {
+	if d.SchemaVersion != Schema || math.IsNaN(d.Threshold) || math.IsInf(d.Threshold, 0) || d.Threshold <= 0 || d.Threshold > 1 || !slices.Contains([]string{"investigate", NotifyResponse, "block_source", IsolateHost, BlockConnection}, d.CandidateAction) || d.MaxAgeSeconds < 60 || d.MaxAgeSeconds > 86400 || d.ProtectedPrefixes == nil || len(d.ProtectedPrefixes) > 32 {
 		return ErrInput
+	}
+	if d.Continuous != nil {
+		if (d.Continuous.Gateway != nil) != (d.CandidateAction == BlockConnection && d.Mode != "shadow") {
+			return ErrMode
+		}
+		if a := d.Continuous.Automatic; a != nil && UsesResponseChannel(d.CandidateAction) != (a.ConnectorID == "") {
+			return ErrMode
+		}
 	}
 	seen := map[string]bool{}
 	for _, value := range d.ProtectedPrefixes {

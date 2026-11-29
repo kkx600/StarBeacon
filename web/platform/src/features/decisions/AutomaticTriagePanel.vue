@@ -2,6 +2,7 @@
 import { onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { session } from '../../session';
+import { canManageDecisionPolicies } from '@starbeacon/shared/types.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
@@ -48,7 +49,12 @@ async function load() {
     before = cursors.value.at(-1) ?? '',
     limit = pageSize.value;
   try {
-    if (!u || u.role !== 'admin' || u.id !== p.created_by || u.tenant_id !== p.tenant_id)
+    if (
+      !u ||
+      !canManageDecisionPolicies(u) ||
+      (!u.decision_policy_access && u.id !== p.created_by) ||
+      u.tenant_id !== p.tenant_id
+    )
       throw new Error('当前账号没有该策略自动研判记录的查看权限。');
     const query = new URLSearchParams();
     if (before) query.set('before', before);

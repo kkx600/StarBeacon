@@ -4,17 +4,20 @@ import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { Modal as AModal, Select as ASelect, InputNumber as AInputNumber, Checkbox as ACheckbox } from 'ant-design-vue';
 import { useRouter } from 'vue-router';
 import type { Sensor } from '@starbeacon/shared/types.ts';
-import { formatTime } from '@starbeacon/shared/types.ts';
+import { canManageDecisionPolicies, formatTime } from '@starbeacon/shared/types.ts';
 import { readyConnector, supportsConnector } from '@starbeacon/shared/response.ts';
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { session } from '../../session';
+import { isResponseChannel } from './decisionPolicies';
 import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
 import { validContinuousRecord, type ContinuousRecord } from './continuousDecisions';
 import {
   eligibleDecisionResponse,
   eligibleResponseSensor,
   validDecisionResponse,
+  validResponseApprovals,
+  type ApprovalProgress,
   type DecisionResponseRecord,
   type DecisionResponseRequest,
 } from './decisionResponses';
@@ -24,6 +27,7 @@ const emit = defineEmits<{ close: []; saved: [] }>(),
   router = useRouter();
 const sensors = shallowRef<Sensor[]>([]),
   existing = shallowRef<DecisionResponseRecord | null>(null),
+  approval = shallowRef<ApprovalProgress>(),
   pending = ref(false),
   saving = ref(false),
   error = ref(''),
@@ -32,6 +36,10 @@ const sensors = shallowRef<Sensor[]>([]),
 const form = reactive({ sensor_id: '', connector_id: '', ttl_seconds: 300, reason: '', confirmed: false });
 const binding = computed(() => props.plan?.config.automatic);
 const isolation = computed(() => props.record.isolation);
+const channel = computed(() => {
+  const action = props.record.result.candidate_action;
+  return isResponseChannel(action) ? action : undefined;
+});
 const executionKind = computed(() => (isolation.value ? ('isolate' as const) : ('block' as const)));
 const sensor = computed(() => sensors.value.find(v => v.id === form.sensor_id));
 const connectors = computed(() =>
@@ -51,13 +59,23 @@ const connectors = computed(() =>
 );
 const connector = computed(() => connectors.value.find(v => v.connector_id === form.connector_id));
 const locked = computed(() => saving.value || unconfirmed.value);
+const approvedRequest = computed(() => approval.value?.request);
+const approvedByUser = computed(() =>
+  approval.value?.approvals.some(item => item.actor_id === session.current.value?.id),
+);
+const approvalBlocked = computed(() => !!approval.value?.revoked || !!approvedByUser.value);
 const eligible = computed(
   () =>
-    session.current.value?.role === 'admin' &&
+    canManageDecisionPolicies(session.current.value) &&
     eligibleDecisionResponse(props.record, now.value, props.plan) &&
-    !!sensor.value &&
-    eligibleResponseSensor(sensor.value, now.value, executionKind.value) &&
-    !!connector.value,
+    (channel.value
+      ? !approvedRequest.value || approvedRequest.value.channel === channel.value
+      : !!sensor.value &&
+        eligibleResponseSensor(sensor.value, now.value, executionKind.value) &&
+        !!connector.value &&
+        (!approvedRequest.value ||
+          (approvedRequest.value.registration_id === sensor.value.registration_id &&
+            approvedRequest.value.config_sha256 === connector.value.config_sha256))),
 );
 let controller: AbortController | undefined,
   stopped = false,
@@ -70,15 +88,20 @@ async function load() {
   pending.value = true;
   error.value = '';
   existing.value = null;
+  approval.value = undefined;
   sensors.value = [];
   form.sensor_id = '';
   form.connector_id = '';
   form.confirmed = false;
   const u = session.current.value;
   try {
-    if (!u || u.role !== 'admin' || !(await validEvaluation(props.record, u.tenant_id, u.id)))
+    if (
+      !u ||
+      !canManageDecisionPolicies(u) ||
+      !(await validEvaluation(props.record, u.tenant_id, u.decision_policy_access ? undefined : u.id))
+    )
       throw new Error('评估记录与当前账号不一致，请刷新后核对评估记录。');
-    if (props.plan && !(await validContinuousRecord(props.plan, props.record, u.tenant_id, u.id)))
+    if (props.plan && !(await validContinuousRecord(props.plan, props.record, u.tenant_id, props.record.created_by)))
       throw new Error('处置方案与评估证据的摘要不一致，请刷新原方案。');
     const result = await session.api.request<unknown>(
       '/decision-evaluations/' + encodeURIComponent(props.record.id) + '/response',
@@ -87,14 +110,27 @@ async function load() {
     if (read.signal.aborted) return;
     if (!result || typeof result !== 'object' || Object.keys(result).length !== 1 || !('item' in result))
       throw new Error('处置记录读取不完整，请重试。');
+    if ((props.record.policy.definition.approval_count ?? 1) > 1) {
+      const progress = await session.api.request<unknown>(
+        '/decision-evaluations/' + encodeURIComponent(props.record.id) + '/response/approvals',
+        { signal: read.signal },
+      );
+      if (read.signal.aborted) return;
+      if (!validResponseApprovals(progress, props.record)) throw new Error('审批记录与原评估不一致。');
+      approval.value = progress;
+    }
     if (result.item !== null) {
-      if (!(await validDecisionResponse(result.item, props.record, u.tenant_id, u.id)))
+      if (!(await validDecisionResponse(result.item, props.record, u.tenant_id)))
         throw new Error('处置档案与原评估或内容摘要不一致。');
       if (!read.signal.aborted) existing.value = result.item as DecisionResponseRecord;
       return;
     }
     if (!eligibleDecisionResponse(props.record, Date.now(), props.plan))
       throw new Error('该评估没有可确认的处置候选，请核对目标绑定、研判和策略。');
+    if (channel.value) {
+      form.reason = approvedRequest.value?.reason ?? '';
+      return;
+    }
     const rows = await readSensorDirectory(session.api, read.signal);
     if (read.signal.aborted) return;
     sensors.value = rows.filter(
@@ -105,6 +141,11 @@ async function load() {
         (!binding.value || (v.id === binding.value.sensor_id && v.registration_id === binding.value.registration_id)),
     );
     if (!sensors.value.length) throw new Error('没有具备就绪联动设备的在线探针，请核对采集器配置与设备身份。');
+    if (approvedRequest.value) {
+      const { sensor_id, connector_id, ttl_seconds, reason } = approvedRequest.value;
+      Object.assign(form, { sensor_id, connector_id, ttl_seconds, reason });
+      return;
+    }
     if (sensors.value.length === 1) form.sensor_id = sensors.value[0]!.id;
     const fixed = binding.value ?? isolation.value;
     if (fixed) {
@@ -122,42 +163,51 @@ async function load() {
   }
 }
 async function submit() {
-  if (stopped || saving.value || session.current.value?.role !== 'admin') return;
+  const u = session.current.value;
+  if (!u || stopped || saving.value || approvalBlocked.value || !canManageDecisionPolicies(u)) return;
   if (!attempt) {
     if (
       !eligible.value ||
-      !sensor.value ||
-      !connector.value ||
       !form.confirmed ||
-      !Number.isSafeInteger(form.ttl_seconds) ||
-      form.ttl_seconds < 30 ||
-      form.ttl_seconds > connector.value.max_ttl_seconds ||
-      (binding.value && form.ttl_seconds !== binding.value.ttl_seconds) ||
       !form.reason.trim() ||
       form.reason !== form.reason.trim() ||
       [...form.reason].length > 500 ||
       /\p{Cc}/u.test(form.reason)
     ) {
-      error.value = '请选择就绪探针和设备，填写期限与依据，并明确确认提交。';
+      error.value = '请核对候选动作，填写操作依据并明确确认提交。';
       return;
     }
-    const u = session.current.value;
+    const s = sensor.value,
+      c = connector.value;
+    if (
+      !channel.value &&
+      (!s ||
+        !c ||
+        !Number.isSafeInteger(form.ttl_seconds) ||
+        form.ttl_seconds < 30 ||
+        form.ttl_seconds > c.max_ttl_seconds ||
+        (binding.value && form.ttl_seconds !== binding.value.ttl_seconds))
+    ) {
+      error.value = '请选择就绪探针和设备，核对有效期限。';
+      return;
+    }
     attempt = {
       key: crypto.randomUUID(),
       tenant: u.tenant_id,
       owner: u.id,
       body: {
         evaluation_sha256: props.record.sha256,
-        sensor_id: sensor.value.id,
-        registration_id: sensor.value.registration_id,
-        connector_id: connector.value.connector_id,
-        config_sha256: connector.value.config_sha256,
-        ttl_seconds: form.ttl_seconds,
+        sensor_id: s?.id ?? '',
+        registration_id: s?.registration_id ?? '',
+        connector_id: c?.connector_id ?? '',
+        config_sha256: c?.config_sha256 ?? '',
+        ttl_seconds: channel.value ? 0 : form.ttl_seconds,
         reason: form.reason,
         confirmed: true,
         ...(isolation.value
           ? { asset: { asset_id: isolation.value.asset_id, asset_revision: isolation.value.asset_revision } }
           : {}),
+        ...(channel.value ? { channel: channel.value } : {}),
       },
     };
   }
@@ -173,6 +223,25 @@ async function submit() {
       { method: 'POST', headers: { 'Idempotency-Key': frozen.key }, body: frozen.body, signal: request.signal },
     );
     if (request.signal.aborted) return;
+    if (
+      result &&
+      typeof result === 'object' &&
+      'approval' in result &&
+      validResponseApprovals(result.approval, props.record)
+    ) {
+      if (
+        !result.approval.approvals.some(item => item.actor_id === frozen.owner) ||
+        result.approval.approvals.length >= result.approval.required
+      )
+        throw new Error('审批回执与本次操作不一致。');
+      approval.value = result.approval;
+      attempt = undefined;
+      unconfirmed.value = false;
+      form.confirmed = false;
+      message.success('确认已登记，等待下一位确认人');
+      emit('saved');
+      return;
+    }
     if (!(await validDecisionResponse(result, props.record, frozen.tenant, frozen.owner, frozen.body)))
       throw new Error('平台授权回执与原评估或输入不一致，请核对原提交。');
     if (request.signal.aborted) return;
@@ -180,7 +249,11 @@ async function submit() {
     attempt = undefined;
     unconfirmed.value = false;
     message.success(
-      isolation.value ? '隔离任务已受理，请核对设备回执' : '处置任务已受理，请核对设备配置回执与实际流量效果',
+      channel.value
+        ? '处置请求已受理'
+        : isolation.value
+          ? '隔离任务已受理，请核对设备回执'
+          : '处置任务已受理，请核对设备配置回执与实际流量效果',
     );
     emit('saved');
   } catch (cause) {
@@ -199,6 +272,7 @@ async function submit() {
 watch(
   () => form.sensor_id,
   () => {
+    if (approvedRequest.value) return;
     form.connector_id = connectors.value[0]?.connector_id ?? '';
     form.confirmed = false;
   },
@@ -206,7 +280,7 @@ watch(
 watch(
   () => form.connector_id,
   () => {
-    if (connector.value && !locked.value) {
+    if (connector.value && !locked.value && !approvedRequest.value) {
       form.ttl_seconds = Math.min(form.ttl_seconds, connector.value.max_ttl_seconds);
       form.confirmed = false;
     }
@@ -220,6 +294,7 @@ watch(
     session.current.value?.tenant_id,
     session.current.value?.id,
     session.current.value?.role,
+    session.current.value?.decision_policy_access,
   ],
   () => {
     controller?.abort();
@@ -254,9 +329,11 @@ onScopeDispose(() => {
       type="warning"
       show-icon
       :message="
-        plan
-          ? '核对原方案的执行通道、期限与材料。提交后请查看实际设备回读。'
-          : '影子评估没有执行授权。此操作由管理员独立确认并创建限时任务，模型自报分数不代表经校准的攻击概率。'
+        channel
+          ? '请核对冻结告警与策略修订。授权回执记录受理时间，实际结果由通道后续回报。'
+          : plan
+            ? '核对原方案的执行通道、期限与材料。提交后请查看实际设备回读。'
+            : '具备决策策略权限的用户确认后，平台会按策略提交限时任务。模型自报分数未经领域校准。'
       "
       class="section-gap"
     />
@@ -275,23 +352,57 @@ onScopeDispose(() => {
         <dd class="technical">{{ isolation.asset_id }} / {{ isolation.asset_revision }}</dd>
       </template>
     </dl>
-    <StatePanel :loading="pending" :error="!sensors.length && !existing ? error : undefined" @retry="load">
+    <section v-if="approval" class="section-gap" aria-label="顺序确认">
+      <p>已确认 {{ approval.approvals.length }} / {{ approval.required }}</p>
+      <ol v-if="approval.approvals.length">
+        <li v-for="item in approval.approvals" :key="item.actor_id">
+          {{ item.actor_id }} · {{ formatTime(item.created_at) }}
+        </li>
+      </ol>
+      <a-alert
+        v-if="approval.revoked && !existing"
+        type="warning"
+        show-icon
+        message="已有审批权限或账号修订变化，请重新评估。"
+      />
+      <a-alert
+        v-else-if="approvedByUser && !existing"
+        type="info"
+        show-icon
+        message="你的确认已登记，等待另一位具备权限的用户确认。"
+      />
+    </section>
+    <StatePanel
+      :loading="pending"
+      :error="!sensors.length && !existing && (!channel || !eligible) ? error : undefined"
+      @retry="load"
+    >
       <template v-if="existing">
         <a-alert
           type="info"
           show-icon
-          message="本评估已确认处置，不会创建第二个任务。原授权和原期限保持不变；任务受理不等于设备已阻断实际流量。"
+          :message="
+            existing.channel
+              ? '本评估的处置请求已受理，请按记录标识核对实际结果。'
+              : '本评估已确认处置，请按任务记录核对设备回读和执行效果。'
+          "
           class="section-gap"
         />
         <dl class="decision-response-context">
-          <dt>签名任务</dt>
-          <dd class="technical">{{ existing.task_id }}</dd>
-          <dt>探针 / 注册代次</dt>
-          <dd>{{ existing.request.sensor_id }} / {{ existing.request.registration_id }}</dd>
-          <dt>联动连接器</dt>
-          <dd>{{ existing.request.connector_id }}</dd>
-          <dt>{{ isolation ? '隔离期限' : '封禁期限' }}</dt>
-          <dd>{{ existing.request.ttl_seconds }} 秒，从任务签发时起计</dd>
+          <template v-if="existing.channel">
+            <dt>{{ existing.channel.action === 'notify' ? '通知事件' : '网关请求' }}</dt>
+            <dd class="technical">{{ existing.channel.record_id }}</dd>
+          </template>
+          <template v-else>
+            <dt>签名任务</dt>
+            <dd class="technical">{{ existing.task_id }}</dd>
+            <dt>探针 / 注册代次</dt>
+            <dd>{{ existing.request.sensor_id }} / {{ existing.request.registration_id }}</dd>
+            <dt>联动连接器</dt>
+            <dd>{{ existing.request.connector_id }}</dd>
+            <dt>{{ isolation ? '隔离期限' : '封禁期限' }}</dt>
+            <dd>{{ existing.request.ttl_seconds }} 秒，从任务签发时起计</dd>
+          </template>
           <dt>确认 / 保留截止</dt>
           <dd>{{ formatTime(existing.created_at) }} / {{ formatTime(existing.expires_at) }}</dd>
           <dt>操作依据</dt>
@@ -301,6 +412,7 @@ onScopeDispose(() => {
         </dl>
         <div class="filter-actions">
           <a-button
+            v-if="existing.task_id && session.current.value?.role === 'admin'"
             type="primary"
             @click="
               router.push({
@@ -312,69 +424,77 @@ onScopeDispose(() => {
           ><a-button @click="emit('close')">返回</a-button>
         </div>
       </template>
-      <a-form v-else-if="sensors.length" :model="form" layout="vertical" @finish="submit">
+      <a-form v-else-if="sensors.length || channel" :model="form" layout="vertical" @finish="submit">
         <a-alert v-if="error" type="error" show-icon :message="error" class="section-gap" />
         <a-alert
           v-if="unconfirmed"
           type="warning"
           show-icon
-          message="提交结果未确认，输入与请求键已保留。核对原提交不会更换探针、延长期限或创建第二个任务。"
+          message="提交结果未确认，请用已保留的输入和请求键核对原提交。"
           class="section-gap"
         />
         <a-alert
-          v-else-if="!eligible"
+          v-else-if="!eligible && !channel"
           type="info"
           show-icon
           message="请选择探针；已选观测过期时，请刷新后重新确认设备。"
           class="section-gap"
         />
-        <a-form-item label="执行探针" required
-          ><a-select
-            v-model:value="form.sensor_id"
-            aria-label="处置执行探针"
-            show-search
-            :option-filter-prop="'label'"
-            :disabled="locked || !!binding || !!isolation"
-            :options="sensors.map(v => ({ value: v.id, label: v.name + ' · ' + v.id }))"
-            placeholder="选择可访问联动设备的在线探针"
-        /></a-form-item>
-        <div class="decision-response-grid">
-          <a-form-item label="联动设备" required
+        <template v-if="!channel">
+          <a-form-item label="执行探针" required
             ><a-select
-              v-model:value="form.connector_id"
-              aria-label="处置联动设备"
-              :disabled="locked || !sensor || !!binding || !!isolation"
-              :options="
-                connectors.map(v => ({ value: v.connector_id, label: v.device_id + ' · ' + v.version }))
-              " /></a-form-item
-          ><a-form-item :label="isolation ? '隔离期限（秒）' : '封禁期限（秒）'" required
-            ><a-input-number
-              v-model:value="form.ttl_seconds"
-              :aria-label="isolation ? '处置隔离期限' : '处置封禁期限'"
-              :min="30"
-              :max="connector?.max_ttl_seconds ?? 30"
-              :precision="0"
-              :disabled="locked || !!binding"
+              v-model:value="form.sensor_id"
+              aria-label="处置执行探针"
+              show-search
+              :option-filter-prop="'label'"
+              :disabled="locked || !!binding || !!isolation || !!approvedRequest"
+              :options="sensors.map(v => ({ value: v.id, label: v.name + ' · ' + v.id }))"
+              placeholder="选择可访问联动设备的在线探针"
           /></a-form-item>
-        </div>
+          <div class="decision-response-grid">
+            <a-form-item label="联动设备" required
+              ><a-select
+                v-model:value="form.connector_id"
+                aria-label="处置联动设备"
+                :disabled="locked || !sensor || !!binding || !!isolation || !!approvedRequest"
+                :options="
+                  connectors.map(v => ({ value: v.connector_id, label: v.device_id + ' · ' + v.version }))
+                " /></a-form-item
+            ><a-form-item :label="isolation ? '隔离期限（秒）' : '封禁期限（秒）'" required
+              ><a-input-number
+                v-model:value="form.ttl_seconds"
+                :aria-label="isolation ? '处置隔离期限' : '处置封禁期限'"
+                :min="30"
+                :max="connector?.max_ttl_seconds ?? 30"
+                :precision="0"
+                :disabled="locked || !!binding || !!approvedRequest"
+            /></a-form-item>
+          </div>
+        </template>
         <a-form-item label="操作依据" required
           ><a-textarea
             v-model:value="form.reason"
             aria-label="处置操作依据"
             :auto-size="{ minRows: 2, maxRows: 4 }"
             :maxlength="500"
-            :disabled="locked"
+            :disabled="locked || !!approvedRequest"
         /></a-form-item>
-        <a-checkbox v-model:checked="form.confirmed" :disabled="locked">{{
-          isolation ? '确认对已核对资产的 EDR 终端执行限时隔离' : '确认提交原评估源 IP 的限时封禁配置'
+        <a-checkbox v-model:checked="form.confirmed" :disabled="locked || approvalBlocked">{{
+          channel === 'notify'
+            ? '确认发送处置通知'
+            : channel === 'block_connection'
+              ? '确认按原策略提交受控网关处置'
+              : isolation
+                ? '确认对已核对资产的 EDR 终端执行限时隔离'
+                : '确认提交原评估源 IP 的限时封禁配置'
         }}</a-checkbox>
-        <p v-if="!isolation" class="page-description section-gap">
-          提交时重新核对当前策略、本人研判、告警来源、探针注册与设备配置。源 IP 不可更改，保护地址仍由采集器核验。
+        <p v-if="!isolation && !channel" class="page-description section-gap">
+          提交时重新核对当前策略、原研判、告警来源、探针注册与设备配置。保护地址由采集器核验。
         </p>
         <div class="filter-actions">
-          <a-button type="primary" html-type="submit" :loading="saving">{{
+          <a-button type="primary" html-type="submit" :loading="saving" :disabled="approvalBlocked">{{
             unconfirmed ? '核对原提交' : '确认并提交'
-          }}</a-button><a-button :disabled="locked" @click="load">刷新探针</a-button
+          }}</a-button><a-button :disabled="locked" @click="load">{{ channel ? '刷新处置记录' : '刷新探针' }}</a-button
           ><a-button :disabled="locked" @click="emit('close')">返回</a-button>
         </div>
       </a-form>

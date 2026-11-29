@@ -13,10 +13,11 @@ import (
 
 // 持续策略只处理当前维护者在本修订启用后创建的指定模型研判，不补做历史处置。
 type ContinuousConfig struct {
-	ProviderID       string           `json:"provider_id"`
-	ProviderRevision int64            `json:"provider_revision"`
-	Automatic        *AutomaticConfig `json:"automatic,omitempty"`
-	Trigger          *TriageTrigger   `json:"trigger,omitempty"`
+	ProviderID       string            `json:"provider_id"`
+	ProviderRevision int64             `json:"provider_revision"`
+	Automatic        *AutomaticConfig  `json:"automatic,omitempty"`
+	Trigger          *TriageTrigger    `json:"trigger,omitempty"`
+	Gateway          *GatewayPolicyRef `json:"gateway,omitempty"`
 }
 
 // 自动研判许可与设备执行许可独立，默认不向模型提交新告警。
@@ -55,7 +56,7 @@ func (c ContinuousConfig) Validate(mode string) error {
 	if !contract.ValidID(c.ProviderID) || c.ProviderRevision < 1 || c.ProviderRevision > 9007199254740991 {
 		return ErrInput
 	}
-	if c.Trigger != nil && (mode != "automatic" || c.Trigger.Validate() != nil) {
+	if c.Gateway != nil && !c.Gateway.Valid() || c.Trigger != nil && (mode != "automatic" || c.Trigger.Validate() != nil) {
 		return ErrInput
 	}
 	if (mode == "approval" || mode == "shadow") && c.Automatic == nil {
@@ -65,7 +66,7 @@ func (c ContinuousConfig) Validate(mode string) error {
 		return ErrInput
 	}
 	a := c.Automatic
-	if !contract.ValidID(a.SensorID) || !contract.ValidID(a.RegistrationID) || !contract.ValidID(a.ConnectorID) || !assessment.ValidDigest(a.ConfigSHA256) || a.TTLSeconds < 30 || a.TTLSeconds > responseapi.MaxTTLSeconds || a.CooldownSeconds < a.TTLSeconds || a.CooldownSeconds > 86400 || a.MaxHourlyActions < 1 || a.MaxHourlyActions > 100 || !a.AcceptUncalibratedScore {
+	if !contract.ValidID(a.SensorID) || !contract.ValidID(a.RegistrationID) || a.ConnectorID == "" && (a.ConfigSHA256 != "" || a.TTLSeconds != 0) || a.ConnectorID != "" && (!contract.ValidID(a.ConnectorID) || !assessment.ValidDigest(a.ConfigSHA256) || a.TTLSeconds < 30 || a.TTLSeconds > responseapi.MaxTTLSeconds) || a.CooldownSeconds < max(30, a.TTLSeconds) || a.CooldownSeconds > 86400 || a.MaxHourlyActions < 1 || a.MaxHourlyActions > 100 || !a.AcceptUncalibratedScore {
 		return ErrInput
 	}
 	return nil
@@ -75,27 +76,28 @@ const ContinuousSchema = "decision-continuous.v1"
 
 // 连续判断、策略授权与设备效果独立记录；queued 仅表示签名任务已受理。
 type ContinuousRecord struct {
-	SchemaVersion    string           `json:"schema_version"`
-	TenantID         string           `json:"tenant_id"`
-	ID               string           `json:"id"`
-	CreatedBy        string           `json:"created_by"`
-	EvaluationID     string           `json:"evaluation_id"`
-	EvaluationSHA256 string           `json:"evaluation_sha256"`
-	PolicyID         string           `json:"policy_id"`
-	PolicyRevision   int64            `json:"policy_revision"`
-	DefinitionSHA256 string           `json:"definition_sha256"`
-	TriageID         string           `json:"triage_id"`
-	EventID          string           `json:"event_id"`
-	RawSHA256        string           `json:"raw_sha256"`
-	TargetIP         string           `json:"target_ip"`
-	Config           ContinuousConfig `json:"config"`
-	State            string           `json:"state"`
-	Code             string           `json:"code"`
-	TaskID           string           `json:"task_id"`
-	CreatedAt        time.Time        `json:"created_at"`
-	ExpiresAt        time.Time        `json:"expires_at"`
-	SHA256           string           `json:"sha256"`
-	Plan             *PlanSummary     `json:"plan,omitempty"`
+	SchemaVersion    string                 `json:"schema_version"`
+	TenantID         string                 `json:"tenant_id"`
+	ID               string                 `json:"id"`
+	CreatedBy        string                 `json:"created_by"`
+	EvaluationID     string                 `json:"evaluation_id"`
+	EvaluationSHA256 string                 `json:"evaluation_sha256"`
+	PolicyID         string                 `json:"policy_id"`
+	PolicyRevision   int64                  `json:"policy_revision"`
+	DefinitionSHA256 string                 `json:"definition_sha256"`
+	TriageID         string                 `json:"triage_id"`
+	EventID          string                 `json:"event_id"`
+	RawSHA256        string                 `json:"raw_sha256"`
+	TargetIP         string                 `json:"target_ip"`
+	Config           ContinuousConfig       `json:"config"`
+	State            string                 `json:"state"`
+	Code             string                 `json:"code"`
+	TaskID           string                 `json:"task_id"`
+	CreatedAt        time.Time              `json:"created_at"`
+	ExpiresAt        time.Time              `json:"expires_at"`
+	SHA256           string                 `json:"sha256"`
+	Plan             *PlanSummary           `json:"plan,omitempty"`
+	Channel          *ResponseChannelRecord `json:"channel,omitempty"`
 }
 
 func (r ContinuousRecord) ConfirmationDeadline() time.Time {
@@ -119,9 +121,12 @@ func (r ContinuousRecord) Seal() (ContinuousRecord, error) {
 			r.Plan.ConfirmUntil.After(r.CreatedAt.Add(ConfirmationWindow)) || r.Plan.ConfirmUntil.After(r.ExpiresAt))) {
 		return ContinuousRecord{}, ErrSource
 	}
-	actionable := r.Plan != nil && (r.Plan.Action == "block_source" && r.TargetIP != "" || r.Plan.Action == IsolateHost && r.Plan.Isolation != nil && r.TargetIP == "")
+	actionable := r.Plan != nil && (r.Plan.Action == "block_source" && r.TargetIP != "" || r.Plan.Action == IsolateHost && r.Plan.Isolation != nil && r.TargetIP == "" || UsesResponseChannel(r.Plan.Action) && r.TargetIP == "")
+	if r.Channel != nil && (r.State != "queued" || r.TaskID != "" || !r.Channel.Valid() || r.Plan == nil || r.Plan.Action != r.Channel.Action) {
+		return ContinuousRecord{}, ErrSource
+	}
 	if r.State == "queued" {
-		if mode != "automatic" || r.Code != "policy_authorized" || !contract.ValidID(r.TaskID) || r.Plan == nil && r.TargetIP == "" {
+		if mode != "automatic" || r.Code != "policy_authorized" || r.Channel == nil && !contract.ValidID(r.TaskID) || r.Plan == nil && r.TargetIP == "" {
 			return ContinuousRecord{}, ErrSource
 		}
 		if r.Plan != nil && !(actionable && (r.Plan.Level == Full || r.Plan.Level == Conditional && r.Plan.Impact == "small")) {

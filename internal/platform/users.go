@@ -23,7 +23,7 @@ func (a *API) registerUsers(m *http.ServeMux) {
 func userFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, accounts.ErrInput):
-		httpapi.Fail(w, r, 400, "invalid_user", "用户参数无效或没有可提交的变更，请核对账号、角色、状态及修订")
+		httpapi.Fail(w, r, 400, "invalid_user", "用户参数无效或没有可提交的变更，请核对账号、角色、状态、决策策略权限及修订")
 	case errors.Is(err, accounts.ErrUnavailable):
 		httpapi.Fail(w, r, 403, "user_management_forbidden", "当前账号处于停用状态或缺少用户管理权限")
 	case errors.Is(err, accounts.ErrProtected):
@@ -80,7 +80,7 @@ func (a *API) user(w http.ResponseWriter, r *http.Request) {
 }
 func decodeUser(w http.ResponseWriter, r *http.Request, target any) bool {
 	var raw json.RawMessage
-	if !incidentQuery(r) || httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"username", "password", "role", "active", "expected_revision"}, 16384) != nil {
+	if !incidentQuery(r) || httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"username", "password", "role", "active", "expected_revision", "decision_policy_access"}, 16384) != nil {
 		userFailure(w, r, accounts.ErrInput)
 		return false
 	}

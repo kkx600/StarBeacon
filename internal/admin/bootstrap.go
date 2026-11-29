@@ -119,7 +119,7 @@ func CreateRuntimeRole(ctx context.Context, p *store.Postgres, password string) 
 	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON decision_policies TO starbeacon_app; GRANT SELECT,INSERT,DELETE ON decision_policy_revisions TO starbeacon_app`); e != nil {
 		return e
 	}
-	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,DELETE ON decision_evaluations TO starbeacon_app`); e != nil {
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,DELETE ON decision_evaluations TO starbeacon_app; GRANT SELECT,INSERT ON decision_response_approvals TO starbeacon_app; GRANT SELECT,INSERT,UPDATE ON response_device_scopes TO starbeacon_app; GRANT SELECT,INSERT ON decision_gateway_origins TO starbeacon_app`); e != nil {
 		return e
 	}
 	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,DELETE ON decision_responses TO starbeacon_app`); e != nil {
@@ -201,7 +201,7 @@ func CreateRuntimeRole(ctx context.Context, p *store.Postgres, password string) 
 	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE,DELETE ON sensor_quality_cursors,sensor_quality_outbox TO starbeacon_app`); e != nil {
 		return e
 	}
-	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,DELETE ON user_management_requests TO starbeacon_app; GRANT EXECUTE ON FUNCTION public.save_tenant_user(text,text,text,text,text,boolean,bigint,text,jsonb) TO starbeacon_app`); e != nil {
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,DELETE ON user_management_requests TO starbeacon_app; GRANT EXECUTE ON FUNCTION public.save_tenant_user(text,text,text,text,text,boolean,bigint,text,jsonb), public.save_tenant_user(text,text,text,text,text,boolean,bigint,text,jsonb,boolean) TO starbeacon_app`); e != nil {
 		return e
 	}
 	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON password_attempts TO starbeacon_app; GRANT EXECUTE ON FUNCTION public.create_tenant_session(text,text,bigint,text,text),public.change_tenant_password(text,bigint,text,text,bigint,text,text,jsonb) TO starbeacon_app`); e != nil {

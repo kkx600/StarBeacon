@@ -84,13 +84,14 @@ export function orderedEvaluation(e: EvaluationRecord): EvaluationRecord {
     ...(e.isolation ? { isolation: orderedIsolation(e.isolation) } : {}),
   };
 }
-export async function validEvaluation(v: unknown, tenant: string, owner: string): Promise<boolean> {
+export async function validEvaluation(v: unknown, tenant: string, owner?: string): Promise<boolean> {
   if (
     !object(v) ||
     Object.keys(v).length !== 8 + Number(Object.hasOwn(v, 'isolation')) ||
     v.schema_version !== 'decision-evaluation.v1' ||
     v.tenant_id !== tenant ||
-    v.created_by !== owner ||
+    !policyID(v.created_by) ||
+    (owner !== undefined && v.created_by !== owner) ||
     !policyID(v.id) ||
     !date(v.expires_at) ||
     !digest(v.sha256) ||
@@ -178,7 +179,7 @@ export async function validEvaluation(v: unknown, tenant: string, owner: string)
 export async function validEvaluationPage(
   v: unknown,
   tenant: string,
-  owner: string,
+  owner: string | undefined,
   filter: EvaluationFilter,
   limit = 20,
 ): Promise<boolean> {

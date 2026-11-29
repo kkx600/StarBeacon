@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, shallowRef } from 'vue';
 import { Alert, Button, Input, Modal } from 'ant-design-vue';
-import { formatTime } from '@starbeacon/shared/types.ts';
+import { canManageDecisionPolicies, formatTime } from '@starbeacon/shared/types.ts';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { session } from '../../session';
@@ -27,7 +27,7 @@ const reasonValid = computed(
     reason.value.trim().length > 0 && [...reason.value.trim()].length <= 500 && !/\p{Cc}/u.test(reason.value.trim()),
 );
 const deadline = computed(() => planDeadline(props.run));
-const isAdmin = computed(() => session.current.value?.role === 'admin');
+const canReview = computed(() => canManageDecisionPolicies(session.current.value));
 let controller: AbortController | undefined;
 async function load() {
   controller?.abort();
@@ -45,8 +45,8 @@ async function load() {
     );
     if (
       !user ||
-      !(await validEvaluation(row, user.tenant_id, user.id)) ||
-      !(await validContinuousRecord(props.run, row, user.tenant_id, user.id))
+      !(await validEvaluation(row, user.tenant_id, user.decision_policy_access ? undefined : user.id)) ||
+      !(await validContinuousRecord(props.run, row, user.tenant_id, row.created_by))
     )
       throw new Error('原评估与方案的证据摘要不一致，请刷新待确认目录。');
     if (!read.signal.aborted) evaluation.value = row;
@@ -57,7 +57,7 @@ async function load() {
   }
 }
 async function reject() {
-  if (!isAdmin.value || props.actionsBlocked || !evaluation.value || posting.value || !reasonValid.value) return;
+  if (!canReview.value || props.actionsBlocked || !evaluation.value || posting.value || !reasonValid.value) return;
   const request = new AbortController();
   controller = request;
   posting.value = true;
@@ -162,8 +162,8 @@ onScopeDispose(() => controller?.abort());
           </div>
         </form>
         <div v-else class="filter-actions">
-          <Button v-if="isAdmin && !actionsBlocked" type="primary" @click="confirming = true">确认处置</Button>
-          <Button v-if="isAdmin && !actionsBlocked" danger @click="rejecting = true">驳回方案</Button>
+          <Button v-if="canReview && !actionsBlocked" type="primary" @click="confirming = true">确认处置</Button>
+          <Button v-if="canReview && !actionsBlocked" danger @click="rejecting = true">驳回方案</Button>
           <Button @click="emit('close')">返回</Button>
         </div>
       </template>

@@ -31,7 +31,7 @@ let attempt:
       input: { policy_id: string; expected_revision: number; triage_id: string };
       key: string;
       policy: PolicyRecord;
-      job: TriageJob;
+      job?: TriageJob;
     }
   | undefined;
 async function evaluate() {
@@ -42,7 +42,9 @@ async function evaluate() {
   error.value = '';
   const id = triageID.value.trim();
   if (!policyID(id)) {
-    error.value = '请输入本账号可访问的模型研判作业标识。';
+    error.value = session.current.value?.decision_policy_access
+      ? '请输入同租户可用于决策策略的模型研判作业标识。'
+      : '请输入本账号的模型研判作业标识。';
     return;
   }
   const controller = new AbortController();
@@ -51,11 +53,15 @@ async function evaluate() {
   const timer = setTimeout(() => controller.abort(), 30000);
   try {
     if (!attempt) {
-      const source = await session.api.request<unknown>('/alert-triage/jobs/' + encodeURIComponent(id), {
-        signal: controller.signal,
-      });
-      if (stopped || controller.signal.aborted) return;
-      if (!validTriageJob(source) || source.id !== id) throw new Error('研判材料回执与所选作业不一致。');
+      let source: TriageJob | undefined;
+      if (!session.current.value?.decision_policy_access) {
+        const job = await session.api.request<unknown>('/alert-triage/jobs/' + encodeURIComponent(id), {
+          signal: controller.signal,
+        });
+        if (stopped || controller.signal.aborted) return;
+        if (!validTriageJob(job) || job.id !== id) throw new Error('研判材料回执与所选作业不一致。');
+        source = job;
+      }
       attempt = {
         input: { policy_id: props.record.id, expected_revision: props.record.revision, triage_id: id },
         key: crypto.randomUUID(),
@@ -76,11 +82,16 @@ async function evaluate() {
     if (
       controller.signal.aborted ||
       !(await validEvaluation(value, tenant, owner)) ||
-      !(await validShadowResult((value as EvaluationRecord).result, frozen.policy, frozen.job))
+      (value as EvaluationRecord).result.triage_id !== frozen.input.triage_id ||
+      (value as EvaluationRecord).policy.definition_sha256 !== frozen.policy.definition_sha256 ||
+      (value as EvaluationRecord).policy.id !== frozen.input.policy_id ||
+      (value as EvaluationRecord).policy.revision !== frozen.input.expected_revision ||
+      (frozen.job !== undefined &&
+        !(await validShadowResult((value as EvaluationRecord).result, frozen.policy, frozen.job)))
     )
       throw new Error('影子评估回执与策略、材料或档案摘要不一致，请核对原提交。');
     if (!stopped && !controller.signal.aborted) {
-      job.value = frozen.job;
+      job.value = frozen.job ?? null;
       archive.value = value as EvaluationRecord;
       result.value = archive.value.result;
       attempt = undefined;

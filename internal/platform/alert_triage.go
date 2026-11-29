@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/triage"
@@ -12,7 +13,7 @@ import (
 
 func (a *API) registerAlertTriage(m *http.ServeMux) {
 	capacity := make(chan struct{}, 2)
-	m.HandleFunc("POST /api/v1/alerts/{id}/triage", a.Auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /api/v1/alerts/{id}/triage", a.requireDecisionPolicyAccess(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case capacity <- struct{}{}:
 			defer func() { <-capacity }()
@@ -21,15 +22,17 @@ func (a *API) registerAlertTriage(m *http.ServeMux) {
 			httpapi.Fail(w, r, 429, "triage_capacity_exceeded", "告警材料准备正在处理其他请求，请稍后重试")
 		}
 	}))
-	m.HandleFunc("GET /api/v1/alerts/{id}/triage", a.Auth.Require(true, a.alertTriages))
-	m.HandleFunc("GET /api/v1/alert-triage/jobs/{id}", a.Auth.Require(true, a.alertTriage))
-	m.HandleFunc("POST /api/v1/alert-triage/jobs/{id}/cancel", a.Auth.Require(true, a.cancelAlertTriage))
+	m.HandleFunc("GET /api/v1/alerts/{id}/triage", a.requireDecisionPolicyAccess(a.alertTriages))
+	m.HandleFunc("GET /api/v1/alert-triage/jobs/{id}", a.requireDecisionPolicyAccess(a.alertTriage))
+	m.HandleFunc("POST /api/v1/alert-triage/jobs/{id}/cancel", a.requireDecisionPolicyAccess(a.cancelAlertTriage))
 }
 
 func triageFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, triage.ErrInput):
 		httpapi.Fail(w, r, 400, "invalid_triage", "请核对告警标识、原始摘要、模型修订、说明与本次数据使用许可")
+	case errors.Is(err, decision.ErrPermission):
+		httpapi.Fail(w, r, 403, "forbidden", "当前账号没有决策策略权限")
 	case errors.Is(err, store.ErrAlertIdentity):
 		httpapi.Fail(w, r, 409, "alert_identity_conflict", "告警来源不唯一或摘要已变化，未提交模型研判，请刷新后核对")
 	case errors.Is(err, pgx.ErrNoRows):

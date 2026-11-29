@@ -36,9 +36,10 @@
         "tests/integration/decision_isolation_test.go",
         "tests/integration/playbooks_test.go",
         "web/tests/host-isolation.test.ts",
-        "web/tests/response-catalog.test.ts"
+        "web/tests/response-catalog.test.ts",
+        "tests/integration/decision_policy_access_test.go"
       ],
-      "boundary": "按租户资产修订登记探针、注册代次、EDR 设备、配置摘要与稳定终端编号。人工、AI 方案与编排复用签名、期限、双端保护、独立回读和原租约解除。网络告警只采用唯一有效的当前绑定，主机隔离为高影响动作，条件自动要求人工确认。受控 HTTPS 夹具覆盖执行、原生到期、解除与急停；商业 EDR 实机和真实网络效果待验收。"
+      "boundary": "按租户资产修订登记探针、注册代次、EDR 设备、配置摘要与稳定终端编号。人工、AI 方案与编排复用签名、期限、双端保护、独立回读和原租约解除。网络告警只采用唯一有效的当前绑定，主机隔离为高影响动作，条件自动要求人工确认。受控 HTTPS 夹具覆盖执行、原生到期、解除与急停；商业 EDR 实机和真实网络效果待验收。 同租户同一资产尚有有效隔离租约时，其他联动设备也不能重复隔离该资产。"
     },
     {
       "id": "response_notifications",
@@ -1203,7 +1204,10 @@
         "internal/store/decision_evaluations.go",
         "internal/platform/decision_evaluations.go",
         "migrations/00035_decision_evaluations.sql",
-        "web/platform/src/features/decisions/DecisionEvaluationsWorkspace.vue"
+        "web/platform/src/features/decisions/DecisionEvaluationsWorkspace.vue",
+        "migrations/00071_decision_policy_access.sql",
+        "internal/store/users.go",
+        "web/platform/src/features/users/UserForm.vue"
       ],
       "pages": [
         "platform:/response/policies",
@@ -1219,9 +1223,11 @@
         "internal/decision/evaluation_test.go",
         "internal/platform/decision_evaluations_test.go",
         "tests/integration/decision_evaluations_test.go",
-        "web/tests/decision-evaluations.test.ts"
+        "web/tests/decision-evaluations.test.ts",
+        "tests/integration/decision_policy_access_test.go",
+        "web/tests/users.test.ts"
       ],
-      "boundary": "64 个租户策略、CAS 与不可变修订、幂等提交、180 天历史与当前引用保护；CEL 标量有界语法和按需影子评估，实时账号与本人研判绑定。冻结材料摘要、观测时限、保护网段与自报分数必须核对；结果始终无执行授权。评估结果、策略快照、原请求回执和操作审计同事务，本人目录与详情重新核对来源摘要；不可变档案独立留存，默认 operations 180 天，当前材料回收或策略修改不重算历史。独立人工处置确认由 decision_response 提供；持续授权由 continuous_decisions 独立提供；多级审批、领域校准或真实流量效果资格尚未交付。此来源远程验收以独立记录为准。"
+      "boundary": "租户策略目录按修订保存，支持 CAS、幂等提交和受控 CEL。用户管理通过单一决策策略授权开通同租户策略维护、模型研判、评估、场景配置和审批。权限变更更新账号修订并撤销其会话。策略评估可引用同租户冻结研判，研判作业接口按本人保留。评估摘要、原请求回执和审计在同一事务保存，档案按 operations 默认保留 180 天。服务端核对原告警、模型修订、保护范围和观测时限。正式发布前执行领域校准与真实流量效果验收。"
     },
     {
       "id": "decision_automation",
@@ -1240,7 +1246,10 @@
         "migrations/00064_decision_automation.sql",
         "web/platform/src/views/AiOpsView.vue",
         "web/platform/src/features/decisions/PlanReviewDialog.vue",
-        "web/platform/src/features/settings/AutomationSettings.vue"
+        "web/platform/src/features/settings/AutomationSettings.vue",
+        "internal/decision/channels.go",
+        "internal/store/decision_response_channels.go",
+        "migrations/00074_decision_response_channels.sql"
       ],
       "pages": [
         "platform:/ai/ai-ops",
@@ -1253,9 +1262,11 @@
         "tests/integration/decision_automation_test.go",
         "tests/integration/decision_ops_test.go",
         "web/tests/ai-ops.test.ts",
-        "tests/integration/continuous_decisions_test.go"
+        "tests/integration/continuous_decisions_test.go",
+        "tests/integration/decision_policy_access_test.go",
+        "web/tests/decision-responses.test.ts"
       ],
-      "boundary": "升级后默认将后续自动策略压至人机协同。新场景经过同场景、同条件和模型修订的影子评估才能提级。条件自动只自动签发小影响的外部源 IP 限时任务。源和目的保护、证据门槛、预算、冷却与设备资格同样适用。确认沿用现有签名通道，同一方案的驳回和确认互斥。超时留档并通知，驳回的有界材料和人工标签进入本人评测样本。值守按当前账号读取待确认、自然日指标和设备回执流水，设置页按修订编辑上限与场景。"
+      "boundary": "升级后默认将后续自动策略压至人机协同。新场景经过同场景、同条件和模型修订的影子评估才能提级。条件自动处理小影响的外部源 IP 封禁、单连接受控网关阻断和订阅通知；隔离、内部或登记资产端点及超出小影响期限的动作等待确认。源和目的保护、证据门槛、预算、冷却与设备资格同样适用。确认沿用现有签名通道，同一方案的驳回和确认互斥。超时留档并通知，驳回的有界材料和人工标签进入本人评测样本。值守按当前账号读取待确认、自然日指标和设备回执流水，设置页按修订编辑上限与场景。 同租户获授权用户可维护场景级别和审批，租户上限仍由管理员管理。网关复用已确认告警、双侧保护和已登记策略，流量观察及设备回读走原网关记录。"
     },
     {
       "id": "response_http",
@@ -1303,7 +1314,10 @@
         "internal/platform/decision_responses.go",
         "migrations/00037_decision_responses.sql",
         "web/platform/src/features/decisions/DecisionResponseDialog.vue",
-        "web/platform/src/features/decisions/decisionResponses.ts"
+        "web/platform/src/features/decisions/decisionResponses.ts",
+        "internal/decision/approval.go",
+        "internal/store/decision_response_approvals.go",
+        "migrations/00072_decision_response_approvals.sql"
       ],
       "pages": [
         "platform:/response/evaluations"
@@ -1313,9 +1327,10 @@
         "internal/platform/decision_responses_test.go",
         "tests/integration/decision_responses_test.go",
         "tests/integration/processes_test.go",
-        "web/tests/decision-responses.test.ts"
+        "web/tests/decision-responses.test.ts",
+        "tests/integration/decision_policy_access_test.go"
       ],
-      "boundary": "管理员独立确认本人匹配的 block_source 评估；目标只能从原档案派生，当前策略修订、实际告警白名单、本人研判和判断结果重新核对。探针注册、签名与连接器资格沿用限时响应约束；同一评估只授权一次，原键确认不重发、不重算或延长期限。独立授权、签名任务和两份审计同事务，授权档案默认 operations 180 天、可配置、不可更新及有界清理；原影子档案保持 execution_authorized=false。页面提供单弹窗、完整摘要校验、未知结果锁定、账号切换取消及已有授权只读查看。当前为明确人工确认，持续授权由 continuous_decisions 独立提供；多级审批、领域校准和真实设备流量效果仍需交付。远程与交互验收以当前来源独立记录为准。"
+      "boundary": "人工处置以当前策略、原评估和冻结研判为准。策略可要求一至三位具备同一决策策略授权的不同账号依次确认。首位确认冻结输入，人数满足后原子受理签名任务、受控网关请求或通知事件。撤权或修订变化使旧确认失效。设备授权继续核对注册代次、保护名单和连接器，签发后按期限和原租约独立回读。重复请求保留原结果和期限。档案与审计同事务保存，按 operations 默认保留 180 天。"
     },
     {
       "id": "continuous_decisions",
@@ -1334,7 +1349,8 @@
         "migrations/00040_automatic_triage.sql",
         "web/platform/src/features/decisions/AutomaticTriagePanel.vue",
         "web/platform/src/features/decisions/automaticTriage.ts",
-        "internal/store/response_protection.go"
+        "internal/store/response_protection.go",
+        "internal/store/decision_response_channels.go"
       ],
       "pages": [
         "platform:/response/policies",
@@ -1348,9 +1364,10 @@
         "web/tests/continuous-decisions.test.ts",
         "tests/integration/automatic_triage_test.go",
         "tests/integration/platform_startup_readiness_test.go",
-        "tests/integration/response_protection_test.go"
+        "tests/integration/response_protection_test.go",
+        "tests/integration/decision_policy_access_test.go"
       ],
-      "boundary": "仅处理当前维护者在策略修订保存后创建并完成的指定模型研判；默认不自动发起模型调用；独立勾选数据使用及费用许可后，仅指定探针、注册代次和等级的新观测告警登记自动研判；按 UTC 日历日跨修订限量、全租户最多八个有效触发策略，并受模型/租户共享费用额度约束。平台在队列及就绪状态绑定完成后才启动持续轮询，避免初始化并发读写。登记、队列与审计原子提交，原键重复不追加收费请求，执行前重新核对策略/账号/模型/探针许可；登记与拒绝可在本人策略修订的自动研判记录查看。持续人工确认与自动模式分别留档，判断结果本身不持有执行授权。自动固定门槛包括阈值、确认攻击尝试、封禁建议、源 IP/规则事实引用、完整白名单材料、观测探针与注册、保护网段、设备/签名就绪、独立 TTL、目标冷却、原告警去重及小时/租户配额。授权、签名任务和审计原子提交；确定性拒绝留档，不盲目续期或重发。账号停用/降权、策略停用或修订及模型变更阻止新授权。档案不可改写，默认 operations 180 天；模型评分未经校准、真实设备流量效果、跨账号触发、自动研判的生产规模与故障恢复、多级审批和大规模队列吞吐仍需独立验收。 当前有效保护名单命中以 target_protected 留为确定性拒绝，不进入设备写入重试；同一保护校验亦适用于人工封禁和研判确认授权。"
+      "boundary": "仅处理当前维护者在策略修订保存后创建并完成的指定模型研判；默认不自动发起模型调用；独立勾选数据使用及费用许可后，仅指定探针、注册代次和等级的新观测告警登记自动研判；按 UTC 日历日跨修订限量、全租户最多八个有效触发策略，并受模型/租户共享费用额度约束。平台在队列及就绪状态绑定完成后才启动持续轮询，避免初始化并发读写。登记、队列与审计原子提交，原键重复不追加收费请求，执行前重新核对策略/账号/模型/探针许可；登记与拒绝可在本人策略修订的自动研判记录查看。持续人工确认与自动模式分别留档，判断结果本身不持有执行授权。自动固定门槛包括阈值、确认攻击尝试、封禁建议、源 IP/规则事实引用、完整白名单材料、观测探针与注册、保护网段、设备/签名就绪、独立 TTL、目标冷却、原告警去重及小时/租户配额。授权、签名任务和审计原子提交；确定性拒绝留档，不盲目续期或重发。账号停用/降权、策略停用或修订及模型变更阻止新授权。档案不可改写，默认 operations 180 天；模型评分未经校准、真实设备流量效果、自动研判的生产规模与故障恢复、顺序审批与大规模队列吞吐仍需独立验收。 当前有效保护名单命中以 target_protected 留为确定性拒绝，不进入设备写入重试；同一保护校验亦适用于人工封禁和研判确认授权。 策略可登记隔离、通知或已注册的受控网关动作，分级门槛和有效期与其他策略动作共用；通知与网关保留通道受理标识。"
     },
     {
       "id": "protocol_capabilities",
@@ -1551,7 +1568,11 @@
         "web/packages/shared/src/components/ResponseDeviceTable.vue",
         "web/packages/shared/src/components/ResponseDeviceDetail.vue",
         "web/packages/shared/src/components/ResponseConfigCheckDialog.vue",
-        "prototype/src/components/ResponseDevicesPreview.vue"
+        "prototype/src/components/ResponseDevicesPreview.vue",
+        "migrations/00073_response_device_scopes.sql",
+        "internal/store/response_device_scopes.go",
+        "internal/platform/response_device_scopes.go",
+        "web/platform/src/features/sensors/ResponseDeviceScopeEditor.vue"
       ],
       "pages": [
         "platform:/response/devices",
@@ -1562,9 +1583,10 @@
         "internal/platform/response_connectors_test.go",
         "internal/agent/response_config_test.go",
         "tests/integration/response_connectors_test.go",
-        "web/tests/response-devices.test.ts"
+        "web/tests/response-devices.test.ts",
+        "tests/integration/decision_policy_access_test.go"
       ],
-      "boundary": "管理员按执行探针、设备及原始核验状态分页读取本租户最多每探针八个 HTTP 连接器。目录保留离线及停用历史，设备核验、探针心跳与实际流量效果分开表达。探针及连接器升序游标绑定所有筛选与页大小，不承诺跨心跳状态快照。限时封禁冻结所选设备、配置摘要及注册身份，提交仍由已有任务链复核权限与本地目标范围；相关动作按探针及设备关联。采集器只核对启动时固定私有配置文件的权限、结构及运行绑定，不接受任意路径、不读取凭据、不连设备、不应用配置；CA 内容与同路径凭据轮换不在此核对范围。管理地址与凭据仍由本机私有文件管理，不提供集中凭据托管、网络域配置、设备 HA、排他接管、认证插件或商业设备效果验收。工程验证以独立记录为准。"
+      "boundary": "管理员按执行探针、设备及原始核验状态分页读取本租户最多每探针八个 HTTP 连接器。目录保留离线及停用历史，设备核验、探针心跳与实际流量效果分开表达。探针及连接器升序游标绑定所有筛选与页大小，不承诺跨心跳状态快照。限时封禁冻结所选设备、配置摘要及注册身份，提交仍由已有任务链复核权限与本地目标范围；相关动作按探针及设备关联。采集器只核对启动时固定私有配置文件的权限、结构及运行绑定，不接受任意路径、不读取凭据、不连设备、不应用配置；CA 内容与同路径凭据轮换不在此核对范围。管理地址与凭据仍由本机私有文件管理，不提供集中凭据托管、设备 HA、排他接管、认证插件或商业设备效果验收。工程验证以独立记录为准。 设备能力中心按当前连接器身份显示封禁与隔离能力。管理员可关联资产中心的有效网络域及独立观测探针注册代次，范围按修订登记。新任务核对目标、设备与观测来源，原租约读取和释放保持可追溯。"
     },
     {
       "id": "response_template_plugins",
@@ -2660,18 +2682,18 @@
       ],
       "implemented": [
         "租户策略目录与不可变修订、CAS、原提交确认及保护网段",
-        "CEL 表达式类型检查与本人冻结研判的按需影子评估；不授权执行",
-        "持久评估结果、策略快照、本人历史目录与原提交确认",
-        "管理员确认原评估，当前证据与设备绑定、单次授权档案、签名任务及审计原子提交；未知提交核对原键",
+        "CEL 表达式类型检查与同租户冻结研判的按需影子评估",
+        "持久评估结果、策略快照、共享策略记录与原提交核对",
+        "用户管理通过单一决策策略权限开通策略维护、研判、场景配置和审批；一至三位不同授权用户顺序确认，冻结输入并以当前账号修订复核授权",
         "完成本人指定模型新研判的持续判断；人工确认候选与绑定设备的限时自动授权；固定门槛、目标冷却、告警去重、小时预算及独立不可变档案",
         "独立授权的索引后新告警自动研判登记、共享费用预算、队列幂等、执行前许可核对及本人触发记录",
         "有效保护名单在新封禁授权时核对，拒绝目标留下确定性状态；非命中核对摘要绑定原任务，原租约回读与解除不受名单变更阻断。",
         "租户四级上限和场景级别、自动处置暂停、绑定方案确认、待确认和超时处置通知、人工驳回评测样本",
-        "值守台的本人待确认目录、处置指标和实际设备回读，系统设置管理自动化级别",
-        "已登记终端的隔离方案冻结资产修订，按高影响处置，条件自动仍须明确确认"
+        "AI 值守展示授权范围内的待确认目录、处置指标和设备回读，系统设置管理租户上限与场景级别",
+        "已登记终端的隔离方案冻结资产修订，按高影响处置，条件自动仍须明确确认",
+        "隔离、受控网关连接阻断与订阅通知进入四级处置，设备签发前核对当前授权及保护范围"
       ],
       "remaining": [
-        "跨账号授权范围与多级审批/编排",
         "领域评测、置信度校准、漂移停用及真实设备流量效果",
         "当前源码完整业务状态、故障、PC 交互与生产规模验收"
       ]
@@ -2687,10 +2709,10 @@
       ],
       "implemented": [
         "平台集中分页目录、执行探针绑定、设备身份与配置摘要、观测时效、任务关联及固定设备限时封禁入口",
-        "采集器固定私有文件的结构与运行绑定核对，区分匹配、待重启、无效和未配置状态"
+        "采集器固定私有文件的结构与运行绑定核对，区分匹配、待重启、无效和未配置状态",
+        "联动设备统一展示限时封禁、隔离、回读和解除能力，按修订绑定网络域、探针注册代次与观测来源"
       ],
       "remaining": [
-        "完整设备能力中心与网络域管理",
         "集中配置生命周期、执行器排他接管、设备 HA 与商业设备实机验收"
       ]
     },
@@ -2738,7 +2760,7 @@
       ],
       "implemented": [
         "显式人工授权的单 IP 限时封禁、原租约回读与条件解除；签名任务、固定到期、租约归属、默认 180 天追溯与不重发历史写入",
-        "管理员确认原评估，当前证据与设备绑定、单次授权档案、签名任务及审计原子提交；未知提交核对原键",
+        "具备决策策略权限的用户依序确认原评估，证据、设备绑定、授权档案及审计同事务提交",
         "持续策略依据本人指定模型的新研判签发限时源 IP 任务；模型、观测、探针及设备绑定，告警去重、目标冷却与小时预算约束",
         "响应动作独立检索、31 天固定窗口与精确筛选、跨最近 200 项的绑定游标续页；原授权详情、原租约跳转及未知提交的冻结输入确认",
         "有效保护名单在新封禁授权时核对，拒绝目标留下确定性状态；非命中核对摘要绑定原任务，原租约回读与解除不受名单变更阻断。",
@@ -2748,11 +2770,12 @@
         "五秒出侧观察区分流量暂停、仍有流量和结果未知，并识别重连。流量暂停且策略预授权时可签发联动封禁任务并独立核对设备回执",
         "网关阻断记录页分别展示防火墙条目回读、出侧流量观察与关联设备任务",
         "设备动作失败或结果未知、网关出侧继续有流量走独立处置订阅",
-        "生产签名入口支持终端限时隔离、原租约回读和解除。响应动作页可按隔离类型及冻结的资产地址检索，受控 HTTPS 夹具验收完整动作链"
+        "生产签名入口支持终端限时隔离、原租约回读和解除。响应动作页可按隔离类型及冻结的资产地址检索，受控 HTTPS 夹具验收完整动作链",
+        "同资产的有效隔离租约约束跨设备动作；配置回读、流量观察、网关请求受理与通知登记各自留档"
       ],
       "remaining": [
         "真实设备到期撤销与真实流量效果验收",
-        "商业 EDR 实机隔离与恢复验收及跨设备冲突处理",
+        "商业 EDR 实机隔离与恢复验收",
         "自动研判的规模与恢复、多级审批、置信度校准与自动设备动作的整体验收"
       ]
     },

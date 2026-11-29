@@ -20,6 +20,7 @@ import ResponseDeviceFilters from '@starbeacon/shared/components/ResponseDeviceF
 import ResponseDeviceTable from '@starbeacon/shared/components/ResponseDeviceTable.vue';
 import ResponseDeviceDetail from '@starbeacon/shared/components/ResponseDeviceDetail.vue';
 import ResponseDialog from '../features/sensors/ResponseDialog.vue';
+import ResponseDeviceScopeEditor from '../features/sensors/ResponseDeviceScopeEditor.vue';
 import PluginWorkspaceTabs from '../features/plugins/PluginWorkspaceTabs.vue';
 import { session } from '../session';
 const router = useRouter(),
@@ -208,6 +209,22 @@ onScopeDispose(() => {
     @close="selected = null"
     @actions="actions"
     @respond="respond"
-  />
+  >
+    <template #device-scope>
+      <ResponseDeviceScopeEditor
+        v-if="selected"
+        :key="
+          selected.sensor_id +
+          '/' +
+          selected.registration_id +
+          '/' +
+          selected.connector_id +
+          '/' +
+          selected.config_sha256
+        "
+        :device="selected"
+      />
+    </template>
+  </ResponseDeviceDetail>
   <ResponseDialog :sensor="responseSensor" :binding="responseDevice" @close="closeResponse" @submitted="submitted" />
 </template>

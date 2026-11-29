@@ -4,7 +4,7 @@ import { Modal as AModal, Descriptions as ADescriptions, Tabs } from 'ant-design
 const TabPane = Tabs.TabPane;
 const ADescriptionsItem = ADescriptions.Item;
 import type { Alert } from '@starbeacon/shared/types.ts';
-import { formatTime } from '@starbeacon/shared/types.ts';
+import { canManageDecisionPolicies, formatTime } from '@starbeacon/shared/types.ts';
 import ByteViewer from '@starbeacon/shared/components/ByteViewer.vue';
 import { session } from '../../session';
 import { router } from '../../router';
@@ -135,7 +135,7 @@ function startPlaybook() {
           :digest="alert.raw_sha256"
           @locked="locked = $event" /></TabPane
       ><TabPane
-        v-if="session.current.value?.role === 'admin'"
+        v-if="canManageDecisionPolicies(session.current.value)"
         key="triage"
         tab="模型研判"
         :disabled="locked && active !== 'triage'"

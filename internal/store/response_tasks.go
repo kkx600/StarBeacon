@@ -111,6 +111,9 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 				return nil, time.Time{}, err
 			}
 		}
+		if err := checkDeviceTargetScope(ctx, tx, u.TenantID, sensor, registration, action); err != nil {
+			return nil, time.Time{}, err
+		}
 		deadline = now.Add(time.Duration(min(intent.TTLSeconds-5, 60)) * time.Second)
 	} else {
 		var command, signature []byte

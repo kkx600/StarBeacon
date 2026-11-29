@@ -15,19 +15,32 @@ import (
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
+func (a *API) requireDecisionPolicyAccess(next http.HandlerFunc) http.HandlerFunc {
+	return a.Auth.Require(false, func(w http.ResponseWriter, r *http.Request) {
+		if !httpapi.Principal(r).CanManageDecisionPolicies() {
+			httpapi.Fail(w, r, http.StatusForbidden, "forbidden", "当前账号没有决策策略权限")
+			return
+		}
+		next(w, r)
+	})
+}
+
 func (a *API) registerDecisionPolicies(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/decision-policies", a.Auth.Require(false, a.decisionPolicies))
+	m.HandleFunc("GET /api/v1/decision-policies/providers", a.requireDecisionPolicyAccess(a.decisionProviders))
+	m.HandleFunc("GET /api/v1/decision-policies/gateways", a.requireDecisionPolicyAccess(a.decisionGateways))
 	m.HandleFunc("GET /api/v1/decision-policies/{id}/revisions/{revision}", a.Auth.Require(false, a.decisionPolicy))
-	m.HandleFunc("GET /api/v1/decision-policies/{id}/revisions/{revision}/triggers", a.Auth.Require(true, a.automaticTriages))
-	m.HandleFunc("POST /api/v1/decision-policies", a.Auth.Require(true, a.saveDecisionPolicy))
+	m.HandleFunc("GET /api/v1/decision-policies/{id}/revisions/{revision}/triggers", a.requireDecisionPolicyAccess(a.automaticTriages))
+	m.HandleFunc("POST /api/v1/decision-policies", a.requireDecisionPolicyAccess(a.saveDecisionPolicy))
 	m.HandleFunc("POST /api/v1/decision-policies/validate", a.Auth.Require(false, a.validateDecisionPolicy))
-	m.HandleFunc("POST /api/v1/decision-evaluations", a.Auth.Require(true, a.createDecisionEvaluation))
+	m.HandleFunc("POST /api/v1/decision-evaluations", a.requireDecisionPolicyAccess(a.createDecisionEvaluation))
 	m.HandleFunc("GET /api/v1/decision-evaluations", a.Auth.Require(false, a.decisionEvaluations))
 	m.HandleFunc("GET /api/v1/decision-evaluations/{id}", a.Auth.Require(false, a.decisionEvaluation))
 	m.HandleFunc("GET /api/v1/decision-evaluations/{id}/response", a.Auth.Require(false, a.decisionResponse))
 	m.HandleFunc("GET /api/v1/decision-evaluations/{id}/continuous", a.Auth.Require(false, a.continuousDecision))
+	m.HandleFunc("GET /api/v1/decision-evaluations/{id}/response/approvals", a.requireDecisionPolicyAccess(a.decisionResponseApprovals))
 	capacity := make(chan struct{}, 2)
-	m.HandleFunc("POST /api/v1/decision-evaluations/{id}/response", a.Auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /api/v1/decision-evaluations/{id}/response", a.requireDecisionPolicyAccess(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case capacity <- struct{}{}:
 			defer func() { <-capacity }()
@@ -38,13 +51,56 @@ func (a *API) registerDecisionPolicies(m *http.ServeMux) {
 	}))
 }
 
+func (a *API) decisionGateways(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		decisionFailure(w, r, decision.ErrInput)
+		return
+	}
+	if !a.decisionReady(w, r) {
+		return
+	}
+	items, err := a.DB.DecisionGatewayOptions(r.Context(), httpapi.Principal(r))
+	if err != nil {
+		decisionFailure(w, r, err)
+		return
+	}
+	httpapi.JSON(w, 200, map[string]any{"items": items})
+}
+
+func (a *API) decisionProviders(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		decisionFailure(w, r, decision.ErrInput)
+		return
+	}
+	if !a.decisionReady(w, r) {
+		return
+	}
+	providers, err := a.DB.ModelProviders(r.Context(), httpapi.Principal(r).TenantID)
+	if err != nil {
+		decisionFailure(w, r, err)
+		return
+	}
+	type option struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Revision int64  `json:"revision"`
+		Enabled  bool   `json:"enabled"`
+		HasKey   bool   `json:"has_key"`
+	}
+	items := make([]option, 0, len(providers))
+	for _, p := range providers {
+		items = append(items, option{ID: p.ID, Name: p.Name, Revision: p.Revision, Enabled: p.Enabled, HasKey: p.HasKey})
+	}
+	httpapi.JSON(w, http.StatusOK, map[string]any{"items": items, "available": a.Vault != nil})
+}
+
 func decodeDecision(w http.ResponseWriter, r *http.Request, target any) error {
 	if len(r.URL.Query()) > 0 {
 		return decision.ErrInput
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16384)
 	var raw json.RawMessage
-	if httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"id", "policy_id", "expected_revision", "name", "description", "active", "definition", "schema_version", "mode", "expression", "threshold", "candidate_action", "max_age_seconds", "protected_prefixes", "triage_id", "continuous", "provider_id", "provider_revision", "automatic", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "cooldown_seconds", "max_hourly_actions", "accept_uncalibrated_score", "trigger", "severities", "max_daily_jobs", "allow_model_context", "automation_level", "small_block_max_seconds"}, 16384) != nil {
+	if httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"id", "policy_id", "expected_revision", "name", "description", "active", "definition", "schema_version", "mode", "expression", "threshold", "candidate_action", "max_age_seconds", "protected_prefixes", "triage_id", "continuous", "provider_id", "provider_revision", "automatic", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "cooldown_seconds", "max_hourly_actions", "accept_uncalibrated_score", "trigger", "severities", "max_daily_jobs", "allow_model_context", "automation_level", "small_block_max_seconds", "approval_count", "gateway", "revision"}, 16384) != nil {
 		return decision.ErrInput
 	}
 	var root, definition, continuous map[string]json.RawMessage
@@ -54,11 +110,10 @@ func decodeDecision(w http.ResponseWriter, r *http.Request, target any) error {
 				return decision.ErrInput
 			}
 			if json.Unmarshal(value, &continuous) == nil {
-				if value, ok := continuous["automatic"]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-					return decision.ErrInput
-				}
-				if value, ok := continuous["trigger"]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-					return decision.ErrInput
+				for _, field := range []string{"automatic", "trigger", "gateway"} {
+					if value, ok := continuous[field]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+						return decision.ErrInput
+					}
 				}
 			}
 		}

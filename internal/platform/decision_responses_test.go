@@ -3,12 +3,14 @@ package platform
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/decision"
+	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/watchlist"
@@ -62,6 +64,11 @@ func TestDecisionResponseHTTPStrictAuthorizationInput(t *testing.T) {
 		if w.Code != c.status {
 			t.Fatal("处置读取边界不同", w.Code)
 		}
+		w = httptest.NewRecorder()
+		a.decisionResponseApprovals(w, r)
+		if w.Code != c.status {
+			t.Fatal("审批读取边界不同", w.Code)
+		}
 	}
 }
 
@@ -71,6 +78,13 @@ func TestDecisionResponseFailureDoesNotReportAccepted(t *testing.T) {
 		status int
 		code   string
 	}{
+		{response.ErrEmergencyStopped, 409, "emergency_stopped"},
+		{decision.ErrApprovals, 409, "decision_approval_conflict"},
+		{decision.ErrPlanClosed, 409, "decision_plan_closed"},
+		{response.ErrDeviceScope, 409, "response_device_scope_changed"},
+		{response.ErrHostBinding, 409, "response_host_binding_changed"},
+		{gatewayblock.ErrIneligible, 409, "gateway_block_ineligible"},
+		{gatewayblock.ErrLimit, 429, "response_quota_exhausted"},
 		{watchlist.ErrProtected, 409, "response_target_protected"},
 		{errors.Join(response.ErrInput, watchlist.ErrProtected), 409, "response_target_protected"},
 		{decision.ErrInput, 400, "invalid_decision_response"}, {response.ErrInput, 400, "invalid_decision_response"},
@@ -83,6 +97,23 @@ func TestDecisionResponseFailureDoesNotReportAccepted(t *testing.T) {
 		decisionResponseFailure(w, httptest.NewRequest("POST", "/", nil), c.err)
 		if w.Code != c.status || !strings.Contains(w.Body.String(), c.code) {
 			t.Fatal("处置错误状态不准确", w.Code, c.code)
+		}
+	}
+}
+
+func TestDecisionPolicyCatalogRequiresAvailableStore(t *testing.T) {
+	a := &API{}
+	for _, catalogue := range []struct {
+		path string
+		read http.HandlerFunc
+	}{
+		{"/decision-policies/providers", a.decisionProviders},
+		{"/decision-policies/gateways", a.decisionGateways},
+	} {
+		w := httptest.NewRecorder()
+		catalogue.read(w, httptest.NewRequest("GET", catalogue.path, nil))
+		if w.Code != 503 || !strings.Contains(w.Body.String(), "decision_policy_unavailable") {
+			t.Fatal("策略目录将存储不可用表示为成功", catalogue.path, w.Code)
 		}
 	}
 }

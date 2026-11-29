@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/decision"
+	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/store"
@@ -24,10 +25,14 @@ func decisionResponseFailure(w http.ResponseWriter, r *http.Request, err error) 
 	switch {
 	case errors.Is(err, response.ErrEmergencyStopped):
 		httpapi.Fail(w, r, 409, "emergency_stopped", err.Error())
+	case errors.Is(err, decision.ErrApprovals):
+		httpapi.Fail(w, r, 409, "decision_approval_conflict", err.Error())
 	case errors.Is(err, decision.ErrPlanClosed):
 		httpapi.Fail(w, r, 409, "decision_plan_closed", err.Error())
 	case errors.Is(err, watchlist.ErrProtected):
 		httpapi.Fail(w, r, 409, "response_target_protected", "目标在当前保护范围内，请核对名单和资产绑定")
+	case errors.Is(err, response.ErrDeviceScope):
+		httpapi.Fail(w, r, 409, "response_device_scope_changed", err.Error())
 	case errors.Is(err, response.ErrHostBinding):
 		httpapi.Fail(w, r, 409, "response_host_binding_changed", err.Error())
 	case errors.Is(err, decision.ErrInput), errors.Is(err, response.ErrInput):
@@ -38,7 +43,9 @@ func decisionResponseFailure(w http.ResponseWriter, r *http.Request, err error) 
 		httpapi.Fail(w, r, 409, "decision_response_conflict", "原评估已有处置记录，或请求输入、探针注册及在途任务已变化，请核对原记录")
 	case errors.Is(err, response.ErrUnavailable):
 		httpapi.Fail(w, r, 409, "response_device_unavailable", "探针或联动设备尚未就绪，请刷新后核对")
-	case errors.Is(err, response.ErrQuota):
+	case errors.Is(err, gatewayblock.ErrIneligible):
+		httpapi.Fail(w, r, 409, "gateway_block_ineligible", "请核对网关策略、原告警的确认结果与观测时限")
+	case errors.Is(err, response.ErrQuota), errors.Is(err, decision.ErrQuota), errors.Is(err, gatewayblock.ErrLimit):
 		httpapi.Fail(w, r, 429, "response_quota_exhausted", err.Error())
 	case errors.Is(err, response.ErrPermission), errors.Is(err, decision.ErrPermission):
 		httpapi.Fail(w, r, 403, "decision_response_forbidden", "当前账号或策略不满足人工处置确认条件，请核对账号状态和运行模式")
@@ -65,13 +72,29 @@ func (a *API) decisionResponse(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, 200, map[string]any{"item": record})
 }
 
+func (a *API) decisionResponseApprovals(w http.ResponseWriter, r *http.Request) {
+	if !contract.ValidID(r.PathValue("id")) || r.URL.RawQuery != "" {
+		decisionResponseFailure(w, r, decision.ErrInput)
+		return
+	}
+	if !a.decisionReady(w, r) {
+		return
+	}
+	progress, err := a.DB.DecisionResponseApprovals(r.Context(), httpapi.Principal(r), r.PathValue("id"))
+	if err != nil {
+		decisionResponseFailure(w, r, err)
+		return
+	}
+	httpapi.JSON(w, 200, progress)
+}
+
 func (a *API) createDecisionResponse(w http.ResponseWriter, r *http.Request) {
 	keys := r.Header.Values("Idempotency-Key")
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
 	var input decision.ResponseRequest
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	fields := []string{"evaluation_sha256", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "reason", "confirmed", "asset", "asset_id", "asset_revision"}
+	fields := []string{"evaluation_sha256", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "reason", "confirmed", "asset", "asset_id", "asset_revision", "channel"}
 	if err != nil || r.URL.RawQuery != "" || !contract.ValidID(r.PathValue("id")) || len(keys) != 1 || !contract.ValidID(keys[0]) || len(keys[0]) < 8 || contract.JSONFields(string(raw), fields, 8192) != nil || decoder.Decode(&input) != nil || input.Validate() != nil {
 		decisionResponseFailure(w, r, decision.ErrInput)
 		return
@@ -89,7 +112,7 @@ func (a *API) createDecisionResponse(w http.ResponseWriter, r *http.Request) {
 		decisionResponseFailure(w, r, err)
 		return
 	}
-	if a.ES == nil || len(a.Signer) != ed25519.PrivateKeySize {
+	if a.ES == nil || input.Channel != decision.NotifyResponse && len(a.Signer) != ed25519.PrivateKeySize {
 		decisionResponseFailure(w, r, errors.New("告警材料或签名服务未就绪"))
 		return
 	}
@@ -100,7 +123,7 @@ func (a *API) createDecisionResponse(w http.ResponseWriter, r *http.Request) {
 	}
 	work, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	alert, err := a.ES.ReadAlertEvidence(work, u.TenantID, evaluation.Result.EventID, evaluation.Result.RawSHA256)
+	alert, err := a.decisionAlert(work, u.TenantID, evaluation.Result)
 	if err != nil {
 		decisionResponseFailure(w, r, err)
 		return
@@ -110,13 +133,21 @@ func (a *API) createDecisionResponse(w http.ResponseWriter, r *http.Request) {
 		decisionResponseFailure(w, r, decision.ErrSource)
 		return
 	}
-	record, err := a.DB.CreateDecisionResponse(r.Context(), u, r.PathValue("id"), keys[0], input, evidence, a.Signer)
+	record, pending, err := a.DB.SubmitDecisionResponse(r.Context(), u, r.PathValue("id"), keys[0], input, evidence, a.Signer, &alert)
 	if err != nil {
 		decisionResponseFailure(w, r, err)
 		return
 	}
+	if pending != nil {
+		httpapi.JSON(w, 200, map[string]any{"approval": pending})
+		return
+	}
 	if a.Wakeup != nil {
-		a.Wakeup.Notify(u.TenantID, input.SensorID)
+		if record.TaskID != "" {
+			a.Wakeup.Notify(u.TenantID, input.SensorID)
+		} else if record.Channel != nil && record.Channel.Action == decision.BlockConnection {
+			a.Wakeup.Notify(u.TenantID, alert.SensorID)
+		}
 	}
 	httpapi.JSON(w, 202, record)
 }

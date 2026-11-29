@@ -231,7 +231,16 @@ func TestContinuousDecisionsRollbackIntegrityRetentionAndApproval(t *testing.T) 
 	f, c, signer, j, _ := continuousFixture(t, ctx, "automatic")
 	e, err := f.Runtime.CreateDecisionEvaluation(ctx, c.Principal, c.Key(), decision.EvaluationRequest{PolicyID: c.Policy.ID, ExpectedRevision: c.Policy.Revision, TriageID: j.ID})
 	require(t, err)
-	for _, cut := range []string{"INSERT INTO sensor_tasks", "INSERT INTO decision_continuous_runs", "INSERT INTO operation_audits"} {
+	for _, cut := range []string{
+		"SELECT pg_advisory_xact_lock_shared",
+		"SELECT u.active,u.role,u.revision,t.active,u.decision_policy_access",
+		"SELECT pg_advisory_xact_lock(hashtextextended",
+		"SELECT COALESCE(a.revision,0),COALESCE(a.ceiling",
+		"SELECT $2::timestamptz+make_interval",
+		"INSERT INTO sensor_tasks",
+		"INSERT INTO decision_continuous_runs",
+		"INSERT INTO operation_audits",
+	} {
 		broken, tracer := disconnectedStore(t, ctx, f.RuntimeDSN, cut)
 		_, err := broken.CompleteContinuousDecision(ctx, c, e.ID, j.Evidence, signer)
 		broken.Close()
@@ -242,6 +251,9 @@ func TestContinuousDecisionsRollbackIntegrityRetentionAndApproval(t *testing.T) 
 		require(t, err)
 		if len(tasks) != 0 {
 			t.Fatal("事务回滚后仍可投递任务")
+		}
+		if run, err := f.Runtime.ContinuousDecision(ctx, c.Principal, e.ID); err != nil || run != nil {
+			t.Fatal("事务回滚后仍留下持续决策回执", cut, err)
 		}
 	}
 	changed := j.Evidence

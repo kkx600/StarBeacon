@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { platformRoutes } from './navigation';
+import { decisionAutomationSettings, platformRoutes } from './navigation';
 import { session } from './session';
+import { canManageDecisionPolicies } from '@starbeacon/shared/types.ts';
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   scrollBehavior: () => ({ top: 0 }),
@@ -25,5 +26,10 @@ router.beforeEach(async to => {
     return { path: '/login', query: { redirect: to.fullPath } };
   }
   if (!session.current.value) return { path: '/login', query: { redirect: to.fullPath } };
-  if (to.meta.admin && session.current.value.role !== 'admin') return '/sensors/list';
+  if (
+    to.meta.admin &&
+    session.current.value.role !== 'admin' &&
+    !(canManageDecisionPolicies(session.current.value) && (to.meta.decisionPolicy || decisionAutomationSettings(to)))
+  )
+    return '/sensors/list';
 });

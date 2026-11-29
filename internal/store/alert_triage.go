@@ -40,10 +40,13 @@ func recoverAlertTriage(ctx context.Context, tx pgx.Tx, tenant string) error {
 
 func (p *Postgres) ExistingAlertTriage(ctx context.Context, u model.Principal, key, hash string) (triage.Job, error) {
 	var job triage.Job
-	if !contract.ValidID(key) || !contract.ValidID(u.ID) || u.Role != "admin" || !assessment.ValidDigest(hash) {
+	if !contract.ValidID(key) || !contract.ValidID(u.ID) || !u.CanManageDecisionPolicies() || !assessment.ValidDigest(hash) {
 		return job, triage.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := decisionPolicyUser(ctx, tx, u, true); err != nil {
+			return err
+		}
 		if err := recoverAlertTriage(ctx, tx, u.TenantID); err != nil {
 			return err
 		}
@@ -68,7 +71,7 @@ func (p *Postgres) CreateAlertTriage(ctx context.Context, u model.Principal, inp
 func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, input triage.Request, key string, evidence triage.Evidence, queue *river.Client[pgx.Tx], vault *secrets.Vault, requestID string, automatic *AutomaticTriageCandidate) (triage.Job, error) {
 	var job triage.Job
 	prompt, err := triage.Prompt(input, evidence)
-	if err != nil || u.Role != "admin" || !contract.ValidID(u.ID) || !contract.ValidID(key) || queue == nil || queue.Schema() != assistant.QueueSchema {
+	if err != nil || !u.CanManageDecisionPolicies() || !contract.ValidID(u.ID) || !contract.ValidID(key) || queue == nil || queue.Schema() != assistant.QueueSchema {
 		return job, triage.ErrInput
 	}
 	rawInput, _ := json.Marshal(input)
@@ -81,6 +84,8 @@ func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, inp
 			if err := checkAutomaticTrigger(ctx, tx, *automatic); err != nil {
 				return err
 			}
+		} else if err := decisionPolicyUser(ctx, tx, u, true); err != nil {
+			return err
 		}
 		if err := recoverAlertTriage(ctx, tx, u.TenantID); err != nil {
 			return err
@@ -95,9 +100,6 @@ func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, inp
 			return err
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if err := activePlanOwner(ctx, tx, u.TenantID, u.ID); err != nil {
 			return err
 		}
 		if err := checkPlaybookTriage(ctx, tx, u, key, input); err != nil {
@@ -151,10 +153,13 @@ func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, inp
 
 func (p *Postgres) AlertTriage(ctx context.Context, u model.Principal, id string) (triage.Job, error) {
 	var job triage.Job
-	if !contract.ValidID(id) || !contract.ValidID(u.ID) || u.Role != "admin" {
+	if !contract.ValidID(id) || !contract.ValidID(u.ID) || !u.CanManageDecisionPolicies() {
 		return job, triage.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := decisionPolicyUser(ctx, tx, u, true); err != nil {
+			return err
+		}
 		if err := recoverAlertTriage(ctx, tx, u.TenantID); err != nil {
 			return err
 		}
@@ -180,10 +185,13 @@ type TriagePage struct {
 
 func (p *Postgres) AlertTriages(ctx context.Context, u model.Principal, event, digest, before string, limit int) (TriagePage, error) {
 	page := TriagePage{Items: []TriageSummary{}}
-	if !contract.ValidListLimit(limit) || !contract.ValidID(event) || !assessment.ValidDigest(digest) || !contract.ValidID(u.ID) || u.Role != "admin" || (before != "" && !contract.ValidID(before)) {
+	if !contract.ValidListLimit(limit) || !contract.ValidID(event) || !assessment.ValidDigest(digest) || !contract.ValidID(u.ID) || !u.CanManageDecisionPolicies() || (before != "" && !contract.ValidID(before)) {
 		return page, triage.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := decisionPolicyUser(ctx, tx, u, true); err != nil {
+			return err
+		}
 		if err := recoverAlertTriage(ctx, tx, u.TenantID); err != nil {
 			return err
 		}
@@ -229,6 +237,9 @@ func (p *Postgres) StartAlertTriage(ctx context.Context, args triage.Args, river
 		return lease, triage.ErrInput
 	}
 	err := p.TenantTx(ctx, args.TenantID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))`, args.TenantID+"/users"); err != nil {
+			return err
+		}
 		if err := recoverAlertTriage(ctx, tx, args.TenantID); err != nil {
 			return err
 		}
@@ -248,17 +259,24 @@ func (p *Postgres) StartAlertTriage(ctx context.Context, args triage.Args, river
 			return nil
 		}
 		code := ""
-		var triggerAuthorized bool
-		if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM decision_triage_triggers q WHERE q.tenant_id=$1 AND q.triage_id=$2) OR EXISTS(SELECT 1 FROM decision_triage_triggers q JOIN decision_policies h ON h.tenant_id=q.tenant_id AND h.id=q.policy_id AND h.revision=q.policy_revision JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision JOIN sensors s ON s.tenant_id=q.tenant_id AND s.id=q.sensor_id AND s.registration_id=q.registration_id AND s.active WHERE q.tenant_id=$1 AND q.triage_id=$2 AND q.state='submitted' AND h.active AND v.definition_sha256=q.definition_sha256 AND v.created_by=q.created_by AND v.definition->'continuous'->'trigger' IS NOT NULL AND q.observed_at>=now()-make_interval(secs=>(v.definition->>'max_age_seconds')::integer))`, args.TenantID, args.JobID).Scan(&triggerAuthorized); err != nil {
+		var automated, triggerAuthorized bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM decision_triage_triggers q WHERE q.tenant_id=$1 AND q.triage_id=$2), EXISTS(SELECT 1 FROM decision_triage_triggers q JOIN decision_policies h ON h.tenant_id=q.tenant_id AND h.id=q.policy_id AND h.revision=q.policy_revision JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision JOIN sensors s ON s.tenant_id=q.tenant_id AND s.id=q.sensor_id AND s.registration_id=q.registration_id AND s.active JOIN users u ON u.tenant_id=q.tenant_id AND u.id=q.created_by AND u.active AND (u.role='admin' OR u.decision_policy_access) JOIN tenants t ON t.id=q.tenant_id AND t.active WHERE q.tenant_id=$1 AND q.triage_id=$2 AND q.created_by=$3 AND q.state='submitted' AND h.active AND v.definition_sha256=q.definition_sha256 AND v.created_by=q.created_by AND v.definition->'continuous'->'trigger' IS NOT NULL AND q.observed_at>=now()-make_interval(secs=>(v.definition->>'max_age_seconds')::integer))`, args.TenantID, args.JobID, owner).Scan(&automated, &triggerAuthorized); err != nil {
 			return err
 		}
-		if !triggerAuthorized {
-			code = "authorization_revoked"
-		}
-		if err := activePlanOwner(ctx, tx, args.TenantID, owner); errors.Is(err, pgx.ErrNoRows) {
-			code = "authorization_revoked"
-		} else if err != nil {
-			return err
+		if automated {
+			if !triggerAuthorized {
+				code = "authorization_revoked"
+			}
+		} else {
+			var authorized bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN tenants t ON t.id=u.tenant_id
+				WHERE u.tenant_id=$1 AND u.id=$2 AND u.active AND t.active AND (u.role='admin' OR u.decision_policy_access))`,
+				args.TenantID, owner).Scan(&authorized); err != nil {
+				return err
+			}
+			if !authorized {
+				code = "authorization_revoked"
+			}
 		}
 		var revision int64
 		if err := tx.QueryRow(ctx, `SELECT revision FROM model_providers WHERE tenant_id=$1 AND id=$2`, args.TenantID, lease.Job.Request.ProviderID).Scan(&revision); err != nil {
@@ -329,10 +347,13 @@ func (p *Postgres) FinishAlertTriage(ctx context.Context, tenant string, lease T
 
 func (p *Postgres) CancelAlertTriage(ctx context.Context, u model.Principal, id string, queue *river.Client[pgx.Tx], requestID string) (triage.Job, error) {
 	var job triage.Job
-	if !contract.ValidID(id) || !contract.ValidID(u.ID) || u.Role != "admin" {
+	if !contract.ValidID(id) || !contract.ValidID(u.ID) || !u.CanManageDecisionPolicies() {
 		return job, triage.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := decisionPolicyUser(ctx, tx, u, true); err != nil {
+			return err
+		}
 		var state string
 		var riverID *int64
 		if err := tx.QueryRow(ctx, `SELECT state,river_job_id FROM alert_triage_jobs WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now() FOR UPDATE`, u.TenantID, id, u.ID).Scan(&state, &riverID); err != nil {

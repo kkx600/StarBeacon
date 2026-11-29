@@ -39,6 +39,8 @@ func (a *API) createResponseTask(w http.ResponseWriter, r *http.Request) {
 			httpapi.Fail(w, r, 409, "emergency_stopped", err.Error())
 		case errors.Is(err, watchlist.ErrProtected):
 			httpapi.Fail(w, r, 409, "response_target_protected", "目标在当前保护范围内，请核对名单和资产绑定")
+		case errors.Is(err, response.ErrDeviceScope):
+			httpapi.Fail(w, r, 409, "response_device_scope_changed", err.Error())
 		case errors.Is(err, response.ErrHostBinding):
 			httpapi.Fail(w, r, 409, "response_host_binding_changed", err.Error())
 		case errors.Is(err, response.ErrInput):

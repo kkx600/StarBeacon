@@ -27,6 +27,8 @@ const emit = defineEmits<{ close: []; reload: []; edit: []; password: [] }>();
             ><StatusTag
               :value="record.active ? '启用' : '停用'"
               :tone="record.active ? statusTerms.启用 : statusTerms.停用" /></a-descriptions-item
+          ><a-descriptions-item label="决策策略权限">
+            {{ record.decision_policy_access || record.role === 'admin' ? '启用' : '停用' }} </a-descriptions-item
           ><a-descriptions-item label="当前修订">{{ record.revision }}</a-descriptions-item
           ><a-descriptions-item label="创建时间">{{ formatTime(record.created_at) }}</a-descriptions-item
           ><a-descriptions-item label="变更时间">{{

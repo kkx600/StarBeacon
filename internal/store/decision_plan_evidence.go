@@ -71,7 +71,7 @@ func decisionManagedSource(ctx context.Context, tx pgx.Tx, tenant, ip string) (b
 }
 
 func assessDecisionPlan(ctx context.Context, tx pgx.Tx, u model.Principal, policy decision.Record, evaluation decision.Evaluation,
-	job triage.Job, evidence triage.Evidence, level decision.Level, run *decision.ContinuousRecord, signer ed25519.PrivateKey) error {
+	job triage.Job, evidence triage.Evidence, level decision.Level, run *decision.ContinuousRecord, signer ed25519.PrivateKey, alert *model.Alert) error {
 	bound, err := decisionProviderCurrent(ctx, tx, u.TenantID, run.Config, job)
 	if err != nil {
 		return err
@@ -87,6 +87,8 @@ func assessDecisionPlan(ctx context.Context, tx pgx.Tx, u model.Principal, polic
 	case evaluation.Result.Status != "matched":
 	case level == decision.Observe:
 		run.Code = "observation_only"
+	case decision.UsesResponseChannel(evaluation.Result.CandidateAction):
+		return checkChannelRun(ctx, tx, u, policy, evaluation, job, evidence, alert, level, run)
 	case evaluation.Result.CandidateAction == decision.IsolateHost:
 		return qualifyIsolationPlan(ctx, tx, u, policy, evaluation, job, evidence, level, run, signer)
 	case evaluation.Result.CandidateAction != "block_source":

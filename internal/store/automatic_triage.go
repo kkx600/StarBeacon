@@ -53,7 +53,7 @@ func (p *Postgres) AutomaticTriages(ctx context.Context, u model.Principal, id s
 		if err := decisionPolicyUser(ctx, tx, u, true); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id,policy_id,policy_revision,definition_sha256,event_id,raw_sha256,sensor_id,registration_id,state,code,triage_id,created_at,expires_at FROM decision_triage_triggers WHERE tenant_id=$1 AND created_by=$2 AND policy_id=$3 AND policy_revision=$4 AND id>$5 AND expires_at>now() ORDER BY id LIMIT $6`, u.TenantID, u.ID, id, revision, cursor, limit+1)
+		rows, err := tx.Query(ctx, `SELECT id,policy_id,policy_revision,definition_sha256,event_id,raw_sha256,sensor_id,registration_id,state,code,triage_id,created_at,expires_at FROM decision_triage_triggers WHERE tenant_id=$1 AND (created_by=$2 OR $7) AND policy_id=$3 AND policy_revision=$4 AND id>$5 AND expires_at>now() ORDER BY id LIMIT $6`, u.TenantID, u.ID, id, revision, cursor, limit+1, u.DecisionPolicyAccess)
 		if err != nil {
 			return err
 		}
@@ -87,7 +87,7 @@ func (p *Postgres) RecordAutomaticTriage(ctx context.Context, tenant string, ale
 		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'`); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+decisionPolicyColumns+` FROM decision_policies h JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision JOIN users u ON u.tenant_id=v.tenant_id AND u.id=v.created_by JOIN tenants t ON t.id=v.tenant_id WHERE h.tenant_id=$1 AND h.active AND u.active AND u.role='admin' AND t.active AND EXISTS(SELECT 1 FROM sensors s WHERE s.tenant_id=v.tenant_id AND s.id=v.definition->'continuous'->'automatic'->>'sensor_id' AND s.registration_id=v.definition->'continuous'->'automatic'->>'registration_id' AND s.active) AND v.definition->>'mode'='automatic' AND v.definition->'continuous'->'trigger' IS NOT NULL ORDER BY h.id`, tenant)
+		rows, err := tx.Query(ctx, `SELECT `+decisionPolicyColumns+` FROM decision_policies h JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision JOIN users u ON u.tenant_id=v.tenant_id AND u.id=v.created_by JOIN tenants t ON t.id=v.tenant_id WHERE h.tenant_id=$1 AND h.active AND u.active AND (u.role='admin' OR u.decision_policy_access) AND t.active AND EXISTS(SELECT 1 FROM sensors s WHERE s.tenant_id=v.tenant_id AND s.id=v.definition->'continuous'->'automatic'->>'sensor_id' AND s.registration_id=v.definition->'continuous'->'automatic'->>'registration_id' AND s.active) AND v.definition->>'mode'='automatic' AND v.definition->'continuous'->'trigger' IS NOT NULL ORDER BY h.id`, tenant)
 		if err != nil {
 			return err
 		}
@@ -144,10 +144,10 @@ func (p *Postgres) AutomaticTriageCandidates(ctx context.Context, tenant string)
 		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='3s'`); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE decision_triage_triggers q SET state='skipped',code='authorization_unavailable' WHERE q.tenant_id=$1 AND q.state='pending' AND (q.created_at<now()-interval '15 minutes' OR NOT EXISTS(SELECT 1 FROM decision_policies h JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision JOIN users u ON u.tenant_id=v.tenant_id AND u.id=v.created_by JOIN tenants t ON t.id=v.tenant_id JOIN model_providers m ON m.tenant_id=v.tenant_id AND m.id=v.definition->'continuous'->>'provider_id' AND m.revision=(v.definition->'continuous'->>'provider_revision')::bigint WHERE h.tenant_id=q.tenant_id AND h.id=q.policy_id AND h.revision=q.policy_revision AND h.active AND v.definition_sha256=q.definition_sha256 AND v.definition->'continuous'->'trigger' IS NOT NULL AND u.id=q.created_by AND u.active AND u.role='admin' AND t.active AND COALESCE((m.public->>'enabled')::boolean,false) AND q.observed_at>=now()-make_interval(secs=>(v.definition->>'max_age_seconds')::integer) AND q.observed_at<=now()+interval '5 seconds' AND EXISTS(SELECT 1 FROM sensors s WHERE s.tenant_id=q.tenant_id AND s.id=q.sensor_id AND s.registration_id=q.registration_id AND s.active)))`, tenant); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE decision_triage_triggers q SET state='skipped',code='authorization_unavailable' WHERE q.tenant_id=$1 AND q.state='pending' AND (q.created_at<now()-interval '15 minutes' OR NOT EXISTS(SELECT 1 FROM decision_policies h JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision JOIN users u ON u.tenant_id=v.tenant_id AND u.id=v.created_by JOIN tenants t ON t.id=v.tenant_id JOIN model_providers m ON m.tenant_id=v.tenant_id AND m.id=v.definition->'continuous'->>'provider_id' AND m.revision=(v.definition->'continuous'->>'provider_revision')::bigint WHERE h.tenant_id=q.tenant_id AND h.id=q.policy_id AND h.revision=q.policy_revision AND h.active AND v.definition_sha256=q.definition_sha256 AND v.definition->'continuous'->'trigger' IS NOT NULL AND u.id=q.created_by AND u.active AND (u.role='admin' OR u.decision_policy_access) AND t.active AND COALESCE((m.public->>'enabled')::boolean,false) AND q.observed_at>=now()-make_interval(secs=>(v.definition->>'max_age_seconds')::integer) AND q.observed_at<=now()+interval '5 seconds' AND EXISTS(SELECT 1 FROM sensors s WHERE s.tenant_id=q.tenant_id AND s.id=q.sensor_id AND s.registration_id=q.registration_id AND s.active)))`, tenant); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT q.id,q.event_id,q.raw_sha256,q.evidence_sha256,`+decisionPolicyColumns+`,u.revision,q.created_at FROM decision_triage_triggers q JOIN decision_policy_revisions v ON v.tenant_id=q.tenant_id AND v.policy_id=q.policy_id AND v.revision=q.policy_revision JOIN users u ON u.tenant_id=q.tenant_id AND u.id=q.created_by WHERE q.tenant_id=$1 AND q.state='pending' ORDER BY q.created_at,q.id LIMIT 16`, tenant)
+		rows, err := tx.Query(ctx, `SELECT q.id,q.event_id,q.raw_sha256,q.evidence_sha256,`+decisionPolicyColumns+`,u.revision,u.role,u.decision_policy_access,q.created_at FROM decision_triage_triggers q JOIN decision_policy_revisions v ON v.tenant_id=q.tenant_id AND v.policy_id=q.policy_id AND v.revision=q.policy_revision JOIN users u ON u.tenant_id=q.tenant_id AND u.id=q.created_by WHERE q.tenant_id=$1 AND q.state='pending' ORDER BY q.created_at,q.id LIMIT 16`, tenant)
 		if err != nil {
 			return err
 		}
@@ -156,13 +156,13 @@ func (p *Postgres) AutomaticTriageCandidates(ctx context.Context, tenant string)
 			var c AutomaticTriageCandidate
 			var raw []byte
 			v := &c.Policy
-			if err := rows.Scan(&c.ID, &c.EventID, &c.RawSHA256, &c.EvidenceSHA256, &v.TenantID, &v.ID, &v.Revision, &v.Name, &v.Description, &v.Active, &raw, &v.DefinitionSHA256, &v.CreatedBy, &v.CreatedAt, &v.ExpiresAt, &c.Principal.CredentialRevision, &c.CreatedAt); err != nil {
+			if err := rows.Scan(&c.ID, &c.EventID, &c.RawSHA256, &c.EvidenceSHA256, &v.TenantID, &v.ID, &v.Revision, &v.Name, &v.Description, &v.Active, &raw, &v.DefinitionSHA256, &v.CreatedBy, &v.CreatedAt, &v.ExpiresAt, &c.Principal.CredentialRevision, &c.Principal.Role, &c.Principal.DecisionPolicyAccess, &c.CreatedAt); err != nil {
 				return err
 			}
 			if json.Unmarshal(raw, &v.Definition) != nil || v.Validate() != nil {
 				return decision.ErrSource
 			}
-			c.Principal.ID, c.Principal.TenantID, c.Principal.Role = v.CreatedBy, tenant, "admin"
+			c.Principal.ID, c.Principal.TenantID = v.CreatedBy, tenant
 			result = append(result, c)
 		}
 		return rows.Err()

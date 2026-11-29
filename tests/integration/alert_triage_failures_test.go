@@ -85,7 +85,21 @@ func TestAlertTriageDatabaseInterruptionPreservesFrozenJobsAndQueue(t *testing.T
 			}
 		}
 	}
-	check([]operation{{"create", []string{"SELECT pg_advisory_xact_lock", "UPDATE alert_triage_jobs SET state='uncertain'", "UPDATE alert_triage_jobs SET state='failed'", "SELECT request_hash FROM alert_triage_jobs", "SELECT public.lock_report_plan_owner", "SELECT revision FROM model_providers", "SELECT ciphertext", "SELECT count(*) FILTER", "SELECT count(*) FROM alert_triage_jobs", "INSERT INTO alert_triage_jobs", "UPDATE alert_triage_jobs SET river_job_id", "INSERT INTO operation_audits"}, func(db *store.Postgres, q *river.Client[pgx.Tx]) error {
+	check([]operation{{"create", []string{
+		"SELECT pg_advisory_xact_lock(hashtextextended",
+		"SELECT pg_advisory_xact_lock_shared",
+		"SELECT u.active,u.role,u.revision,t.active,u.decision_policy_access",
+		"UPDATE alert_triage_jobs SET state='uncertain'",
+		"UPDATE alert_triage_jobs SET state='failed'",
+		"SELECT request_hash FROM alert_triage_jobs",
+		"SELECT revision FROM model_providers",
+		"SELECT ciphertext",
+		"SELECT count(*) FILTER",
+		"SELECT count(*) FROM alert_triage_jobs",
+		"INSERT INTO alert_triage_jobs",
+		"UPDATE alert_triage_jobs SET river_job_id",
+		"INSERT INTO operation_audits",
+	}, func(db *store.Postgres, q *river.Client[pgx.Tx]) error {
 		_, e := db.CreateAlertTriage(ctx, u, input, "fault_owned", evidence, q, vault, "fault_owned")
 		return e
 	}}})
@@ -113,7 +127,15 @@ func TestAlertTriageDatabaseInterruptionPreservesFrozenJobsAndQueue(t *testing.T
 			_, e := db.AlertTriages(ctx, u, input.EventID, input.RawSHA256, job.ID, 20)
 			return e
 		}},
-		{"start", []string{"SELECT jsonb_build_object", "SELECT public.lock_report_plan_owner", "SELECT revision FROM model_providers", "SELECT ciphertext", "UPDATE alert_triage_jobs SET state='running'"}, func(db *store.Postgres, _ *river.Client[pgx.Tx]) error {
+		{"start", []string{
+			"SELECT pg_advisory_xact_lock_shared",
+			"SELECT jsonb_build_object",
+			"SELECT EXISTS(SELECT 1 FROM decision_triage_triggers q",
+			"SELECT EXISTS(SELECT 1 FROM users u JOIN tenants t",
+			"SELECT revision FROM model_providers",
+			"SELECT ciphertext",
+			"UPDATE alert_triage_jobs SET state='running'",
+		}, func(db *store.Postgres, _ *river.Client[pgx.Tx]) error {
 			_, e := db.StartAlertTriage(ctx, args, riverID, vault)
 			return e
 		}},

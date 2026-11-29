@@ -11,6 +11,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/triage"
 )
@@ -141,18 +142,27 @@ func (a *API) SweepAutomaticTriages(ctx context.Context, tenant string) (int, er
 	return count, failures
 }
 
+func (a *API) decisionAlert(ctx context.Context, tenant string, result decision.Result) (model.Alert, error) {
+	if result.CandidateAction == decision.BlockConnection {
+		return a.ES.ReadGatewayAlert(ctx, tenant, result.EventID, result.RawSHA256)
+	}
+	return a.ES.ReadAlertEvidence(ctx, tenant, result.EventID, result.RawSHA256)
+}
+
 func (a *API) processContinuousDecision(ctx context.Context, c store.DecisionCandidate) error {
 	e, err := a.DB.CreateDecisionEvaluation(ctx, c.Principal, c.Key(), decision.EvaluationRequest{PolicyID: c.Policy.ID, ExpectedRevision: c.Policy.Revision, TriageID: c.TriageID})
 	if err != nil {
 		return err
 	}
 	var evidence triage.Evidence
-	if c.Policy.Definition.Mode == "automatic" && e.Result.Status == "matched" {
+	var source *model.Alert
+	if (c.Policy.Definition.Mode == "automatic" || c.Policy.Definition.Mode == "approval" && decision.UsesResponseChannel(e.Result.CandidateAction)) && e.Result.Status == "matched" {
 		if a.ES == nil {
 			return errors.New("持续决策告警核验服务未就绪")
 		}
-		alert, err := a.ES.ReadAlertEvidence(ctx, c.Principal.TenantID, e.Result.EventID, e.Result.RawSHA256)
+		alert, err := a.decisionAlert(ctx, c.Principal.TenantID, e.Result)
 		if err == nil {
+			source = &alert
 			evidence, err = triage.Freeze(alert)
 		}
 		// 身份消失或不一致是确定性拒绝；依赖故障保留待核对状态，不能推定为允许执行。
@@ -160,8 +170,8 @@ func (a *API) processContinuousDecision(ctx context.Context, c store.DecisionCan
 			return err
 		}
 	}
-	r, err := a.DB.CompleteContinuousDecision(ctx, c, e.ID, evidence, a.Signer)
-	if err == nil && r.TaskID != "" && a.Wakeup != nil {
+	r, err := a.DB.CompleteContinuousDecision(ctx, c, e.ID, evidence, a.Signer, source)
+	if err == nil && a.Wakeup != nil && (r.TaskID != "" || r.Channel != nil && r.Channel.Action == decision.BlockConnection) {
 		a.Wakeup.Notify(c.Principal.TenantID, r.Config.Automatic.SensorID)
 	}
 	return err

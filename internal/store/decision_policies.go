@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/decision"
+	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
 	responseapi "github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/watchlist"
@@ -18,19 +19,19 @@ import (
 const decisionPolicyColumns = `v.tenant_id,v.policy_id,v.revision,v.name,v.description,v.active,v.definition,v.definition_sha256,v.created_by,v.created_at,v.expires_at`
 
 func decisionPolicyUser(ctx context.Context, tx pgx.Tx, u model.Principal, write bool) error {
-	if !contract.ValidID(u.TenantID) || !contract.ValidID(u.ID) || u.Role != "admin" && u.Role != "viewer" || write && u.Role != "admin" {
+	if !contract.ValidID(u.TenantID) || !contract.ValidID(u.ID) || u.Role != "admin" && u.Role != "viewer" || write && !u.CanManageDecisionPolicies() {
 		return decision.ErrPermission
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))`, u.TenantID+"/users"); err != nil {
 		return err
 	}
-	var active, tenantActive bool
+	var active, tenantActive, policyAccess bool
 	var role string
 	var revision int64
-	if err := tx.QueryRow(ctx, `SELECT u.active,u.role,u.revision,t.active FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2`, u.TenantID, u.ID).Scan(&active, &role, &revision, &tenantActive); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT u.active,u.role,u.revision,t.active,u.decision_policy_access FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2`, u.TenantID, u.ID).Scan(&active, &role, &revision, &tenantActive, &policyAccess); err != nil {
 		return err
 	}
-	if !active || !tenantActive || role != u.Role || u.CredentialRevision > 0 && revision != u.CredentialRevision {
+	if !active || !tenantActive || role != u.Role || u.DecisionPolicyAccess && !policyAccess || u.CredentialRevision > 0 && revision != u.CredentialRevision {
 		return decision.ErrPermission
 	}
 	return nil
@@ -127,6 +128,18 @@ func (p *Postgres) SaveDecisionPolicy(ctx context.Context, u model.Principal, ke
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		if cfg := c.Definition.Continuous; cfg != nil && cfg.Gateway != nil {
+			gateway, err := gatewayPolicy(ctx, tx, u.TenantID, cfg.Gateway.ID)
+			if err != nil {
+				return err
+			}
+			if gateway.Revision != cfg.Gateway.Revision || gateway.Definition.Trigger != gatewayblock.Review ||
+				!gateway.Definition.Enabled || !gateway.Definition.ValidUntil.After(time.Now()) ||
+				cfg.Automatic != nil && (cfg.Automatic.SensorID != gateway.Definition.SensorID ||
+					cfg.Automatic.RegistrationID != gateway.Definition.RegistrationID) {
+				return decision.ErrSource
+			}
 		}
 		var current decision.Record
 		current, err = readDecisionPolicy(tx.QueryRow(ctx, `SELECT `+decisionPolicyColumns+` FROM decision_policies h JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision WHERE h.tenant_id=$1 AND h.id=$2 FOR UPDATE OF h`, u.TenantID, c.ID))
@@ -231,7 +244,7 @@ func (p *Postgres) CreateDecisionEvaluation(ctx context.Context, u model.Princip
 		if count >= 1024 {
 			return decision.ErrQuota
 		}
-		job, err := scanTriage(tx.QueryRow(ctx, `SELECT `+triageJSON+` FROM alert_triage_jobs WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now() FOR SHARE`, u.TenantID, request.TriageID, u.ID))
+		job, err := scanTriage(tx.QueryRow(ctx, `SELECT `+triageJSON+` FROM alert_triage_jobs WHERE tenant_id=$1 AND id=$2 AND (created_by=$3 OR $4) AND expires_at>now() FOR SHARE`, u.TenantID, request.TriageID, u.ID, u.DecisionPolicyAccess))
 		if err != nil {
 			return err
 		}

@@ -14,7 +14,7 @@ import {
   SettingOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons-vue';
-import { navigationForRole } from './navigation';
+import { decisionAutomationSettings, navigationForRole } from './navigation';
 import { navigationGroups, navigationWorkspaces, platformScreens } from '@starbeacon/shared/navigation.ts';
 import { useRoute, useRouter } from 'vue-router';
 import { App as AApp, message as antMessage } from 'ant-design-vue';
@@ -35,7 +35,9 @@ const assistantAlert = shallowRef<CopilotAlert>();
 const assistantOverview = shallowRef<Overview>();
 let assistantTrigger: HTMLElement | undefined;
 const user = session.current;
-const shellKey = computed(() => JSON.stringify([user.value?.tenant_id, user.value?.id, user.value?.role]));
+const shellKey = computed(() =>
+  JSON.stringify([user.value?.tenant_id, user.value?.id, user.value?.role, user.value?.decision_policy_access]),
+);
 const icons = {
   AlertOutlined,
   ApiOutlined,
@@ -50,7 +52,9 @@ const icons = {
   SettingOutlined,
   ThunderboltOutlined,
 };
-const sections = computed(() => navigationForRole(user.value?.role === 'admin'));
+const sections = computed(() =>
+  navigationForRole(user.value?.role === 'admin', user.value?.decision_policy_access === true),
+);
 const items = computed(() =>
   sections.value.map(group => {
     const icon = () => h(icons[group.icon as keyof typeof icons]);
@@ -67,7 +71,9 @@ const items = computed(() =>
 const workspace = computed(() => navigationWorkspaces.find(item => item.id === route.meta.navWorkspace));
 const activeWorkspace = computed(() => {
   const item = workspace.value;
-  if (!item || (route.meta.admin && user.value?.role !== 'admin')) return;
+  const policySection =
+    user.value?.decision_policy_access && (route.meta.decisionPolicy || decisionAutomationSettings(route));
+  if (!item || (route.meta.admin && user.value?.role !== 'admin' && !policySection)) return;
   return { key: item.id, label: item.title, path: route.path };
 });
 const assistantPath = computed(

@@ -6,13 +6,17 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { message } from 'ant-design-vue';
 import { registerAnt } from '@starbeacon/shared/ant.ts';
 import { ApiError } from '@starbeacon/shared/api.ts';
+import { goJSONDigest } from '@starbeacon/shared/utils/goJSONDigest.ts';
 import {
   eligibleDecisionResponse,
   eligibleResponseSensor,
+  orderedDecisionResponse,
   validDecisionResponse,
+  validResponseApprovals,
   validResponseRequest,
 } from '../platform/src/features/decisions/decisionResponses';
-import type { EvaluationRecord } from '../platform/src/features/decisions/decisionEvaluations';
+import { orderedEvaluation, type EvaluationRecord } from '../platform/src/features/decisions/decisionEvaluations';
+import { orderedPolicy } from '../platform/src/features/decisions/decisionPolicies';
 import DecisionResponseDialog from '../platform/src/features/decisions/DecisionResponseDialog.vue';
 import DecisionEvaluationsWorkspace from '../platform/src/features/decisions/DecisionEvaluationsWorkspace.vue';
 import {
@@ -174,12 +178,80 @@ describe('研判到人工处置的界面', () => {
     pending.resolve(await responseReceipt(e, calls[0]?.[1].body));
     await vi.waitFor(() => expect(body().text()).toContain('签名任务'));
     expect(message.success).toHaveBeenCalledOnce();
-    expect(body().text()).toContain('任务受理不等于');
+    expect(body().text()).toContain('核对设备回读和执行效果');
     expect(body().find('form').exists()).toBe(false);
     await click('查看任务记录');
     expect(w.vm.$router.currentRoute.value.path).toBe('/sensors/tasks');
     expect(w.vm.$router.currentRoute.value.query).toEqual({ task: (await responseReceipt(e)).task_id });
     w.unmount();
+  });
+  it('同一策略权限可顺序确认通知，冻结输入且受理回执保留通道编号', async () => {
+    const e = await responseEvaluation();
+    e.policy.definition.candidate_action = 'notify';
+    e.policy.definition.approval_count = 2;
+    e.policy.definition_sha256 = await goJSONDigest(orderedPolicy(e.policy.definition));
+    Object.assign(e.result, {
+      candidate_action: 'notify',
+      target_ip: '',
+      definition_sha256: e.policy.definition_sha256,
+    });
+    e.sha256 = await goJSONDigest(orderedEvaluation(e));
+    const first = { ...principal, id: 'policy_reviewer', role: 'viewer' as const, decision_policy_access: true };
+    user.value = first;
+    const input = {
+      ...responseInput(e),
+      channel: 'notify' as const,
+      sensor_id: '',
+      registration_id: '',
+      connector_id: '',
+      config_sha256: '',
+      ttl_seconds: 0,
+    };
+    const initial = { evaluation_sha256: e.sha256, required: 2, approvals: [], revoked: false };
+    const approved = {
+      ...initial,
+      request: input,
+      approvals: [{ actor_id: first.id, created_at: new Date().toISOString() }],
+    };
+    expect(validResponseRequest({ ...input, ttl_seconds: 300 })).toBe(false);
+    expect(validResponseApprovals({ ...approved, approvals: [...approved.approvals, ...approved.approvals] }, e)).toBe(
+      false,
+    );
+    request.mockImplementation((path: string, options) =>
+      Promise.resolve(
+        options?.method === 'POST' ? { approval: approved } : path.endsWith('/approvals') ? initial : { item: null },
+      ),
+    );
+    const firstDialog = await modal(e);
+    await fill();
+    await submit();
+    expect(request.mock.lastCall?.[1].body).toEqual(input);
+    expect(body().text()).toContain('已确认 1 / 2');
+    expect((body().get('button[type=submit]').element as HTMLButtonElement).disabled).toBe(true);
+    firstDialog.unmount();
+
+    const second = { ...first, id: 'policy_reviewer_second' };
+    user.value = second;
+    const receipt = await responseReceipt(e, input);
+    Object.assign(receipt, { created_by: second.id, task_id: '', channel: { action: 'notify', record_id: e.id } });
+    receipt.sha256 = await goJSONDigest(orderedDecisionResponse(receipt));
+    expect(await validDecisionResponse({ ...receipt, task_id: 'task_' + '2'.repeat(32) }, e, principal.tenant_id)).toBe(
+      false,
+    );
+    request.mockImplementation((path: string, options) =>
+      Promise.resolve(options?.method === 'POST' ? receipt : path.endsWith('/approvals') ? approved : { item: null }),
+    );
+    const secondDialog = await modal(e);
+    await vi.waitFor(() =>
+      expect(body().get('textarea[aria-label="处置操作依据"]').attributes('disabled')).toBeDefined(),
+    );
+    await body().get('.ant-modal input[type="checkbox"]').setValue(true);
+    await submit();
+    await vi.waitFor(() => expect(body().text()).toContain('通知事件'));
+    expect(request.mock.lastCall?.[1].body).toEqual(input);
+    expect(body().text()).toContain(e.id);
+    expect(request.mock.calls.some(([path]) => path.startsWith('/sensors'))).toBe(false);
+    secondDialog.unmount();
   });
   it('未知提交锁定原输入和键，错误回执不能显示成功，核对复用原键', async () => {
     const e = await responseEvaluation(),

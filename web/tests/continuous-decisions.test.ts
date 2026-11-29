@@ -687,6 +687,68 @@ describe('持续决策表单与授权详情交互', () => {
     await click('关闭');
     expect(w.emitted('close')).toHaveLength(1);
   });
+  it('切换到受控网关时清除旧授权，固定所选策略修订和观测代次', async () => {
+    const e = await evaluation();
+    const gateway = {
+      id: 'gateway_review',
+      revision: 5,
+      sensor_id: 'sensor_gateway',
+      registration_id: 'registration_gateway',
+    };
+    let options = [{ ...gateway, revision: 0 }];
+    user.value = { ...principal, role: 'viewer', decision_policy_access: true };
+    request.mockImplementation(async (path: string) => {
+      if (path === '/decision-policies/gateways') return { items: options };
+      if (path === '/decision-policies/providers')
+        return {
+          items: [{ id: e.result.provider_id, revision: e.result.provider_revision, name: '验收模型', enabled: true }],
+        };
+      return { items: [responseSensor()], next_cursor: '' };
+    });
+    const w = mount(DecisionPolicyForm, {
+      props: { record: e.policy, busy: false, unconfirmed: false, error: '' },
+      attachTo: document.body,
+      global: { plugins: [registerAnt] },
+    });
+    try {
+      await flushPromises();
+      expect((body().get('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(true);
+      w.findAllComponents(Select)[2]!.vm.$emit('update:value', 'block_connection');
+      await vi.waitFor(() => expect(body().text()).toContain('网关策略目录不完整'));
+      expect((body().get('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false);
+      options = [gateway];
+      await click('刷新模型与探针');
+      const picker = w.findAllComponents(Select).find(select => select.attributes('aria-label') === '受控网关策略')!;
+      expect(picker.props('options')).toMatchObject([{ value: gateway.id }]);
+      picker.vm.$emit('update:value', gateway.id);
+      await flushPromises();
+      w.getComponent(Form).vm.$emit('finish');
+      await flushPromises();
+      expect(w.emitted('save')).toBeUndefined();
+      await body().get('input[type="checkbox"]').setValue(true);
+      w.getComponent(Form).vm.$emit('finish');
+      await flushPromises();
+      expect(w.emitted('save')?.[0]?.[0]).toMatchObject({
+        definition: {
+          candidate_action: 'block_connection',
+          continuous: {
+            gateway: { id: gateway.id, revision: gateway.revision },
+            automatic: {
+              sensor_id: gateway.sensor_id,
+              registration_id: gateway.registration_id,
+              connector_id: '',
+              config_sha256: '',
+              ttl_seconds: 0,
+              accept_uncalibrated_score: true,
+            },
+          },
+        },
+      });
+      expect(request.mock.calls.some(([path]) => path === '/models/providers')).toBe(false);
+    } finally {
+      w.unmount();
+    }
+  });
   it('模型目录损坏或读取中断时显示错误，关闭后忽略迟到数据', async () => {
     const e = await evaluation('approval');
     request.mockResolvedValue({ items: [{ id: '/', enabled: true }] });

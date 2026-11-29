@@ -430,7 +430,8 @@ describe('AI 值守和全局助手', () => {
     }
   });
 
-  it('系统设置用当前版本恢复全局上限并打开原场景修订', async () => {
+  it.each(['admin', 'viewer'] as const)('系统设置按当前授权打开原场景修订并核对全局上限（%s）', async role => {
+    current.value = { ...principal, role, decision_policy_access: role === 'viewer' };
     const record: PolicyRecord = {
       id: 'policy_owned',
       tenant_id: principal.tenant_id,
@@ -485,7 +486,8 @@ describe('AI 值守和全局助手', () => {
           definition_sha256: await goJSONDigest(orderedPolicy(change.definition)),
         };
       }
-      if (path === '/models/providers') return { items: [analysisProvider], available: true };
+      if (path === '/models/providers' || path === '/decision-policies/providers')
+        return { items: [analysisProvider], available: true };
       throw new Error(path);
     });
     const router = await routerFor('/system/settings');
@@ -494,16 +496,23 @@ describe('AI 值守和全局助手', () => {
       await flushPromises();
       expect(wrapper.text()).toContain('测试场景');
       expect(wrapper.text()).toContain('7200 秒');
-      await wrapper.get('input[type=checkbox]').setValue(false);
-      await wrapper.get('form').trigger('submit');
-      await flushPromises();
-      expect(request).toHaveBeenCalledWith(
-        '/decision-automation',
-        expect.objectContaining({
-          method: 'PUT',
-          body: { expected_revision: 2, ceiling: 'full', paused: false },
-        }),
-      );
+      const pause = wrapper.get('input[type=checkbox]');
+      if (role === 'admin') {
+        await pause.setValue(false);
+        await wrapper.get('form').trigger('submit');
+        await flushPromises();
+        expect(request).toHaveBeenCalledWith(
+          '/decision-automation',
+          expect.objectContaining({
+            method: 'PUT',
+            body: { expected_revision: 2, ceiling: 'full', paused: false },
+          }),
+        );
+      } else {
+        expect(pause.attributes('disabled')).toBeDefined();
+        await wrapper.get('form').trigger('submit');
+        expect(request.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
+      }
       await click('编辑');
       await vi.waitFor(() => expect(wrapper.findComponent(DecisionPolicyForm).exists()).toBe(true));
       expect(wrapper.getComponent(DecisionPolicyForm).props('record')).toEqual(record);

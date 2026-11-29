@@ -6779,8 +6779,7 @@
     "/api/v1/alerts/{id}/triage": {
       "post": {
         "summary": "提交告警模型研判",
-        "description": "管理员明确许可后，核验单一告警、冻结白名单字段和模型修订；作业、共享额度、队列和审计同事务提交。出站前再次核验来源，不发送原始 EVE 或载荷。结论是需复核的建议，自报分数不授予自动处置权限，不改写人工研判。",
-        "x-required-role": "admin",
+        "description": "账号具备决策策略授权或管理员角色。研判作业只返回本人记录。具备权限的用户明确许可后，核验单一告警、冻结白名单字段和模型修订；作业、共享额度、队列和审计同事务提交。出站前再次核验来源，不发送原始 EVE 或载荷。结论是需复核的建议，自报分数不授予自动处置权限，不改写人工研判。",
         "responses": {
           "400": {
             "description": "告警、研判输入、JSON 或分页参数不符合契约",
@@ -6913,12 +6912,12 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "decision_policy_access"
       },
       "get": {
         "summary": "读取告警模型研判记录",
-        "description": "按当前租户、管理员所有者、告警标识与摘要读取未过期记录，默认每页 20 条，稳定时间/ID 游标。",
-        "x-required-role": "admin",
+        "description": "账号具备决策策略授权或管理员角色。研判作业只返回本人记录。按当前租户、具备权限的用户所有者、告警标识与摘要读取未过期记录，默认每页 20 条，稳定时间/ID 游标。",
         "responses": {
           "400": {
             "description": "告警、研判输入、JSON 或分页参数不符合契约",
@@ -7034,14 +7033,14 @@
           {
             "$ref": "#/components/parameters/ListPageLimit"
           }
-        ]
+        ],
+        "x-required-permission": "decision_policy_access"
       }
     },
     "/api/v1/alert-triage/jobs/{id}": {
       "get": {
         "summary": "读取告警模型研判结果",
-        "description": "只返回当前所有者的冻结材料、实际模型状态、引用和复核建议。运行租约超时记为未知，不自动重复模型请求。",
-        "x-required-role": "admin",
+        "description": "账号具备决策策略授权或管理员角色。研判作业只返回本人记录。只返回当前所有者的冻结材料、实际模型状态、引用和复核建议。运行租约超时记为未知，不自动重复模型请求。",
         "responses": {
           "400": {
             "description": "告警、研判输入、JSON 或分页参数不符合契约",
@@ -7123,7 +7122,8 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "decision_policy_access"
       },
       "parameters": [
         {
@@ -7141,8 +7141,7 @@
     "/api/v1/alert-triage/jobs/{id}/cancel": {
       "post": {
         "summary": "取消告警模型研判",
-        "description": "排队取消不调用模型；已发送调用的取消保留未知结果，不宣称提供方没有执行。重复终态请求不重复写审计。",
-        "x-required-role": "admin",
+        "description": "账号具备决策策略授权或管理员角色。研判作业只返回本人记录。排队取消不调用模型；已发送调用的取消保留未知结果，不宣称提供方没有执行。重复终态请求不重复写审计。",
         "responses": {
           "400": {
             "description": "告警、研判输入、JSON 或分页参数不符合契约",
@@ -7247,7 +7246,8 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "decision_policy_access"
       },
       "parameters": [
         {
@@ -11420,7 +11420,7 @@
       },
       "post": {
         "summary": "维护决策策略",
-        "description": "新场景从仅观察开始。场景级别可在已有运行模式能力内收紧，保留原绑定。提高级别或变更当前高级别的判断依据，需要同一账号、场景、判断条件和提供方修订下的有效影子评估。实际级别受租户全局上限与暂停约束。持续模式处理当前维护者在本修订保存后完成的指定模型研判，排除仅观察研判。模型触发需要独立的数据和费用许可。自动配置固定观测及执行探针注册、连接器摘要、TTL、冷却、小时预算与评分授权。CAS、不可变修订、幂等回执及审计同事务。请求最多 16 KiB，拒绝重复键、未知字段、大小写别名和查询参数。历史默认按 operations 保留 180 天。",
+        "description": "账号具备决策策略授权或管理员角色。同租户授权账号可访问用于策略评估的共享档案。新场景从仅观察开始。场景级别可在已有运行模式能力内收紧，保留原绑定。提高级别或变更当前高级别的判断依据，需要同一账号、场景、判断条件和提供方修订下的有效影子评估。实际级别受租户全局上限与暂停约束。持续模式处理当前维护者在本修订保存后完成的指定模型研判，排除仅观察研判。模型触发需要独立的数据和费用许可。自动配置固定观测及执行探针注册、连接器摘要、TTL、冷却、小时预算与评分授权。CAS、不可变修订、幂等回执及审计同事务。请求最多 16 KiB，拒绝重复键、未知字段、大小写别名和查询参数。历史默认按 operations 保留 180 天。",
         "responses": {
           "400": {
             "description": "请求未完成，具体含义见 code/message。",
@@ -11537,7 +11537,581 @@
             }
           }
         ],
-        "x-required-role": "admin"
+        "x-required-permission": "decision_policy_access"
+      }
+    },
+    "/api/v1/decision-policies/providers": {
+      "get": {
+        "summary": "读取策略使用的模型目录",
+        "x-required-permission": "decision_policy_access",
+        "responses": {
+          "200": {
+            "description": "读取策略使用的模型目录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "maxItems": 100,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                            "maxLength": 64
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "has_key": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "revision",
+                          "enabled",
+                          "has_key"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "available": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "available"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "记录不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "输入与当前修订不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "存储服务暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/decision-policies/gateways": {
+      "get": {
+        "summary": "读取已启用的受控网关研判策略",
+        "x-required-permission": "decision_policy_access",
+        "responses": {
+          "200": {
+            "description": "读取已启用的受控网关研判策略",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                            "maxLength": 64
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 9007199254740991
+                          },
+                          "sensor_id": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                            "maxLength": 64
+                          },
+                          "registration_id": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                            "maxLength": 64
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "revision",
+                          "sensor_id",
+                          "registration_id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "记录不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "输入与当前修订不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "存储服务暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/decision-evaluations/{id}/response/approvals": {
+      "get": {
+        "summary": "读取原处置方案的顺序确认进度",
+        "x-required-permission": "decision_policy_access",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "读取原处置方案的顺序确认进度",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecisionApprovalProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "记录不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "输入与当前修订不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "存储服务暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/response-device-scopes/{sensor}/{connector}": {
+      "get": {
+        "summary": "读取联动设备范围与可选网络域",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "sensor",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "connector",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "读取联动设备范围与可选网络域",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "item": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ResponseDeviceScope"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "domains": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    }
+                  },
+                  "required": [
+                    "item",
+                    "domains"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "记录不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "输入与当前修订不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "存储服务暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "按当前修订登记网络域与观测探针",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "sensor",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "connector",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResponseDeviceScopeChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "按当前修订登记网络域与观测探针",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseDeviceScope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "记录不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "输入与当前修订不一致",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "存储服务暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/decision-automation": {
@@ -11695,8 +12269,7 @@
     "/api/v1/decision-evaluations/{id}/response/reject": {
       "post": {
         "summary": "驳回本人的待确认处置方案",
-        "description": "绑定原方案摘要并填写原因，持久保存人工驳回样本。原输入重复提交返回首次回执。确认、驳回与过期只有一个结果。",
-        "x-required-role": "admin",
+        "description": "账号具备决策策略授权或管理员角色。同租户授权账号可访问用于策略评估的共享档案。绑定原方案摘要并填写原因，持久保存人工驳回样本。原输入重复提交返回首次回执。确认、驳回与过期只有一个结果。",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "maxLength": 64}},
           {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
@@ -11710,7 +12283,8 @@
           "404": {"description": "本人方案不可访问或已回收", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "409": {"description": "原方案摘要不一致或方案已关闭", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "决策存储暂不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
-        }
+        },
+        "x-required-permission": "decision_policy_access"
       }
     },
     "/api/v1/decision-policies/{id}/revisions/{revision}": {
@@ -12074,7 +12648,7 @@
       },
       "post": {
         "summary": "创建持久影子评估",
-        "description": "当前管理员对本人研判材料执行影子评估；结果、策略快照、原请求回执和审计同事务。必需唯一 Idempotency-Key；同键同输入返回原记录，不重算、不再次计额度，策略修改或材料回收不影响尚未到期的原记录。相同键不同输入返回 409；档案到期后返回 404，不复活。请求最多 16 KiB，拒绝未知、重复字段及查询参数。默认 operations 180 天，仅保存判断及策略元数据。始终未授权执行。",
+        "description": "账号具备决策策略授权或管理员角色。同租户授权账号可访问用于策略评估的共享档案。当前具备权限的用户对本人研判材料执行影子评估；结果、策略快照、原请求回执和审计同事务。必需唯一 Idempotency-Key；同键同输入返回原记录，不重算、不再次计额度，策略修改或材料回收不影响尚未到期的原记录。相同键不同输入返回 409；档案到期后返回 404，不复活。请求最多 16 KiB，拒绝未知、重复字段及查询参数。默认 operations 180 天，仅保存判断及策略元数据。始终未授权执行。",
         "responses": {
           "400": {
             "description": "请求未完成，具体含义见 code/message。",
@@ -12191,7 +12765,7 @@
             }
           }
         ],
-        "x-required-role": "admin"
+        "x-required-permission": "decision_policy_access"
       }
     },
     "/api/v1/decision-evaluations/{id}": {
@@ -12436,8 +13010,8 @@
     },
     "/api/v1/decision-evaluations/{id}/response": {
       "get": {
-        "summary": "读取本人评估的独立处置记录",
-        "description": "只读取本账号未到期的独立授权档案并校验摘要；不存在授权时返回 item:null。即使原研判、评估或设备已回收，授权按 operations 默认 180 天独立留存。拒绝查询参数。",
+        "summary": "读取授权范围内评估的独立处置记录",
+        "description": "读取并核对独立授权档案摘要；无授权时返回 item:null。授权按 operations 默认保留 180 天。",
         "responses": {
           "400": {
             "description": "请求未完成，具体含义见 code/message。",
@@ -12550,12 +13124,11 @@
         ]
       },
       "post": {
-        "summary": "管理员确认原研判的单次限时处置",
-        "description": "从本人原评估派生唯一源 IP。当前策略、模型修订、实际告警白名单、观测时限、注册代次和设备状态须一致。仅观察、驳回或超时方案不可确认。自动策略降级后的待确认方案必须沿用原探针、连接器和期限。双方保护名单、冷却及预算在同一授权事务核对。授权档案、签名任务与审计原子提交，原键重复确认返回原回执。202 表示签名任务已受理，实际设备回读在任务详情查看。 主机隔离须提交原评估冻结的资产修订；服务端重新核对告警、终端及当前保护范围。",
-        "x-required-role": "admin",
+        "summary": "确认原研判的单次处置",
+        "description": "账号具备决策策略授权或管理员角色。同租户授权账号可访问用于策略评估的共享档案。从本人原评估派生唯一源 IP。当前策略、模型修订、实际告警白名单、观测时限、注册代次和设备状态须一致。仅观察、驳回或超时方案不可确认。自动策略降级后的待确认方案必须沿用原探针、连接器和期限。双方保护名单、冷却及预算在同一授权事务核对。授权档案、签名任务与审计原子提交，原键重复确认返回原回执。202 表示签名任务已受理，实际设备回读在任务详情查看。 主机隔离须提交原评估冻结的资产修订；服务端重新核对告警、终端及当前保护范围。",
         "responses": {
           "202": {
-            "description": "授权与签名任务已原子受理，设备效果尚待独立核对。",
+            "description": "达到确认人数后受理签名任务、通知事件或受控网关请求",
             "content": {
               "application/json": {
                 "schema": {
@@ -12635,11 +13208,27 @@
             }
           },
           "200": {
-            "description": "原请求已经受理；返回原授权和原任务，不延长期限。",
+            "description": "已确认的原授权或本次顺序确认进度",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DecisionResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DecisionResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "approval": {
+                          "$ref": "#/components/schemas/DecisionApprovalProgress"
+                        }
+                      },
+                      "required": [
+                        "approval"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
                 }
               }
             }
@@ -12685,7 +13274,8 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "decision_policy_access"
       }
     },
     "/api/v1/tasks/{id}": {
@@ -12888,7 +13478,7 @@
     "/api/v1/decision-policies/{id}/revisions/{revision}/triggers": {
       "get": {
         "summary": "读取本人策略修订的自动研判登记",
-        "description": "仅管理员读取本租户、本人许可下的固定策略修订；默认每页 20 条。登记、队列提交、模型执行与设备效果独立，不触发模型或设备动作。",
+        "description": "账号具备决策策略授权或管理员角色。同租户授权账号可访问用于策略评估的共享档案。仅具备权限的用户读取本租户、本人许可下的固定策略修订；默认每页 20 条。登记、队列提交、模型执行与设备效果独立，不触发模型或设备动作。",
         "responses": {
           "400": {
             "description": "请求未完成，具体含义见 code/message。",
@@ -13006,7 +13596,8 @@
           {
             "$ref": "#/components/parameters/ListPageLimit"
           }
-        ]
+        ],
+        "x-required-permission": "decision_policy_access"
       }
     },
     "/api/v1/application-rules/snapshot": {
@@ -20534,7 +21125,8 @@
           },
           "csrf_token": {
             "type": "string"
-          }
+          },
+          "decision_policy_access": {"type": "boolean", "description": "同租户决策策略授权，覆盖策略维护、模型研判、评估和审批。省略表示未启用。"}
         },
         "required": [
           "id",
@@ -27513,7 +28105,8 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
-          }
+          },
+          "decision_policy_access": {"type": "boolean", "description": "同租户决策策略授权，覆盖策略维护、模型研判、评估和审批。省略表示未启用。"}
         },
         "required": [
           "id",
@@ -27558,7 +28151,8 @@
           },
           "active": {
             "type": "boolean"
-          }
+          },
+          "decision_policy_access": {"type": "boolean", "description": "同租户决策策略授权，覆盖策略维护、模型研判、评估和审批。省略表示未启用。"}
         },
         "required": [
           "username",
@@ -27585,7 +28179,8 @@
           },
           "active": {
             "type": "boolean"
-          }
+          },
+          "decision_policy_access": {"type": "boolean", "description": "启用或撤回同租户决策策略授权。省略时保留现有授权。授权变化使该账号的既有会话失效。"}
         },
         "required": [
           "expected_revision",
@@ -29148,7 +29743,7 @@
         "properties": {
           "level": {"$ref": "#/components/schemas/DecisionAutomationLevel"},
           "impact": {"enum": ["none", "small", "high"]},
-          "action": {"enum": ["investigate", "notify", "block_source", "isolate_host"]},
+          "action": {"enum": ["investigate", "notify", "block_source", "isolate_host", "block_connection"]},
           "confidence": {"type": "number", "minimum": 0, "maximum": 1, "description": "模型自报置信度"},
           "verdict": {"enum": ["confirmed", "undetermined", "false_positive"]},
           "outcome": {"enum": ["attempt", "unknown"]},
@@ -29276,13 +29871,8 @@
             "description": "模型自报分数阈值，未校准；仅在表达式引用 threshold 时参与判断。"
           },
           "candidate_action": {
-            "enum": [
-              "investigate",
-              "notify",
-              "block_source",
-              "isolate_host"
-            ],
-            "description": "候选处置标签，不创建动作或通知。"
+            "enum": ["investigate", "notify", "block_source", "isolate_host", "block_connection"],
+            "description": "评估输出候选处置；后续授权仍须满足当前策略与自动化上限。"
           },
           "max_age_seconds": {
             "type": "integer",
@@ -29309,6 +29899,13 @@
             "minimum": 0,
             "maximum": 7200,
             "description": "小影响外部来源封禁的时限上限。省略或为零时使用 7200 秒，实际执行仍受连接器限制。"
+          },
+          "approval_count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "default": 1,
+            "description": "人工处置所需的同租户不同确认人数量。每位确认人使用同一种决策策略授权。"
           }
         },
         "required": [
@@ -29332,9 +29929,24 @@
             },
             "then": {
               "properties": {
-                "automation_level": {"const": "observe"},
+                "automation_level": {
+                  "const": "observe"
+                },
                 "continuous": {
-                  "not": {"anyOf": [{"required": ["automatic"]}, {"required": ["trigger"]}]}
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "automatic"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "trigger"
+                        ]
+                      }
+                    ]
+                  }
                 }
               }
             }
@@ -29366,7 +29978,12 @@
             },
             "then": {
               "properties": {
-                "automation_level": {"enum": ["observe", "approval"]},
+                "automation_level": {
+                  "enum": [
+                    "observe",
+                    "approval"
+                  ]
+                },
                 "continuous": {
                   "allOf": [
                     {
@@ -29398,20 +30015,64 @@
             },
             "then": {
               "properties": {
-                "automation_level": {"enum": ["observe", "approval", "conditional", "full"]},
+                "automation_level": {
+                  "enum": [
+                    "observe",
+                    "approval",
+                    "conditional",
+                    "full"
+                  ]
+                },
                 "threshold": {
                   "minimum": 0.5
                 },
                 "candidate_action": {
                   "enum": [
                     "block_source",
-                    "isolate_host"
+                    "isolate_host",
+                    "notify",
+                    "block_connection"
                   ]
                 },
                 "continuous": {
                   "required": [
                     "automatic"
                   ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "approval",
+                    "automatic"
+                  ]
+                },
+                "candidate_action": {
+                  "const": "block_connection"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "continuous": {
+                  "required": [
+                    "gateway"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "continuous": {
+                  "not": {
+                    "required": [
+                      "gateway"
+                    ]
+                  }
                 }
               }
             }
@@ -29647,12 +30308,7 @@
             "const": "self_reported"
           },
           "candidate_action": {
-            "enum": [
-              "investigate",
-              "notify",
-              "block_source",
-              "isolate_host"
-            ]
+            "enum": ["investigate", "notify", "block_source", "isolate_host", "block_connection"]
           },
           "target_ip": {
             "type": "string",
@@ -30232,6 +30888,204 @@
             "pattern": "^[a-f0-9]{64}$"
           },
           "sensor_id": {
+            "anyOf": [{"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "maxLength": 64}, {"const": ""}]
+          },
+          "registration_id": {
+            "anyOf": [{"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "maxLength": 64}, {"const": ""}]
+          },
+          "connector_id": {
+            "anyOf": [{"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "maxLength": 64}, {"const": ""}]
+          },
+          "config_sha256": {
+            "anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"const": ""}]
+          },
+          "ttl_seconds": {
+            "anyOf": [{"type": "integer", "minimum": 30, "maximum": 3600}, {"const": 0}]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "已核对的操作依据；拒绝控制字符与首尾空白。"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "const": true
+          },
+          "asset": {
+            "$ref": "#/components/schemas/ResponseAssetRef"
+          },
+          "channel": {"type": "string", "enum": ["notify", "block_connection"]}
+        },
+        "required": [
+          "evaluation_sha256",
+          "sensor_id",
+          "registration_id",
+          "connector_id",
+          "config_sha256",
+          "ttl_seconds",
+          "reason",
+          "confirmed"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "channel"
+              ]
+            },
+            "then": {
+              "properties": {
+                "sensor_id": {
+                  "const": ""
+                },
+                "registration_id": {
+                  "const": ""
+                },
+                "connector_id": {
+                  "const": ""
+                },
+                "config_sha256": {
+                  "const": ""
+                },
+                "ttl_seconds": {
+                  "const": 0
+                }
+              },
+              "not": {
+                "required": [
+                  "asset"
+                ]
+              }
+            },
+            "else": {
+              "properties": {
+                "sensor_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "registration_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "connector_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "config_sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "ttl_seconds": {
+                  "type": "integer",
+                  "minimum": 30,
+                  "maximum": 3600
+                }
+              }
+            }
+          }
+        ]
+      },
+      "DecisionGatewayPolicyRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "DecisionChannelRecord": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "notify",
+              "block_connection"
+            ]
+          },
+          "record_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "action",
+          "record_id"
+        ],
+        "additionalProperties": false
+      },
+      "DecisionApprovalProgress": {
+        "type": "object",
+        "properties": {
+          "evaluation_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "required": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "approvals": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "properties": {
+                "actor_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "actor_id",
+                "created_at"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "request": {
+            "$ref": "#/components/schemas/DecisionResponseRequest"
+          }
+        },
+        "required": [
+          "evaluation_sha256",
+          "required",
+          "approvals",
+          "revoked"
+        ],
+        "additionalProperties": false
+      },
+      "ResponseDeviceScope": {
+        "type": "object",
+        "properties": {
+          "sensor_id": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
             "maxLength": 64
@@ -30246,38 +31100,113 @@
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
             "maxLength": 64
           },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
           "config_sha256": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
           },
-          "ttl_seconds": {
-            "type": "integer",
-            "minimum": 30,
-            "maximum": 3600
-          },
-          "reason": {
+          "network_domain": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 500,
-            "description": "已核对的操作依据；拒绝控制字符与首尾空白。"
+            "maxLength": 128
           },
-          "confirmed": {
-            "type": "boolean",
-            "const": true
+          "observer_sensor_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
           },
-          "asset": {
-            "$ref": "#/components/schemas/ResponseAssetRef"
+          "observer_registration_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          },
+          "updated_by": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
           }
         },
         "required": [
-          "evaluation_sha256",
           "sensor_id",
           "registration_id",
           "connector_id",
+          "device_id",
           "config_sha256",
-          "ttl_seconds",
-          "reason",
-          "confirmed"
+          "network_domain",
+          "observer_sensor_id",
+          "observer_registration_id",
+          "revision",
+          "updated_by"
+        ],
+        "additionalProperties": false
+      },
+      "ResponseDeviceScopeChange": {
+        "type": "object",
+        "properties": {
+          "sensor_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "registration_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "connector_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "device_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "config_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "network_domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "observer_sensor_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "observer_registration_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999999
+          }
+        },
+        "required": [
+          "sensor_id",
+          "registration_id",
+          "connector_id",
+          "device_id",
+          "config_sha256",
+          "network_domain",
+          "observer_sensor_id",
+          "observer_registration_id",
+          "expected_revision"
         ],
         "additionalProperties": false
       },
@@ -30349,8 +31278,7 @@
             "$ref": "#/components/schemas/DecisionResponseRequest"
           },
           "task_id": {
-            "type": "string",
-            "pattern": "^task_[a-f0-9]{32}$"
+            "anyOf": [{"type": "string", "pattern": "^task_[a-f0-9]{32}$"}, {"const": ""}]
           },
           "sha256": {
             "type": "string",
@@ -30358,7 +31286,8 @@
           },
           "isolation": {
             "$ref": "#/components/schemas/DecisionIsolationBinding"
-          }
+          },
+          "channel": {"$ref": "#/components/schemas/DecisionChannelRecord"}
         },
         "required": [
           "schema_version",
@@ -30396,24 +31325,19 @@
             "maxLength": 64
           },
           "connector_id": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
-            "maxLength": 64
+            "anyOf": [{"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "maxLength": 64}, {"const": ""}]
           },
           "config_sha256": {
-            "type": "string",
-            "pattern": "^[a-f0-9]{64}$"
+            "anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"const": ""}]
           },
           "ttl_seconds": {
-            "type": "integer",
-            "minimum": 30,
-            "maximum": 3600
+            "anyOf": [{"type": "integer", "minimum": 30, "maximum": 3600}, {"const": 0}]
           },
           "cooldown_seconds": {
             "type": "integer",
             "minimum": 30,
             "maximum": 86400,
-            "description": "不得短于封禁期限；同一设备目标与人工任务共享冷却。"
+            "description": "封禁与隔离不得短于租约期限。通知与网关通道按同一告警执行冷却。"
           },
           "max_hourly_actions": {
             "type": "integer",
@@ -30423,7 +31347,7 @@
           "accept_uncalibrated_score": {
             "type": "boolean",
             "const": true,
-            "description": "管理员明确授权在固定范围内使用未经校准的模型自报分数。"
+            "description": "策略维护者授权在固定范围内使用未经校准的模型自报分数。"
           }
         },
         "required": [
@@ -30435,6 +31359,40 @@
           "cooldown_seconds",
           "max_hourly_actions",
           "accept_uncalibrated_score"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "connector_id": {
+                  "const": ""
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "config_sha256": {
+                  "const": ""
+                },
+                "ttl_seconds": {
+                  "const": 0
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "config_sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "ttl_seconds": {
+                  "type": "integer",
+                  "minimum": 30,
+                  "maximum": 3600
+                }
+              }
+            }
+          }
         ]
       },
       "DecisionContinuousConfig": {
@@ -30460,7 +31418,8 @@
           },
           "trigger": {
             "$ref": "#/components/schemas/DecisionTriageTrigger"
-          }
+          },
+          "gateway": {"$ref": "#/components/schemas/DecisionGatewayPolicyRef"}
         }
       },
       "DecisionContinuousRun": {
@@ -30542,7 +31501,7 @@
           "task_id": {
             "type": "string",
             "maxLength": 64,
-            "description": "仅 queued 状态包含签名任务标识；其他状态为空。"
+            "description": "签名任务标识。通过通知与受控网关通道受理时为空，原请求见 channel。"
           },
           "created_at": {
             "type": "string",
@@ -30602,7 +31561,8 @@
               "plan_already_recorded",
               "isolation_binding_unavailable"
             ]
-          }
+          },
+          "channel": {"$ref": "#/components/schemas/DecisionChannelRecord"}
         },
         "description": "独立策略授权档案。queued 仅代表平台受理，不表示设备已丢弃流量。默认按 operations 保留 180 天。"
       },

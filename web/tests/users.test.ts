@@ -368,6 +368,33 @@ describe('用户管理页面与表单交互', () => {
     expect(w.emitted('save')?.[0]?.[0]).toEqual(change);
     expect(document.body.textContent).toContain('既有会话失效');
   });
+  it('仅修改决策策略开关即可提交或撤回授权', async () => {
+    const grant = await form({ record });
+    const permissions = document.getElementById('user-decision-policy-access')!;
+    expect(permissions.getAttribute('aria-checked')).toBe('false');
+    permissions.click();
+    await flushPromises();
+    await click('提交变更');
+    expect(grant.emitted('save')?.[0]?.[0]).toEqual({
+      expected_revision: 1,
+      role: 'viewer',
+      active: true,
+      decision_policy_access: true,
+    });
+    grant.unmount();
+
+    const revoke = await form({ record: { ...record, revision: 2, decision_policy_access: true } });
+    document.getElementById('user-decision-policy-access')!.click();
+    await flushPromises();
+    await click('提交变更');
+    expect(revoke.emitted('save')?.[0]?.[0]).toEqual({
+      expected_revision: 2,
+      role: 'viewer',
+      active: true,
+      decision_policy_access: false,
+    });
+    revoke.unmount();
+  });
   it('Escape 收起菜单、未知结果冻结字段、错误信息和确认入口可操作', async () => {
     const w = await form({ draft: input });
     const role = w.findAllComponents(Select)[0]!;

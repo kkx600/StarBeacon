@@ -13,6 +13,7 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { formatTime, modelJobStates, type MetricSpec } from '@starbeacon/shared/types.ts';
 import { session } from '../session';
+import { canManageDecisionPolicies } from '@starbeacon/shared/types.ts';
 import { automationLevels } from '../features/decisions/decisionPolicies';
 import { continuousCodes, continuousStates, type ContinuousRecord } from '../features/decisions/continuousDecisions';
 import {
@@ -207,7 +208,9 @@ onScopeDispose(() => {
       <span v-if="settings"
         >当前有效上限 <strong>{{ automationLevels[effectiveCeiling(settings)] }}</strong></span
       >
-      <RouterLink v-if="isAdmin" :to="automationLocation">自动处置设置</RouterLink>
+      <RouterLink v-if="canManageDecisionPolicies(session.current.value)" :to="automationLocation"
+        >自动处置设置</RouterLink
+      >
       <Button
         v-if="isAdmin && !settings?.paused && !settings?.emergency_stopped"
         danger
@@ -226,7 +229,7 @@ onScopeDispose(() => {
     class="section-gap"
     message="应急停止已生效，新的人工和自动设备处置已停止。"
   >
-    <template v-if="isAdmin" #action>
+    <template v-if="canManageDecisionPolicies(session.current.value)" #action>
       <RouterLink :to="emergencyLocation">查看应急控制</RouterLink>
     </template>
   </Alert>

@@ -35,6 +35,14 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   playbooks: () => import('./views/PlaybooksView.vue'),
   playbookRuns: () => import('./views/PlaybookRunsView.vue'),
 };
+function decisionPolicyScreen(screen: PlatformScreen): boolean {
+  return ['decision-policies', 'decision-evaluations', 'ai-ops'].includes(screen.id);
+}
+
+export function decisionAutomationSettings(route: Pick<RouteLocationNormalized, 'path' | 'query'>): boolean {
+  return route.path === '/system/settings' && route.query.section === 'automation';
+}
+
 export function screenMeta(screen: PlatformScreen) {
   const workspace = navigationWorkspaces.find(item => item.id === screen.workspace)!;
   const related = platformScreens.filter(item => item.workspace === screen.workspace);
@@ -43,6 +51,7 @@ export function screenMeta(screen: PlatformScreen) {
     navGroup: workspace.group,
     navWorkspace: workspace.id,
     admin: !!screen.admin,
+    decisionPolicy: decisionPolicyScreen(screen),
     workspaceView: screen.view,
     syncMode: screen.mode,
     allowedViews: [...new Set(related.flatMap(item => (item.view ? [item.view] : [])))],
@@ -116,12 +125,15 @@ export function platformRoutes(): RouteRecordRaw[] {
   return routes;
 }
 
-export function navigationForRole(admin: boolean) {
+export function navigationForRole(admin: boolean, decisionPolicy = false) {
   return navigationGroups.flatMap(group => {
     const children = navigationWorkspaces
       .filter(workspace => workspace.group === group.id)
       .flatMap(workspace => {
-        const screen = platformScreens.find(item => item.workspace === workspace.id && (!item.admin || admin));
+        const screen = platformScreens.find(
+          item =>
+            item.workspace === workspace.id && (!item.admin || admin || (decisionPolicy && decisionPolicyScreen(item))),
+        );
         return screen ? [{ key: workspace.id, label: workspace.title, path: screen.path }] : [];
       });
     return children.length ? [{ key: group.id, label: group.title, icon: group.icon, children }] : [];

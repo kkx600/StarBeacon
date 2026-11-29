@@ -13,7 +13,7 @@ import {
   platformScreens,
   workspacePath,
 } from '../packages/shared/src/navigation';
-import { navigationForRole, platformRoutes } from '../platform/src/navigation';
+import { decisionAutomationSettings, navigationForRole, platformRoutes } from '../platform/src/navigation';
 import { useWorkspaceView } from '../packages/shared/src/utils/useWorkspaceView';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../platform/src/session', async () => {
@@ -172,6 +172,20 @@ describe('业务导航与路由契约', () => {
       for (const item of items) expect(item.path).toBe(screens.find(screen => screen.workspace === item.key)?.path);
     }
     expect(admin.find(group => group.key === 'system')?.children.map(item => item.label)).toContain('平台运维');
+  });
+  it('决策策略授权开放三个相关视图和自动处置设置入口', () => {
+    const ordinary = new Set(navigationForRole(false).flatMap(group => group.children.map(item => item.key)));
+    const delegated = navigationForRole(false, true)
+      .flatMap(group => group.children)
+      .filter(item => !ordinary.has(item.key));
+    expect(delegated.map(item => item.path).sort()).toEqual(['/ai/ai-ops', '/response/policies']);
+    expect(decisionAutomationSettings({ path: '/system/settings', query: { section: 'automation' } })).toBe(true);
+    expect(
+      decisionAutomationSettings({ path: '/system/settings', query: { section: ['automation', 'emergency'] } }),
+    ).toBe(false);
+    expect(decisionAutomationSettings({ path: '/system/settings/users', query: { section: 'automation' } })).toBe(
+      false,
+    );
   });
   it('页签沿规范路径切换，保留业务条件并支持返回；没有规范路径的视图不改变地址', async () => {
     const router = await routerFor('/system/audit/operations?start=2026-10-19#detail');

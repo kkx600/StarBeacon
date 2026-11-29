@@ -3,7 +3,7 @@ import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
 import { Descriptions as ADescriptions, Select as ASelect, Checkbox as ACheckbox } from 'ant-design-vue';
 import { modelJobTones } from '@starbeacon/shared/statusTones.ts';
-import { formatTime, modelJobStates } from '@starbeacon/shared/types.ts';
+import { canManageDecisionPolicies, formatTime, modelJobStates } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { session } from '../../session';
@@ -63,7 +63,8 @@ async function loadProviders() {
   providerPending.value = true;
   providerError.value = '';
   try {
-    const page = await session.api.request<unknown>('/models/providers', { signal: controller.signal });
+    const path = session.current.value?.role === 'admin' ? '/models/providers' : '/decision-policies/providers';
+    const page = await session.api.request<unknown>(path, { signal: controller.signal });
     if (stopped || controller.signal.aborted || epoch !== providerEpoch) return;
     if (!validTriageProviders(page)) throw new Error('模型配置未能完整返回');
     providers.value = page.items;
@@ -99,7 +100,7 @@ async function submit() {
 }
 function openPolicies() {
   const job = selected.value;
-  if (job?.state === 'succeeded' && session.current.value?.role === 'admin')
+  if (job?.state === 'succeeded' && canManageDecisionPolicies(session.current.value))
     void router.push({ path: '/response/policies', query: { triage_id: job.id } });
 }
 async function confirm() {
@@ -293,7 +294,7 @@ onScopeDispose(() => {
           />
           <div v-if="selected.answer" class="triage-answer section-gap">
             <a-button
-              v-if="session.current.value?.role === 'admin' && !selected.request.observation_only"
+              v-if="canManageDecisionPolicies(session.current.value) && !selected.request.observation_only"
               :disabled="locked || loading || !!detailError"
               @click="openPolicies"
               >评估决策策略</a-button

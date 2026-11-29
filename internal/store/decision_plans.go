@@ -14,10 +14,10 @@ import (
 
 const planDeadline = `COALESCE(v.confirmation_deadline,timezone('UTC',timezone('UTC',v.created_at)+interval '15 minutes'))`
 const planColumns = continuousColumns + `,COALESCE(r.state,''),COALESCE(r.plan_sha256,''),
-	COALESCE(r.actor_id,''),COALESCE(r.reason,''),r.created_at,COALESCE(c.task_id,''),COALESCE(t.state,'')`
+	COALESCE(r.actor_id,''),COALESCE(r.reason,''),r.created_at,COALESCE(c.id,''),COALESCE(c.task_id,''),COALESCE(t.state,'')`
 const planTables = ` FROM decision_continuous_runs v
  LEFT JOIN decision_plan_reviews r ON (r.tenant_id,r.evaluation_id)=(v.tenant_id,v.evaluation_id) AND r.expires_at>now()
- LEFT JOIN decision_responses c ON (c.tenant_id,c.evaluation_id,c.created_by)=(v.tenant_id,v.evaluation_id,v.created_by) AND c.expires_at>now()
+ LEFT JOIN decision_responses c ON (c.tenant_id,c.evaluation_id)=(v.tenant_id,v.evaluation_id) AND c.expires_at>now()
  LEFT JOIN sensor_tasks t ON t.tenant_id=v.tenant_id AND t.id=COALESCE(NULLIF(v.task_id,''),c.task_id)`
 const actionablePlan = `v.state='awaiting_confirmation' AND r.evaluation_id IS NULL AND c.evaluation_id IS NULL`
 
@@ -34,15 +34,15 @@ func readDecisionPlan(row interface{ Scan(...any) error }, now time.Time) (decis
 	var item decision.PlanItem
 	var review decision.PlanReview
 	var reviewed *time.Time
-	var confirmed string
-	run, err := readContinuousRecord(row, &review.State, &review.PlanSHA256, &review.ActorID, &review.Reason, &reviewed, &confirmed, &item.TaskState)
+	var confirmed, task string
+	run, err := readContinuousRecord(row, &review.State, &review.PlanSHA256, &review.ActorID, &review.Reason, &reviewed, &confirmed, &task, &item.TaskState)
 	if err != nil {
 		return item, err
 	}
 	item.Run, item.State, item.TaskID = run, run.State, run.TaskID
 	if review.State != "" {
 		if reviewed == nil || reviewed.Before(run.CreatedAt) || run.State != "awaiting_confirmation" || confirmed != "" ||
-			review.PlanSHA256 != run.SHA256 || review.State == "rejected" && (review.ActorID != run.CreatedBy ||
+			review.PlanSHA256 != run.SHA256 || review.State == "rejected" && (!contract.ValidID(review.ActorID) ||
 			!(decision.RejectPlan{PlanSHA256: review.PlanSHA256, Reason: review.Reason}).Valid() || !reviewed.Before(run.ConfirmationDeadline())) ||
 			review.State == "expired" && (review.ActorID != "" || review.Reason != "" || reviewed.Before(run.ConfirmationDeadline())) {
 			return item, decision.ErrSource
@@ -50,7 +50,7 @@ func readDecisionPlan(row interface{ Scan(...any) error }, now time.Time) (decis
 		review.ReviewedAt = reviewed.UTC()
 		item.State, item.Review = review.State, &review
 	} else if confirmed != "" {
-		item.State, item.TaskID = "confirmed", confirmed
+		item.State, item.TaskID = "confirmed", task
 	} else if run.State == "awaiting_confirmation" && !run.ConfirmationDeadline().After(now) {
 		item.State = "expired"
 	}
@@ -79,24 +79,24 @@ func (p *Postgres) DecisionPlans(ctx context.Context, u model.Principal, view, c
 		switch view {
 		case "pending":
 			at, comparison, direction = planDeadline, ">", " ASC"
-			filter = " AND " + actionablePlan + " AND " + at + ">$7"
+			filter = " AND " + actionablePlan + " AND " + at + ">$8"
 		case "feedback":
 			filter = " AND r.state='rejected'"
 		}
 		var anchor *time.Time
 		if cursor != "" {
 			if err := tx.QueryRow(ctx, `SELECT `+at+` FROM decision_continuous_runs v
-				WHERE v.tenant_id=$1 AND v.created_by=$2 AND v.id=$3 AND v.expires_at>$4`, u.TenantID, u.ID, cursor, now).
+				WHERE v.tenant_id=$1 AND (v.created_by=$2 OR $5) AND v.id=$3 AND v.expires_at>$4`, u.TenantID, u.ID, cursor, now, u.DecisionPolicyAccess).
 				Scan(&anchor); err != nil {
 				return err
 			}
 		}
-		args := []any{u.TenantID, u.ID, anchor, cursor, now, limit + 1}
+		args := []any{u.TenantID, u.ID, anchor, cursor, now, limit + 1, u.DecisionPolicyAccess}
 		if view == "pending" {
 			args = append(args, planNow)
 		}
 		rows, err := tx.Query(ctx, `SELECT `+planColumns+planTables+`
-			WHERE v.tenant_id=$1 AND v.created_by=$2 AND ($3::timestamptz IS NULL OR (`+at+`,v.id)`+comparison+`($3,$4))
+			WHERE v.tenant_id=$1 AND (v.created_by=$2 OR $7) AND ($3::timestamptz IS NULL OR (`+at+`,v.id)`+comparison+`($3,$4))
 			AND v.expires_at>$5`+filter+` ORDER BY `+at+direction+`,v.id`+direction+` LIMIT $6`, args...)
 		if err != nil {
 			return err
@@ -131,7 +131,7 @@ func (p *Postgres) RejectDecisionPlan(ctx context.Context, u model.Principal, ev
 		return review, decision.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		if err := responseTaskActor(ctx, tx, u); err != nil {
+		if err := decisionResponseActor(ctx, tx, u); err != nil {
 			return err
 		}
 		if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
@@ -139,14 +139,14 @@ func (p *Postgres) RejectDecisionPlan(ctx context.Context, u model.Principal, ev
 		}
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		item, err := readDecisionPlan(tx.QueryRow(ctx, `SELECT `+planColumns+planTables+`
-			WHERE v.tenant_id=$1 AND v.evaluation_id=$2 AND v.created_by=$3 AND v.expires_at>$4`, u.TenantID, evaluation, u.ID, now), now)
+			WHERE v.tenant_id=$1 AND v.evaluation_id=$2 AND (v.created_by=$3 OR $5) AND v.expires_at>$4`, u.TenantID, evaluation, u.ID, now, u.DecisionPolicyAccess), now)
 		if err != nil {
 			return err
 		}
 		if item.Run.SHA256 != input.PlanSHA256 {
 			return ErrConflict
 		}
-		if item.State == "rejected" && item.Review.Reason == input.Reason {
+		if item.State == "rejected" && item.Review.ActorID == u.ID && item.Review.Reason == input.Reason {
 			review = *item.Review
 			return nil
 		}
@@ -167,7 +167,7 @@ func (p *Postgres) RejectDecisionPlan(ctx context.Context, u model.Principal, ev
 
 func decisionPlanForConfirmation(ctx context.Context, tx pgx.Tx, u model.Principal, evaluation string, now time.Time) (*decision.PlanItem, error) {
 	item, err := readDecisionPlan(tx.QueryRow(ctx, `SELECT `+planColumns+planTables+`
-		WHERE v.tenant_id=$1 AND v.evaluation_id=$2 AND v.created_by=$3 AND v.expires_at>$4`, u.TenantID, evaluation, u.ID, now), now)
+		WHERE v.tenant_id=$1 AND v.evaluation_id=$2 AND (v.created_by=$3 OR $5) AND v.expires_at>$4`, u.TenantID, evaluation, u.ID, now, u.DecisionPolicyAccess), now)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

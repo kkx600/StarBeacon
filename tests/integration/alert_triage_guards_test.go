@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/accounts"
 	"github.com/kkx600/StarBeacon/internal/admin"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/jobs"
 	"github.com/kkx600/StarBeacon/internal/llm"
 	"github.com/kkx600/StarBeacon/internal/model"
@@ -189,6 +191,48 @@ func TestAlertTriageExecutionGuardsAndBoundedHistory(t *testing.T) {
 	if _, err := f.Runtime.CreateAlertTriage(ctx, u, wrongInput, "wrong_revision", evidence, queue, vault, "revision"); !errors.Is(err, store.ErrConflict) {
 		t.Fatal("创建使用过期模型修订", err)
 	}
+	t.Run("撤权后禁止已排队的策略研判调用模型", func(t *testing.T) {
+		active, granted, revoked := true, true, false
+		account, err := f.Runtime.CreateUser(ctx, u, "triage_policy_grant", accounts.Create{
+			Username: "研判策略协作人员", Password: store.Token(), Role: "viewer", Active: &active, DecisionPolicyAccess: &granted,
+		})
+		require(t, err)
+		operator, _, err := f.Runtime.Password(ctx, account.Username)
+		require(t, err)
+		job, err := f.Runtime.CreateAlertTriage(ctx, operator, input, "triage_policy_queued", evidence, queue, vault, "triage_policy_queued")
+		require(t, err)
+		if _, err := f.Runtime.AlertTriage(ctx, operator, job.ID); err != nil {
+			t.Fatal("策略权限用户无法读取本人研判", err)
+		}
+		_, err = f.Runtime.ChangeUser(ctx, u, account.ID, "triage_policy_revoke", accounts.Change{
+			ExpectedRevision: account.Revision, Role: "viewer", Active: &active, DecisionPolicyAccess: &revoked,
+		})
+		require(t, err)
+		if _, err := f.Runtime.CreateAlertTriage(ctx, operator, input, "triage_after_revoke", evidence, queue, vault, "triage_after_revoke"); !errors.Is(err, decision.ErrPermission) {
+			t.Fatal("撤权后旧调用方仍可登记研判", err)
+		}
+		if _, err := f.Runtime.AlertTriage(ctx, operator, job.ID); !errors.Is(err, decision.ErrPermission) {
+			t.Fatal("撤权后旧调用方仍可读取策略研判", err)
+		}
+		if _, err := f.Runtime.AlertTriages(ctx, operator, input.EventID, input.RawSHA256, "", 20); !errors.Is(err, decision.ErrPermission) {
+			t.Fatal("撤权后旧调用方仍可列出策略研判", err)
+		}
+		if _, err := f.Runtime.CancelAlertTriage(ctx, operator, job.ID, queue, "triage_after_revoke"); !errors.Is(err, decision.ErrPermission) {
+			t.Fatal("撤权后旧调用方仍可改动策略研判", err)
+		}
+		lease, err := f.Runtime.StartAlertTriage(ctx, triage.Args{TenantID: tenant, JobID: job.ID}, riverID(job), vault)
+		require(t, err)
+		if lease.Execute || lease.Token != "" {
+			t.Fatal("未获策略授权的研判仍获得模型租约")
+		}
+		var state, code string
+		require(t, f.Owner.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT state,result->>'code' FROM alert_triage_jobs WHERE tenant_id=$1 AND id=$2`, tenant, job.ID).Scan(&state, &code)
+		}))
+		if state != "failed" || code != "authorization_revoked" {
+			t.Fatal("队列未记录真实撤权状态", state, code)
+		}
+	})
 	// 合成到期前的终态行只用于额度边界；不代表吞吐或真实模型调用。
 	_, err = f.Owner.Pool.Exec(ctx, `INSERT INTO alert_triage_jobs(tenant_id,id,created_by,event_id,raw_sha256,provider_id,provider_revision,request,request_hash,idempotency_key_hash,template,evidence,prompt,prompt_hash,state,result,deadline) SELECT $1,'quota_'||n,$2,$3,$4,'provider_owned',1,$5,$6,'quota_'||n,$7,$8,'owned',$6,'cancelled','{"state":"cancelled","code":"cancelled_before_execution"}',now() FROM generate_series(1,1000) n`, tenant, u.ID, input.EventID, input.RawSHA256, mustTriageJSON(t, input), triage.InputHash(input), triage.TemplateVersion, mustTriageJSON(t, evidence))
 	require(t, err)

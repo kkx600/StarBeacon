@@ -9,7 +9,7 @@ import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
-import { formatTime } from '@starbeacon/shared/types.ts';
+import { canManageDecisionPolicies, formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import { policyStatuses, policyStatusTones } from './decisionPolicies';
 import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
@@ -45,7 +45,7 @@ function close() {
   responseTarget.value = null;
 }
 function respond(record: EvaluationRecord) {
-  if (session.current.value?.role !== 'admin') return;
+  if (!canManageDecisionPolicies(session.current.value)) return;
   close();
   responseTarget.value = record;
 }
@@ -186,7 +186,7 @@ onScopeDispose(() => read?.abort());
   <DecisionEvaluationDetail
     v-if="detail"
     :record="detail"
-    :can-respond="session.current.value?.role === 'admin'"
+    :can-respond="canManageDecisionPolicies(session.current.value)"
     @close="close"
     @respond="respond"
   />

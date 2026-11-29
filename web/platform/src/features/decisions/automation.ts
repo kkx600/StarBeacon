@@ -1,5 +1,5 @@
 import { session } from '../../session';
-import { automationLevels, policyID, type AutomationLevel } from './decisionPolicies';
+import { automationLevels, isResponseChannel, policyID, type AutomationLevel } from './decisionPolicies';
 import type { ContinuousRecord, DecisionPlanSummary } from './continuousDecisions';
 import { validIsolationBinding } from './isolation';
 
@@ -131,6 +131,9 @@ function validSummary(v: unknown): v is DecisionPlanSummary {
     validLevel(v.level) &&
     ['none', 'small', 'high'].includes(String(v.impact)) &&
     ((v.action === 'block_source' && v.isolation === undefined) ||
+      (isResponseChannel(v.action) &&
+        (v.impact === 'small' || (v.action === 'block_connection' && v.impact === 'high')) &&
+        v.isolation === undefined) ||
       (v.action === 'isolate_host' && v.impact === 'high' && validIsolationBinding(v.isolation))) &&
     ['confirmed', 'undetermined', 'false_positive'].includes(String(v.verdict)) &&
     typeof v.confidence === 'number' &&

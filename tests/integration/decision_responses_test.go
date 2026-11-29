@@ -23,7 +23,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/triage"
 )
 
-func decisionResponseFixture(t *testing.T, ctx context.Context) (*isolatedDatabase, model.Principal, ed25519.PrivateKey, decision.Evaluation, decision.ResponseRequest, triage.Evidence, string) {
+func decisionResponseFixture(t *testing.T, ctx context.Context, approvalCount ...int) (*isolatedDatabase, model.Principal, ed25519.PrivateKey, decision.Evaluation, decision.ResponseRequest, triage.Evidence, string) {
 	t.Helper()
 	f, u, signer, input, password := responseTaskFixture(t, ctx)
 	policy, request := decisionArchiveFixture(t, ctx, f, u)
@@ -33,6 +33,9 @@ func decisionResponseFixture(t *testing.T, ctx context.Context) (*isolatedDataba
 	require(t, err)
 	edit := decisionPolicyEdit(policy)
 	edit.Definition.Mode = "approval"
+	if len(approvalCount) != 0 {
+		edit.Definition.ApprovalCount = approvalCount[0]
+	}
 	edit.Definition.Continuous = &decision.ContinuousConfig{ProviderID: job.Request.ProviderID, ProviderRevision: job.Request.ProviderRevision}
 	policy, err = f.Runtime.SaveDecisionPolicy(ctx, u, "response_policy_approve", edit)
 	require(t, err)
@@ -152,6 +155,9 @@ func TestDecisionResponseAtomicConsentIdempotencyOwnershipAndRetention(t *testin
 	require(t, err)
 	if again.SHA256 != first.SHA256 || again.TaskID != first.TaskID {
 		t.Fatal("原确认改写授权或补发任务")
+	}
+	if _, err := f.Runtime.CreateDecisionResponse(ctx, u, evaluation.ID, "consent_retained_record", request, triage.Evidence{}, nil); !errors.Is(err, store.ErrConflict) {
+		t.Fatal("评估回收后未保留原授权的一次性约束", err)
 	}
 	r, err := f.Runtime.DecisionResponse(ctx, u, evaluation.ID)
 	require(t, err)

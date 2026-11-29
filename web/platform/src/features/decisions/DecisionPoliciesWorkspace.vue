@@ -18,7 +18,7 @@ import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
-import { formatTime } from '@starbeacon/shared/types.ts';
+import { canManageDecisionPolicies, formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import { policyActions, policyModes, validPolicy, type PolicyChange, type PolicyRecord } from './decisionPolicies';
 import { useDecisionPolicies } from './useDecisionPolicies';
@@ -30,7 +30,7 @@ const AMenuItem = AMenu.Item;
 const triggerTarget = shallowRef<PolicyRecord | null>(null);
 const model = useDecisionPolicies(),
   route = useRoute(),
-  canEdit = computed(() => session.current.value?.role === 'admin'),
+  canEdit = computed(() => canManageDecisionPolicies(session.current.value)),
   filter = reactive({ keyword: '', active: '' });
 const editing = shallowRef(false),
   editRecord = shallowRef<PolicyRecord | null>(null),
@@ -85,7 +85,11 @@ function resize(size: number) {
   model.changePageSize(size);
 }
 function canReadTriggers(record: PolicyRecord) {
-  return canEdit.value && record.created_by === session.current.value?.id && !!record.definition.continuous?.trigger;
+  return (
+    canEdit.value &&
+    (session.current.value?.decision_policy_access || record.created_by === session.current.value?.id) &&
+    !!record.definition.continuous?.trigger
+  );
 }
 function showTriggers(record: PolicyRecord) {
   closeOverlays();

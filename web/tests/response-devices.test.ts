@@ -20,12 +20,14 @@ import ResponseDevicesView from '../platform/src/views/ResponseDevicesView.vue';
 import ResponseDeviceTable from '../packages/shared/src/components/ResponseDeviceTable.vue';
 import ResponseDeviceDetail from '../packages/shared/src/components/ResponseDeviceDetail.vue';
 import ResponseDialog from '../platform/src/features/sensors/ResponseDialog.vue';
+import ResponseDeviceScopeEditor from '../platform/src/features/sensors/ResponseDeviceScopeEditor.vue';
+import { Select } from 'ant-design-vue';
 import ResponseConfiguration from '../collector/src/features/network/ResponseConfiguration.vue';
 import ResponseConfigCheckDialog from '../packages/shared/src/components/ResponseConfigCheckDialog.vue';
 import TaskWorkspace from '../platform/src/features/sensors/TaskWorkspace.vue';
 import { session } from '../platform/src/session';
 import type { Principal } from '../packages/shared/src/types';
-import { click, deferred, principal } from './fixtures';
+import { click, deferred, principal, sensor } from './fixtures';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../platform/src/session', async () => ({
   session: { api: { request }, current: (await import('vue')).shallowRef(null) },
@@ -108,6 +110,47 @@ afterEach(() => {
 });
 
 describe('联动设备目录和配置核对', () => {
+  it('网络域与观测探针绑定保留原提交，身份不符时拒绝回执', async () => {
+    const d = device();
+    const observer = { ...sensor, id: d.sensor_id, registration_id: d.registration_id };
+    request.mockImplementation((path: string, options) => {
+      if (path === '/sensors') return Promise.resolve({ items: [observer] });
+      if (options?.method !== 'PUT') return Promise.resolve({ item: null, domains: ['业务域'] });
+      const { expected_revision, ...input } = options.body;
+      return Promise.resolve({
+        ...input,
+        revision: expected_revision + 1,
+        updated_by: principal.id,
+        device_id: 'other_device',
+      });
+    });
+    const editor = mount(ResponseDeviceScopeEditor, { props: { device: d }, global, attachTo: document.body });
+    wrappers.push(editor);
+    await click('管理网络域范围');
+    await vi.waitFor(() => expect(editor.findAllComponents(Select)).toHaveLength(2));
+    await editor.findAllComponents(Select)[0]!.setValue('业务域', 'value');
+    await click('保存网络域范围');
+    expect(editor.text()).toContain('范围回执待核对');
+    const submitted = request.mock.lastCall?.[1].body;
+    expect(submitted).toEqual({
+      sensor_id: d.sensor_id,
+      registration_id: d.registration_id,
+      connector_id: d.connector_id,
+      device_id: d.device_id,
+      config_sha256: d.config_sha256,
+      network_domain: '业务域',
+      observer_sensor_id: observer.id,
+      observer_registration_id: observer.registration_id,
+      expected_revision: 0,
+    });
+    expect(editor.findAllComponents(Select)[0]!.props('disabled')).toBe(true);
+    const { expected_revision, ...valid } = submitted;
+    request.mockResolvedValueOnce({ ...valid, revision: expected_revision + 1, updated_by: principal.id });
+    await click('核对原提交');
+    expect(request.mock.lastCall?.[1].body).toEqual(submitted);
+    expect(editor.text()).toContain('保存网络域范围');
+    expect(editor.findAllComponents(Select)[0]!.props('disabled')).toBe(false);
+  });
   it('查询与分页同时绑定探针、设备、核验状态和页大小', async () => {
     const q = emptyDeviceQuery();
     expect(deviceQuery(q)).toEqual(q);

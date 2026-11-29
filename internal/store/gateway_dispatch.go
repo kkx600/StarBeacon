@@ -139,7 +139,18 @@ func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gate
 	if policy.Revision != r.PolicyRevision || policy.Definition.Trigger != r.Trigger || !r.qualifies(policy, settings, now) {
 		return deny("policy_changed")
 	}
-	for _, owner := range []string{policy.AuthorID, r.ActorID} {
+	decisionOwned, decisionAllowed, err := decisionGatewayDispatchable(ctx, tx, tenant, r, policy.Definition.LeaseSeconds, automation)
+	if err != nil {
+		return nil, err
+	}
+	if decisionOwned && !decisionAllowed {
+		return deny("authorization_revoked")
+	}
+	owners := []string{policy.AuthorID}
+	if !decisionOwned {
+		owners = append(owners, r.ActorID)
+	}
+	for _, owner := range owners {
 		err := configurationActor(ctx, tx, model.Principal{ID: owner, TenantID: tenant, Role: "admin"}, true, gatewayblock.ErrPermission)
 		if errors.Is(err, gatewayblock.ErrPermission) || errors.Is(err, pgx.ErrNoRows) {
 			return deny("authorization_revoked")

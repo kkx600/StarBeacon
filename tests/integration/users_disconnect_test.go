@@ -45,8 +45,10 @@ func TestUserManagementDisconnectRollsBackIdentityAndSessions(t *testing.T) {
 	require(t, err)
 	create := input
 	create.Username = "disconnect_creation"
-	inactive := false
-	change := accounts.Change{ExpectedRevision: 1, Role: "viewer", Active: &inactive}
+	inactive, access := false, true
+	create.DecisionPolicyAccess = &access
+	change := accounts.Change{ExpectedRevision: 1, Role: "viewer", Active: &inactive, DecisionPolicyAccess: &access}
+	const saveUser = "SELECT id,username,role,active,revision,created_at,updated_at,decision_policy_access FROM public.save_tenant_user"
 	for _, op := range []struct {
 		name     string
 		prefixes []string
@@ -60,11 +62,11 @@ func TestUserManagementDisconnectRollsBackIdentityAndSessions(t *testing.T) {
 			_, e := db.User(ctx, user, seed.ID)
 			return e
 		}},
-		{"create", []string{"SELECT pg_advisory_xact_lock", "SELECT EXISTS(SELECT 1 FROM users u", "SELECT input_hash,user_id", "SELECT count(*) FROM user_management_requests", "SELECT count(*) FROM users WHERE", "SELECT id,username,role,active,revision,created_at,updated_at FROM public.save_tenant_user", "INSERT INTO user_management_requests"}, func(db *store.Postgres) error {
+		{"create", []string{"SELECT pg_advisory_xact_lock", "SELECT EXISTS(SELECT 1 FROM users u", "SELECT input_hash,user_id", "SELECT count(*) FROM user_management_requests", "SELECT count(*) FROM users WHERE", saveUser, "INSERT INTO user_management_requests"}, func(db *store.Postgres) error {
 			_, e := db.CreateUser(ctx, user, "disconnect_create", create)
 			return e
 		}},
-		{"change", []string{"SELECT id,username,role,active,revision,created_at,updated_at FROM public.save_tenant_user", "INSERT INTO user_management_requests"}, func(db *store.Postgres) error {
+		{"change", []string{saveUser, "INSERT INTO user_management_requests"}, func(db *store.Postgres) error {
 			_, e := db.ChangeUser(ctx, user, seed.ID, "disconnect_change", change)
 			return e
 		}},

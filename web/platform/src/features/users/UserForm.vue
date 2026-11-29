@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue';
-import { Modal as AModal, Select as ASelect } from 'ant-design-vue';
+import { Modal as AModal, Select as ASelect, Switch as ASwitch } from 'ant-design-vue';
 import { userRoles, userInputError, type UserInput, type UserRecord } from './user';
 const props = defineProps<{
   record: UserRecord | null;
@@ -17,6 +17,7 @@ const model = reactive({
   password: props.draft && 'password' in props.draft ? props.draft.password : '',
   role: props.draft?.role ?? props.record?.role ?? 'viewer',
   active: String(props.draft?.active ?? props.record?.active ?? true),
+  policyAccess: props.draft?.decision_policy_access ?? props.record?.decision_policy_access ?? false,
 });
 const locked = computed(() => props.busy || props.unconfirmed || props.record?.id === props.selfId);
 const localError = ref(''),
@@ -41,9 +42,17 @@ function submit() {
         active: model.active === 'true',
       }
     : { username: model.username, password: model.password, role: model.role, active: model.active === 'true' };
+  const originalAccess = props.record?.decision_policy_access ?? false;
+  if (model.policyAccess !== originalAccess || props.draft?.decision_policy_access !== undefined)
+    input.decision_policy_access = model.policyAccess;
   localError.value = userInputError(input);
-  if (!localError.value && props.record?.role === input.role && props.record?.active === input.active)
-    localError.value = '没有可提交的角色或状态变更。';
+  if (
+    !localError.value &&
+    props.record?.role === input.role &&
+    props.record?.active === input.active &&
+    originalAccess === model.policyAccess
+  )
+    localError.value = '没有可提交的角色、账号状态或决策策略权限变更。';
   if (localError.value) {
     revealError();
     return;
@@ -67,7 +76,7 @@ function submit() {
       type="info"
       :message="
         editing
-          ? '角色或状态变更成功后，目标用户的既有会话失效，需要重新登录。'
+          ? '权限、角色或状态变更成功后，目标用户的既有会话失效，需要重新登录。'
           : '账号名称创建后保持不变。管理员可维护本租户配置，只读用户可查看获授权的数据。'
       "
       class="section-gap"
@@ -129,6 +138,15 @@ function submit() {
             @keydown.esc.stop
         /></a-form-item>
       </div>
+      <a-form-item label="决策策略权限" html-for="user-decision-policy-access">
+        <a-switch
+          id="user-decision-policy-access"
+          v-model:checked="model.policyAccess"
+          checked-children="启用"
+          un-checked-children="停用"
+        />
+        <p class="user-hint">允许在本租户维护决策策略、评估研判和审批处置。管理员已有策略操作权限。</p>
+      </a-form-item>
       <div class="user-actions">
         <a-button :disabled="busy" @click="emit('close')">关闭</a-button
         ><a-button v-if="unconfirmed" type="primary" :loading="busy" :disabled="busy" @click="emit('confirm')"

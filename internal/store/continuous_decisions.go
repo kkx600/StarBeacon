@@ -36,7 +36,7 @@ func (p *Postgres) ContinuousDecisionCandidates(ctx context.Context, tenant stri
 		if _, err := tx.Exec(ctx, `SET LOCAL statement_timeout='3s'`); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+decisionPolicyColumns+`,j.id,u.revision FROM decision_policies h JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision JOIN users u ON u.tenant_id=v.tenant_id AND u.id=v.created_by AND u.active AND u.role='admin' JOIN alert_triage_jobs j ON j.tenant_id=v.tenant_id AND j.created_by=v.created_by AND j.provider_id=v.definition->'continuous'->>'provider_id' AND j.provider_revision=(v.definition->'continuous'->>'provider_revision')::bigint AND j.created_at>=v.created_at AND j.expires_at>now() AND j.state='succeeded' AND NOT j.cancel_requested AND j.request->>'observation_only' IS DISTINCT FROM 'true' AND j.request->>'manual_only' IS DISTINCT FROM 'true' WHERE h.tenant_id=$1 AND h.active AND NOT EXISTS(SELECT 1 FROM decision_continuous_runs r WHERE r.tenant_id=v.tenant_id AND r.policy_id=v.policy_id AND r.policy_revision=v.revision AND r.triage_id=j.id) ORDER BY j.created_at,j.id,v.policy_id LIMIT 16`, tenant)
+		rows, err := tx.Query(ctx, `SELECT `+decisionPolicyColumns+`,j.id,u.revision,u.role,u.decision_policy_access FROM decision_policies h JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision JOIN users u ON u.tenant_id=v.tenant_id AND u.id=v.created_by AND u.active AND (u.role='admin' OR u.decision_policy_access) JOIN alert_triage_jobs j ON j.tenant_id=v.tenant_id AND j.created_by=v.created_by AND j.provider_id=v.definition->'continuous'->>'provider_id' AND j.provider_revision=(v.definition->'continuous'->>'provider_revision')::bigint AND j.created_at>=v.created_at AND j.expires_at>now() AND j.state='succeeded' AND NOT j.cancel_requested AND j.request->>'observation_only' IS DISTINCT FROM 'true' AND j.request->>'manual_only' IS DISTINCT FROM 'true' WHERE h.tenant_id=$1 AND h.active AND NOT EXISTS(SELECT 1 FROM decision_continuous_runs r WHERE r.tenant_id=v.tenant_id AND r.policy_id=v.policy_id AND r.policy_revision=v.revision AND r.triage_id=j.id) ORDER BY j.created_at,j.id,v.policy_id LIMIT 16`, tenant)
 		if err != nil {
 			return err
 		}
@@ -45,13 +45,13 @@ func (p *Postgres) ContinuousDecisionCandidates(ctx context.Context, tenant stri
 			var c DecisionCandidate
 			var raw []byte
 			v := &c.Policy
-			if err := rows.Scan(&v.TenantID, &v.ID, &v.Revision, &v.Name, &v.Description, &v.Active, &raw, &v.DefinitionSHA256, &v.CreatedBy, &v.CreatedAt, &v.ExpiresAt, &c.TriageID, &c.Principal.CredentialRevision); err != nil {
+			if err := rows.Scan(&v.TenantID, &v.ID, &v.Revision, &v.Name, &v.Description, &v.Active, &raw, &v.DefinitionSHA256, &v.CreatedBy, &v.CreatedAt, &v.ExpiresAt, &c.TriageID, &c.Principal.CredentialRevision, &c.Principal.Role, &c.Principal.DecisionPolicyAccess); err != nil {
 				return err
 			}
 			if json.Unmarshal(raw, &v.Definition) != nil || v.Validate() != nil {
 				return decision.ErrSource
 			}
-			c.Principal.TenantID, c.Principal.ID, c.Principal.Role = tenant, v.CreatedBy, "admin"
+			c.Principal.TenantID, c.Principal.ID = tenant, v.CreatedBy
 			out = append(out, c)
 		}
 		return rows.Err()
@@ -104,7 +104,7 @@ func (p *Postgres) ContinuousDecision(ctx context.Context, u model.Principal, ev
 			return err
 		}
 		var err error
-		r, err = readContinuousRecord(tx.QueryRow(ctx, `SELECT `+continuousColumns+` FROM decision_continuous_runs v WHERE v.tenant_id=$1 AND v.created_by=$2 AND v.evaluation_id=$3 AND v.expires_at>now()`, u.TenantID, u.ID, evaluation))
+		r, err = readContinuousRecord(tx.QueryRow(ctx, `SELECT `+continuousColumns+` FROM decision_continuous_runs v WHERE v.tenant_id=$1 AND (v.created_by=$2 OR $4) AND v.evaluation_id=$3 AND v.expires_at>now()`, u.TenantID, u.ID, evaluation, u.DecisionPolicyAccess))
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -114,14 +114,14 @@ func (p *Postgres) ContinuousDecision(ctx context.Context, u model.Principal, ev
 }
 
 // 运行档案、签名任务与审计原子提交；确定性拒绝留档，数据库故障整体回滚并留待下一轮核对。
-func (p *Postgres) CompleteContinuousDecision(ctx context.Context, c DecisionCandidate, evaluationID string, evidence triage.Evidence, signer ed25519.PrivateKey) (decision.ContinuousRecord, error) {
+func (p *Postgres) CompleteContinuousDecision(ctx context.Context, c DecisionCandidate, evaluationID string, evidence triage.Evidence, signer ed25519.PrivateKey, alerts ...*model.Alert) (decision.ContinuousRecord, error) {
 	var r decision.ContinuousRecord
 	u := c.Principal
 	if !contract.ValidID(evaluationID) || !contract.ValidID(c.TriageID) || c.Policy.Validate() != nil || c.Policy.Definition.Continuous == nil || u.TenantID != c.Policy.TenantID || u.ID != c.Policy.CreatedBy {
 		return r, decision.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		if err := responseTaskActor(ctx, tx, u); err != nil {
+		if err := decisionPolicyUser(ctx, tx, u, true); err != nil {
 			return err
 		}
 		if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
@@ -166,7 +166,11 @@ func (p *Postgres) CompleteContinuousDecision(ctx context.Context, c DecisionCan
 		if decision.Approval.Below(level) && !settings.AllowsAutomatic(decision.Conditional, minTime(job.CreatedAt, job.Evidence.ObservedAt)) {
 			level = decision.Approval
 		}
-		if err := assessDecisionPlan(ctx, tx, u, policy, e, job, evidence, level, &r, signer); err != nil {
+		var alert *model.Alert
+		if len(alerts) > 0 {
+			alert = alerts[0]
+		}
+		if err := assessDecisionPlan(ctx, tx, u, policy, e, job, evidence, level, &r, signer, alert); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT $2::timestamptz+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180))`, u.TenantID, now).Scan(&r.ExpiresAt); err != nil {
@@ -261,6 +265,13 @@ func authorizeContinuousTask(ctx context.Context, tx pgx.Tx, u model.Principal, 
 		r.Code = code
 		return nil
 	}
+	if err := checkDeviceObserver(ctx, tx, u.TenantID, a.SensorID, a.ConnectorID,
+		decisionFact(evidence, "sensor.id"), decisionFact(evidence, "sensor.registration")); errors.Is(err, responseapi.ErrDeviceScope) {
+		r.Code = "device_unavailable"
+		return nil
+	} else if err != nil {
+		return err
+	}
 	if kind == "response.block" {
 		if err := decisionDestination(ctx, tx, policy, evidence, a.SensorID, a.RegistrationID, r.CreatedAt); errors.Is(err, watchlist.ErrProtected) {
 			r.Code = "target_protected"
@@ -277,7 +288,7 @@ func authorizeContinuousTask(ctx context.Context, tx pgx.Tx, u model.Principal, 
 	if err != nil {
 		return err
 	}
-	task, err := createTaskTx(ctx, sp, u, a.SensorID, kind, r.ID, raw, signer, true)
+	task, err := createDecisionTaskTx(ctx, sp, u, a.SensorID, kind, r.ID, raw, signer, true)
 	if err != nil {
 		rollback, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer stop()
@@ -287,7 +298,7 @@ func authorizeContinuousTask(ctx context.Context, tx pgx.Tx, u model.Principal, 
 		switch {
 		case errors.Is(err, watchlist.ErrProtected):
 			r.Code = "target_protected"
-		case errors.Is(err, responseapi.ErrUnavailable):
+		case errors.Is(err, responseapi.ErrUnavailable), errors.Is(err, responseapi.ErrDeviceScope):
 			r.Code = "device_unavailable"
 		case errors.Is(err, responseapi.ErrQuota):
 			r.Code = "tenant_quota"

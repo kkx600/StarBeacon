@@ -22,7 +22,7 @@ func (a *API) registerDecisionAutomation(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/decision-plans", a.Auth.Require(false, a.decisionPlans))
 	m.HandleFunc("GET /api/v1/decision-plans/metrics", a.Auth.Require(false, a.decisionPlanMetrics))
 	m.HandleFunc("GET /api/v1/decision-plans/activity", a.Auth.Require(false, a.decisionPlanActivity))
-	m.HandleFunc("POST /api/v1/decision-evaluations/{id}/response/reject", a.Auth.Require(true, a.rejectDecisionPlan))
+	m.HandleFunc("POST /api/v1/decision-evaluations/{id}/response/reject", a.requireDecisionPolicyAccess(a.rejectDecisionPlan))
 }
 
 func decodeAutomation(w http.ResponseWriter, r *http.Request, target any, fields ...string) error {

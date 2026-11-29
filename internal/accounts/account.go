@@ -45,10 +45,11 @@ func (c PasswordChange) Validate() error {
 }
 
 type Create struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-	Role     string `json:"role"`
-	Active   *bool  `json:"active"`
+	Username             string `json:"username"`
+	Password             string `json:"password"`
+	Role                 string `json:"role"`
+	Active               *bool  `json:"active"`
+	DecisionPolicyAccess *bool  `json:"decision_policy_access,omitempty"`
 }
 
 func (c Create) Validate() error {
@@ -61,17 +62,19 @@ func (c Create) Validate() error {
 // 幂等材料仅包含公开配置；原密码通过既有 bcrypt 摘要比较，不保存可快速穷举的密码指纹。
 func (c Create) PublicInput() []byte {
 	raw, _ := json.Marshal(struct {
-		Username string `json:"username"`
-		Role     string `json:"role"`
-		Active   *bool  `json:"active"`
-	}{c.Username, c.Role, c.Active})
+		Username             string `json:"username"`
+		Role                 string `json:"role"`
+		Active               *bool  `json:"active"`
+		DecisionPolicyAccess *bool  `json:"decision_policy_access,omitempty"`
+	}{c.Username, c.Role, c.Active, c.DecisionPolicyAccess})
 	return raw
 }
 
 type Change struct {
-	ExpectedRevision int64  `json:"expected_revision"`
-	Role             string `json:"role"`
-	Active           *bool  `json:"active"`
+	ExpectedRevision     int64  `json:"expected_revision"`
+	Role                 string `json:"role"`
+	Active               *bool  `json:"active"`
+	DecisionPolicyAccess *bool  `json:"decision_policy_access,omitempty"`
 }
 
 func (c Change) Validate() error {
@@ -82,13 +85,14 @@ func (c Change) Validate() error {
 }
 
 type Record struct {
-	ID        string    `json:"id"`
-	Username  string    `json:"username"`
-	Role      string    `json:"role"`
-	Active    bool      `json:"active"`
-	Revision  int64     `json:"revision"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID                   string    `json:"id"`
+	Username             string    `json:"username"`
+	Role                 string    `json:"role"`
+	Active               bool      `json:"active"`
+	DecisionPolicyAccess bool      `json:"decision_policy_access,omitempty"`
+	Revision             int64     `json:"revision"`
+	CreatedAt            time.Time `json:"created_at"`
+	UpdatedAt            time.Time `json:"updated_at"`
 }
 
 func (r Record) Validate() error {

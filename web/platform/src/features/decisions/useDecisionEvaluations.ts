@@ -24,7 +24,7 @@ export function useDecisionEvaluations() {
     page.value = { items: [], next_cursor: '' };
     const frozen = { ...filter.value },
       tenant = session.current.value?.tenant_id ?? '',
-      owner = session.current.value?.id ?? '',
+      owner = session.current.value?.decision_policy_access ? undefined : (session.current.value?.id ?? ''),
       limit = pageSize.value;
     try {
       const value = await session.api.request<unknown>(
@@ -75,7 +75,13 @@ export function useDecisionEvaluations() {
     void refresh();
   }
   watch(
-    () => [session.current.value?.tenant_id, session.current.value?.id, session.current.value?.role].join('/'),
+    () =>
+      [
+        session.current.value?.tenant_id,
+        session.current.value?.id,
+        session.current.value?.role,
+        session.current.value?.decision_policy_access,
+      ].join('/'),
     reset,
   );
   onScopeDispose(() => {
