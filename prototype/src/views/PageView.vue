@@ -27,6 +27,7 @@ import SearchView from './SearchView.vue';
 import ChatView from './ChatView.vue';
 import RuleStudioView from './RuleStudioView.vue';
 import PlaybookView from './PlaybookView.vue';
+import PlaybookRunsPreview from '../components/PlaybookRunsPreview.vue';
 import RetentionView from './RetentionView.vue';
 import TopologyView from './TopologyView.vue';
 import ScreenView from './ScreenView.vue';
@@ -136,7 +137,16 @@ const special = {
       v-else-if="page.id === 'protocols'"
       :state="state"
       @state="setState"
-    /><ApplicationRulesPreview v-else-if="page.id === 'application-rules'" :state="state" @state="setState" /><component
+    /><ApplicationRulesPreview
+      v-else-if="page.id === 'application-rules'"
+      :state="state"
+      @state="setState"
+    /><PlaybookRunsPreview
+      v-else-if="page.id === 'playbook-runs'"
+      :page="page"
+      :state="state"
+      @state="setState"
+    /><component
       v-else-if="page.kind !== 'table'"
       :is="special[page.kind]"
       :key="page.id"

@@ -4463,10 +4463,10 @@
     {
       "id": "playbook-runs",
       "workspace": "自动化编排",
-      "title": "剧本实例",
+      "title": "运行记录",
       "group": "response",
       "kind": "table",
-      "description": "跟踪检查点、等待、结果未知、取消与补偿。",
+      "description": "查阅自动运行、人工启动和演练的来源、确认顺序及补偿结果。",
       "requirements": [
         "SB-RSP-006"
       ],
@@ -6952,7 +6952,7 @@
       "title": "系统设置",
       "group": "system",
       "kind": "table",
-      "description": "集中管理用户、自动处置、网关阻断、全流量存储和探针健康设置。",
+      "description": "集中管理用户、自动处置、连接阻断、全流量存储和探针健康设置。",
       "requirements": [],
       "states": [
         {
@@ -7092,10 +7092,10 @@
     {
       "id": "bypass-blocking",
       "workspace": "响应动作",
-      "title": "网关阻断",
+      "title": "连接阻断",
       "group": "response",
       "kind": "bypass",
-      "description": "受控网关对已观测的连接应用限时防火墙条目，记录出侧流量结果及按策略授权的联动封禁。",
+      "description": "查阅受控网关和旁路 RST 注入的执行回执、独立流量观察与后续处理。",
       "requirements": [
         "SB-RSP-004"
       ],

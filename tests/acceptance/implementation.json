@@ -111,7 +111,9 @@
         "web/platform/src/views/PlaybooksView.vue",
         "web/platform/src/views/PlaybookRunsView.vue",
         "web/platform/src/features/playbooks/PlaybookEditor.vue",
-        "web/platform/src/features/playbooks/PlaybookRunDetails.vue"
+        "web/platform/src/features/playbooks/PlaybookRunDetails.vue",
+        "prototype/src/components/AutomatedPlaybookEditor.vue",
+        "prototype/src/components/PlaybookRunsPreview.vue"
       ],
       "pages": [
         "platform:/response/playbooks",
@@ -120,9 +122,10 @@
       "tests": [
         "internal/playbook/playbook_test.go",
         "tests/integration/playbooks_test.go",
-        "web/tests/playbooks.test.ts"
+        "web/tests/playbooks.test.ts",
+        "web/tests/prototype-response.test.ts"
       ],
-      "boundary": "可手工编辑顺序步骤，也可采纳私有 AI 草稿。发布固定修订和摘要，各设备动作必须独立通过名单检查、人工确认、设备核验和到期解除配置。仅从实际告警人工启动。AI 研判限制在人机协同通道。联动与网关调用原有授权和签名入口，作用范围和回执绑定本人运行及原告警。等待、拒绝、实际核验和解除期限分别登记。"
+      "boundary": "可手工编辑顺序步骤，也可采纳私有 AI 草稿。发布固定修订和摘要，各设备动作必须独立通过名单检查、人工确认、设备核验和到期解除配置。仅从实际告警人工启动。AI 研判限制在人机协同通道。联动与网关调用原有授权和签名入口，作用范围和回执绑定本人运行及原告警。等待、拒绝、实际核验和解除期限分别登记。交互原型用合成记录演示自动触发、分支、多人顺序确认与补偿，自动编排的工程实现待完成。"
     },
     {
       "id": "identity",
@@ -1673,6 +1676,8 @@
         "internal/store/gateway_notices.go",
         "web/platform/src/views/GatewayBlocksView.vue",
         "web/platform/src/features/settings/GatewayBlockSettings.vue",
+        "prototype/src/views/BypassView.vue",
+        "prototype/src/components/ConnectionBlockingSettings.vue",
         "deploy/gateway/nftables.conf",
         "migrations/00062_gateway_blocks.sql",
         "migrations/00063_gateway_observations.sql"
@@ -1688,9 +1693,10 @@
         "tests/integration/gateway_observation_test.go",
         "tests/integration/gateway_live_test.go",
         "tests/acceptance/gateway_live.py",
-        "web/tests/gateway-blocks.test.ts"
+        "web/tests/gateway-blocks.test.ts",
+        "web/tests/prototype-response.test.ts"
       ],
-      "boundary": "原生规则命中和已确认研判共用租户开关、注册代次、CIDR、两侧保护名单、滚动分钟限额和短时签名任务。独立 nftables 转发链读回单条限时连接条目。5 秒的指定网关出侧观察记录流量暂停、仍有流量或未知，重连在订阅渠道通知。自动联动要求同一采集器的当前插件代次、配置摘要、明确方向和期限，并在签发时再次核对授权、名单、共享响应预算和冷却。界面分别展示条目读回、流量证据与设备任务。"
+      "boundary": "原生规则命中和已确认研判共用租户开关、注册代次、CIDR、两侧保护名单、滚动分钟限额和短时签名任务。独立 nftables 转发链读回单条限时连接条目。5 秒的指定网关出侧观察记录流量暂停、仍有流量或未知，重连在订阅渠道通知。自动联动要求同一采集器的当前插件代次、配置摘要、明确方向和期限，并在签发时再次核对授权、名单、共享响应预算和冷却。界面分别展示条目读回、流量证据与设备任务。交互原型用合成记录演示受控网关和旁路 RST 注入的通道选择、记录与设置，旁路通道的工程实现待完成。"
     },
     {
       "id": "syslog",

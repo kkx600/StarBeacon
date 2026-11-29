@@ -20,15 +20,11 @@ import { defaultSensorThresholds, type SensorThresholds } from '../data/sensorHe
 import { sensorThresholdFields as thresholdFields } from '../../../web/packages/shared/src/sensorHealth.ts';
 import { useRecords } from '../composables/useRecords';
 import { sensorThresholds } from '../composables/useSensorHealth';
-import { expiryFromDuration } from '../composables/formValues';
+import ConnectionBlockingSettings from '../components/ConnectionBlockingSettings.vue';
 import {
   automationLevel,
   automationLevels,
   automationScenes,
-  bypassEnabled,
-  gatewayPerMinute,
-  bypassInterface,
-  bypassPolicies,
   fullRetentionScopes,
   retentionParams,
   retentionPolicies,
@@ -57,7 +53,7 @@ interface Section {
   title: string;
   icon: Component;
   help: string;
-  // 只有整块都是参数的分类用页脚“保存”。网关阻断的保存按钮跟在参数块下面。
+  // 只有整块都是参数的分类用页脚“保存”。连接阻断按通道保存参数。
   savable: boolean;
 }
 const sections: Section[] = [
@@ -77,9 +73,9 @@ const sections: Section[] = [
   },
   {
     key: 'bypass',
-    title: '网关阻断',
+    title: '连接阻断',
     icon: StopOutlined,
-    help: '平台开关和每分钟限额保存后生效。阻断策略逐条授权，并在截止后停止签发。',
+    help: '两个通道分别设置开关、限额和授权策略。',
     savable: false,
   },
   {
@@ -177,64 +173,6 @@ const sceneColumns = [
   { title: '撤销', dataIndex: 'revoked', key: 'revoked', width: 64, align: 'right' as const },
 ];
 
-const bypassDraft = reactive({ enabled: bypassEnabled.value, limit: gatewayPerMinute.value });
-const policyRows = computed(() => (empty.value ? [] : bypassPolicies.value));
-// 触发条件和目标范围不定宽、放不下用省略号，列宽合计约 930，1440 宽度下不出横向滚动；
-// 更窄时横向滚动，状态和启停固定在右侧仍能看到。
-const policyColumns = [
-  { title: '编号', dataIndex: 'id', key: 'id', width: 112 },
-  { title: '名称', dataIndex: 'name', key: 'name', width: 120, ellipsis: true },
-  { title: '触发条件', dataIndex: 'trigger', key: 'trigger', ellipsis: true },
-  { title: '目标范围', dataIndex: 'scope', key: 'scope', ellipsis: true },
-  { title: '联动预授权', dataIndex: 'followUp', key: 'followUp', width: 150 },
-  { title: '授权人', dataIndex: 'owner', key: 'owner', width: 64 },
-  { title: '有效期至', dataIndex: 'expires', key: 'expires', width: 156 },
-  { title: '状态', dataIndex: 'status', key: 'status', width: 80, fixed: 'right' as const },
-  { title: '操作', key: 'actions', width: 52, fixed: 'right' as const },
-];
-const policyTriggers = ['规则即时触发', '研判后触发'];
-const policyFollowUps = ['未预授权', '已部署插件 · 告警源 · 60 秒', '已部署插件 · 告警目的 · 60 秒'];
-const policyOpen = ref(false);
-const blankPolicy = () => ({
-  name: '',
-  trigger: policyTriggers[0]!,
-  scope: '',
-  followUp: policyFollowUps[0]!,
-  hours: 1,
-  confirmed: false,
-});
-const policyDraft = ref(blankPolicy());
-function createPolicy() {
-  policyDraft.value = blankPolicy();
-  policyOpen.value = true;
-}
-function savePolicy() {
-  const draft = policyDraft.value;
-  if (!draft.name.trim() || !draft.scope.trim()) {
-    message.error('请填写策略名称和目标范围。');
-    return;
-  }
-  const next = Math.max(0, ...bypassPolicies.value.map(item => Number(item.id.split('-').pop()) || 0)) + 1;
-  bypassPolicies.value.unshift({
-    id: `BYPASS-P-${String(next).padStart(4, '0')}`,
-    name: draft.name.trim(),
-    trigger: draft.trigger,
-    scope: draft.scope.trim(),
-    followUp: draft.followUp,
-    owner: '陈宁',
-    // 原型使用固定示例时钟，和其他示例记录的时间保持一致。
-    expires: expiryFromDuration(`${draft.hours} 小时`, '2026-09-30T09:48:00Z') ?? '—',
-    status: '启用',
-  });
-  closeDialogs();
-  if (props.state !== 'data') emit('state', 'data');
-  message.success('策略已保存在本地示例中，不会向采集器下发。');
-}
-function togglePolicy(record: { status: string; name: string }) {
-  record.status = record.status === '启用' ? '停用' : '启用';
-  message.success(`${record.name}：${record.status}。`);
-}
-
 // 全流量存储：参数只在“智能留存”下生效。
 const trafficDraft = reactive({
   policy: retentionPolicy.value,
@@ -258,9 +196,6 @@ function save() {
     }
     automationLevel.value = automationDraft.level;
     automationScenes.value = automationDraft.scenes.map(scene => ({ ...scene }));
-  } else if (section.value === 'bypass') {
-    bypassEnabled.value = bypassDraft.enabled;
-    gatewayPerMinute.value = bypassDraft.limit;
   } else if (section.value === 'traffic') {
     retentionPolicy.value = trafficDraft.policy;
     retentionParams.value = { ...trafficDraft.params, alwaysFull: [...trafficDraft.params.alwaysFull] };
@@ -280,7 +215,6 @@ function save() {
 
 function closeDialogs() {
   userFormOpen.value = false;
-  policyOpen.value = false;
   if (props.state === 'action' || props.state === 'detail') emit('state', 'data');
 }
 // 原型“操作”状态打开当前分类的新建弹窗；其余分类没有弹窗。
@@ -289,7 +223,6 @@ watch(
   state => {
     if (state !== 'action') return;
     if (section.value === 'users') createUser();
-    else if (section.value === 'bypass') createPolicy();
   },
   { immediate: true },
 );
@@ -391,69 +324,7 @@ watch(
         </ListTable>
       </div>
 
-      <template v-else-if="section === 'bypass'">
-        <!-- 参数点“保存”才生效；策略按条目逐条生效，分成上下两块。 -->
-        <div class="settings-block">
-          <h3 class="settings-subhead">开关与限额</h3>
-          <a-form layout="vertical" class="settings-grid">
-            <a-form-item label="网关阻断" extra="默认关闭。">
-              <a-switch v-model:checked="bypassDraft.enabled" checked-children="开启" un-checked-children="关闭" />
-            </a-form-item>
-            <a-form-item label="观察口">
-              <span class="settings-readonly"
-                ><span class="status-dot success"></span><span class="mono">{{ bypassInterface }}</span> ·
-                链路正常</span
-              >
-            </a-form-item>
-            <a-form-item label="每分钟限额">
-              <a-input-number v-model:value="bypassDraft.limit" :min="1" :max="60" class="settings-number">
-                <template #addonAfter>次</template>
-              </a-input-number>
-            </a-form-item>
-          </a-form>
-          <a-button type="primary" @click="save">保存</a-button>
-        </div>
-        <div class="settings-block">
-          <div class="settings-subhead">
-            <h3>阻断策略</h3>
-            <a-button size="small" @click="createPolicy"><PlusOutlined />新建策略</a-button>
-          </div>
-          <StatePanel
-            v-if="!policyRows.length"
-            empty
-            title="还没有阻断策略"
-            description="新建并启用策略后，命中的连接才会被阻断。"
-            action="新建策略"
-            @action="createPolicy"
-          />
-          <ListTable
-            v-else
-            :columns="policyColumns"
-            :data-source="policyRows"
-            row-key="id"
-            :scroll="{ x: 930 }"
-            :pagination="tablePagination()"
-          >
-            <template #bodyCell="{ column, record, text }">
-              <span v-if="column.key === 'id'" class="mono">{{ text }}</span>
-              <span v-else-if="column.key === 'expires'" class="tabular">{{ text }}</span>
-              <StatusTag
-                v-else-if="column.key === 'status'"
-                :value="text"
-                :tone="statusTone(configurationTones, record.status)"
-              />
-              <a-button
-                v-else-if="column.key === 'actions'"
-                type="link"
-                size="small"
-                @click="togglePolicy(record as { status: string; name: string })"
-              >
-                {{ record.status === '启用' ? '停用' : '启用' }}
-              </a-button>
-            </template>
-          </ListTable>
-        </div>
-      </template>
+      <ConnectionBlockingSettings v-else-if="section === 'bypass'" :state="state" @state="emit('state', $event)" />
 
       <div v-else-if="section === 'traffic'" class="settings-body">
         <a-form layout="vertical" class="settings-form">
@@ -559,44 +430,6 @@ watch(
     @close="closeDialogs"
     @save="submitUser"
   />
-
-  <a-modal
-    :open="policyOpen"
-    title="新建阻断策略"
-    :width="640"
-    ok-text="保存并启用"
-    cancel-text="取消"
-    :ok-button-props="{ disabled: !policyDraft.confirmed }"
-    @ok="savePolicy"
-    @cancel="closeDialogs"
-  >
-    <a-form layout="vertical">
-      <a-form-item label="策略名称" required>
-        <a-input v-model:value="policyDraft.name" placeholder="例如：C2 外联即时断开" />
-      </a-form-item>
-      <a-form-item label="触发条件" required>
-        <a-select
-          v-model:value="policyDraft.trigger"
-          :options="policyTriggers.map(value => ({ value, label: value }))"
-        />
-      </a-form-item>
-      <a-form-item label="目标范围" required extra="保护名单里的地址不会被阻断。">
-        <a-input v-model:value="policyDraft.scope" placeholder="例如：外部 → 核心业务资产组" />
-      </a-form-item>
-      <a-form-item label="流量暂停后的联动预授权">
-        <a-select
-          v-model:value="policyDraft.followUp"
-          :options="policyFollowUps.map(value => ({ value, label: value }))"
-        />
-      </a-form-item>
-      <a-form-item label="有效期">
-        <a-input-number v-model:value="policyDraft.hours" :min="1" :max="24" class="settings-number">
-          <template #addonAfter>小时</template>
-        </a-input-number>
-      </a-form-item>
-      <a-checkbox v-model:checked="policyDraft.confirmed">我确认此策略的连接范围、授权期限和联动选项。</a-checkbox>
-    </a-form>
-  </a-modal>
 </template>
 
 <style scoped>
@@ -642,16 +475,6 @@ watch(
 .settings-form {
   max-width: 720px;
 }
-.settings-block {
-  padding: var(--panel-inset);
-}
-.settings-block + .settings-block {
-  flex: 1;
-  border-top: 1px solid var(--line);
-}
-.settings-block > .settings-subhead:first-child {
-  margin-top: 0;
-}
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 220px));
@@ -676,13 +499,6 @@ watch(
   color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
-}
-.settings-readonly {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  font-size: 13px;
 }
 .settings-subhead {
   display: flex;
@@ -718,9 +534,6 @@ watch(
   display: block;
   color: var(--muted);
   font-size: 12px;
-}
-.settings-block :deep(.ant-table-wrapper .ant-table-pagination) {
-  margin: var(--section-gap) 0 0;
 }
 .settings-footer {
   display: flex;

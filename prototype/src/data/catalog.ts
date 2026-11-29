@@ -751,9 +751,9 @@ const definitions: Definition[] = [
     'SB-RSP-006',
     'playbook-runs',
     'response',
-    '剧本实例',
+    '运行记录',
     'playbook-run',
-    '跟踪检查点、等待、结果未知、取消与补偿。',
+    '查阅自动运行、人工启动和演练的来源、确认顺序及补偿结果。',
     'name:实例|playbook:剧本|node:当前节点|duration:耗时|owner:审批人|status:运行状态',
     '创建演练实例',
   ],
@@ -1812,7 +1812,7 @@ pages.push(
     '系统设置',
     'system',
     'settings',
-    '集中管理用户、自动处置、网关阻断、全流量存储和探针健康设置。',
+    '集中管理用户、自动处置、连接阻断、全流量存储和探针健康设置。',
     'name:功能名称|group:功能分组|scope:可用范围|status:状态',
     '查看功能范围',
   ),
@@ -1825,7 +1825,7 @@ pages.push(
     'name:设置项|value:当前值|scope:作用范围|status:状态',
     '保存个人设置',
   ),
-  // AI 自动化运营、网关阻断与全流量回溯使用各自的专用视图。
+  // AI 自动化运营、连接阻断与全流量回溯使用各自的专用视图。
   {
     ...supplemental(
       'ai-ops',
@@ -1842,12 +1842,12 @@ pages.push(
   {
     ...supplemental(
       'bypass-blocking',
-      '网关阻断',
+      '连接阻断',
       'response',
       'bypass',
-      '受控网关对已观测的连接应用限时防火墙条目，记录出侧流量结果及按策略授权的联动封禁。',
-      'name:阻断策略|summary:触发条件与范围|updated:更新时间|status:状态',
-      '新建阻断策略',
+      '查阅受控网关和旁路 RST 注入的执行回执、独立流量观察与后续处理。',
+      'channel:通道|session:连接|receipt:执行回执|effect:观察结果|time:记录时间',
+      '连接阻断设置',
     ),
     kind: 'bypass',
     requirement: ['SB-RSP-004'],
