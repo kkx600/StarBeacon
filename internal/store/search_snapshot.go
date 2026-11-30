@@ -205,6 +205,9 @@ func (s *Elasticsearch) scanSnapshot(ctx context.Context, tenant, dataset string
 				}
 			}
 			seen[hit.ID], after = true, json.Number(number)
+			if err = verifyWorkflowHit(q.SearchRequest, hit.Source); err != nil {
+				return 0, err
+			}
 			if err = visit(hit.Source); err != nil {
 				return 0, err
 			}

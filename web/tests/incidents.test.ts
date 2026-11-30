@@ -45,6 +45,7 @@ vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replac
 const global = { plugins: [registerAnt] },
   clone = <T>(v: T): T => structuredClone(v);
 function answer(path: string, options?: { method?: string; body?: any }) {
+  if (path.startsWith('/inventory/assets?')) return Promise.resolve({ items: [], next_cursor: '' });
   return Promise.resolve(
     path === '/incidents/assignees'
       ? incidentOwners
@@ -548,7 +549,7 @@ describe('事件调查表单与材料交互', () => {
     expect(w.emitted('existing')).toEqual([[incidentRecord.id]]);
     expect(w.findAll('.ant-table')).toHaveLength(0);
   });
-  it('详情展示冻结来源和时间线，历史结案可核对而不覆盖当前状态', async () => {
+  it('详情展示冻结来源和调查修订，历史结案可核对而不覆盖当前状态', async () => {
     const w = mount(IncidentDetail, {
       props: {
         record: incidentClosed,
@@ -567,7 +568,7 @@ describe('事件调查表单与材料交互', () => {
     expect(document.body.textContent).toContain('根因说明');
     await click('重开或复核');
     expect(w.emitted('edit')).toHaveLength(1);
-    await click('调查时间线');
+    await click('调查修订');
     expect(w.emitted('history')).toEqual([[]]);
     await click('读取更早记录');
     expect(w.emitted('history')).toEqual([[], ['1']]);
@@ -584,12 +585,15 @@ describe('事件调查表单与材料交互', () => {
     await click('建立事件');
     await input('incident-title', incidentInput.spec.title);
     await input('incident-summary', incidentInput.spec.summary);
-    await w.findAllComponents(Select).at(-1)!.setValue(principal.id, 'value');
+    await w
+      .findAllComponents(Select)
+      .find(select => select.props('id') === 'incident-owner')!
+      .setValue(principal.id, 'value');
     await click('建立事件', document.querySelector('.ant-modal-content')!);
     expect(message.success).toHaveBeenCalledWith('事件已建立');
     expect(document.body.textContent).toContain('调查概览');
     await click('记录调查');
-    const status = w.findAllComponents(Select).at(-2)!;
+    const status = w.findAllComponents(Select).find(select => select.props('id') === 'incident-status')!;
     await status.setValue('investigating', 'value');
     status.vm.$emit('change', 'investigating');
     await input('incident-note', incidentChange.note);
@@ -604,7 +608,10 @@ describe('事件调查表单与材料交互', () => {
     expect((document.getElementById('incident-sha') as HTMLInputElement).value).toBe(incidentRef.raw_sha256);
     await input('incident-title', incidentInput.spec.title);
     await input('incident-summary', incidentInput.spec.summary);
-    await w.findAllComponents(Select).at(-1)!.setValue(principal.id, 'value');
+    await w
+      .findAllComponents(Select)
+      .find(select => select.props('id') === 'incident-owner')!
+      .setValue(principal.id, 'value');
     request.mockRejectedValueOnce(new Error('响应连接中断'));
     await click('建立事件', document.querySelector('.ant-modal-content')!);
     await click('关闭');

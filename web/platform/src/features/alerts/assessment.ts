@@ -38,7 +38,9 @@ export interface AlertAssessment {
   owner_name: string;
   analyst_id: string;
   analyst: string;
-  basis: 'human' | 'unreviewed';
+  basis: 'human' | 'unreviewed' | 'assignment';
+  incident_id?: string;
+  escalation_issue?: 'assignee_unavailable';
   updated_at: string | null;
   expires_at: string | null;
 }
@@ -110,6 +112,15 @@ export function validAssessment(v: unknown): v is AlertAssessment {
       v.owner_name === '' &&
       v.analyst_id === '' &&
       v.analyst === ''
+    );
+  if (v.basis === 'assignment')
+    return (
+      date(v.updated_at) &&
+      date(v.expires_at) &&
+      id(v.owner_id) &&
+      text(v.owner_name, 64) &&
+      (sameAssessmentSpec(v.spec as unknown as AssessmentSpec, initialAssessment()) ||
+        !assessmentInputError(v.spec as unknown as AssessmentSpec))
     );
   return (
     v.basis === 'human' &&

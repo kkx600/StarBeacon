@@ -18,6 +18,7 @@ import GatewayBlockSettings from './GatewayBlockSettings.vue';
 import AutomationSettings from './AutomationSettings.vue';
 import EmergencySettings from './EmergencySettings.vue';
 import SensorHealthSettings from './SensorHealthSettings.vue';
+import IncidentWorkflowSettings from './IncidentWorkflowSettings.vue';
 import { emergencyLocation } from './emergency';
 
 const route = useRoute();
@@ -30,6 +31,12 @@ const sections = [
     icon: ThunderboltOutlined,
   },
   { key: 'emergency', title: '应急控制', to: emergencyLocation, icon: StopOutlined },
+  {
+    key: 'incident-workflow',
+    title: '事件调查',
+    to: { path: '/system/settings', query: { section: 'incident-workflow' } },
+    icon: SafetyOutlined,
+  },
   {
     key: 'gateway-block',
     title: '连接阻断',
@@ -76,6 +83,7 @@ const section = computed(() => {
       <UsersWorkspace v-if="section === 'users'" />
       <AutomationSettings v-else-if="section === 'automation'" />
       <EmergencySettings v-else-if="section === 'emergency'" />
+      <IncidentWorkflowSettings v-else-if="section === 'incident-workflow'" />
       <GatewayBlockSettings v-else-if="section === 'gateway-block'" />
       <PacketStorageSettings v-else-if="section === 'traffic'" />
       <SensorHealthSettings v-else-if="section === 'sensor-health'" />

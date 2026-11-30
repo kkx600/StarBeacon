@@ -4,7 +4,7 @@ import { Modal as AModal, Descriptions as ADescriptions, Tabs } from 'ant-design
 const TabPane = Tabs.TabPane;
 const ADescriptionsItem = ADescriptions.Item;
 import type { Alert } from '@starbeacon/shared/types.ts';
-import { canManageDecisionPolicies, formatTime } from '@starbeacon/shared/types.ts';
+import { canInvestigateIncidents, canManageDecisionPolicies, formatTime } from '@starbeacon/shared/types.ts';
 import ByteViewer from '@starbeacon/shared/components/ByteViewer.vue';
 import { session } from '../../session';
 import { router } from '../../router';
@@ -24,7 +24,7 @@ watch(
     locked.value = false;
   },
 );
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; changed: [] }>();
 const openAssistant = inject(openCopilotAlert, undefined);
 function analyzeAlert() {
   const alert = props.alert;
@@ -32,8 +32,12 @@ function analyzeAlert() {
     openAssistant?.({ eventID: alert.event_id, digest: alert.raw_sha256, title: alert.rule.name ?? alert.event_id });
 }
 function investigate() {
-  if (!props.alert || locked.value || session.current.value?.role !== 'admin') return;
-  void router.push({ path: '/incidents', query: { alert_id: props.alert.event_id, sha256: props.alert.raw_sha256 } });
+  if (!props.alert || locked.value || !canInvestigateIncidents(session.current.value)) return;
+  const incident = props.alert.workflow?.incident_id;
+  const query = incident
+    ? { incident_id: incident }
+    : { alert_id: props.alert.event_id, sha256: props.alert.raw_sha256 };
+  void router.push({ path: '/incidents', query });
   emit('close');
 }
 function startPlaybook() {
@@ -67,12 +71,12 @@ function startPlaybook() {
             class="section-gap"
           />
           <a-button
-            v-if="session.current.value?.role === 'admin'"
+            v-if="canInvestigateIncidents(session.current.value)"
             type="primary"
             class="section-gap"
             :disabled="locked"
             @click="investigate"
-            >建立事件调查</a-button
+            >{{ alert.workflow?.incident_id ? '查看关联事件' : '建立事件调查' }}</a-button
           >
           <a-button v-if="openAssistant" class="section-gap" :disabled="locked" @click="analyzeAlert">
             在 AI 助手中查看
@@ -124,7 +128,7 @@ function startPlaybook() {
           <a-empty v-else description="当前账号未获原始载荷读取权限" />
         </div> </TabPane
       ><TabPane
-        v-if="session.current.value?.role === 'admin'"
+        v-if="canInvestigateIncidents(session.current.value)"
         key="assessment"
         tab="告警研判"
         :disabled="locked && active !== 'assessment'"
@@ -133,6 +137,7 @@ function startPlaybook() {
           :key="alert.event_id + alert.raw_sha256"
           :event-id="alert.event_id"
           :digest="alert.raw_sha256"
+          @changed="emit('changed')"
           @locked="locked = $event" /></TabPane
       ><TabPane
         v-if="canManageDecisionPolicies(session.current.value)"

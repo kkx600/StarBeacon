@@ -457,7 +457,7 @@
     "/api/v1/alerts/search": {
       "post": {
         "summary": "检索告警",
-        "description": "时间范围 [start,end)，最多 31 天；page*page_size 不超过 10000。租户索引范围与 tenant_id 过滤同时固定。",
+        "description": "时间范围 [start,end)，最多 31 天；page*page_size 不超过 10000。租户索引范围与 tenant_id 过滤同时固定。授权研判投影在分页与计数前生效。",
         "responses": {
           "200": {
             "description": "请求成功",
@@ -5140,7 +5140,6 @@
       "get": {
         "summary": "读取告警当前研判",
         "operationId": "alertAssessment",
-        "x-required-role": "admin",
         "parameters": [
           {
             "name": "id",
@@ -5197,7 +5196,7 @@
             }
           },
           "403": {
-            "description": "权限、来源或 CSRF 校验失败",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -5256,12 +5255,12 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       },
       "post": {
         "summary": "保存告警人工研判",
         "operationId": "saveAlertAssessment",
-        "x-required-role": "admin",
         "parameters": [
           {
             "name": "id",
@@ -5336,7 +5335,7 @@
             }
           },
           "403": {
-            "description": "权限、来源或 CSRF 校验失败",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -5406,14 +5405,14 @@
             }
           }
         },
-        "description": "原始告警在 ES 保留不变；PG 只记录人工研判、认领、历史及审计。CAS、来源摘要和幂等键共同核对，相同请求精确重试返回原保存结果，不重复历史或审计。该操作不执行规则抑制或设备封禁。"
+        "description": "原始告警在 ES 保留不变；PG 只记录人工研判、认领、历史及审计。CAS、来源摘要和幂等键共同核对，相同请求精确重试返回原保存结果，不重复历史或审计。该操作不执行规则抑制或设备封禁。",
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/alerts/{id}/assessment/history": {
       "get": {
         "summary": "读取告警研判历史",
         "operationId": "alertAssessmentHistory",
-        "x-required-role": "admin",
         "parameters": [
           {
             "name": "id",
@@ -5483,7 +5482,7 @@
             }
           },
           "403": {
-            "description": "权限、来源或 CSRF 校验失败",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -5532,7 +5531,8 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/traffic/search": {
@@ -7786,7 +7786,6 @@
       "get": {
         "summary": "检索安全事件",
         "operationId": "incidents",
-        "x-required-role": "admin",
         "parameters": [
           {
             "name": "status",
@@ -7857,7 +7856,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -7926,12 +7925,12 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       },
       "post": {
         "summary": "建立事件调查",
         "operationId": "createIncident",
-        "x-required-role": "admin",
         "parameters": [
           {
             "name": "X-CSRF-Token",
@@ -7974,7 +7973,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -8054,14 +8053,14 @@
             }
           }
         },
-        "description": "调查、告警关联和操作审计在同一 PG 事务提交。相同管理员、操作和幂等键精确重试返回原回执，输入变化返回 409。未知结果使用原键确认。PG 只保存事件记录、来源身份及摘要，不复制 ES 原文，不执行设备封禁。默认 180 天，可按 incidents 分类配置；活动事件及其历史受保护。"
+        "description": "调查、告警关联和操作审计在同一 PG 事务提交。相同管理员、操作和幂等键精确重试返回原回执，输入变化返回 409。未知结果使用原键确认。PG 只保存事件记录、来源身份及摘要，不复制 ES 原文，不执行设备封禁。默认 180 天，可按 incidents 分类配置；活动事件及其历史受保护。",
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/incidents/{id}": {
       "get": {
         "summary": "读取事件调查",
         "operationId": "incident",
-        "x-required-role": "admin",
         "parameters": [
           {
             "name": "id",
@@ -8096,7 +8095,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -8165,12 +8164,12 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       },
       "post": {
         "summary": "记录调查与结案材料",
         "operationId": "changeIncident",
-        "x-required-role": "admin",
         "parameters": [
           {
             "name": "id",
@@ -8223,7 +8222,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -8303,14 +8302,14 @@
             }
           }
         },
-        "description": "调查、告警关联和操作审计在同一 PG 事务提交。相同管理员、操作和幂等键精确重试返回原回执，输入变化返回 409。未知结果使用原键确认。PG 只保存事件记录、来源身份及摘要，不复制 ES 原文，不执行设备封禁。默认 180 天，可按 incidents 分类配置；活动事件及其历史受保护。"
+        "description": "调查、告警关联和操作审计在同一 PG 事务提交。相同管理员、操作和幂等键精确重试返回原回执，输入变化返回 409。未知结果使用原键确认。PG 只保存事件记录、来源身份及摘要，不复制 ES 原文，不执行设备封禁。默认 180 天，可按 incidents 分类配置；活动事件及其历史受保护。",
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/incidents/{id}/history": {
       "get": {
         "summary": "读取调查时间线",
         "operationId": "incidentHistory",
-        "x-required-role": "admin",
         "parameters": [
           {
             "name": "id",
@@ -8356,7 +8355,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -8426,14 +8425,14 @@
             }
           }
         },
-        "description": "默认每页 20 次修订，按修订降序；next_cursor 为末项修订号。活动事件的历史受保护，关闭事件只读取尚在保留期的修订。"
+        "description": "默认每页 20 次修订，按修订降序；next_cursor 为末项修订号。活动事件的历史受保护，关闭事件只读取尚在保留期的修订。",
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/incidents/assignees": {
       "get": {
         "summary": "读取有效调查责任人",
         "operationId": "incidentAssignees",
-        "x-required-role": "admin",
         "parameters": [],
         "responses": {
           "400": {
@@ -8457,7 +8456,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -8526,7 +8525,8 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/users": {
@@ -14774,7 +14774,6 @@
       "get": {
         "summary": "读取事件协作任务",
         "operationId": "incidentTasks",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
@@ -14841,7 +14840,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -14911,12 +14910,12 @@
             }
           }
         },
-        "description": "调查任务属于当前租户的事件协作，不是采集器执行命令。管理员权限、事件及任务修订在同一事务核对；原请求精确确认不重做操作。完成或取消需要说明；仍有未完成任务时禁止事件结案。任务与历史默认保留 180 天，活动事件继续保护其材料。"
+        "description": "调查任务属于当前租户的事件协作，不是采集器执行命令。管理员权限、事件及任务修订在同一事务核对；原请求精确确认不重做操作。完成或取消需要说明；仍有未完成任务时禁止事件结案。任务与历史默认保留 180 天，活动事件继续保护其材料。",
+        "x-required-permission": "incident_access"
       },
       "post": {
         "summary": "建立事件协作任务",
         "operationId": "createIncidentTask",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
@@ -14974,7 +14973,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -15054,14 +15053,14 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/incidents/{id}/tasks/{task}": {
       "get": {
         "summary": "读取调查任务详情",
         "operationId": "incidentTask",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
@@ -15111,7 +15110,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -15181,12 +15180,12 @@
             }
           }
         },
-        "description": "调查任务属于当前租户的事件协作，不是采集器执行命令。管理员权限、事件及任务修订在同一事务核对；原请求精确确认不重做操作。完成或取消需要说明；仍有未完成任务时禁止事件结案。任务与历史默认保留 180 天，活动事件继续保护其材料。"
+        "description": "调查任务属于当前租户的事件协作，不是采集器执行命令。管理员权限、事件及任务修订在同一事务核对；原请求精确确认不重做操作。完成或取消需要说明；仍有未完成任务时禁止事件结案。任务与历史默认保留 180 天，活动事件继续保护其材料。",
+        "x-required-permission": "incident_access"
       },
       "post": {
         "summary": "记录调查任务进展",
         "operationId": "changeIncidentTask",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
@@ -15254,7 +15253,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -15334,14 +15333,14 @@
               }
             }
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/incidents/{id}/tasks/{task}/history": {
       "get": {
         "summary": "读取调查任务历史",
         "operationId": "incidentTaskHistory",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
@@ -15403,7 +15402,7 @@
             }
           },
           "403": {
-            "description": "需要管理员身份及同源 CSRF 校验",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -15473,7 +15472,8 @@
             }
           }
         },
-        "description": "调查任务属于当前租户的事件协作，不是采集器执行命令。管理员权限、事件及任务修订在同一事务核对；原请求精确确认不重做操作。完成或取消需要说明；仍有未完成任务时禁止事件结案。任务与历史默认保留 180 天，活动事件继续保护其材料。"
+        "description": "调查任务属于当前租户的事件协作，不是采集器执行命令。管理员权限、事件及任务修订在同一事务核对；原请求精确确认不重做操作。完成或取消需要说明；仍有未完成任务时禁止事件结案。任务与历史默认保留 180 天，活动事件继续保护其材料。",
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/inventory/discovery": {
@@ -18169,13 +18169,12 @@
       "get": {
         "summary": "读取调查笔记列表",
         "operationId": "incidentNotes",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
           }
         ],
-        "description": "仅允许当前租户管理员查阅；事务内重新核对有效管理员资格。活动事件保护其笔记及历史材料，即使材料的冻结到期时间已到仍可读；已结案事件仅可读取自身和材料均未到期的记录。不存在、跨租户及不可读对象统一返回 404。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。 默认每页 20 条，按首次创建时间与标识降序排列，before 为排他续点。",
+        "description": "仅允许当前租户管理员查阅；事务内重新核对有效调查人员资格。活动事件保护其笔记及历史材料，即使材料的冻结到期时间已到仍可读；已结案事件仅可读取自身和材料均未到期的记录。不存在、跨租户及不可读对象统一返回 404。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。 默认每页 20 条，按首次创建时间与标识降序排列，before 为排他续点。",
         "parameters": [
           {
             "name": "id",
@@ -18285,7 +18284,7 @@
             ]
           },
           "403": {
-            "description": "当前会话不具备管理员权限。",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -18394,18 +18393,18 @@
               "incident_unavailable"
             ]
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       },
       "post": {
         "summary": "建立调查笔记",
         "operationId": "createIncidentNote",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
           }
         ],
-        "description": "当前有效管理员可在未结案事件内建立纯文本笔记；作者取自会话与数据库，不允许代填作者、附件或私密共享。事件修订 CAS、笔记目录、不可变修订与操作审计原子提交；不递增事件修订。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。 原请求回执检查先于当前事件状态和 CAS：相同操作人以原键及完全相同输入确认时，在原回执到期前返回该次不可变回执，即使事件或笔记已有后续修订、事件已结案或其自身到期；不会重做操作、覆盖后续修订或续期。操作人撤权后仍不可确认；原回执到期返回 410，键冲突返回 409。",
+        "description": "当前有效调查人员可在未结案事件内建立纯文本笔记；作者取自会话与数据库，不允许代填作者、附件或私密共享。事件修订 CAS、笔记目录、不可变修订与操作审计原子提交；不递增事件修订。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。 原请求回执检查先于当前事件状态和 CAS：相同操作人以原键及完全相同输入确认时，在原回执到期前返回该次不可变回执，即使事件或笔记已有后续修订、事件已结案或其自身到期；不会重做操作、覆盖后续修订或续期。操作人撤权后仍不可确认；原回执到期返回 410，键冲突返回 409。",
         "parameters": [
           {
             "name": "id",
@@ -18506,7 +18505,7 @@
             ]
           },
           "403": {
-            "description": "需要管理员会话，并通过 CSRF 与请求来源校验。",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -18748,20 +18747,20 @@
           "revisions-per-note": 1000
         },
         "x-http-body-limit-bytes": 2097152,
-        "x-json-document-limit-bytes": 65536
+        "x-json-document-limit-bytes": 65536,
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/incidents/{id}/notes/{note}": {
       "get": {
         "summary": "读取调查笔记",
         "operationId": "incidentNote",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
           }
         ],
-        "description": "仅允许当前租户管理员查阅；事务内重新核对有效管理员资格。活动事件保护其笔记及历史材料，即使材料的冻结到期时间已到仍可读；已结案事件仅可读取自身和材料均未到期的记录。不存在、跨租户及不可读对象统一返回 404。 返回笔记目录的当前版本。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。",
+        "description": "仅允许当前租户管理员查阅；事务内重新核对有效调查人员资格。活动事件保护其笔记及历史材料，即使材料的冻结到期时间已到仍可读；已结案事件仅可读取自身和材料均未到期的记录。不存在、跨租户及不可读对象统一返回 404。 返回笔记目录的当前版本。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。",
         "parameters": [
           {
             "name": "id",
@@ -18852,7 +18851,7 @@
             ]
           },
           "403": {
-            "description": "当前会话不具备管理员权限。",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -18961,18 +18960,18 @@
               "incident_unavailable"
             ]
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       },
       "post": {
         "summary": "修订调查笔记",
         "operationId": "changeIncidentNote",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
           }
         ],
-        "description": "仅当前有效管理员中的原作者可在未结案事件内修改、撤回或恢复笔记。全量提交 spec 与非空操作原因，同时核对事件 incident_revision 和笔记 expected_revision。笔记修订、不可变历史与操作审计原子提交；不递增事件修订。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。 原请求回执检查先于当前事件状态和 CAS：相同操作人以原键及完全相同输入确认时，在原回执到期前返回该次不可变回执，即使事件或笔记已有后续修订、事件已结案或其自身到期；不会重做操作、覆盖后续修订或续期。操作人撤权后仍不可确认；原回执到期返回 410，键冲突返回 409。",
+        "description": "仅当前有效调查人员中的原作者可在未结案事件内修改、撤回或恢复笔记。全量提交 spec 与非空操作原因，同时核对事件 incident_revision 和笔记 expected_revision。笔记修订、不可变历史与操作审计原子提交；不递增事件修订。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。 原请求回执检查先于当前事件状态和 CAS：相同操作人以原键及完全相同输入确认时，在原回执到期前返回该次不可变回执，即使事件或笔记已有后续修订、事件已结案或其自身到期；不会重做操作、覆盖后续修订或续期。操作人撤权后仍不可确认；原回执到期返回 410，键冲突返回 409。",
         "parameters": [
           {
             "name": "id",
@@ -19082,7 +19081,7 @@
             ]
           },
           "403": {
-            "description": "需要管理员会话，并通过 CSRF 与请求来源校验。只有当前仍具备有效管理员权限的原作者可修改、撤回或恢复笔记。",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -19326,20 +19325,20 @@
           "revisions-per-note": 1000
         },
         "x-http-body-limit-bytes": 2097152,
-        "x-json-document-limit-bytes": 65536
+        "x-json-document-limit-bytes": 65536,
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/incidents/{id}/notes/{note}/history": {
       "get": {
         "summary": "读取调查笔记修订记录",
         "operationId": "incidentNoteHistory",
-        "x-required-role": "admin",
         "security": [
           {
             "SessionCookie": []
           }
         ],
-        "description": "仅允许当前租户管理员查阅；事务内重新核对有效管理员资格。活动事件保护其笔记及历史材料，即使材料的冻结到期时间已到仍可读；已结案事件仅可读取自身和材料均未到期的记录。不存在、跨租户及不可读对象统一返回 404。 先核对当前笔记目录，再读取同一笔记的不可变历史，默认每页 20 条，按 revision 降序。历史中的原作者、原作者名称与首次创建时间必须与当前目录一致；不存在或损坏的存储不会被补造为有效材料。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。",
+        "description": "仅允许当前租户管理员查阅；事务内重新核对有效调查人员资格。活动事件保护其笔记及历史材料，即使材料的冻结到期时间已到仍可读；已结案事件仅可读取自身和材料均未到期的记录。不存在、跨租户及不可读对象统一返回 404。 先核对当前笔记目录，再读取同一笔记的不可变历史，默认每页 20 条，按 revision 降序。历史中的原作者、原作者名称与首次创建时间必须与当前目录一致；不存在或损坏的存储不会被补造为有效材料。 笔记与每次修订按 incidents 留存策略冻结到期时间，默认 180 天，可由租户配置。活动事件保护材料，结案后按冻结期限读取与清理；撤回不删除正文或历史。",
         "parameters": [
           {
             "name": "id",
@@ -19444,7 +19443,7 @@
             ]
           },
           "403": {
-            "description": "当前会话不具备管理员权限。",
+            "description": "需要当前租户事件调查权限。写请求同时校验同源与 CSRF。",
             "content": {
               "application/json": {
                 "schema": {
@@ -19553,7 +19552,8 @@
               "incident_unavailable"
             ]
           }
-        }
+        },
+        "x-required-permission": "incident_access"
       }
     },
     "/api/v1/packet-storage": {
@@ -21144,6 +21144,913 @@
           "503": {"description": "网关服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
+    },
+    "/api/v1/alerts/groups": {
+      "post": {
+        "summary": "聚合告警",
+        "operationId": "alertGroups",
+        "x-required-permission": "incident_access",
+        "description": "沿用告警列表的实际筛选。按 UTC 5 分钟窗口、探针与规则组成分组，精确告警总数与分组页数独立。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "search"
+                ],
+                "properties": {
+                  "search": {
+                    "$ref": "#/components/schemas/SearchRequest"
+                  },
+                  "before": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertGroupPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或范围无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或审核人与作者相同",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "对象、修订或原请求已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts/assign": {
+      "post": {
+        "summary": "批量分派告警",
+        "operationId": "assignAlerts",
+        "x-required-permission": "incident_access",
+        "description": "整批按原始摘要、研判修订和当前责任人资格原子提交。相同请求键与完整输入可安全核对原回执。",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertAssignment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AlertAssessment"
+                      },
+                      "maxItems": 50
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或范围无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或审核人与作者相同",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "对象、修订或原请求已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "已到保留期限",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "操作额度已用尽",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/{id}/timeline": {
+      "get": {
+        "summary": "读取统一调查时间线",
+        "operationId": "incidentTimeline",
+        "x-required-permission": "incident_access",
+        "description": "按实际记录时间降序。只返回关联证据的身份、修订、状态与允许展示的说明。设备回读来自签名任务。",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentTimeline"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或范围无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或审核人与作者相同",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "对象、修订或原请求已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/{id}/postmortem": {
+      "get": {
+        "summary": "读取当前结案复盘",
+        "operationId": "incidentPostmortem",
+        "x-required-permission": "incident_access",
+        "description": "没有草稿时返回修订 0 与空内容。",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentPostmortem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或范围无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或审核人与作者相同",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "对象、修订或原请求已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "保存、提交或审核复盘",
+        "operationId": "saveIncidentPostmortem",
+        "x-required-permission": "incident_access",
+        "description": "草稿绑定当前结案修订。提交和批准须明确确认脱敏，另一名当前授权账号方可批准或驳回。",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentPostmortemChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentPostmortem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或范围无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或审核人与作者相同",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "对象、修订或原请求已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/knowledge": {
+      "get": {
+        "summary": "读取已审核脱敏知识",
+        "operationId": "incidentKnowledge",
+        "x-required-permission": "incident_access",
+        "description": "只交付当前结案仍有效的已审核脱敏内容、知识编号与发布时间。",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentKnowledge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或范围无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或审核人与作者相同",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "对象、修订或原请求已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/workflow-settings": {
+      "get": {
+        "summary": "读取事件调查设置",
+        "operationId": "incidentSettings",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或范围无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或审核人与作者相同",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "对象、修订或原请求已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "保存事件调查设置",
+        "operationId": "saveIncidentSettings",
+        "x-required-role": "admin",
+        "description": "按修订保存自然时钟目标和启用规则，从上到下应用首条命中规则。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncidentSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或范围无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或审核人与作者相同",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "对象、修订或原请求已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/incidents/response-metrics": {
+      "post": {
+        "summary": "读取响应效能",
+        "operationId": "responseMetrics",
+        "x-required-permission": "incident_access",
+        "description": "时间窗口为左闭右开，最长 31 天。告警、案件、任务各用自己的入组时间，分位数用秒表示，缺样本返回 null。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResponseMetricsQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseMetrics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数或范围无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足或审核人与作者相同",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "对象、修订或原请求已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "依赖不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -21223,7 +22130,8 @@
           "csrf_token": {
             "type": "string"
           },
-          "decision_policy_access": {"type": "boolean", "description": "同租户决策策略授权，覆盖策略维护、模型研判、评估和审批。省略表示未启用。"}
+          "decision_policy_access": {"type": "boolean", "description": "同租户决策策略授权，覆盖策略维护、模型研判、评估和审批。省略表示未启用。"},
+          "incident_access": {"type": "boolean", "description": "同租户事件调查授权，覆盖研判分派、调查结案和复盘协作。授权变化使该账号的既有会话失效。"}
         },
         "required": [
           "id",
@@ -21689,6 +22597,9 @@
           },
           "application": {
             "$ref": "#/components/schemas/ApplicationAttribution"
+          },
+          "workflow": {
+            "$ref": "#/components/schemas/AlertWorkflow"
           }
         },
         "required": [
@@ -21779,6 +22690,30 @@
             "type": "string",
             "maxLength": 4096,
             "description": "高级告警过滤，UTF-8 编码不超过 4096 字节、128 个谓词、括号深度 16。字段由目录提供；与固定租户、时间及条件检索同时取交集。"
+          },
+          "assessment_status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "investigating",
+              "closed",
+              "expired"
+            ],
+            "description": "需要事件调查权限。投影在分页、聚合和导出前生效。已过期仅匹配尚未物理回收的研判记录，不能同时筛选结论。"
+          },
+          "assessment_verdict": {
+            "type": "string",
+            "enum": [
+              "unreviewed",
+              "suspicious",
+              "false_positive",
+              "confirmed"
+            ],
+            "description": "需要事件调查权限。未研判包括从未建立研判记录的告警。"
+          },
+          "include_workflow": {
+            "type": "boolean",
+            "description": "需要事件调查权限。告警页附加当前研判修订、分派和关联事件编号。"
           }
         },
         "required": [
@@ -25104,7 +26039,8 @@
             "type": "string",
             "enum": [
               "human",
-              "unreviewed"
+              "unreviewed",
+              "assignment"
             ]
           },
           "updated_at": {
@@ -25120,6 +26056,17 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "incident_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "escalation_issue": {
+            "type": "string",
+            "enum": [
+              "assignee_unavailable"
+            ]
           }
         },
         "required": [
@@ -27873,6 +28820,35 @@
             },
             "maxItems": 8,
             "uniqueItems": true
+          },
+          "residual_actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "title",
+                "owner_id",
+                "due_at"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "owner_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "due_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
+            "maxItems": 16
           }
         },
         "description": "确认处置完成时至少一条复测证据引用；确认误报仍需四项材料。材料引用不代表平台已核实设备动作。"
@@ -27948,9 +28924,19 @@
                 "type": "null"
               }
             ]
+          },
+          "asset_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            },
+            "maxItems": 16,
+            "uniqueItems": true
           }
         },
-        "description": "未结案的 closure 必须为 null；结案必须指定当前租户有效管理员责任人。关闭后仅能重开为 investigating。文本已规范去除首尾空白，禁止控制字符，长文本允许换行和制表。"
+        "description": "未结案的 closure 必须为 null；结案必须指定当前租户具备调查权限的有效责任人。关闭后仅能重开为 investigating。文本已规范去除首尾空白，禁止控制字符，长文本允许换行和制表。"
       },
       "IncidentCreate": {
         "type": "object",
@@ -28074,6 +29060,41 @@
           "expires_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "automatic": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rule_id",
+              "settings_revision",
+              "assessment_revision",
+              "asset_ids"
+            ],
+            "properties": {
+              "rule_id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "maxLength": 64
+              },
+              "settings_revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "assessment_revision": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "asset_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "maxItems": 16,
+                "uniqueItems": true
+              }
+            }
           }
         }
       },
@@ -28203,7 +29224,8 @@
             "type": "string",
             "format": "date-time"
           },
-          "decision_policy_access": {"type": "boolean", "description": "同租户决策策略授权，覆盖策略维护、模型研判、评估和审批。省略表示未启用。"}
+          "decision_policy_access": {"type": "boolean", "description": "同租户决策策略授权，覆盖策略维护、模型研判、评估和审批。省略表示未启用。"},
+          "incident_access": {"type": "boolean", "description": "同租户事件调查授权，覆盖研判分派、调查结案和复盘协作。授权变化使该账号的既有会话失效。"}
         },
         "required": [
           "id",
@@ -28249,7 +29271,8 @@
           "active": {
             "type": "boolean"
           },
-          "decision_policy_access": {"type": "boolean", "description": "同租户决策策略授权，覆盖策略维护、模型研判、评估和审批。省略表示未启用。"}
+          "decision_policy_access": {"type": "boolean", "description": "同租户决策策略授权，覆盖策略维护、模型研判、评估和审批。省略表示未启用。"},
+          "incident_access": {"type": "boolean", "description": "同租户事件调查授权，覆盖研判分派、调查结案和复盘协作。授权变化使该账号的既有会话失效。"}
         },
         "required": [
           "username",
@@ -28277,7 +29300,8 @@
           "active": {
             "type": "boolean"
           },
-          "decision_policy_access": {"type": "boolean", "description": "启用或撤回同租户决策策略授权。省略时保留现有授权。授权变化使该账号的既有会话失效。"}
+          "decision_policy_access": {"type": "boolean", "description": "启用或撤回同租户决策策略授权。省略时保留现有授权。授权变化使该账号的既有会话失效。"},
+          "incident_access": {"type": "boolean", "description": "同租户事件调查授权，覆盖研判分派、调查结案和复盘协作。授权变化使该账号的既有会话失效。"}
         },
         "required": [
           "expected_revision",
@@ -39609,6 +40633,862 @@
           }
         },
         "description": "从经核对的登记设备告警冻结，仅供平台授权；模型请求只携带身份存在这一事实。"
+      },
+      "AlertWorkflow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "verdict",
+          "revision"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "investigating",
+              "closed",
+              "expired"
+            ]
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "",
+              "unreviewed",
+              "suspicious",
+              "false_positive",
+              "confirmed"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "owner_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "owner_name": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "incident_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          }
+        }
+      },
+      "AlertAssignment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner_id",
+          "items"
+        ],
+        "properties": {
+          "owner_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "event_id",
+                "raw_sha256",
+                "expected_revision"
+              ],
+              "properties": {
+                "event_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "raw_sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$",
+                  "maxLength": 64
+                },
+                "expected_revision": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                }
+              }
+            },
+            "maxItems": 50,
+            "minItems": 1
+          }
+        }
+      },
+      "AlertGroupPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "total_alerts",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "window",
+                "sensor_id",
+                "rule_id",
+                "count"
+              ],
+              "properties": {
+                "window": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "sensor_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "rule_id": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "maxItems": 100
+          },
+          "total_alerts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      },
+      "IncidentSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "rules",
+          "targets"
+        ],
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "enabled",
+                "severity",
+                "asset_ids",
+                "owner_id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "severity": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "critical"
+                    ]
+                  },
+                  "maxItems": 4,
+                  "minItems": 1
+                },
+                "asset_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                    "maxLength": 64
+                  },
+                  "maxItems": 16,
+                  "uniqueItems": true,
+                  "minItems": 1
+                },
+                "owner_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                }
+              }
+            },
+            "maxItems": 16
+          },
+          "targets": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "triage_seconds",
+              "close_seconds"
+            ],
+            "properties": {
+              "triage_seconds": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 604800
+              },
+              "close_seconds": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 2678400
+              }
+            }
+          }
+        }
+      },
+      "IncidentTimeline": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at",
+                "kind",
+                "id"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "kind": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "id": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "actor": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "state": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "event_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "raw_sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$",
+                  "maxLength": 64
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 2048
+                }
+              }
+            },
+            "maxItems": 100
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      },
+      "IncidentKnowledgeContent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "lesson",
+          "actions"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "lesson": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "actions": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        }
+      },
+      "IncidentKnowledge": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "content",
+                "published_at"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                  "maxLength": 64
+                },
+                "content": {
+                  "$ref": "#/components/schemas/IncidentKnowledgeContent"
+                },
+                "published_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            },
+            "maxItems": 100
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      },
+      "IncidentPostmortem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "revision",
+          "source_revision",
+          "state",
+          "content",
+          "author_id",
+          "actor_id",
+          "recorded_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "source_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "",
+              "draft",
+              "pending",
+              "approved",
+              "rejected"
+            ]
+          },
+          "content": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "lesson",
+              "actions"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "lesson": {
+                "type": "string",
+                "maxLength": 2048
+              },
+              "actions": {
+                "type": "string",
+                "maxLength": 2048
+              }
+            }
+          },
+          "author_id": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "actor_id": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "IncidentPostmortemChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "action",
+          "expected_revision"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "save",
+              "submit",
+              "approve",
+              "reject"
+            ]
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 999
+          },
+          "content": {
+            "$ref": "#/components/schemas/IncidentKnowledgeContent"
+          },
+          "redacted": {
+            "type": "boolean"
+          },
+          "comment": {
+            "type": "string",
+            "maxLength": 1024
+          }
+        }
+      },
+      "ResponseMetricsQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start",
+          "end"
+        ],
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ResponseMetrics": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "start",
+          "end",
+          "observed_at",
+          "settings_revision",
+          "funnel",
+          "triage",
+          "closure",
+          "approval",
+          "device"
+        ],
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "settings_revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "funnel": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ingested",
+              "reviewed",
+              "confirmed",
+              "escalated",
+              "closed"
+            ],
+            "properties": {
+              "ingested": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reviewed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "confirmed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "escalated": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "closed": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "triage": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "samples",
+              "p50",
+              "p95",
+              "p99",
+              "target_seconds",
+              "within",
+              "breached",
+              "pending",
+              "overdue",
+              "unknown"
+            ],
+            "properties": {
+              "samples": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "p50": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p95": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p99": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "target_seconds": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "within": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "breached": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pending": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "overdue": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unknown": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "closure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "samples",
+              "p50",
+              "p95",
+              "p99",
+              "target_seconds",
+              "within",
+              "breached",
+              "pending",
+              "overdue",
+              "unknown"
+            ],
+            "properties": {
+              "samples": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "p50": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p95": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p99": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "target_seconds": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "within": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "breached": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pending": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "overdue": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unknown": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "approval": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "samples",
+              "p50",
+              "p95",
+              "p99",
+              "started",
+              "waiting",
+              "unknown"
+            ],
+            "properties": {
+              "samples": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "p50": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p95": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p99": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "started": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "waiting": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unknown": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "device": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "samples",
+              "p50",
+              "p95",
+              "p99",
+              "authorized",
+              "verified",
+              "failed",
+              "unknown",
+              "pending",
+              "cancelled",
+              "execution"
+            ],
+            "properties": {
+              "samples": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "p50": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p95": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "p99": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "authorized": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "verified": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "unknown": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "pending": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cancelled": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "execution": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "samples",
+                  "p50",
+                  "p95",
+                  "p99"
+                ],
+                "properties": {
+                  "samples": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "p50": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p95": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "p99": {
+                    "type": [
+                      "number",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "parameters": {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -354,6 +355,9 @@ func ValidateSearch(q *model.SearchRequest) error {
 	if q.Severity != "" && q.Severity != "critical" && q.Severity != "high" && q.Severity != "medium" && q.Severity != "low" && q.Severity != "unknown" {
 		return fmt.Errorf("严重级别不合法")
 	}
+	if !validWorkflowSearch(*q) {
+		return fmt.Errorf("研判状态或结论不合法")
+	}
 	if _, e := searchfilter.Compile(q.Filter); e != nil {
 		return e
 	}
@@ -372,7 +376,7 @@ func ValidateTrafficSearch(q *model.TrafficSearchRequest) error {
 	if _, err := searchfilter.CompileForDataset(q.Filter, "context"); err != nil {
 		return err
 	}
-	if q.Keyword != "" || q.Severity != "" {
+	if q.Keyword != "" || q.Severity != "" || q.FiltersWorkflow() || q.IncludeWorkflow {
 		return fmt.Errorf("流量检索不支持告警名称或告警级别条件")
 	}
 	if q.EventKind != "" && q.EventKind != traffic.PacketSessionKind {
@@ -492,6 +496,22 @@ func eventQuery(tenant string, q model.SearchRequest, kinds []string, extra []an
 		filter = append(filter, map[string]any{"terms": map[string][]string{"event.kind": kinds}})
 	}
 	filter = append(filter, extra...)
+	if q.FiltersWorkflow() {
+		selection := q.WorkflowSelection
+		if selection == nil {
+			return nil, errors.New("研判状态投影未准备")
+		}
+		if len(selection.EventIDs) > 0 {
+			clause := map[string]any{"terms": map[string][]string{"event_id": selection.EventIDs}}
+			if selection.Exclude {
+				boolQuery["must_not"] = []any{clause}
+			} else {
+				filter = append(filter, clause)
+			}
+		} else if !selection.Exclude {
+			filter = append(filter, map[string]any{"match_none": map[string]any{}})
+		}
+	}
 	boolQuery["filter"] = filter
 	return boolQuery, nil
 }
@@ -541,6 +561,9 @@ func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q mode
 			return model.SearchResult{Items: []model.Alert{}, Page: q.Page, PageSize: q.PageSize}, fmt.Errorf("事件检索记录不符合来源、时间或唯一性约束")
 		}
 		seen[h.ID] = true
+		if err := verifyWorkflowHit(q, h.Source); err != nil {
+			return model.SearchResult{}, err
+		}
 		result.Items = append(result.Items, h.Source)
 	}
 	result.Total = total

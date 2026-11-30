@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -23,7 +24,7 @@ type IncidentLinked struct{ ID string }
 func (e *IncidentLinked) Error() string { return "告警已关联其他安全事件" }
 
 func incidentPrincipal(u model.Principal) bool {
-	return u.Role == "admin" && contract.ValidID(u.ID) && contract.ValidID(u.TenantID)
+	return u.CanInvestigateIncidents() && contract.ValidID(u.ID) && contract.ValidID(u.TenantID)
 }
 
 // JSON 和可筛选列必须一致，不能让损坏的存储返回虚假的状态或版本。
@@ -50,6 +51,9 @@ func (p *Postgres) Incident(ctx context.Context, u model.Principal, id string) (
 		return result, incident.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := incidentActor(ctx, tx, u); err != nil {
+			return err
+		}
 		var err error
 		result, err = scanIncident(tx.QueryRow(ctx, `SELECT `+incidentColumns+` FROM incidents WHERE tenant_id=$1 AND id=$2 AND (state<>'closed' OR expires_at>clock_timestamp())`, u.TenantID, id))
 		return err
@@ -66,6 +70,9 @@ func (p *Postgres) Incidents(ctx context.Context, u model.Principal, q incident.
 		return page, incident.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := incidentActor(ctx, tx, u); err != nil {
+			return err
+		}
 		var before *time.Time
 		if q.Before != "" {
 			var t time.Time
@@ -104,7 +111,10 @@ func (p *Postgres) IncidentAssignees(ctx context.Context, u model.Principal) ([]
 		return result, incident.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT u.id,u.username FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.active AND u.role='admin' AND t.active ORDER BY u.username,u.id LIMIT 101`, u.TenantID)
+		if err := incidentActor(ctx, tx, u); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT u.id,u.username FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.active AND (u.role='admin' OR u.incident_access) AND t.active ORDER BY u.username,u.id LIMIT 501`, u.TenantID)
 		if err != nil {
 			return err
 		}
@@ -112,7 +122,7 @@ func (p *Postgres) IncidentAssignees(ctx context.Context, u model.Principal) ([]
 		if err != nil {
 			return err
 		}
-		if len(result) > 100 {
+		if len(result) > 500 {
 			return ErrIncidentQuota
 		}
 		return nil
@@ -153,7 +163,7 @@ func (p *Postgres) IncidentReceipt(ctx context.Context, u model.Principal, key, 
 		return result, incident.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		if err := activePlanOwner(ctx, tx, u.TenantID, u.ID); err != nil {
+		if err := incidentActor(ctx, tx, u); err != nil {
 			return err
 		}
 		var previous string
@@ -199,132 +209,154 @@ func (p *Postgres) writeIncident(ctx context.Context, u model.Principal, id, key
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, u.TenantID+"/incidents"); err != nil {
 			return err
 		}
-		if err := activePlanOwner(ctx, tx, u.TenantID, u.ID); err != nil {
+		if err := incidentActor(ctx, tx, u); err != nil {
 			return err
 		}
-		var previous string
-		var raw []byte
-		var expired bool
-		err := tx.QueryRow(ctx, `SELECT input_hash,record,expires_at<=now() FROM incident_changes WHERE tenant_id=$1 AND created_by=$2 AND operation=$3 AND idempotency_key_hash=$4`, u.TenantID, u.ID, operation, Hash(key)).Scan(&previous, &raw, &expired)
-		if err == nil {
-			if expired {
-				return ErrIncidentExpired
-			}
-			if previous != inputHash {
-				return ErrConflict
-			}
-			if json.Unmarshal(raw, &result) != nil || result.Validate() != nil {
-				return errors.New("原事件操作回执无效")
-			}
-			return nil
+		return writeIncidentTx(ctx, tx, u, id, key, operation, inputHash, expected, spec, note, added, nil, requestID, &result)
+	})
+	return result, err
+}
+
+func writeIncidentTx(ctx context.Context, tx pgx.Tx, u model.Principal, id, key, operation, inputHash string, expected int64, spec incident.Spec, note string, added []incident.AlertEvidence, automatic *incident.Escalation, requestID string, output *incident.Record) error {
+	var result incident.Record
+	var previous string
+	var raw []byte
+	var expired bool
+	err := tx.QueryRow(ctx, `SELECT input_hash,record,expires_at<=now() FROM incident_changes WHERE tenant_id=$1 AND created_by=$2 AND operation=$3 AND idempotency_key_hash=$4`, u.TenantID, u.ID, operation, Hash(key)).Scan(&previous, &raw, &expired)
+	if err == nil {
+		if expired {
+			return ErrIncidentExpired
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if previous != inputHash {
+			return ErrConflict
+		}
+		if json.Unmarshal(raw, &result) != nil || result.Validate() != nil {
+			return errors.New("原事件操作回执无效")
+		}
+		*output = result
+		return nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	current := incident.Record{Alerts: []incident.AlertEvidence{}}
+	if operation == "change" {
+		current, err = scanIncident(tx.QueryRow(ctx, `SELECT `+incidentColumns+` FROM incidents WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, u.TenantID, id))
+		if err != nil {
 			return err
 		}
-		current := incident.Record{Alerts: []incident.AlertEvidence{}}
-		if operation == "change" {
-			current, err = scanIncident(tx.QueryRow(ctx, `SELECT `+incidentColumns+` FROM incidents WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, u.TenantID, id))
-			if err != nil {
-				return err
-			}
-			var now time.Time
-			if err = tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-				return err
-			}
-			if current.Spec.Status == "closed" && !current.ExpiresAt.After(now) {
-				return ErrIncidentExpired
-			}
-			if current.Revision != expected {
-				return ErrConflict
-			}
-			if current.Spec.Status == "closed" && spec.Status == "open" {
-				return incident.ErrInput
-			}
-			if current.Revision >= incident.MaxRevision {
-				return ErrIncidentQuota
-			}
-		} else {
-			id = RandomID("incident_")
+		var now time.Time
+		if err = tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return err
 		}
-		if spec.Status == "closed" {
-			var unfinished bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM incident_tasks WHERE tenant_id=$1 AND incident_id=$2 AND state IN('open','in_progress'))`, u.TenantID, id).Scan(&unfinished); err != nil {
-				return err
-			}
-			if unfinished {
-				return ErrIncidentTasksPending
-			}
+		if current.Spec.Status == "closed" && !current.ExpiresAt.After(now) {
+			return ErrIncidentExpired
 		}
-		if len(current.Alerts)+len(added) > incident.MaxAlerts {
+		if current.Revision != expected {
+			return ErrConflict
+		}
+		if current.Spec.Status == "closed" && spec.Status == "open" {
 			return incident.ErrInput
 		}
-		known := map[string]bool{}
-		for _, r := range current.Alerts {
-			known[r.EventID] = true
-		}
-		for _, r := range added {
-			if known[r.EventID] {
-				return incident.ErrInput
-			}
-			known[r.EventID] = true
-			var linked string
-			err = tx.QueryRow(ctx, `SELECT incident_id FROM incident_alert_links WHERE tenant_id=$1 AND event_id=$2`, u.TenantID, r.EventID).Scan(&linked)
-			if err == nil {
-				return &IncidentLinked{ID: linked}
-			}
-			if !errors.Is(err, pgx.ErrNoRows) {
-				return err
-			}
-		}
-		var count, changes int
-		if err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM incidents WHERE tenant_id=$1),(SELECT count(*) FROM incident_changes WHERE tenant_id=$1 AND created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`, u.TenantID).Scan(&count, &changes); err != nil {
-			return err
-		}
-		if changes >= 4096 || (operation == "create" && count >= 10000) {
+		if current.Revision >= incident.MaxRevision {
 			return ErrIncidentQuota
 		}
-		ownerName := ""
-		if spec.OwnerID != "" {
-			if err = activePlanOwner(ctx, tx, u.TenantID, spec.OwnerID); errors.Is(err, pgx.ErrNoRows) {
+	} else {
+		id = RandomID("incident_")
+	}
+	if !slices.Equal(spec.AssetIDs, current.Spec.AssetIDs) {
+		if _, err := incidentAssets(ctx, tx, u.TenantID, spec.AssetIDs, true); err != nil {
+			return err
+		}
+	}
+	if spec.Status == "closed" {
+		var unfinished bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM incident_tasks WHERE tenant_id=$1 AND incident_id=$2 AND state IN('open','in_progress'))`, u.TenantID, id).Scan(&unfinished); err != nil {
+			return err
+		}
+		if unfinished {
+			return ErrIncidentTasksPending
+		}
+		for _, action := range spec.Closure.Residual {
+			if err := lockIncidentUser(ctx, tx, u.TenantID, action.OwnerID, "", 0); errors.Is(err, pgx.ErrNoRows) {
 				return ErrIncidentOwner
 			} else if err != nil {
 				return err
 			}
-			if err = tx.QueryRow(ctx, `SELECT username FROM users WHERE tenant_id=$1 AND id=$2`, u.TenantID, spec.OwnerID).Scan(&ownerName); err != nil {
-				return err
-			}
 		}
-		var actorName string
-		if err = tx.QueryRow(ctx, `SELECT username FROM users WHERE tenant_id=$1 AND id=$2`, u.TenantID, u.ID).Scan(&actorName); err != nil {
-			return err
-		}
-		var now, expires time.Time
-		if err = tx.QueryRow(ctx, `SELECT clock_timestamp(),clock_timestamp()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='incidents'),180))`, u.TenantID).Scan(&now, &expires); err != nil {
-			return err
-		}
-		created := current.CreatedAt
-		if created.IsZero() {
-			created = now
-		}
-		result = incident.Record{ID: id, Revision: current.Revision + 1, Spec: spec, OwnerName: ownerName, Alerts: append(current.Alerts, added...), Note: note, ActorID: u.ID, ActorName: actorName, CreatedAt: created, RecordedAt: now, ExpiresAt: expires}
-		if result.Validate() != nil {
+	}
+	if len(current.Alerts)+len(added) > incident.MaxAlerts {
+		return incident.ErrInput
+	}
+	known := map[string]bool{}
+	for _, r := range current.Alerts {
+		known[r.EventID] = true
+	}
+	for _, r := range added {
+		if known[r.EventID] {
 			return incident.ErrInput
 		}
-		raw, _ = json.Marshal(result)
-		if _, err = tx.Exec(ctx, `INSERT INTO incidents(tenant_id,id,revision,state,severity,record,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(tenant_id,id) DO UPDATE SET revision=EXCLUDED.revision,state=EXCLUDED.state,severity=EXCLUDED.severity,record=EXCLUDED.record,expires_at=EXCLUDED.expires_at`, u.TenantID, id, result.Revision, spec.Status, spec.Severity, raw, created, expires); err != nil {
+		known[r.EventID] = true
+		var linked string
+		err = tx.QueryRow(ctx, `SELECT incident_id FROM incident_alert_links WHERE tenant_id=$1 AND event_id=$2`, u.TenantID, r.EventID).Scan(&linked)
+		if err == nil {
+			return &IncidentLinked{ID: linked}
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		for _, r := range added {
-			if _, err = tx.Exec(ctx, `INSERT INTO incident_alert_links(tenant_id,event_id,incident_id,raw_sha256) VALUES($1,$2,$3,$4)`, u.TenantID, r.EventID, id, r.SHA256); err != nil {
-				return err
-			}
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO incident_changes(tenant_id,incident_id,revision,created_by,operation,idempotency_key_hash,input_hash,record,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, u.TenantID, id, result.Revision, u.ID, operation, Hash(key), inputHash, raw, now, expires); err != nil {
+	}
+	var count, changes int
+	if err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM incidents WHERE tenant_id=$1),(SELECT count(*) FROM incident_changes WHERE tenant_id=$1 AND created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`, u.TenantID).Scan(&count, &changes); err != nil {
+		return err
+	}
+	if changes >= 4096 || (operation != "change" && count >= 10000) {
+		return ErrIncidentQuota
+	}
+	ownerName := ""
+	if spec.OwnerID != "" {
+		if err = lockIncidentUser(ctx, tx, u.TenantID, spec.OwnerID, "", 0); errors.Is(err, pgx.ErrNoRows) {
+			return ErrIncidentOwner
+		} else if err != nil {
 			return err
 		}
-		return insertOperationAudit(ctx, tx, u, "incidents."+operation, id, requestID)
-	})
-	return result, err
+		if err = tx.QueryRow(ctx, `SELECT username FROM users WHERE tenant_id=$1 AND id=$2`, u.TenantID, spec.OwnerID).Scan(&ownerName); err != nil {
+			return err
+		}
+	}
+	var actorName string
+	if err = tx.QueryRow(ctx, `SELECT username FROM users WHERE tenant_id=$1 AND id=$2`, u.TenantID, u.ID).Scan(&actorName); err != nil {
+		return err
+	}
+	var now, expires time.Time
+	if err = tx.QueryRow(ctx, `SELECT clock_timestamp(),clock_timestamp()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='incidents'),180))`, u.TenantID).Scan(&now, &expires); err != nil {
+		return err
+	}
+	created := current.CreatedAt
+	if created.IsZero() {
+		created = now
+	}
+	if automatic == nil {
+		automatic = current.Automatic
+	}
+	result = incident.Record{Automatic: automatic, ID: id, Revision: current.Revision + 1, Spec: spec, OwnerName: ownerName, Alerts: append(current.Alerts, added...), Note: note, ActorID: u.ID, ActorName: actorName, CreatedAt: created, RecordedAt: now, ExpiresAt: expires}
+	if result.Validate() != nil {
+		return incident.ErrInput
+	}
+	raw, _ = json.Marshal(result)
+	if _, err = tx.Exec(ctx, `INSERT INTO incidents(tenant_id,id,revision,state,severity,record,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(tenant_id,id) DO UPDATE SET revision=EXCLUDED.revision,state=EXCLUDED.state,severity=EXCLUDED.severity,record=EXCLUDED.record,expires_at=EXCLUDED.expires_at`, u.TenantID, id, result.Revision, spec.Status, spec.Severity, raw, created, expires); err != nil {
+		return err
+	}
+	for _, r := range added {
+		if _, err = tx.Exec(ctx, `INSERT INTO incident_alert_links(tenant_id,event_id,incident_id,raw_sha256) VALUES($1,$2,$3,$4)`, u.TenantID, r.EventID, id, r.SHA256); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO incident_changes(tenant_id,incident_id,revision,created_by,operation,idempotency_key_hash,input_hash,record,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, u.TenantID, id, result.Revision, u.ID, operation, Hash(key), inputHash, raw, now, expires); err != nil {
+		return err
+	}
+	*output = result
+	return insertOperationAudit(ctx, tx, u, "incidents."+operation, id, requestID)
 }
 
 func (p *Postgres) IncidentHistory(ctx context.Context, u model.Principal, id, before string, limit int) (incident.Page, error) {
@@ -341,6 +373,9 @@ func (p *Postgres) IncidentHistory(ctx context.Context, u model.Principal, id, b
 		return page, incident.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := incidentActor(ctx, tx, u); err != nil {
+			return err
+		}
 		var active bool
 		if err := tx.QueryRow(ctx, `SELECT state<>'closed' FROM incidents WHERE tenant_id=$1 AND id=$2 AND (state<>'closed' OR expires_at>now())`, u.TenantID, id).Scan(&active); err != nil {
 			return err

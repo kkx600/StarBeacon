@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { decisionAutomationSettings, platformRoutes } from './navigation';
 import { session } from './session';
-import { canManageDecisionPolicies } from '@starbeacon/shared/types.ts';
+import { canInvestigateIncidents, canManageDecisionPolicies } from '@starbeacon/shared/types.ts';
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   scrollBehavior: () => ({ top: 0 }),
@@ -29,6 +29,7 @@ router.beforeEach(async to => {
   if (
     to.meta.admin &&
     session.current.value.role !== 'admin' &&
+    !(canInvestigateIncidents(session.current.value) && to.meta.incidentAccess) &&
     !(canManageDecisionPolicies(session.current.value) && (to.meta.decisionPolicy || decisionAutomationSettings(to)))
   )
     return '/sensors/list';

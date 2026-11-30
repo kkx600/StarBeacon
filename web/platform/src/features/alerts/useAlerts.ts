@@ -1,5 +1,10 @@
 import { computed, onScopeDispose, shallowRef, watch, shallowReadonly } from 'vue';
-import type { SearchRequest, SearchResult } from '@starbeacon/shared/types.ts';
+import {
+  canInvestigateIncidents,
+  type AlertSearchRequest,
+  type SearchRequest,
+  type SearchResult,
+} from '@starbeacon/shared/types.ts';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { session } from '../../session';
 import { definitionFromQuery } from '../search/savedSearch';
@@ -17,7 +22,7 @@ export function useAlerts(initial?: { start?: string; end?: string }) {
       initialInherited ? { start: new Date(firstStart).toISOString(), end: new Date(firstEnd).toISOString() } : null,
     ),
     inherited = computed(() => !!fixed.value);
-  const query = shallowRef<SearchRequest>({
+  const query = shallowRef<AlertSearchRequest>({
     start: fixed.value?.start ?? new Date(now.getTime() - 86400000).toISOString(),
     end: fixed.value?.end ?? now.toISOString(),
     page: 1,
@@ -44,7 +49,7 @@ export function useAlerts(initial?: { start?: string; end?: string }) {
       try {
         const value = await session.api.request<SearchResult>('/alerts/search', {
           method: 'POST',
-          body: query.value,
+          body: withWorkflow(query.value),
           signal: controller.signal,
         });
         if (!controller.signal.aborted) result.value = value;
@@ -57,7 +62,10 @@ export function useAlerts(initial?: { start?: string; end?: string }) {
     { immediate: true },
   );
   onScopeDispose(stop);
-  function search(filters: Omit<SearchRequest, 'start' | 'end' | 'page' | 'page_size'>, hours: number) {
+  function withWorkflow(value: AlertSearchRequest): AlertSearchRequest {
+    return canInvestigateIncidents(session.current.value) ? { ...value, include_workflow: true } : value;
+  }
+  function search(filters: Omit<AlertSearchRequest, 'start' | 'end' | 'page' | 'page_size'>, hours: number) {
     windowHours.value = hours === 0 && fixed.value ? 0 : [24, 168, 720].includes(hours) ? hours : 24;
     if (windowHours.value !== 0) fixed.value = null;
     const end = new Date();
@@ -93,7 +101,13 @@ export function useAlerts(initial?: { start?: string; end?: string }) {
     };
   }
   watch(
-    () => [session.current.value?.tenant_id, session.current.value?.id, session.current.value?.role].join('/'),
+    () =>
+      [
+        session.current.value?.tenant_id,
+        session.current.value?.id,
+        session.current.value?.role,
+        session.current.value?.incident_access,
+      ].join('/'),
     () => {
       result.value = { items: [], total: 0, page: 1, page_size: defaultPageSize };
       query.value = { ...query.value, page_size: defaultPageSize };

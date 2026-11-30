@@ -36,7 +36,7 @@ func scanIncidentNote(row pgx.Row) (incident.NoteRecord, error) {
 }
 
 func noteParent(ctx context.Context, tx pgx.Tx, u model.Principal, id string, lock bool) (incident.Record, error) {
-	if err := activePlanOwner(ctx, tx, u.TenantID, u.ID); err != nil {
+	if err := incidentActor(ctx, tx, u); err != nil {
 		return incident.Record{}, err
 	}
 	query := `SELECT ` + incidentColumns + ` FROM incidents WHERE tenant_id=$1 AND id=$2 AND (state<>'closed' OR expires_at>clock_timestamp())`
@@ -139,7 +139,7 @@ func (p *Postgres) writeIncidentNote(ctx context.Context, u model.Principal, par
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, u.TenantID+"/incidents"); err != nil {
 			return err
 		}
-		if err := activePlanOwner(ctx, tx, u.TenantID, u.ID); err != nil {
+		if err := incidentActor(ctx, tx, u); err != nil {
 			return err
 		}
 		var previous string

@@ -21,12 +21,17 @@ type Principal struct {
 	Role                 string `json:"role"`
 	CSRF                 string `json:"csrf_token"`
 	DecisionPolicyAccess bool   `json:"decision_policy_access,omitempty"`
+	IncidentAccess       bool   `json:"incident_access,omitempty"`
 	// 登录验证绑定账号修订，权限或密码变化后不能凭旧验证结果创建会话。
 	CredentialRevision int64 `json:"-"`
 }
 
 func (u Principal) CanManageDecisionPolicies() bool {
 	return u.Role == "admin" || u.Role == "viewer" && u.DecisionPolicyAccess
+}
+
+func (u Principal) CanInvestigateIncidents() bool {
+	return u.Role == "admin" || u.Role == "viewer" && u.IncidentAccess
 }
 
 type Sensor struct {
@@ -89,6 +94,7 @@ type Endpoint struct {
 	MAC  string `json:"mac,omitempty"`
 }
 type Alert struct {
+	Workflow           *AlertWorkflow           `json:"workflow,omitempty"`
 	DeviceEndpoint     *contract.DeviceEndpoint `json:"-"`
 	Application        *application.Attribution `json:"application,omitempty"`
 	SchemaVersion      string                   `json:"schema_version"`
@@ -132,18 +138,54 @@ type Alert struct {
 	EvidenceStatus string `json:"evidence_status"`
 }
 type SearchRequest struct {
-	Start         time.Time `json:"start"`
-	End           time.Time `json:"end"`
-	Page          int       `json:"page"`
-	PageSize      int       `json:"page_size"`
-	Keyword       string    `json:"keyword"`
-	SourceIP      string    `json:"source_ip"`
-	DestinationIP string    `json:"destination_ip"`
-	Protocol      string    `json:"protocol"`
-	Method        string    `json:"method"`
-	Path          string    `json:"path"`
-	Severity      string    `json:"severity"`
-	Filter        string    `json:"filter"`
+	Start             time.Time               `json:"start"`
+	End               time.Time               `json:"end"`
+	Page              int                     `json:"page"`
+	PageSize          int                     `json:"page_size"`
+	Keyword           string                  `json:"keyword"`
+	SourceIP          string                  `json:"source_ip"`
+	DestinationIP     string                  `json:"destination_ip"`
+	Protocol          string                  `json:"protocol"`
+	Method            string                  `json:"method"`
+	Path              string                  `json:"path"`
+	Severity          string                  `json:"severity"`
+	Filter            string                  `json:"filter"`
+	AssessmentStatus  string                  `json:"assessment_status,omitempty"`
+	AssessmentVerdict string                  `json:"assessment_verdict,omitempty"`
+	IncludeWorkflow   bool                    `json:"include_workflow,omitempty"`
+	WorkflowSelection *AlertWorkflowSelection `json:"-"`
+}
+
+func (q SearchRequest) FiltersWorkflow() bool {
+	return q.AssessmentStatus != "" || q.AssessmentVerdict != ""
+}
+
+type AlertWorkflow struct {
+	Status     string `json:"status"`
+	Verdict    string `json:"verdict"`
+	OwnerID    string `json:"owner_id,omitempty"`
+	OwnerName  string `json:"owner_name,omitempty"`
+	Revision   int64  `json:"revision"`
+	IncidentID string `json:"incident_id,omitempty"`
+}
+
+type AlertWorkflowSelection struct {
+	EventIDs []string
+	Digests  map[string]string
+	Exclude  bool
+}
+
+type AlertGroup struct {
+	Window   time.Time `json:"window"`
+	SensorID string    `json:"sensor_id"`
+	RuleID   string    `json:"rule_id"`
+	Count    int64     `json:"count"`
+}
+
+type AlertGroupPage struct {
+	Items []AlertGroup `json:"items"`
+	Total int64        `json:"total_alerts"`
+	Next  string       `json:"next_cursor"`
 }
 type SearchResult struct {
 	Items    []Alert `json:"items"`

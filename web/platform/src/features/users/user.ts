@@ -7,6 +7,7 @@ export interface UserRecord {
   role: keyof typeof userRoles;
   active: boolean;
   decision_policy_access?: boolean;
+  incident_access?: boolean;
   revision: number;
   created_at: string;
   updated_at: string;
@@ -17,12 +18,14 @@ export interface UserCreate {
   role: UserRecord['role'];
   active: boolean;
   decision_policy_access?: boolean;
+  incident_access?: boolean;
 }
 export interface UserChange {
   expected_revision: number;
   role: UserRecord['role'];
   active: boolean;
   decision_policy_access?: boolean;
+  incident_access?: boolean;
 }
 export type UserInput = UserCreate | UserChange;
 export interface UserPage {
@@ -44,6 +47,7 @@ export function userInputError(input: UserInput) {
   if (!Object.hasOwn(userRoles, input.role) || typeof input.active !== 'boolean') return '请选择有效的角色和账号状态。';
   if (input.decision_policy_access !== undefined && typeof input.decision_policy_access !== 'boolean')
     return '请核对决策策略权限。';
+  if (input.incident_access !== undefined && typeof input.incident_access !== 'boolean') return '请核对事件调查权限。';
   if ('expected_revision' in input)
     return Number.isSafeInteger(input.expected_revision) &&
       input.expected_revision >= 1 &&
@@ -69,6 +73,7 @@ export function validUserRecord(v: unknown): v is UserRecord {
     Object.hasOwn(userRoles, v.role) &&
     typeof v.active === 'boolean' &&
     (v.decision_policy_access === undefined || typeof v.decision_policy_access === 'boolean') &&
+    (v.incident_access === undefined || typeof v.incident_access === 'boolean') &&
     Number.isSafeInteger(v.revision) &&
     Number(v.revision) >= 1 &&
     Number(v.revision) <= 1000000 &&

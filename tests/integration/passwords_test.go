@@ -24,8 +24,8 @@ func TestPasswordManagementHTTPChangeResetAndSessionRevocation(t *testing.T) {
 	f, u, b, password := accountFixture(t, ctx)
 	a := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, u.Username, password)
 	other := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, b.Username, password)
-	active := true
-	created, err := f.Runtime.CreateUser(ctx, u, "password_create", accounts.Create{Username: "password_owned_viewer", Password: store.Token(), Role: "viewer", Active: &active})
+	active, incidentAccess := true, true
+	created, err := f.Runtime.CreateUser(ctx, u, "password_create", accounts.Create{Username: "password_owned_viewer", Password: store.Token(), Role: "viewer", Active: &active, IncidentAccess: &incidentAccess})
 	require(t, err)
 	// 初始密码通过管理工具保存；验收不读取或打印人类账号的凭据。
 	initial := store.Token()
@@ -38,7 +38,7 @@ func TestPasswordManagementHTTPChangeResetAndSessionRevocation(t *testing.T) {
 	viewer := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, created.Username, initial)
 	var current accounts.Record
 	viewer.request("GET", "/auth/account", "", nil, &current, 200)
-	if current.ID != created.ID || current.Revision != 1 {
+	if current.ID != created.ID || current.Revision != 1 || !current.IncidentAccess {
 		t.Fatal("当前账号范围或修订不正确")
 	}
 	newPassword := store.Token()
@@ -53,7 +53,7 @@ func TestPasswordManagementHTTPChangeResetAndSessionRevocation(t *testing.T) {
 	noCSRF.request("POST", "/users/"+created.ID+"/password", "password_csrf_denied", reset, nil, 403)
 	a.request("POST", "/users/"+u.ID+"/password", "password_self_endpoint", reset, nil, 400)
 	a.request("POST", "/users/"+created.ID+"/password", "password_reset", reset, &current, 200)
-	if current.Revision != 2 || !current.Active || current.Role != "viewer" {
+	if current.Revision != 2 || !current.Active || current.Role != "viewer" || !current.IncidentAccess {
 		t.Fatal("重置修改了权限或使用状态")
 	}
 	viewer.request("GET", "/auth/me", "", nil, nil, 401)
@@ -69,12 +69,15 @@ func TestPasswordManagementHTTPChangeResetAndSessionRevocation(t *testing.T) {
 	second := store.Token()
 	own := accounts.PasswordChange{ExpectedRevision: 2, CurrentPassword: newPassword, NewPassword: second}
 	newViewer.request("POST", "/auth/password", "password_change_self", own, &current, 200)
-	if current.Revision != 3 || current.ID != created.ID {
+	if current.Revision != 3 || current.ID != created.ID || !current.IncidentAccess {
 		t.Fatal("自身密码回执不正确")
 	}
 	newViewer.request("GET", "/auth/me", "", nil, nil, 401)
 	verified, stored, err := f.Runtime.Password(ctx, created.Username)
 	require(t, err)
+	if !verified.CanInvestigateIncidents() {
+		t.Fatal("修改密码后登录未保留事件调查授权")
+	}
 	require(t, bcrypt.CompareHashAndPassword([]byte(stored), []byte(second)))
 	if bcrypt.CompareHashAndPassword([]byte(stored), []byte(newPassword)) == nil {
 		t.Fatal("旧密码仍然有效")

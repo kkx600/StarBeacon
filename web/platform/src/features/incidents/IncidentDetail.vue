@@ -14,6 +14,8 @@ const ADescriptionsItem = ADescriptions.Item,
 import { formatTime } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
+import IncidentTimeline from './IncidentTimeline.vue';
+import IncidentPostmortem from './IncidentPostmortem.vue';
 import {
   incidentStatuses,
   incidentStatusTones,
@@ -61,6 +63,11 @@ function changeTab(value: unknown) {
                 >{{ incidentCategories[record.spec.category] }} /
                 {{ incidentSeverities[record.spec.severity] }}</a-descriptions-item
               ><a-descriptions-item label="责任人">{{ record.owner_name || '待分派' }}</a-descriptions-item
+              ><a-descriptions-item v-if="record.spec.asset_ids?.length" label="关联资产">
+                {{ record.spec.asset_ids.join('、') }} </a-descriptions-item
+              ><a-descriptions-item v-if="record.automatic" label="建案来源">
+                自动建案 · 规则 {{ record.automatic.rule_id }} · 设置修订 {{ record.automatic.settings_revision }} ·
+                研判修订 {{ record.automatic.assessment_revision }} </a-descriptions-item
               ><a-descriptions-item label="调查修订 / 记录时间"
                 >{{ record.revision }} / {{ formatTime(record.recorded_at) }}</a-descriptions-item
               ><a-descriptions-item label="建立时间">{{ formatTime(record.created_at) }}</a-descriptions-item
@@ -103,15 +110,25 @@ function changeTab(value: unknown) {
               </dl>
               <p v-for="reference in record.spec.closure.evidence" :key="reference" class="technical">
                 {{ reference }}
-              </p></template
-            >
+              </p>
+              <template v-if="record.spec.closure.residual_actions?.length">
+                <h3>遗留事项</h3>
+                <ul>
+                  <li v-for="action in record.spec.closure.residual_actions" :key="action.title">
+                    {{ action.title }} · {{ action.owner_id }} · 截止 {{ formatTime(action.due_at) }}
+                  </li>
+                </ul>
+              </template>
+            </template>
             <a-alert
               type="info"
               show-icon
               message="人工记录和证据引用不代表已核实设备封禁或攻击效果，原始检测事实保留在告警数据集中。"
               class="section-gap"
             /> </a-tab-pane
-          ><a-tab-pane key="history" tab="调查时间线">
+          ><a-tab-pane key="timeline" tab="调查时间线">
+            <IncidentTimeline v-if="active === 'timeline'" :id="record.id" /> </a-tab-pane
+          ><a-tab-pane key="history" tab="调查修订">
             <StatePanel
               :loading="historyPending"
               :error="historyError"
@@ -163,9 +180,12 @@ function changeTab(value: unknown) {
                   ></a-timeline-item
                 ></a-timeline
               ></StatePanel
-            ><a-button v-if="next" :loading="historyPending" @click="emit('history', next)">读取更早记录</a-button>
-          </a-tab-pane></a-tabs
-        >
+            ><a-button v-if="next" :loading="historyPending" @click="emit('history', next)"
+              >读取更早记录</a-button
+            > </a-tab-pane
+          ><a-tab-pane key="postmortem" tab="复盘与知识">
+            <IncidentPostmortem v-if="active === 'postmortem'" :record="record" /> </a-tab-pane
+        ></a-tabs>
       </template>
     </StatePanel>
   </a-modal>

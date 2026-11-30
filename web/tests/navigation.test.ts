@@ -162,7 +162,7 @@ describe('业务导航与路由契约', () => {
   it('两个角色的侧栏只包含可访问的工程工作区，并进入各自的首个可用视图', () => {
     const viewer = navigationForRole(false);
     const admin = navigationForRole(true);
-    expect(admin.flatMap(group => group.children)).toHaveLength(30);
+    expect(admin.flatMap(group => group.children)).toHaveLength(31);
     for (const [groups, screens] of [
       [viewer, platformScreens.filter(screen => !screen.admin)],
       [admin, platformScreens],
@@ -198,6 +198,20 @@ describe('业务导航与路由契约', () => {
     expect(decisionAutomationSettings({ path: '/system/settings/users', query: { section: 'automation' } })).toBe(
       false,
     );
+  });
+  it('事件调查授权开放调查和响应效能入口，同时保留系统设置的管理员边界', () => {
+    const ordinary = new Set(navigationForRole(false).flatMap(group => group.children.map(item => item.key)));
+    const granted = navigationForRole(false, false, true)
+      .flatMap(group => group.children)
+      .filter(item => !ordinary.has(item.key));
+    expect(granted.map(item => item.path).sort()).toEqual(['/incidents/investigation', '/overview/response-metrics']);
+    const router = createRouter({ history: createMemoryHistory(), routes: platformRoutes() });
+    expect(router.resolve('/incidents/investigation').meta).toMatchObject({ admin: true, incidentAccess: true });
+    expect(router.resolve('/overview/response-metrics').meta).toMatchObject({ admin: true, incidentAccess: true });
+    expect(router.resolve('/system/settings?section=incident-workflow').meta).toMatchObject({
+      admin: true,
+      incidentAccess: false,
+    });
   });
   it('页签沿规范路径切换，保留业务条件并支持返回；没有规范路径的视图不改变地址', async () => {
     const router = await routerFor('/system/audit/operations?start=2026-10-19#detail');
@@ -279,6 +293,7 @@ describe('业务导航与路由契约', () => {
       '用户管理',
       '自动处置',
       '应急控制',
+      '事件调查',
       '连接阻断',
       '全流量存储',
       '探针健康',
@@ -309,10 +324,13 @@ describe('业务导航与路由契约', () => {
     const rows = wrapper.findAll('tr[data-row-key]');
     expect(rows).toHaveLength(43);
     const unavailable = rows.filter(row => row.text().includes('当前版本未提供'));
-    expect(unavailable).toHaveLength(14);
+    expect(unavailable).toHaveLength(13);
     expect(unavailable.every(row => row.get('button').attributes('disabled') !== undefined)).toBe(true);
     expect(rows.find(row => row.attributes('data-row-key') === 'ai-ops')?.text()).not.toContain('当前版本未提供');
     expect(rows.find(row => row.attributes('data-row-key') === 'playbooks')?.text()).not.toContain('当前版本未提供');
+    expect(rows.find(row => row.attributes('data-row-key') === 'response-metrics')?.text()).not.toContain(
+      '当前版本未提供',
+    );
     expect(unavailable.find(row => row.attributes('data-row-key') === 'users')?.text()).toContain('认证与授权');
     await categories.get('a[href="/system/settings/users"]').trigger('click');
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/system/settings/users'));

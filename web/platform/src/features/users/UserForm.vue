@@ -18,6 +18,7 @@ const model = reactive({
   role: props.draft?.role ?? props.record?.role ?? 'viewer',
   active: String(props.draft?.active ?? props.record?.active ?? true),
   policyAccess: props.draft?.decision_policy_access ?? props.record?.decision_policy_access ?? false,
+  incidentAccess: props.draft?.incident_access ?? props.record?.incident_access ?? false,
 });
 const locked = computed(() => props.busy || props.unconfirmed || props.record?.id === props.selfId);
 const localError = ref(''),
@@ -45,14 +46,18 @@ function submit() {
   const originalAccess = props.record?.decision_policy_access ?? false;
   if (model.policyAccess !== originalAccess || props.draft?.decision_policy_access !== undefined)
     input.decision_policy_access = model.policyAccess;
+  const originalIncidentAccess = props.record?.incident_access ?? false;
+  if (model.incidentAccess !== originalIncidentAccess || props.draft?.incident_access !== undefined)
+    input.incident_access = model.incidentAccess;
   localError.value = userInputError(input);
   if (
     !localError.value &&
     props.record?.role === input.role &&
     props.record?.active === input.active &&
-    originalAccess === model.policyAccess
+    originalAccess === model.policyAccess &&
+    originalIncidentAccess === model.incidentAccess
   )
-    localError.value = '没有可提交的角色、账号状态或决策策略权限变更。';
+    localError.value = '没有可提交的账号变更。';
   if (localError.value) {
     revealError();
     return;
@@ -146,6 +151,15 @@ function submit() {
           un-checked-children="停用"
         />
         <p class="user-hint">允许在本租户维护决策策略、评估研判和审批处置。管理员已有策略操作权限。</p>
+      </a-form-item>
+      <a-form-item label="事件调查权限" html-for="user-incident-access">
+        <a-switch
+          id="user-incident-access"
+          v-model:checked="model.incidentAccess"
+          checked-children="启用"
+          un-checked-children="停用"
+        />
+        <p class="user-hint">允许在本租户研判分派、调查结案和协作审核复盘。管理员已有事件调查权限。</p>
       </a-form-item>
       <div class="user-actions">
         <a-button :disabled="busy" @click="emit('close')">关闭</a-button

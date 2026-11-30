@@ -1829,6 +1829,38 @@
         "web/tests/response-protection.test.ts"
       ],
       "boundary": "管理员维护保护／观察目录、规范 IP／CIDR／精确域名、独立业务期限及冻结探针注册范围；配置修订不可改写，CAS、原请求确认、原子审计与历史默认 operations 180 天。每租户最多 256 项名单，单项 1–64 个值、1–32 个探针，每滚动 24 小时最多 2,048 次变更；启用拒绝过宽 IPv4 /24 或 IPv6 /120 之前的网段。材料预览最多核对 128 项显式输入，返回匹配、范围、可启用性与生效状态，不删除事实、不授予动作。有效 IP／CIDR 保护名单参与新封禁授权，绑定原任务的核对记录保留当时状态；域名不经 DNS 推测 IP。观察名单对修订保存后由平台接收的新告警自动登记命中并绑定当时修订，按告警观测时间倒序有界翻页，每份名单每个 UTC 处理日最多逐条登记 10,000 条并记录截断时刻，截断后的命中次数未统计；命中不回填修订保存前的历史告警，不关联案件事件，也不改写研判或授予设备动作，其留存期与名单业务有效期独立。管理员可对指定修订发起有界历史影响预览，每租户滚动 24 小时最多 200 次，只核对已索引告警元数据的 http.hostname 或源／目的 IP，不含 TLS SNI、DNS 查询名与原始报文，检索超时或分片失败时不交付部分计数；该预览是一次性快照，不是全量 ES 影响扫描，也不登记命中。多级审批、批量导入、跨账号细粒度权限、命中推送提醒、规模及完整真实浏览器验收仍待完成。"
+    },
+    {
+      "id": "incident_workflows",
+      "name": "告警与案件闭环及响应效能",
+      "code": [
+        "internal/store/alert_workflow.go",
+        "internal/store/alert_groups.go",
+        "internal/store/alert_assignments.go",
+        "internal/store/incident_workflows.go",
+        "internal/store/incident_timeline.go",
+        "internal/store/incident_postmortem.go",
+        "internal/store/incident_metrics.go",
+        "internal/platform/incident_workflows.go",
+        "migrations/00077_incident_access.sql",
+        "migrations/00078_incident_workflows.sql",
+        "web/platform/src/features/alerts/AlertsWorkspace.vue",
+        "web/platform/src/features/incidents/IncidentTimeline.vue",
+        "web/platform/src/features/incidents/IncidentPostmortem.vue",
+        "web/platform/src/features/settings/IncidentWorkflowSettings.vue",
+        "web/platform/src/views/ResponseMetricsView.vue"
+      ],
+      "pages": [
+        "platform:/alerts/list",
+        "platform:/incidents/investigation",
+        "platform:/overview/response-metrics",
+        "platform:/system/settings?section=incident-workflow"
+      ],
+      "tests": [
+        "tests/integration/incident_workflows_test.go",
+        "internal/incident/workflows_test.go"
+      ],
+      "boundary": "研判投影在 ES 分页前生成，列表、聚合和快照导出的命中条件一致。批量分派按摘要与修订整批提交。管理员配置规则，只有人工确认威胁且匹配已登记资产才自动建案。单项事件调查权限授予协作和结案，脱敏知识由另一名当前授权账号审核。设备状态来自签名任务回读，统计按自然时间记录缺失起点、失败和未知。完整端到端、真实设备及保留回收验收安排在 6C。"
     }
   ],
   "requirements": [
@@ -2186,25 +2218,23 @@
     {
       "id": "SB-DET-001",
       "release_scope": "v1.0",
-      "state": "partial",
+      "state": "implemented",
       "acceptance": "pending",
       "capabilities": [
         "pipeline",
         "search",
         "bytes",
-        "assessment"
+        "assessment",
+        "incident_workflows"
       ],
       "implemented": [
         "原始告警入 ES",
         "可视/高级筛选和详情",
-        "人工研判、认领、误报记录、关闭与重开及不可改写历史"
+        "人工研判、认领、误报记录、关闭与重开及不可改写历史",
+        "研判状态投影前置，告警列表、分组、原始证据和快照导出使用一致命中条件",
+        "事务式批量分派，依据原始摘要链接唯一案件并沿用已有授权响应入口"
       ],
-      "remaining": [
-        "按研判状态检索投影",
-        "聚合与批量分派",
-        "与案件和授权响应衔接",
-        "一致导出"
-      ]
+      "remaining": []
     },
     {
       "id": "SB-DET-002",
@@ -2567,15 +2597,17 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "incidents"
+        "incidents",
+        "incident_workflows"
       ],
       "implemented": [
         "事件对象、分类严重度、人工线索、实际告警标识与摘要关联、责任分派",
-        "同告警唯一事件、幂等回执、乐观修订和同事务审计"
+        "同告警唯一事件、幂等回执、乐观修订和同事务审计",
+        "针对人工确认威胁的启用规则，按登记资产和严重级别自动升级，固定责任人，冻结规则和研判修订",
+        "单项事件调查权限，租户内授予协作并可撤销"
       ],
       "remaining": [
-        "完整同源码端到端及七档 PC 交互验收",
-        "自动升级与分派、资产范围和更多调查角色"
+        "完整同源码端到端及七档 PC 交互验收"
       ]
     },
     {
@@ -2602,15 +2634,16 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "incidents"
+        "incidents",
+        "incident_workflows"
       ],
       "implemented": [
         "不可变人工调查修订、真实来源标识与摘要、责任人与记录时间、分页时间线",
         "独立任务修订、负责人、截止和完成依据，活动事件保护与到期子表先行回收。",
-        "独立笔记正文、作者、撤回依据与修订历史；未关闭事件保护笔记材料，到期历史和当前记录依次回收。"
+        "独立笔记正文、作者、撤回依据与修订历史；未关闭事件保护笔记材料，到期历史和当前记录依次回收。",
+        "统一时间线分页汇总原始告警、自动升级、人工操作、模型研判、策略和编排、签名响应授权及回读"
       ],
       "remaining": [
-        "自动活动及更多证据类型的统一时间线",
         "端到端和保留期限回收验收"
       ]
     },
@@ -2659,14 +2692,15 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "incidents"
+        "incidents",
+        "incident_workflows"
       ],
       "implemented": [
         "结案根因、影响、修复、复测材料和证据引用",
-        "关闭记录到期不可重开，活动事件及历史受保护"
+        "关闭记录到期不可重开，活动事件及历史受保护",
+        "结案保存遗留事项、责任人和截止时间；独立脱敏草稿、提交复核和另一授权账号审核发布"
       ],
       "remaining": [
-        "遗留任务、复盘与脱敏知识审核",
         "真实端到端材料访问、期限回收和 PC 交互验收"
       ]
     },
@@ -3036,14 +3070,16 @@
     {
       "id": "SB-VIS-005",
       "release_scope": "v1.0",
-      "state": "missing",
+      "state": "implemented",
       "acceptance": "pending",
-      "capabilities": [],
-      "implemented": [],
-      "remaining": [
-        "处置漏斗/SLA/统一响应速度",
-        "分位数、样本量、失败与未知"
-      ]
+      "capabilities": [
+        "incident_workflows"
+      ],
+      "implemented": [
+        "响应效能工作区展示处置漏斗、自然时钟 SLA、场景起止点、分位数和样本量",
+        "按已验证、失败、未知、等待和取消分别计数，可导出同一显示快照"
+      ],
+      "remaining": []
     },
     {
       "id": "SB-VIS-006",

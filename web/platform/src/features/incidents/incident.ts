@@ -32,6 +32,7 @@ export interface IncidentClosure {
   remediation: string;
   verification: string;
   evidence: string[];
+  residual_actions?: { title: string; owner_id: string; due_at: string }[];
 }
 export interface IncidentSpec {
   title: string;
@@ -41,6 +42,7 @@ export interface IncidentSpec {
   summary: string;
   owner_id: string;
   closure: IncidentClosure | null;
+  asset_ids?: string[];
 }
 export interface IncidentRecord {
   id: string;
@@ -54,6 +56,7 @@ export interface IncidentRecord {
   created_at: string;
   recorded_at: string;
   expires_at: string;
+  automatic?: { rule_id: string; settings_revision: number; assessment_revision: number; asset_ids: string[] };
 }
 export interface IncidentPage {
   items: IncidentRecord[];
@@ -105,6 +108,13 @@ export function incidentSpecError(spec: IncidentSpec) {
     (spec.owner_id !== '' && !incidentID(spec.owner_id))
   )
     return '请选择有效的事件分类、严重度、状态和责任人。';
+  if (
+    spec.asset_ids &&
+    (spec.asset_ids.length > 16 ||
+      new Set(spec.asset_ids).size !== spec.asset_ids.length ||
+      !spec.asset_ids.every(incidentID))
+  )
+    return '请选择最多 16 项不重复的登记资产。';
   if (spec.status !== 'closed') return spec.closure === null ? '' : '未结案时不应提交结案材料。';
   const c = spec.closure;
   if (!spec.owner_id || !c || !['resolved', 'false_positive'].includes(c.reason))
@@ -119,6 +129,17 @@ export function incidentSpecError(spec: IncidentSpec) {
   )
     return '复测证据引用最多 8 条，不能重复，每条最多 256 字符。';
   if (c.reason === 'resolved' && !c.evidence.length) return '确认处置完成时，需要提供可复核的复测证据引用。';
+  const residual = c.residual_actions ?? [];
+  if (
+    !Array.isArray(residual) ||
+    residual.length > 16 ||
+    new Set(residual.map(action => action?.title)).size !== residual.length ||
+    residual.some(
+      action =>
+        !action || !action.title || !text(action.title, 120) || !incidentID(action.owner_id) || !date(action.due_at),
+    )
+  )
+    return '请核对遗留事项的标题、责任人和截止时间，最多可登记 16 项。';
   return '';
 }
 export function validIncidentRecord(v: unknown): v is IncidentRecord {
@@ -185,7 +206,7 @@ export function validIncidentAssignees(v: unknown): v is { items: IncidentAssign
   return (
     object(v) &&
     Array.isArray(v.items) &&
-    v.items.length <= 100 &&
+    v.items.length <= 500 &&
     new Set(v.items.map(i => i?.id)).size === v.items.length &&
     v.items.every(i => object(i) && incidentID(i.id) && !!i.name && text(i.name, 64))
   );
@@ -197,10 +218,18 @@ export function sameIncidentSpec(a: IncidentSpec, b: IncidentSpec) {
     )
   )
     return false;
+  if (JSON.stringify(a.asset_ids ?? []) !== JSON.stringify(b.asset_ids ?? [])) return false;
   if (!a.closure || !b.closure) return a.closure === b.closure;
   return (
     ['reason', 'root_cause', 'impact', 'remediation', 'verification'].every(
       key => a.closure![key as keyof IncidentClosure] === b.closure![key as keyof IncidentClosure],
-    ) && JSON.stringify(a.closure.evidence) === JSON.stringify(b.closure.evidence)
+    ) &&
+    JSON.stringify(a.closure.evidence) === JSON.stringify(b.closure.evidence) &&
+    JSON.stringify(
+      a.closure.residual_actions?.map(item => [item.title, item.owner_id, Date.parse(item.due_at)]) ?? [],
+    ) ===
+      JSON.stringify(
+        b.closure.residual_actions?.map(item => [item.title, item.owner_id, Date.parse(item.due_at)]) ?? [],
+      )
   );
 }

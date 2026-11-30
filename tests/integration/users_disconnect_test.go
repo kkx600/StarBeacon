@@ -47,8 +47,12 @@ func TestUserManagementDisconnectRollsBackIdentityAndSessions(t *testing.T) {
 	create.Username = "disconnect_creation"
 	inactive, access := false, true
 	create.DecisionPolicyAccess = &access
-	change := accounts.Change{ExpectedRevision: 1, Role: "viewer", Active: &inactive, DecisionPolicyAccess: &access}
-	const saveUser = "SELECT id,username,role,active,revision,created_at,updated_at,decision_policy_access FROM public.save_tenant_user"
+	create.IncidentAccess = &access
+	change := accounts.Change{
+		ExpectedRevision: 1, Role: "viewer", Active: &inactive,
+		DecisionPolicyAccess: &access, IncidentAccess: &access,
+	}
+	const saveUser = "SELECT id,username,role,active,revision,created_at,updated_at,decision_policy_access,incident_access FROM public.save_tenant_user("
 	for _, op := range []struct {
 		name     string
 		prefixes []string

@@ -31,12 +31,19 @@ type AlertEvidence struct {
 }
 
 type Closure struct {
-	Reason       string   `json:"reason"`
-	RootCause    string   `json:"root_cause"`
-	Impact       string   `json:"impact"`
-	Remediation  string   `json:"remediation"`
-	Verification string   `json:"verification"`
-	Evidence     []string `json:"evidence"`
+	Reason       string           `json:"reason"`
+	RootCause    string           `json:"root_cause"`
+	Impact       string           `json:"impact"`
+	Remediation  string           `json:"remediation"`
+	Verification string           `json:"verification"`
+	Evidence     []string         `json:"evidence"`
+	Residual     []ResidualAction `json:"residual_actions,omitempty"`
+}
+
+type ResidualAction struct {
+	Title   string    `json:"title"`
+	OwnerID string    `json:"owner_id"`
+	DueAt   time.Time `json:"due_at"`
 }
 
 type Spec struct {
@@ -47,6 +54,7 @@ type Spec struct {
 	Summary  string   `json:"summary"`
 	OwnerID  string   `json:"owner_id"`
 	Closure  *Closure `json:"closure"`
+	AssetIDs []string `json:"asset_ids,omitempty"`
 }
 
 func Text(v string, limit int, multiline bool) bool {
@@ -55,6 +63,9 @@ func Text(v string, limit int, multiline bool) bool {
 
 func (s Spec) Validate() error {
 	if s.Title == "" || !Text(s.Title, 120, false) || s.Summary == "" || !Text(s.Summary, 4096, true) || (s.OwnerID != "" && !contract.ValidID(s.OwnerID)) || !slices.Contains([]string{"network_intrusion", "malware", "exposure", "abnormal", "other"}, s.Category) || !slices.Contains([]string{"low", "medium", "high", "critical"}, s.Severity) || !slices.Contains([]string{"open", "investigating", "closed"}, s.Status) {
+		return ErrInput
+	}
+	if !validIDs(s.AssetIDs, 16) {
 		return ErrInput
 	}
 	if s.Status != "closed" {
@@ -81,6 +92,17 @@ func (s Spec) Validate() error {
 			return ErrInput
 		}
 		seen[v] = true
+	}
+	if len(c.Residual) > 16 {
+		return ErrInput
+	}
+	titles := map[string]bool{}
+	for _, action := range c.Residual {
+		if action.Title == "" || !Text(action.Title, 120, false) || !contract.ValidID(action.OwnerID) ||
+			action.DueAt.IsZero() || action.DueAt.Year() > 9999 || titles[action.Title] {
+			return ErrInput
+		}
+		titles[action.Title] = true
 	}
 	return nil
 }
@@ -137,10 +159,15 @@ type Record struct {
 	CreatedAt  time.Time       `json:"created_at"`
 	RecordedAt time.Time       `json:"recorded_at"`
 	ExpiresAt  time.Time       `json:"expires_at"`
+	Automatic  *Escalation     `json:"automatic,omitempty"`
 }
 
 func (r Record) Validate() error {
 	if !contract.ValidID(r.ID) || r.Revision < 1 || r.Revision > MaxRevision || r.Spec.Validate() != nil || !contract.ValidID(r.ActorID) || r.ActorName == "" || !Text(r.ActorName, 64, false) || r.Note == "" || !Text(r.Note, 2048, true) || r.CreatedAt.IsZero() || r.RecordedAt.Before(r.CreatedAt) || !r.ExpiresAt.After(r.RecordedAt) || r.Alerts == nil || len(r.Alerts) > MaxAlerts {
+		return ErrInput
+	}
+	if r.Automatic != nil && (!contract.ValidID(r.Automatic.RuleID) || r.Automatic.SettingsRevision < 1 ||
+		r.Automatic.AssessmentRevision < 1 || len(r.Automatic.AssetIDs) == 0 || !validIDs(r.Automatic.AssetIDs, 16)) {
 		return ErrInput
 	}
 	if (r.Spec.OwnerID == "" && r.OwnerName != "") || (r.Spec.OwnerID != "" && (r.OwnerName == "" || !Text(r.OwnerName, 64, false))) {

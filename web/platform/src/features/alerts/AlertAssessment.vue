@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { RouterLink } from 'vue-router';
 import { Popover as APopover, Select as ASelect, Checkbox as ACheckbox } from 'ant-design-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -20,7 +21,7 @@ import {
 import { useAssessment } from './useAssessment';
 const message = useFeedback();
 const props = defineProps<{ eventId: string; digest: string }>();
-const emit = defineEmits<{ locked: [value: boolean] }>();
+const emit = defineEmits<{ locked: [value: boolean]; changed: [] }>();
 const state = useAssessment(props.eventId, props.digest);
 const { current, pending, error, busy, unconfirmed, actionError, history, historyPending, historyError, next } = state;
 const form = reactive({ ...initialAssessment(), claim: false, refs: '' }),
@@ -67,11 +68,16 @@ async function save() {
   };
   formError.value = assessmentInputError(spec);
   if (formError.value) return;
-  if (await state.save({ expected_revision: current.value.revision, spec, claim: form.claim }))
+  if (await state.save({ expected_revision: current.value.revision, spec, claim: form.claim })) {
     message.success('告警研判已保存');
+    emit('changed');
+  }
 }
 async function confirm() {
-  if (await state.confirm()) message.success('研判保存结果已确认');
+  if (await state.confirm()) {
+    message.success('研判保存结果已确认');
+    emit('changed');
+  }
 }
 async function showHistory() {
   historyOpen.value = true;
@@ -162,6 +168,19 @@ onMounted(() => {
     />
     <StatePanel :loading="pending && !current" :error="current ? '' : error" :empty="false" @retry="state.refresh">
       <template v-if="current">
+        <RouterLink
+          v-if="current.incident_id && !busy && !unconfirmed"
+          :to="{ path: '/incidents/investigation', query: { incident_id: current.incident_id } }"
+        >
+          查看关联事件
+        </RouterLink>
+        <a-alert
+          v-if="current.escalation_issue === 'assignee_unavailable'"
+          type="warning"
+          show-icon
+          message="自动建案规则的责任人不可用，请联系管理员更新规则。"
+          class="section-gap"
+        />
         <p class="muted">
           认领人：{{ current.owner_name || '未认领' }} ·
           {{ current.expires_at ? '记录保留至 ' + formatTime(current.expires_at) : '留存期限在首次保存时固化' }}

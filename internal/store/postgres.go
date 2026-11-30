@@ -71,10 +71,14 @@ func Open(ctx context.Context, dsn string) (*Postgres, error) {
 }
 func (p *Postgres) Close() { p.Pool.Close() }
 func (p *Postgres) TenantTx(ctx context.Context, tenant string, fn func(pgx.Tx) error) error {
+	return p.tenantTx(ctx, tenant, pgx.TxOptions{}, fn)
+}
+
+func (p *Postgres) tenantTx(ctx context.Context, tenant string, options pgx.TxOptions, fn func(pgx.Tx) error) error {
 	if !contract.ValidID(tenant) {
 		return fmt.Errorf("租户标识不合法")
 	}
-	tx, e := p.Pool.BeginTx(ctx, pgx.TxOptions{})
+	tx, e := p.Pool.BeginTx(ctx, options)
 	if e != nil {
 		return e
 	}
@@ -107,7 +111,7 @@ func (p *Postgres) VerifyRuntimeRole(ctx context.Context) error {
 func (p *Postgres) Password(ctx context.Context, username string) (model.Principal, string, error) {
 	var u model.Principal
 	var hash string
-	e := p.Pool.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username,u.role,u.password_hash,u.revision,u.decision_policy_access FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.username=$1 AND u.active AND t.active`, username).Scan(&u.ID, &u.TenantID, &u.Username, &u.Role, &hash, &u.CredentialRevision, &u.DecisionPolicyAccess)
+	e := p.Pool.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username,u.role,u.password_hash,u.revision,u.decision_policy_access,u.incident_access FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.username=$1 AND u.active AND t.active`, username).Scan(&u.ID, &u.TenantID, &u.Username, &u.Role, &hash, &u.CredentialRevision, &u.DecisionPolicyAccess, &u.IncidentAccess)
 	if errors.Is(e, pgx.ErrNoRows) {
 		e = model.ErrUnauthenticated
 	}
@@ -129,7 +133,7 @@ func (p *Postgres) CreateSession(ctx context.Context, u model.Principal) (string
 }
 func (p *Postgres) Session(ctx context.Context, token string) (model.Principal, error) {
 	var u model.Principal
-	e := p.Pool.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username,u.role,s.csrf_token,u.revision,u.decision_policy_access FROM sessions s JOIN users u ON u.id=s.user_id JOIN tenants t ON t.id=u.tenant_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND t.active`, Hash(token)).Scan(&u.ID, &u.TenantID, &u.Username, &u.Role, &u.CSRF, &u.CredentialRevision, &u.DecisionPolicyAccess)
+	e := p.Pool.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username,u.role,s.csrf_token,u.revision,u.decision_policy_access,u.incident_access FROM sessions s JOIN users u ON u.id=s.user_id JOIN tenants t ON t.id=u.tenant_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND t.active`, Hash(token)).Scan(&u.ID, &u.TenantID, &u.Username, &u.Role, &u.CSRF, &u.CredentialRevision, &u.DecisionPolicyAccess, &u.IncidentAccess)
 	if errors.Is(e, pgx.ErrNoRows) {
 		e = model.ErrUnauthenticated
 	}

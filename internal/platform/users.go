@@ -80,7 +80,7 @@ func (a *API) user(w http.ResponseWriter, r *http.Request) {
 }
 func decodeUser(w http.ResponseWriter, r *http.Request, target any) bool {
 	var raw json.RawMessage
-	if !incidentQuery(r) || httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"username", "password", "role", "active", "expected_revision", "decision_policy_access"}, 16384) != nil {
+	if !incidentQuery(r) || httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"username", "password", "role", "active", "expected_revision", "decision_policy_access", "incident_access"}, 16384) != nil {
 		userFailure(w, r, accounts.ErrInput)
 		return false
 	}

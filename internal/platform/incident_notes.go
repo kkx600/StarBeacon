@@ -13,11 +13,11 @@ import (
 )
 
 func (a *API) registerIncidentNotes(m *http.ServeMux) {
-	m.HandleFunc("GET /api/v1/incidents/{id}/notes", a.Auth.Require(true, a.incidentNotes))
-	m.HandleFunc("POST /api/v1/incidents/{id}/notes", a.Auth.Require(true, a.createIncidentNote))
-	m.HandleFunc("GET /api/v1/incidents/{id}/notes/{note}", a.Auth.Require(true, a.incidentNote))
-	m.HandleFunc("POST /api/v1/incidents/{id}/notes/{note}", a.Auth.Require(true, a.changeIncidentNote))
-	m.HandleFunc("GET /api/v1/incidents/{id}/notes/{note}/history", a.Auth.Require(true, a.incidentNoteHistory))
+	m.HandleFunc("GET /api/v1/incidents/{id}/notes", a.requireIncidentAccess(a.incidentNotes))
+	m.HandleFunc("POST /api/v1/incidents/{id}/notes", a.requireIncidentAccess(a.createIncidentNote))
+	m.HandleFunc("GET /api/v1/incidents/{id}/notes/{note}", a.requireIncidentAccess(a.incidentNote))
+	m.HandleFunc("POST /api/v1/incidents/{id}/notes/{note}", a.requireIncidentAccess(a.changeIncidentNote))
+	m.HandleFunc("GET /api/v1/incidents/{id}/notes/{note}/history", a.requireIncidentAccess(a.incidentNoteHistory))
 }
 
 func (a *API) incidentNoteReady(w http.ResponseWriter, r *http.Request, task bool, allowed ...string) bool {

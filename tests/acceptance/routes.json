@@ -78,6 +78,7 @@
     "/system/settings?section=automation",
     "/system/settings?section=emergency",
     "/system/settings?section=features",
+    "/system/settings?section=incident-workflow",
     "/system/settings?section=sensor-health",
     "/system/settings?section=traffic",
     "/system/tenants",

@@ -4,11 +4,16 @@ export interface Principal {
   username: string;
   role: 'admin' | 'viewer';
   decision_policy_access?: boolean;
+  incident_access?: boolean;
   csrf_token: string;
 }
 
 export function canManageDecisionPolicies(user: Principal | null | undefined): boolean {
   return user?.role === 'admin' || (user?.role === 'viewer' && user.decision_policy_access === true);
+}
+
+export function canInvestigateIncidents(user: Principal | null | undefined): boolean {
+  return user?.role === 'admin' || (user?.role === 'viewer' && user.incident_access === true);
 }
 
 export interface HostHealth {
@@ -57,6 +62,7 @@ export interface Sensor {
   metadata_updated_at?: string;
 }
 export interface Alert {
+  workflow?: AlertWorkflow;
   application?: import('./application').ApplicationAttribution;
   event_id: string;
   tenant_id: string;
@@ -77,6 +83,14 @@ export interface Alert {
   event: { kind: string; original: string; dataset?: string };
   evidence_status: string;
 }
+export interface AlertWorkflow {
+  status: 'open' | 'investigating' | 'closed' | 'expired';
+  verdict: '' | 'unreviewed' | 'suspicious' | 'false_positive' | 'confirmed';
+  owner_id?: string;
+  owner_name?: string;
+  incident_id?: string;
+  revision: number;
+}
 export interface SearchRequest {
   start: string;
   end: string;
@@ -90,6 +104,11 @@ export interface SearchRequest {
   path: string;
   severity: string;
   filter?: string;
+}
+export interface AlertSearchRequest extends SearchRequest {
+  assessment_status?: string;
+  assessment_verdict?: string;
+  include_workflow?: boolean;
 }
 export interface SearchResult {
   items: Alert[];

@@ -12,22 +12,36 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/incident"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
 func (a *API) registerIncidents(m *http.ServeMux) {
-	m.HandleFunc("GET /api/v1/incidents", a.Auth.Require(true, a.incidents))
-	m.HandleFunc("POST /api/v1/incidents", a.Auth.Require(true, a.createIncident))
-	m.HandleFunc("GET /api/v1/incidents/assignees", a.Auth.Require(true, a.incidentAssignees))
-	m.HandleFunc("GET /api/v1/incidents/{id}", a.Auth.Require(true, a.incident))
-	m.HandleFunc("POST /api/v1/incidents/{id}", a.Auth.Require(true, a.changeIncident))
-	m.HandleFunc("GET /api/v1/incidents/{id}/history", a.Auth.Require(true, a.incidentHistory))
+	m.HandleFunc("GET /api/v1/incidents", a.requireIncidentAccess(a.incidents))
+	m.HandleFunc("POST /api/v1/incidents", a.requireIncidentAccess(a.createIncident))
+	m.HandleFunc("GET /api/v1/incidents/assignees", a.requireIncidentAccess(a.incidentAssignees))
+	m.HandleFunc("GET /api/v1/incidents/{id}", a.requireIncidentAccess(a.incident))
+	m.HandleFunc("POST /api/v1/incidents/{id}", a.requireIncidentAccess(a.changeIncident))
+	m.HandleFunc("GET /api/v1/incidents/{id}/history", a.requireIncidentAccess(a.incidentHistory))
+	m.HandleFunc("GET /api/v1/incidents/{id}/timeline", a.requireIncidentAccess(a.incidentTimeline))
+	m.HandleFunc("GET /api/v1/incidents/{id}/postmortem", a.requireIncidentAccess(a.incidentPostmortem))
+	m.HandleFunc("POST /api/v1/incidents/{id}/postmortem", a.requireIncidentAccess(a.saveIncidentPostmortem))
+	m.HandleFunc("GET /api/v1/incidents/knowledge", a.requireIncidentAccess(a.incidentKnowledge))
+	m.HandleFunc("GET /api/v1/incidents/workflow-settings", a.Auth.Require(true, a.incidentSettings))
+	m.HandleFunc("PUT /api/v1/incidents/workflow-settings", a.Auth.Require(true, a.saveIncidentSettings))
+	m.HandleFunc("POST /api/v1/incidents/response-metrics", a.requireIncidentAccess(a.responseMetrics))
 	a.registerIncidentTasks(m)
 }
 
 func incidentFailure(w http.ResponseWriter, r *http.Request, err error) {
 	var linked *store.IncidentLinked
 	switch {
+	case errors.Is(err, model.ErrUnauthenticated):
+		httpapi.Fail(w, r, 401, "session_expired", "会话已变化，请重新登录")
+	case errors.Is(err, store.ErrPostmortemReviewer):
+		httpapi.Fail(w, r, 403, "reviewer_required", err.Error())
+	case errors.Is(err, store.ErrPostmortemState), errors.Is(err, store.ErrIncidentAsset):
+		httpapi.Fail(w, r, 409, "incident_workflow_conflict", err.Error())
 	case errors.Is(err, incident.ErrTaskInput):
 		httpapi.Fail(w, r, 400, "invalid_incident_task", "请核对任务标题、说明、状态、负责人、截止时间和修订")
 	case errors.Is(err, store.ErrIncidentTasksPending):
@@ -75,7 +89,7 @@ func incidentQuery(r *http.Request, allowed ...string) bool {
 }
 func decodeIncident(w http.ResponseWriter, r *http.Request, target any) bool {
 	var raw json.RawMessage
-	if !incidentQuery(r) || httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"spec", "alerts", "expected_revision", "note", "add_alerts", "title", "category", "severity", "status", "summary", "owner_id", "closure", "reason", "root_cause", "impact", "remediation", "verification", "evidence", "event_id", "raw_sha256"}, 65536) != nil {
+	if !incidentQuery(r) || httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"spec", "alerts", "expected_revision", "note", "add_alerts", "title", "category", "severity", "status", "summary", "owner_id", "closure", "reason", "root_cause", "impact", "remediation", "verification", "evidence", "event_id", "raw_sha256", "asset_ids", "residual_actions", "due_at"}, 65536) != nil {
 		incidentFailure(w, r, incident.ErrInput)
 		return false
 	}

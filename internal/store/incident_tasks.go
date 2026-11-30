@@ -35,7 +35,7 @@ func scanIncidentTask(row pgx.Row) (incident.TaskRecord, error) {
 }
 
 func taskParent(ctx context.Context, tx pgx.Tx, u model.Principal, id string, lock bool) (incident.Record, error) {
-	if err := activePlanOwner(ctx, tx, u.TenantID, u.ID); err != nil {
+	if err := incidentActor(ctx, tx, u); err != nil {
 		return incident.Record{}, err
 	}
 	query := `SELECT ` + incidentColumns + ` FROM incidents WHERE tenant_id=$1 AND id=$2 AND (state<>'closed' OR expires_at>clock_timestamp())`
@@ -141,7 +141,7 @@ func (p *Postgres) writeIncidentTask(ctx context.Context, u model.Principal, par
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, u.TenantID+"/incidents"); err != nil {
 			return err
 		}
-		if err := activePlanOwner(ctx, tx, u.TenantID, u.ID); err != nil {
+		if err := incidentActor(ctx, tx, u); err != nil {
 			return err
 		}
 		var previous string
@@ -205,7 +205,7 @@ func (p *Postgres) writeIncidentTask(ctx context.Context, u model.Principal, par
 			if spec.Status == "cancelled" && spec.AssigneeID == current.Spec.AssigneeID {
 				assignee = current.AssigneeName
 			} else {
-				if err := activePlanOwner(ctx, tx, u.TenantID, spec.AssigneeID); errors.Is(err, pgx.ErrNoRows) {
+				if err := lockIncidentUser(ctx, tx, u.TenantID, spec.AssigneeID, "", 0); errors.Is(err, pgx.ErrNoRows) {
 					return ErrIncidentOwner
 				} else if err != nil {
 					return err

@@ -1,16 +1,24 @@
 <script setup lang="ts">
 import { Select as ASelect, Radio } from 'ant-design-vue';
 import { reactive, shallowRef, computed, onScopeDispose, watch } from 'vue';
-import type { SearchRequest } from '@starbeacon/shared/types.ts';
+import type { AlertSearchRequest, SearchRequest } from '@starbeacon/shared/types.ts';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import AdvancedFilter from './AdvancedFilter.vue';
 import { session } from '../../session';
 import type { SavedDefinition } from '../search/savedSearch';
+import { assessmentStatuses, assessmentVerdicts } from './assessment';
 const ARadioGroup = Radio.Group,
   ARadioButton = Radio.Button;
-const props = defineProps<{ pending: boolean; advanced?: boolean; inherited?: boolean; applied?: SavedDefinition }>();
+const props = defineProps<{
+  pending: boolean;
+  advanced?: boolean;
+  inherited?: boolean;
+  applied?: SavedDefinition;
+  workflow?: boolean;
+}>();
 type Filters = Omit<SearchRequest, 'start' | 'end' | 'page' | 'page_size'> & { filter: string };
-const emit = defineEmits<{ search: [filters: Filters, hours: number] }>();
+type WorkflowFilters = Pick<AlertSearchRequest, 'assessment_status' | 'assessment_verdict'>;
+const emit = defineEmits<{ search: [filters: Filters & WorkflowFilters, hours: number] }>();
 const defaults: Filters = {
   keyword: '',
   source_ip: '',
@@ -22,6 +30,8 @@ const defaults: Filters = {
   filter: '',
 };
 const form = reactive({ ...defaults }),
+  status = shallowRef(''),
+  verdict = shallowRef(''),
   hours = shallowRef(props.inherited ? 0 : 24),
   mode = shallowRef(props.advanced ? 'advanced' : 'visual'),
   validating = shallowRef(false),
@@ -39,13 +49,18 @@ watch(
     for (const key of Object.keys(defaults) as (keyof Filters)[]) form[key] = value.terms[key];
     hours.value = value.window.mode === 'absolute' ? 0 : value.window.hours;
     mode.value = value.mode;
+    status.value = '';
+    verdict.value = '';
   },
   { immediate: true },
 );
 async function submit() {
   if (busy.value) return;
   error.value = '';
-  const filters: Filters = mode.value === 'advanced' ? { ...defaults, filter: form.filter } : { ...form, filter: '' };
+  const filters: Filters & WorkflowFilters =
+    mode.value === 'advanced' ? { ...defaults, filter: form.filter } : { ...form, filter: '' };
+  if (props.workflow && status.value) filters.assessment_status = status.value;
+  if (props.workflow && status.value !== 'expired' && verdict.value) filters.assessment_verdict = verdict.value;
   if (mode.value === 'advanced' && filters.filter?.trim()) {
     controller?.abort();
     const current = new AbortController();
@@ -70,6 +85,8 @@ async function submit() {
 function reset() {
   if (busy.value) return;
   Object.assign(form, defaults);
+  status.value = '';
+  verdict.value = '';
   hours.value = 24;
   error.value = '';
   emit('search', { ...defaults }, hours.value);
@@ -121,6 +138,30 @@ function reset() {
               { label: '未知', value: 'unknown' },
             ]"
         /></a-form-item>
+      </template>
+      <template v-if="workflow">
+        <a-form-item label="处理状态" html-for="alert-workflow-status">
+          <a-select
+            id="alert-workflow-status"
+            v-model:value="status"
+            :options="[
+              { value: '', label: '全部状态' },
+              ...Object.entries(assessmentStatuses).map(([value, label]) => ({ value, label })),
+              { value: 'expired', label: '已过期' },
+            ]"
+          />
+        </a-form-item>
+        <a-form-item label="研判结论" html-for="alert-workflow-verdict">
+          <a-select
+            id="alert-workflow-verdict"
+            v-model:value="verdict"
+            :disabled="status === 'expired'"
+            :options="[
+              { value: '', label: '全部结论' },
+              ...Object.entries(assessmentVerdicts).map(([value, label]) => ({ value, label })),
+            ]"
+          />
+        </a-form-item>
       </template>
       <a-form-item label="时间范围" html-for="alert-filters-hours"
         ><a-select

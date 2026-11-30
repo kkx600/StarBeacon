@@ -32,6 +32,12 @@ func (a *API) exportAlerts(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 400, "invalid_search", err.Error())
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	if err := a.prepareAlertWorkflow(ctx, httpapi.Principal(r), &q); err != nil {
+		alertSearchFailure(w, r, err)
+		return
+	}
 	a.exportEvents(w, r, "alerts", model.TrafficSearchRequest{SearchRequest: q})
 }
 
@@ -74,7 +80,7 @@ func (a *API) exportEvents(w http.ResponseWriter, r *http.Request, dataset strin
 		if err != nil {
 			return err
 		}
-		if current.ID != u.ID || current.TenantID != u.TenantID || current.Role != u.Role || current.CredentialRevision != u.CredentialRevision || current.CSRF != u.CSRF {
+		if current.ID != u.ID || current.TenantID != u.TenantID || current.Role != u.Role || current.CredentialRevision != u.CredentialRevision || current.CSRF != u.CSRF || current.IncidentAccess != u.IncidentAccess {
 			return model.ErrUnauthenticated
 		}
 		return nil

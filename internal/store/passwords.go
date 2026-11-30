@@ -26,7 +26,7 @@ func (p *Postgres) PasswordAccount(ctx context.Context, u model.Principal) (acco
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
 		var err error
-		record, err = userRow(tx.QueryRow(ctx, `SELECT u.id,u.username,u.role,u.active,u.revision,u.created_at,u.updated_at,u.decision_policy_access FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2 AND u.active AND t.active AND u.role=$3 AND u.revision=$4`, u.TenantID, u.ID, u.Role, u.CredentialRevision))
+		record, err = userRow(tx.QueryRow(ctx, `SELECT u.id,u.username,u.role,u.active,u.revision,u.created_at,u.updated_at,u.decision_policy_access,u.incident_access FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2 AND u.active AND t.active AND u.role=$3 AND u.revision=$4`, u.TenantID, u.ID, u.Role, u.CredentialRevision))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return accounts.ErrUnavailable
 		}
@@ -183,7 +183,7 @@ func (p *Postgres) ChangePassword(ctx context.Context, u model.Principal, id, ke
 			}
 			meta := model.RequestMetadataFrom(ctx)
 			auditContext, _ := json.Marshal(map[string]string{"request_id": meta.RequestID, "source_ip": meta.SourceIP, "user_agent": meta.UserAgent})
-			result, err = userRow(tx.QueryRow(ctx, `SELECT changed.*, u.decision_policy_access FROM public.change_tenant_password($1,$2,$3,$4,$5,$6,$7,$8) AS changed JOIN users u ON u.tenant_id=$9 AND u.id=changed.id`, u.ID, u.CredentialRevision, actorHash, id, input.ExpectedRevision, string(encoded), key, auditContext, u.TenantID))
+			result, err = userRow(tx.QueryRow(ctx, `SELECT changed.*, u.decision_policy_access, u.incident_access FROM public.change_tenant_password($1,$2,$3,$4,$5,$6,$7,$8) AS changed JOIN users u ON u.tenant_id=$9 AND u.id=changed.id`, u.ID, u.CredentialRevision, actorHash, id, input.ExpectedRevision, string(encoded), key, auditContext, u.TenantID))
 			if err != nil {
 				return userWriteError(err)
 			}

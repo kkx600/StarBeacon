@@ -21,7 +21,7 @@ import {
 import { useSavedSearches } from './useSavedSearches';
 import QuerySummary from './QuerySummary.vue';
 import SaveQueryForm from './SaveQueryForm.vue';
-const props = defineProps<{ dataset: Dataset; current: SavedDefinition; disabled: boolean }>();
+const props = defineProps<{ dataset: Dataset; current: SavedDefinition; disabled: boolean; saveDisabled?: boolean }>();
 const emit = defineEmits<{ apply: [value: SavedResolution] }>();
 const {
   page,
@@ -126,7 +126,11 @@ watch(
 </script>
 <template>
   <div class="saved-query-tools">
-    <a-button :disabled="props.disabled || locked || unconfirmed" @click="openForm(null)">保存当前查询</a-button
+    <a-button
+      :disabled="props.disabled || props.saveDisabled || locked || unconfirmed"
+      :title="props.saveDisabled ? '请清除研判筛选后保存查询' : undefined"
+      @click="openForm(null)"
+      >保存当前查询</a-button
     ><a-button :disabled="locked" @click="openLibrary">已保存查询</a-button
     ><a-button v-if="unconfirmed" :disabled="busy" @click="reopen">核对原提交</a-button>
   </div>

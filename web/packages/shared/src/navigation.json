@@ -381,6 +381,14 @@
       "admin": true
     },
     {
+      "id": "response-metrics",
+      "workspace": "response-metrics",
+      "path": "/overview/response-metrics",
+      "title": "响应效能",
+      "module": "responseMetrics",
+      "admin": true
+    },
+    {
       "id": "assets",
       "workspace": "assets",
       "path": "/inventory/list",

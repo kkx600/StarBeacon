@@ -179,7 +179,7 @@ func (a *API) alerts(w http.ResponseWriter, r *http.Request) {
 	u := httpapi.Principal(r)
 	v, e := a.SearchAlerts(r.Context(), u, q)
 	if e != nil {
-		httpapi.Fail(w, r, 503, "search_unavailable", "检索服务异常，请稍后重试")
+		alertSearchFailure(w, r, e)
 		return
 	}
 	httpapi.JSON(w, 200, v)
@@ -192,7 +192,16 @@ func (a *API) SearchAlerts(ctx context.Context, u model.Principal, q model.Searc
 	if a.ES == nil {
 		return model.SearchResult{}, errors.New("检索服务异常，请稍后重试")
 	}
+	if err := a.prepareAlertWorkflow(ctx, u, &q); err != nil {
+		return model.SearchResult{}, err
+	}
 	result, err := a.ES.Search(ctx, u.TenantID, q)
+	if err == nil && (q.IncludeWorkflow || q.FiltersWorkflow()) {
+		err = a.DB.AnnotateAlertWorkflow(ctx, u, q, result.Items)
+		if err != nil {
+			return model.SearchResult{}, err
+		}
+	}
 	if u.Role != "admin" {
 		for i := range result.Items {
 			result.Items[i].Event.Original = ""

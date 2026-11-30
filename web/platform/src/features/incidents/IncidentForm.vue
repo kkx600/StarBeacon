@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, toRaw, watch } from 'vue';
 import { Modal as AModal, Select as ASelect } from 'ant-design-vue';
+import IncidentAssetSelect from './IncidentAssetSelect.vue';
 import {
   incidentCategories,
   incidentSeverities,
@@ -61,6 +62,28 @@ if (frozenRefs?.[0]) {
 const locked = computed(() => props.busy || props.unconfirmed),
   editing = computed(() => props.record !== null || !!change);
 const title = computed(() => (editing.value ? '记录调查' : '建立事件'));
+const assets = ref(spec.asset_ids ?? []);
+function localTime(value: string) {
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+const residual = ref(
+  (spec.closure?.residual_actions ?? []).map((item, index) => ({
+    ...item,
+    local: localTime(item.due_at),
+    key: 'existing-' + index,
+  })),
+);
+function addResidual() {
+  if (residual.value.length < 16)
+    residual.value.push({
+      title: '',
+      owner_id: spec.owner_id,
+      due_at: '',
+      local: '',
+      key: crypto.randomUUID(),
+    });
+}
 function setStatus(value: unknown) {
   if (value === 'closed')
     spec.closure ??= {
@@ -75,11 +98,25 @@ function setStatus(value: unknown) {
 }
 function submit() {
   const value = structuredClone(toRaw(spec));
-  if (value.closure)
+  if (assets.value.length || spec.asset_ids?.length) value.asset_ids = [...assets.value];
+  if (value.closure) {
     value.closure.evidence = evidence.value
       .split('\n')
       .map(v => v.trim())
       .filter(Boolean);
+    const actions = residual.value.map(item => {
+      const parsed = item.local ? new Date(item.local) : null;
+      const dueAt =
+        item.due_at && localTime(item.due_at) === item.local
+          ? item.due_at
+          : parsed && Number.isFinite(parsed.getTime())
+            ? parsed.toISOString()
+            : '';
+      return { title: item.title.trim(), owner_id: item.owner_id, due_at: dueAt };
+    });
+    if (actions.length) value.closure.residual_actions = actions;
+    else delete value.closure.residual_actions;
+  }
   localError.value = incidentSpecError(value);
   if (localError.value) {
     revealError();
@@ -198,6 +235,9 @@ function submit() {
       <a-form-item label="事件概述" html-for="incident-summary" required
         ><a-textarea id="incident-summary" v-model:value="spec.summary" :maxlength="4096" :rows="3"
       /></a-form-item>
+      <a-form-item label="关联资产" html-for="incident-assets">
+        <IncidentAssetSelect id="incident-assets" v-model="assets" :disabled="locked" />
+      </a-form-item>
       <div class="incident-form-grid">
         <a-form-item :label="editing ? '关联其他告警标识' : '关联告警标识'" html-for="incident-event"
           ><a-input id="incident-event" v-model:value="eventID" :maxlength="64" placeholder="可留空，建立人工线索调查"
@@ -250,6 +290,26 @@ function submit() {
             :maxlength="2055"
             placeholder="每行一条，最多 8 条；填写可复核的测试或证据定位"
         /></a-form-item>
+        <h3>遗留事项</h3>
+        <div v-for="(item, index) in residual" :key="item.key" class="incident-residual">
+          <a-form-item label="事项" :html-for="'residual-title-' + index" required>
+            <a-input :id="'residual-title-' + index" v-model:value="item.title" :maxlength="120" />
+          </a-form-item>
+          <a-form-item label="责任人" :html-for="'residual-owner-' + index" required>
+            <a-select
+              :id="'residual-owner-' + index"
+              v-model:value="item.owner_id"
+              show-search
+              option-filter-prop="label"
+              :options="assignees.map(owner => ({ value: owner.id, label: owner.name }))"
+            />
+          </a-form-item>
+          <a-form-item label="截止时间" :html-for="'residual-due-' + index" required>
+            <a-input :id="'residual-due-' + index" v-model:value="item.local" type="datetime-local" />
+          </a-form-item>
+          <a-button @click="residual.splice(index, 1)">移除</a-button>
+        </div>
+        <a-button :disabled="residual.length >= 16" class="section-gap" @click="addResidual">添加遗留事项</a-button>
       </template>
       <div class="incident-form-actions">
         <a-button :disabled="busy" @click="emit('close')">关闭</a-button
@@ -272,6 +332,12 @@ function submit() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 var(--related-gap);
+}
+.incident-residual {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(118px, 1fr) minmax(190px, 1fr) auto;
+  align-items: baseline;
+  gap: var(--related-gap);
 }
 .incident-form-actions {
   display: flex;

@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/kkx600/StarBeacon/internal/contract"
 )
 
 var ErrInput = errors.New("告警研判输入无效")
@@ -70,20 +72,48 @@ func (c Change) Validate() error {
 }
 
 type Record struct {
-	EventID   string     `json:"event_id"`
-	SHA256    string     `json:"raw_sha256"`
-	Revision  int64      `json:"revision"`
-	Spec      Spec       `json:"spec"`
-	OwnerID   string     `json:"owner_id"`
-	OwnerName string     `json:"owner_name"`
-	AnalystID string     `json:"analyst_id"`
-	Analyst   string     `json:"analyst"`
-	Basis     string     `json:"basis"`
-	UpdatedAt *time.Time `json:"updated_at"`
-	ExpiresAt *time.Time `json:"expires_at"`
+	EventID         string     `json:"event_id"`
+	SHA256          string     `json:"raw_sha256"`
+	Revision        int64      `json:"revision"`
+	Spec            Spec       `json:"spec"`
+	OwnerID         string     `json:"owner_id"`
+	OwnerName       string     `json:"owner_name"`
+	AnalystID       string     `json:"analyst_id"`
+	Analyst         string     `json:"analyst"`
+	Basis           string     `json:"basis"`
+	UpdatedAt       *time.Time `json:"updated_at"`
+	ExpiresAt       *time.Time `json:"expires_at"`
+	IncidentID      string     `json:"incident_id,omitempty"`
+	EscalationIssue string     `json:"escalation_issue,omitempty"`
 }
 
 type HistoryPage struct {
 	Items []Record `json:"items"`
 	Next  string   `json:"next_cursor"`
+}
+
+type AssignmentItem struct {
+	EventID          string `json:"event_id"`
+	SHA256           string `json:"raw_sha256"`
+	ExpectedRevision *int64 `json:"expected_revision"`
+}
+
+type BatchAssignment struct {
+	OwnerID string           `json:"owner_id"`
+	Items   []AssignmentItem `json:"items"`
+}
+
+func (b BatchAssignment) Validate() error {
+	if !contract.ValidID(b.OwnerID) || len(b.Items) == 0 || len(b.Items) > 50 {
+		return ErrInput
+	}
+	seen := map[string]bool{}
+	for _, item := range b.Items {
+		if !contract.ValidID(item.EventID) || !ValidDigest(item.SHA256) || seen[item.EventID] || item.ExpectedRevision == nil ||
+			*item.ExpectedRevision < 0 || *item.ExpectedRevision > 1000 {
+			return ErrInput
+		}
+		seen[item.EventID] = true
+	}
+	return nil
 }

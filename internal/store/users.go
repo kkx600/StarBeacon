@@ -29,7 +29,7 @@ func userManager(ctx context.Context, tx pgx.Tx, u model.Principal) error {
 }
 func userRow(row pgx.Row) (accounts.Record, error) {
 	var r accounts.Record
-	err := row.Scan(&r.ID, &r.Username, &r.Role, &r.Active, &r.Revision, &r.CreatedAt, &r.UpdatedAt, &r.DecisionPolicyAccess)
+	err := row.Scan(&r.ID, &r.Username, &r.Role, &r.Active, &r.Revision, &r.CreatedAt, &r.UpdatedAt, &r.DecisionPolicyAccess, &r.IncidentAccess)
 	if err == nil && r.Validate() != nil {
 		err = errors.New("用户记录校验失败")
 	}
@@ -56,7 +56,7 @@ func (p *Postgres) Users(ctx context.Context, u model.Principal, q accounts.Quer
 				return pgx.ErrNoRows
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT id,username,role,active,revision,created_at,updated_at,decision_policy_access FROM users WHERE tenant_id=$1 AND ($2='' OR role=$2) AND ($3='' OR active=($3='true')) AND ($4='' OR id<$4) ORDER BY id DESC LIMIT $5`, u.TenantID, q.Role, q.Active, q.Before, q.Limit+1)
+		rows, err := tx.Query(ctx, `SELECT id,username,role,active,revision,created_at,updated_at,decision_policy_access,incident_access FROM users WHERE tenant_id=$1 AND ($2='' OR role=$2) AND ($3='' OR active=($3='true')) AND ($4='' OR id<$4) ORDER BY id DESC LIMIT $5`, u.TenantID, q.Role, q.Active, q.Before, q.Limit+1)
 		if err != nil {
 			return err
 		}
@@ -89,7 +89,7 @@ func (p *Postgres) User(ctx context.Context, u model.Principal, id string) (acco
 			return err
 		}
 		var err error
-		r, err = userRow(tx.QueryRow(ctx, `SELECT id,username,role,active,revision,created_at,updated_at,decision_policy_access FROM users WHERE tenant_id=$1 AND id=$2`, u.TenantID, id))
+		r, err = userRow(tx.QueryRow(ctx, `SELECT id,username,role,active,revision,created_at,updated_at,decision_policy_access,incident_access FROM users WHERE tenant_id=$1 AND id=$2`, u.TenantID, id))
 		return err
 	})
 	return r, err
@@ -114,7 +114,7 @@ func userWriteError(err error) error {
 	}
 	return err
 }
-func changedDecisionPolicyAccess(requested *bool, stored bool) bool {
+func userAccessChanged(requested *bool, stored bool) bool {
 	return requested != nil && *requested != stored
 }
 
@@ -141,10 +141,14 @@ func (p *Postgres) writeUser(ctx context.Context, u model.Principal, id, key, op
 			if !expires.After(time.Now()) {
 				return accounts.ErrExpired
 			}
-			if json.Unmarshal(raw, &result) != nil || result.Validate() != nil || result.ID != storedID || (operation == "change" && (result.ID != id || result.Revision != change.ExpectedRevision+1 || result.Role != change.Role || result.Active != *change.Active || changedDecisionPolicyAccess(change.DecisionPolicyAccess, result.DecisionPolicyAccess))) || (created != nil && (result.Revision != 1 || result.Username != created.Username || result.Role != created.Role || result.Active != *created.Active || changedDecisionPolicyAccess(created.DecisionPolicyAccess, result.DecisionPolicyAccess))) {
+			if json.Unmarshal(raw, &result) != nil || result.Validate() != nil || result.ID != storedID {
 				return errors.New("用户管理回执校验失败")
 			}
 			if created != nil {
+				if result.Revision != 1 || result.Username != created.Username || result.Role != created.Role || result.Active != *created.Active ||
+					userAccessChanged(created.DecisionPolicyAccess, result.DecisionPolicyAccess) || userAccessChanged(created.IncidentAccess, result.IncidentAccess) {
+					return errors.New("用户创建回执与原输入不一致")
+				}
 				var hash string
 				if err := tx.QueryRow(ctx, `SELECT password_hash FROM users WHERE tenant_id=$1 AND id=$2`, u.TenantID, result.ID).Scan(&hash); err != nil {
 					return err
@@ -152,6 +156,9 @@ func (p *Postgres) writeUser(ctx context.Context, u model.Principal, id, key, op
 				if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
 					return ErrConflict
 				}
+			} else if result.ID != id || result.Revision != change.ExpectedRevision+1 || result.Role != change.Role || result.Active != *change.Active ||
+				userAccessChanged(change.DecisionPolicyAccess, result.DecisionPolicyAccess) || userAccessChanged(change.IncidentAccess, result.IncidentAccess) {
+				return errors.New("用户变更回执与原输入不一致")
 			}
 			return nil
 		}
@@ -179,11 +186,11 @@ func (p *Postgres) writeUser(ctx context.Context, u model.Principal, id, key, op
 			}
 			name, hash = created.Username, string(encoded)
 			id = RandomID("user_")
-			change = accounts.Change{Role: created.Role, Active: created.Active, DecisionPolicyAccess: created.DecisionPolicyAccess}
+			change = accounts.Change{Role: created.Role, Active: created.Active, DecisionPolicyAccess: created.DecisionPolicyAccess, IncidentAccess: created.IncidentAccess}
 		}
 		meta := model.RequestMetadataFrom(ctx)
 		auditContext, _ := json.Marshal(map[string]string{"request_id": meta.RequestID, "source_ip": meta.SourceIP, "user_agent": meta.UserAgent})
-		result, err = userRow(tx.QueryRow(ctx, `SELECT id,username,role,active,revision,created_at,updated_at,decision_policy_access FROM public.save_tenant_user($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, u.ID, id, name, hash, change.Role, *change.Active, change.ExpectedRevision, key, auditContext, change.DecisionPolicyAccess))
+		result, err = userRow(tx.QueryRow(ctx, `SELECT id,username,role,active,revision,created_at,updated_at,decision_policy_access,incident_access FROM public.save_tenant_user($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, u.ID, id, name, hash, change.Role, *change.Active, change.ExpectedRevision, key, auditContext, change.DecisionPolicyAccess, change.IncidentAccess))
 		if err != nil {
 			return userWriteError(err)
 		}

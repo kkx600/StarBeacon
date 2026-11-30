@@ -50,6 +50,7 @@ type Create struct {
 	Role                 string `json:"role"`
 	Active               *bool  `json:"active"`
 	DecisionPolicyAccess *bool  `json:"decision_policy_access,omitempty"`
+	IncidentAccess       *bool  `json:"incident_access,omitempty"`
 }
 
 func (c Create) Validate() error {
@@ -66,7 +67,8 @@ func (c Create) PublicInput() []byte {
 		Role                 string `json:"role"`
 		Active               *bool  `json:"active"`
 		DecisionPolicyAccess *bool  `json:"decision_policy_access,omitempty"`
-	}{c.Username, c.Role, c.Active, c.DecisionPolicyAccess})
+		IncidentAccess       *bool  `json:"incident_access,omitempty"`
+	}{c.Username, c.Role, c.Active, c.DecisionPolicyAccess, c.IncidentAccess})
 	return raw
 }
 
@@ -75,6 +77,7 @@ type Change struct {
 	Role                 string `json:"role"`
 	Active               *bool  `json:"active"`
 	DecisionPolicyAccess *bool  `json:"decision_policy_access,omitempty"`
+	IncidentAccess       *bool  `json:"incident_access,omitempty"`
 }
 
 func (c Change) Validate() error {
@@ -90,6 +93,7 @@ type Record struct {
 	Role                 string    `json:"role"`
 	Active               bool      `json:"active"`
 	DecisionPolicyAccess bool      `json:"decision_policy_access,omitempty"`
+	IncidentAccess       bool      `json:"incident_access,omitempty"`
 	Revision             int64     `json:"revision"`
 	CreatedAt            time.Time `json:"created_at"`
 	UpdatedAt            time.Time `json:"updated_at"`

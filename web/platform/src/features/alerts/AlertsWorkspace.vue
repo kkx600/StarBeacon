@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('告警管理');
-import { shallowRef, watch } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import type { Alert } from '@starbeacon/shared/types.ts';
-import { formatTime } from '@starbeacon/shared/types.ts';
+import { canInvestigateIncidents, formatTime } from '@starbeacon/shared/types.ts';
+import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
+import { Radio } from 'ant-design-vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import AlertFilters from './AlertFilters.vue';
 import AlertTable from './AlertTable.vue';
 import AlertDetail from './AlertDetail.vue';
+import AlertGroups from './AlertGroups.vue';
+import AlertBatchAssign from './AlertBatchAssign.vue';
 import { useAlerts } from './useAlerts';
 import { session } from '../../session';
 import SavedSearchTools from '../search/SavedSearchTools.vue';
@@ -20,21 +24,55 @@ const { result, pending, error, appliedQuery, inherited, range, definition, sear
   useAlerts(props.window);
 const selected = shallowRef<Alert | null>(null);
 const applied = shallowRef<SavedDefinition>();
+const RadioGroup = Radio.Group,
+  RadioButton = Radio.Button;
+const workflow = computed(() => canInvestigateIncidents(session.current.value));
+const view = shallowRef('list'),
+  checked = shallowRef<string[]>([]),
+  batch = shallowRef<Alert[]>([]);
+const filtered = computed(() => !!(appliedQuery.value.assessment_status || appliedQuery.value.assessment_verdict));
+const message = useFeedback();
+function openBatch() {
+  batch.value = result.value.items.filter(row => checked.value.includes(row.event_id) && row.workflow);
+}
+function assigned() {
+  batch.value = [];
+  checked.value = [];
+  message.success('告警已分派');
+  refresh();
+}
+watch(appliedQuery, () => {
+  checked.value = [];
+});
 function apply(value: SavedResolution) {
   applied.value = value.definition;
   applyQuery(value.query, value.definition.window.mode === 'relative' ? value.definition.window.hours : 0);
 }
 watch(
-  () => [session.current.value?.tenant_id, session.current.value?.id, session.current.value?.role].join('/'),
+  () =>
+    [
+      session.current.value?.tenant_id,
+      session.current.value?.id,
+      session.current.value?.role,
+      session.current.value?.incident_access,
+    ].join('/'),
   () => {
     selected.value = null;
     applied.value = undefined;
+    view.value = 'list';
+    batch.value = [];
   },
 );
 </script>
 <template>
-  <PageHeader :title="pageTitle" description="检索已入库的原始检测事件，核对来源、时间和通信元数据。">
-    <SavedSearchTools dataset="alerts" :current="definition" :disabled="pending" @apply="apply" />
+  <PageHeader :title="pageTitle" description="检索原始检测事件，核对证据并跟进研判、分派与调查。">
+    <SavedSearchTools
+      dataset="alerts"
+      :current="definition"
+      :disabled="pending"
+      :save-disabled="filtered"
+      @apply="apply"
+    />
     <SearchExportButton dataset="alerts" :query="appliedQuery" :disabled="pending || !!error" />
     <a-button :loading="pending" @click="refresh">刷新</a-button>
   </PageHeader>
@@ -44,21 +82,32 @@ watch(
     :pending="pending"
     :inherited="inherited"
     :applied="applied"
+    :workflow="workflow"
     @search="search"
   />
+  <RadioGroup v-if="workflow" v-model:value="view" class="section-gap" aria-label="告警视图">
+    <RadioButton value="list">告警列表</RadioButton>
+    <RadioButton value="groups">告警聚合</RadioButton>
+  </RadioGroup>
   <a-alert
-    v-if="result.total > 10000"
+    v-if="view === 'list' && result.total > 10000"
     type="info"
     message="当前列表最多浏览前 10,000 条，请缩小时间范围或增加检索条件。"
     show-icon
     class="section-gap"
   />
-  <section class="panel table-panel">
+  <section v-if="view === 'groups' && workflow" class="panel table-panel alert-workspace">
+    <AlertGroups :query="appliedQuery" />
+  </section>
+  <section v-else class="panel table-panel alert-workspace">
     <div class="table-toolbar">
       <div>
         <h2>告警列表</h2>
         <span class="muted">{{ formatTime(range.start) }} — {{ formatTime(range.end) }}</span>
       </div>
+      <a-button v-if="workflow" :disabled="!checked.length || pending || !!error" @click="openBatch">
+        批量分派{{ checked.length ? `（${checked.length}）` : '' }}
+      </a-button>
       <MetricBar v-if="!pending && !error" embedded :items="[{ label: '匹配告警', value: result.total }]" />
     </div>
     <StatePanel
@@ -67,8 +116,24 @@ watch(
       :empty="result.items.length === 0"
       description="当前条件下没有告警，可调整时间范围或检索条件。"
       @retry="refresh"
-      ><AlertTable :result="result" @view="selected = $event" @page="page"
+      ><AlertTable
+        :result="result"
+        :assignable="workflow"
+        :checked="checked"
+        @checked="checked = $event"
+        @view="selected = $event"
+        @page="page"
     /></StatePanel>
   </section>
-  <AlertDetail :alert="selected" @close="selected = null" />
+  <AlertDetail :alert="selected" @close="selected = null" @changed="refresh" />
+  <AlertBatchAssign v-if="batch.length" :items="batch" @close="batch = []" @assigned="assigned" />
 </template>
+
+<style scoped>
+@media (min-width: 1024px) {
+  :global(body:has(.alert-workspace)),
+  :global(.app-shell:has(.alert-workspace)) {
+    min-width: 0;
+  }
+}
+</style>

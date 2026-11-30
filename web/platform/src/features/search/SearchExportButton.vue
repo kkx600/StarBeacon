@@ -2,10 +2,11 @@
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { computed, onScopeDispose, shallowRef, watch } from 'vue';
 import { Modal as AModal } from 'ant-design-vue';
-import type { SearchRequest } from '@starbeacon/shared/types.ts';
+import type { AlertSearchRequest, SearchRequest } from '@starbeacon/shared/types.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import { trafficKinds, type TrafficQuery } from '../traffic/traffic';
+import { assessmentStatuses, assessmentVerdicts } from '../alerts/assessment';
 const props = defineProps<{ dataset: 'alerts' | 'context'; query: SearchRequest; disabled: boolean }>();
 const frozen = shallowRef<SearchRequest | null>(null),
   pending = shallowRef(false),
@@ -19,6 +20,8 @@ const conditionFields = [
   ['method', 'HTTP 方法'],
   ['path', 'HTTP 路径'],
   ['severity', '严重级别'],
+  ['assessment_status', '处理状态'],
+  ['assessment_verdict', '研判结论'],
   ['event_kind', '记录类型'],
   ['sensor_id', '探针'],
   ['sensor_registration_id', '注册代次'],
@@ -27,8 +30,9 @@ const conditionFields = [
   ['filter', '高级表达式'],
 ] as const;
 const severityLabels: Record<string, string> = { high: '高', medium: '中', low: '低', unknown: '未知' };
+const workflowLabels: Record<string, string> = { ...assessmentStatuses, ...assessmentVerdicts, expired: '已过期' };
 const conditions = computed(() => {
-  const q = frozen.value as (SearchRequest & Partial<TrafficQuery>) | null;
+  const q = frozen.value as (AlertSearchRequest & Partial<TrafficQuery>) | null;
   if (!q) return [];
   return conditionFields.flatMap(([key, label]) => {
     const value = q[key];
@@ -42,7 +46,9 @@ const conditions = computed(() => {
             ? (severityLabels[value] ?? value)
             : key === 'event_kind'
               ? (trafficKinds[value] ?? value)
-              : value,
+              : key === 'assessment_status' || key === 'assessment_verdict'
+                ? (workflowLabels[value] ?? value)
+                : value,
       },
     ];
   });

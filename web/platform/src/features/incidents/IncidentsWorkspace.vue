@@ -17,10 +17,12 @@ import IncidentForm from './IncidentForm.vue';
 import IncidentDetail from './IncidentDetail.vue';
 import IncidentTasksModal from './IncidentTasksModal.vue';
 import IncidentNotesModal from './IncidentNotesModal.vue';
+import IncidentKnowledge from './IncidentKnowledge.vue';
 import { useIncidentNotes } from './useIncidentNotes';
 import { useIncidentTasks } from './useIncidentTasks';
 import {
   validIncidentRef,
+  incidentID,
   incidentStatuses,
   incidentStatusTones,
   incidentCategories,
@@ -58,6 +60,7 @@ const {
 const status = ref(''),
   severity = ref(''),
   detailOpen = ref(false),
+  knowledgeOpen = ref(false),
   editorOpen = ref(false),
   editing = shallowRef<IncidentRecord | null>(null),
   draft = shallowRef<IncidentInput | undefined>(),
@@ -196,9 +199,17 @@ if (validIncidentRef(initial)) {
   seed.value = initial;
   openEditor(null);
 }
+watch(
+  () => route.query.incident_id,
+  id => {
+    if (incidentID(id)) showDetail(id);
+  },
+  { immediate: true },
+);
 </script>
 <template>
   <PageHeader title="事件调查" description="关联检测事实与人工线索，记录责任分派、调查笔记、协作任务和结案依据。">
+    <a-button @click="knowledgeOpen = true">脱敏知识</a-button>
     <a-button :loading="pending" @click="state.refresh">刷新</a-button
     ><a-button v-if="noteUnconfirmed" @click="openNotes">核对笔记提交</a-button
     ><a-button v-if="taskUnconfirmed" @click="openTasks">核对任务提交</a-button
@@ -213,6 +224,7 @@ if (validIncidentRef(initial)) {
       >建立事件</a-button
     >
   </PageHeader>
+  <IncidentKnowledge v-if="knowledgeOpen" @close="knowledgeOpen = false" />
   <a-form
     :model="{ status, severity }"
     :disabled="pending"
@@ -251,7 +263,7 @@ if (validIncidentRef(initial)) {
       </template>
     </ListFilters>
   </a-form>
-  <section class="panel table-panel">
+  <section class="panel table-panel incident-workspace">
     <div class="table-toolbar">
       <h2>安全事件</h2>
       <MetricBar v-if="!pending && !error" embedded :items="[{ label: '本页事件', value: page.items.length }]" />
@@ -369,3 +381,12 @@ if (validIncidentRef(initial)) {
     @existing="showDetail"
   />
 </template>
+
+<style scoped>
+@media (min-width: 1024px) {
+  :global(body:has(.incident-workspace)),
+  :global(.app-shell:has(.incident-workspace)) {
+    min-width: 0;
+  }
+}
+</style>

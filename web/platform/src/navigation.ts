@@ -27,6 +27,7 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   reports: () => import('./views/ReportsView.vue'),
   retention: () => import('./views/RetentionView.vue'),
   incidents: () => import('./views/IncidentsView.vue'),
+  responseMetrics: () => import('./views/ResponseMetricsView.vue'),
   settings: () => import('./views/SettingsView.vue'),
   responseActions: () => import('./views/ResponseActionsView.vue'),
   gatewayBlocks: () => import('./views/GatewayBlocksView.vue'),
@@ -37,6 +38,9 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
 };
 function decisionPolicyScreen(screen: PlatformScreen): boolean {
   return ['decision-policies', 'decision-evaluations', 'ai-ops', 'playbooks', 'playbook-runs'].includes(screen.id);
+}
+function incidentScreen(screen: PlatformScreen): boolean {
+  return screen.id === 'incidents' || screen.id === 'response-metrics';
 }
 
 export function decisionAutomationSettings(route: Pick<RouteLocationNormalized, 'path' | 'query'>): boolean {
@@ -52,6 +56,7 @@ export function screenMeta(screen: PlatformScreen) {
     navWorkspace: workspace.id,
     admin: !!screen.admin,
     decisionPolicy: decisionPolicyScreen(screen),
+    incidentAccess: incidentScreen(screen),
     workspaceView: screen.view,
     syncMode: screen.mode,
     allowedViews: [...new Set(related.flatMap(item => (item.view ? [item.view] : [])))],
@@ -125,14 +130,18 @@ export function platformRoutes(): RouteRecordRaw[] {
   return routes;
 }
 
-export function navigationForRole(admin: boolean, decisionPolicy = false) {
+export function navigationForRole(admin: boolean, decisionPolicy = false, incidentAccess = false) {
   return navigationGroups.flatMap(group => {
     const children = navigationWorkspaces
       .filter(workspace => workspace.group === group.id)
       .flatMap(workspace => {
         const screen = platformScreens.find(
           item =>
-            item.workspace === workspace.id && (!item.admin || admin || (decisionPolicy && decisionPolicyScreen(item))),
+            item.workspace === workspace.id &&
+            (!item.admin ||
+              admin ||
+              (decisionPolicy && decisionPolicyScreen(item)) ||
+              (incidentAccess && incidentScreen(item))),
         );
         return screen ? [{ key: workspace.id, label: workspace.title, path: screen.path }] : [];
       });

@@ -27,7 +27,7 @@ func (s *Elasticsearch) VerifyAlertIdentity(parent context.Context, tenant, id, 
 
 // ReadAlertEvidence 只返回研判白名单和经过核对的终端身份。
 func (s *Elasticsearch) ReadAlertEvidence(parent context.Context, tenant, id, digest string) (model.Alert, error) {
-	alert, err := s.readAlertIdentity(parent, tenant, id, digest, true, "event.dataset")
+	alert, err := s.readAlertIdentity(parent, tenant, id, digest, true, "event.dataset", "received_at")
 	if err != nil || !strings.HasPrefix(alert.Event.Dataset, "设备告警 · ") {
 		return alert, err
 	}
@@ -44,6 +44,11 @@ func (s *Elasticsearch) ReadAlertEvidence(parent context.Context, tenant, id, di
 
 func (s *Elasticsearch) ReadGatewayAlert(parent context.Context, tenant, id, digest string) (model.Alert, error) {
 	return s.readAlertIdentity(parent, tenant, id, digest, true, "received_at", "event.dataset")
+}
+
+// 批量分派只核对来源与时间，设备告警不需要访问原始记录。
+func (s *Elasticsearch) ReadAlertWorkflowSource(parent context.Context, tenant, id, digest string) (model.Alert, error) {
+	return s.readAlertIdentity(parent, tenant, id, digest, true, "received_at")
 }
 
 func (s *Elasticsearch) readAlertIdentity(parent context.Context, tenant, id, digest string, evidence bool, extraFields ...string) (model.Alert, error) {
