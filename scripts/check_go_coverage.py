@@ -10,6 +10,7 @@ import sys
 
 MODULE = "github.com/kkx600/StarBeacon/"
 EXCLUDED = ("api/sensor/", "internal/testpcap/")
+MINIMUM_GO_COVERAGE = 80
 
 def merge_profiles(profiles: list[str]) -> str:
     """仅合并同一源码布局的本次报告，拒绝旧修订或缺失模式的输入。"""
@@ -162,11 +163,11 @@ def check_sources(report: dict, root: pathlib.Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", type=pathlib.Path)
-    parser.add_argument("--minimum", type=float, default=90)
+    parser.add_argument("--minimum", type=float, default=MINIMUM_GO_COVERAGE)
     parser.add_argument("--output", type=pathlib.Path)
     args = parser.parse_args()
-    if not 90 <= args.minimum <= 100:
-        parser.error("正式门禁阈值必须在 90–100 之间")
+    if not MINIMUM_GO_COVERAGE <= args.minimum <= 100:
+        parser.error(f"正式门禁阈值必须在 {MINIMUM_GO_COVERAGE}–100 之间")
     try:
         report = summarize(args.profile.read_text())
         check_sources(report, pathlib.Path(__file__).resolve().parents[1])

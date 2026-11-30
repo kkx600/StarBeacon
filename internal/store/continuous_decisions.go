@@ -226,7 +226,10 @@ func decisionActionLimits(ctx context.Context, tx pgx.Tx, policy decision.Record
 		SELECT 1 FROM decision_continuous_runs WHERE tenant_id=$1 AND event_id=$2 AND raw_sha256=$3 AND sensor_id=$4 AND connector_id=$5 AND state='queued'
 		UNION ALL SELECT 1 FROM decision_responses r JOIN decision_evaluations e ON (e.tenant_id,e.id)=(r.tenant_id,r.evaluation_id)
 		WHERE r.tenant_id=$1 AND e.record->'result'->>'event_id'=$2 AND e.record->'result'->>'raw_sha256'=$3
-		AND r.record->'request'->>'sensor_id'=$4 AND r.record->'request'->>'connector_id'=$5)`,
+		AND r.record->'request'->>'sensor_id'=$4 AND r.record->'request'->>'connector_id'=$5
+		UNION ALL SELECT 1 FROM sensor_tasks s JOIN playbook_runs p ON (p.tenant_id,p.id)=(s.tenant_id,s.playbook_run_id)
+		WHERE s.tenant_id=$1 AND s.sensor_id=$4 AND s.playbook_policy_id IS NOT NULL AND p.alert->>'event_id'=$2
+		AND p.alert->>'raw_sha256'=$3 AND convert_from(s.command,'UTF8')::jsonb->'payload'->>'connector_id'=$5)`,
 		tenant, event, digest, a.SensorID, a.ConnectorID).Scan(&exists); err != nil {
 		return "", err
 	}
@@ -244,7 +247,8 @@ func decisionActionLimits(ctx context.Context, tx pgx.Tx, policy decision.Record
 	var count int
 	if err := tx.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM decision_continuous_runs WHERE tenant_id=$1 AND policy_id=$2 AND state='queued' AND created_at>clock_timestamp()-interval '1 hour')
-		+(SELECT count(*) FROM decision_responses WHERE tenant_id=$1 AND record->>'policy_id'=$2 AND created_at>clock_timestamp()-interval '1 hour')`,
+		+(SELECT count(*) FROM decision_responses WHERE tenant_id=$1 AND record->>'policy_id'=$2 AND created_at>clock_timestamp()-interval '1 hour')
+		+(SELECT count(*) FROM sensor_tasks WHERE tenant_id=$1 AND playbook_policy_id=$2 AND created_at>clock_timestamp()-interval '1 hour')`,
 		tenant, policy.ID).Scan(&count); err != nil {
 		return "", err
 	}

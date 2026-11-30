@@ -13,6 +13,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/playbook"
 )
 
 const gatewayPendingLimit = 128
@@ -206,14 +207,33 @@ func gatewayRequestResult(r gatewayEvidence) gatewayblock.Request {
 }
 
 func (p *Postgres) CreateGatewayBlockReview(ctx context.Context, u model.Principal, request gatewayblock.ReviewRequest, key string, alert model.Alert) (gatewayblock.Request, error) {
+	return p.createGatewayBlockReview(ctx, u, request, key, alert, false)
+}
+
+func (p *Postgres) CreatePlaybookGatewayReview(ctx context.Context, u model.Principal, policy playbook.PolicyBinding, key string, alert model.Alert) (gatewayblock.Request, error) {
+	// 编排提交沿用当前已存在的人工研判。此入口不授予告警研判的编辑权限。
+	if _, _, reserved, err := playbook.ParseStepKey(key); !reserved || err != nil {
+		return gatewayblock.Request{}, gatewayblock.ErrPermission
+	}
+	return p.createGatewayBlockReview(ctx, u, gatewayblock.ReviewRequest{
+		PolicyID: policy.ID, PolicyRevision: policy.Revision, RawSHA256: alert.RawSHA256,
+	}, key, alert, true)
+}
+
+func (p *Postgres) createGatewayBlockReview(ctx context.Context, u model.Principal, request gatewayblock.ReviewRequest, key string,
+	alert model.Alert, playbookScoped bool) (gatewayblock.Request, error) {
 	var out gatewayblock.Request
 	evidence, err := gatewayObservation(alert)
-	if err != nil || !request.Valid() || request.RawSHA256 != alert.RawSHA256 || alert.TenantID != u.TenantID || !contract.ValidID(key) || len(key) < 8 {
+	if err != nil || !playbookScoped && !request.Valid() || request.RawSHA256 != alert.RawSHA256 || alert.TenantID != u.TenantID || !contract.ValidID(key) || len(key) < 8 {
 		return out, gatewayblock.ErrInput
 	}
 	evidence.AssessmentRevision, evidence.KeyHash = request.AssessmentRevision, Hash(key)
 	err = p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		if err := configurationActor(ctx, tx, u, true, gatewayblock.ErrPermission); err != nil {
+		if playbookScoped {
+			if err := playbookActor(ctx, tx, u); err != nil {
+				return err
+			}
+		} else if err := configurationActor(ctx, tx, u, true, gatewayblock.ErrPermission); err != nil {
 			return err
 		}
 		if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
@@ -221,6 +241,19 @@ func (p *Postgres) CreateGatewayBlockReview(ctx context.Context, u model.Princip
 		}
 		if err := lockGatewayBlocks(ctx, tx, u.TenantID); err != nil {
 			return err
+		}
+		if playbookScoped {
+			if err := tx.QueryRow(ctx, `SELECT revision FROM alert_assessments WHERE tenant_id=$1 AND event_id=$2 AND raw_sha256=$3
+				AND record->'spec'->>'verdict'='confirmed' AND expires_at>now() FOR SHARE`, u.TenantID, evidence.EventID, evidence.RawSHA256).
+				Scan(&request.AssessmentRevision); errors.Is(err, pgx.ErrNoRows) {
+				return gatewayblock.ErrIneligible
+			} else if err != nil {
+				return err
+			}
+			if !request.Valid() {
+				return gatewayblock.ErrInput
+			}
+			evidence.AssessmentRevision = request.AssessmentRevision
 		}
 		prior, err := scanGatewayRequest(tx.QueryRow(ctx, `SELECT `+gatewayRequestColumns+` FROM gateway_block_requests
 			WHERE tenant_id=$1 AND actor_id=$2 AND client_key_hash=$3 AND expires_at>now()`, u.TenantID, u.ID, evidence.KeyHash))
@@ -255,6 +288,9 @@ func (p *Postgres) CreateGatewayBlockReview(ctx context.Context, u model.Princip
 		}
 		if err := checkPlaybookGateway(ctx, tx, u, key, &evidence, policy, time.Now().UTC()); err != nil {
 			return err
+		}
+		if playbookScoped && evidence.PlaybookRunID == "" {
+			return gatewayblock.ErrPermission
 		}
 		count, err := pendingGatewayCount(ctx, tx, u.TenantID)
 		if err != nil {

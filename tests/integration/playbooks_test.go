@@ -568,7 +568,7 @@ func TestPlaybookTransactionsKeepFrozenRevisionAndScopedProgress(t *testing.T) {
 		return err
 	})
 	version := playbook.Revision{Revision: record.Revision, SHA256: record.SHA256}
-	fail("发布", []string{"SELECT h.id,h.owner_id", "UPDATE playbooks SET published_revision", "INSERT INTO operation_audits"},
+	fail("发布", []string{"SELECT h.id,h.owner_id", "UPDATE playbooks h SET published_revision", "INSERT INTO operation_audits"},
 		func(db *store.Postgres) error {
 			_, _, err := db.PublishPlaybook(ctx, u, record.ID, version)
 			return err
@@ -588,7 +588,7 @@ func TestPlaybookTransactionsKeepFrozenRevisionAndScopedProgress(t *testing.T) {
 	require(t, err)
 	change := playbook.Change{ExpectedRevision: version.Revision, Definition: def}
 	change.Definition.Name = "后续编辑"
-	fail("草稿更新", []string{"UPDATE playbooks SET revision=revision+1", "INSERT INTO playbook_revisions"},
+	fail("草稿更新", []string{"UPDATE playbooks h SET revision=h.revision+1", "INSERT INTO playbook_revisions"},
 		func(db *store.Postgres) error {
 			_, err := db.SavePlaybook(ctx, u, record.ID, "playbook_fault_change", change)
 			return err
@@ -617,7 +617,7 @@ func TestPlaybookTransactionsKeepFrozenRevisionAndScopedProgress(t *testing.T) {
 	if len(firstPage.Items) != 1 || len(secondPage.Items) != 1 || firstPage.Items[0].ID != second.ID || secondPage.Items[0].ID != run.ID {
 		t.Fatal("运行分页重复或失序")
 	}
-	fail("运行列表", []string{"SELECT created_at FROM playbook_runs", "SELECT r.id,r.playbook_id"}, func(db *store.Postgres) error {
+	fail("运行列表", []string{"SELECT r.created_at FROM playbook_runs", "SELECT r.id,r.playbook_id"}, func(db *store.Postgres) error {
 		_, err := db.PlaybookRuns(ctx, u, firstPage.NextCursor, 1)
 		return err
 	})

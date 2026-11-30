@@ -69,6 +69,18 @@ class FrontendCoverageTests(unittest.TestCase):
 
 
 class GoCoverageGateTests(unittest.TestCase):
+    def test_default_gate_accepts_80_percent_and_rejects_below(self):
+        with tempfile.TemporaryDirectory() as name:
+            profile = pathlib.Path(name) / "go.cover"
+            for covered, exit_code in ((80, 0), (79, 1)):
+                profile.write_text(
+                    "mode: atomic\n"
+                    f"{go_coverage.MODULE}internal/real.go:2.1,2.17 {covered} 1\n"
+                    f"{go_coverage.MODULE}internal/real.go:3.1,3.17 {100 - covered} 0\n"
+                )
+                with self.subTest(covered=covered), patch.object(sys, "argv", ["check_go_coverage.py", str(profile)]), patch.object(go_coverage, "check_sources"), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(go_coverage.main(), exit_code)
+
     def test_merge_current_profiles_rejects_changed_source_layout(self):
         block = go_coverage.MODULE + "internal/real.go:2.1,2.17"
         merged = go_coverage.merge_profiles([f"mode: atomic\n{block} 2 0\n", f"mode: atomic\n{block} 2 3\n"])

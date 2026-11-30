@@ -322,13 +322,34 @@ func (p *Postgres) Tasks(ctx context.Context, tenant, sensor string) ([]SensorTa
 func (p *Postgres) NextTask(ctx context.Context, id transport.SensorIdentity) (*TaskDelivery, error) {
 	var v TaskDelivery
 	e := p.TenantTx(ctx, id.TenantID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1,0))`, id.TenantID+"/users"); err != nil {
+			return err
+		}
 		if err := lockDecisionAutomationShared(ctx, tx, id.TenantID); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `WITH picked AS (SELECT id FROM sensor_tasks WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND state IN ('queued','delivered') AND (expires_at>now() OR delivery_count>0) AND (last_delivery_at IS NULL OR last_delivery_at<now()-interval '5 seconds') ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) UPDATE sensor_tasks SET state='delivered',delivery_count=delivery_count+1,last_delivery_at=now(),updated_at=now() FROM picked WHERE sensor_tasks.tenant_id=$1 AND sensor_tasks.id=picked.id RETURNING sensor_tasks.id,command,signature,expires_at`, id.TenantID, id.SensorID, id.RegistrationID).Scan(&v.ID, &v.Command, &v.Signature, &v.ExpiresAt)
-
+		var task, run string
+		if err := tx.QueryRow(ctx, `SELECT id,COALESCE(playbook_run_id,'') FROM sensor_tasks
+			WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND state IN ('queued','delivered')
+			AND (expires_at>now() OR delivery_count>0) AND (playbook_run_id IS NULL OR delivery_count=0)
+			AND (last_delivery_at IS NULL OR last_delivery_at<now()-interval '5 seconds') ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`,
+			id.TenantID, id.SensorID, id.RegistrationID).Scan(&task, &run); err != nil {
+			return err
+		}
+		if run != "" {
+			allowed, err := playbookTaskDispatchable(ctx, tx, id.TenantID, run, task, time.Now().UTC())
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				_, err := tx.Exec(ctx, `UPDATE sensor_tasks SET state='cancelled',updated_at=now() WHERE tenant_id=$1 AND id=$2 AND delivery_count=0`, id.TenantID, task)
+				return err
+			}
+		}
+		return tx.QueryRow(ctx, `UPDATE sensor_tasks SET state='delivered',delivery_count=delivery_count+1,last_delivery_at=now(),updated_at=now()
+			WHERE tenant_id=$1 AND id=$2 RETURNING id,command,signature,expires_at`, id.TenantID, task).Scan(&v.ID, &v.Command, &v.Signature, &v.ExpiresAt)
 	})
-	if errors.Is(e, pgx.ErrNoRows) {
+	if errors.Is(e, pgx.ErrNoRows) || e == nil && v.ID == "" {
 		return nil, nil
 	}
 	return &v, e

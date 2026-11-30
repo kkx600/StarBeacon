@@ -119,9 +119,6 @@ func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gate
 	if r.Trigger == gatewayblock.Rule && !automation.AllowsAutomatic(decision.Conditional, minTime(r.EventAt, r.ObservedAt)) {
 		return deny("automation_restricted")
 	}
-	if r.PlaybookRunID != "" && automation.Effective(decision.Approval) != decision.Approval {
-		return deny("authorization_revoked")
-	}
 	settings, err := gatewaySettings(ctx, tx, tenant)
 	if err != nil {
 		return nil, err
@@ -139,6 +136,15 @@ func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gate
 	if policy.Revision != r.PolicyRevision || policy.Definition.Trigger != r.Trigger || !r.qualifies(policy, settings, now) {
 		return deny("policy_changed")
 	}
+	if r.PlaybookRunID != "" {
+		allowed, err := playbookGatewayDispatchable(ctx, tx, tenant, r, policy, automation, now)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return deny("authorization_revoked")
+		}
+	}
 	decisionOwned, decisionAllowed, err := decisionGatewayDispatchable(ctx, tx, tenant, r, policy.Definition.LeaseSeconds, automation)
 	if err != nil {
 		return nil, err
@@ -147,7 +153,7 @@ func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gate
 		return deny("authorization_revoked")
 	}
 	owners := []string{policy.AuthorID}
-	if !decisionOwned {
+	if !decisionOwned && r.PlaybookRunID == "" {
 		owners = append(owners, r.ActorID)
 	}
 	for _, owner := range owners {
@@ -236,9 +242,10 @@ func signGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gatewayEv
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO sensor_tasks(tenant_id,id,sensor_id,registration_id,kind,state,idempotency_key,
-		 request_sha256,command,signature,command_sha256,created_by,expires_at,retain_until,last_delivery_at,delivery_count)
-		 SELECT $1,$2,$3,$4,$5,'delivered',$6,$7,$8,$9,$10,$11,$12,expires_at,clock_timestamp(),1
-		 FROM gateway_block_requests WHERE tenant_id=$1 AND id=$6`,
+		 request_sha256,command,signature,command_sha256,created_by,expires_at,retain_until,last_delivery_at,delivery_count,playbook_run_id)
+		 SELECT $1,$2,$3,$4,$5,'delivered',$6,$7,$8,$9,$10,$11,$12,g.expires_at,clock_timestamp(),1,p.id
+		 FROM gateway_block_requests g LEFT JOIN playbook_runs p ON p.tenant_id=g.tenant_id AND p.id=g.playbook_run_id AND p.automation IS NOT NULL
+		 WHERE g.tenant_id=$1 AND g.id=$6`,
 		tenant, id, r.SensorID, r.RegistrationID, c.Kind, r.ID, control.Digest(payload), raw, signature, control.Digest(raw), r.ActorID, expires); err != nil {
 		return nil, err
 	}

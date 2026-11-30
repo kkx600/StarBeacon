@@ -44,6 +44,15 @@ func connectorObservation(h responseapi.Health, now time.Time) string {
 }
 
 func (p *Postgres) ResponseConnectors(ctx context.Context, u model.Principal, q responseapi.ConnectorQuery) (ResponseConnectorPage, error) {
+	return p.responseConnectors(ctx, u, q, responseTaskActor)
+}
+
+func (p *Postgres) PlaybookConnectors(ctx context.Context, u model.Principal, q responseapi.ConnectorQuery) (ResponseConnectorPage, error) {
+	return p.responseConnectors(ctx, u, q, playbookActor)
+}
+
+func (p *Postgres) responseConnectors(ctx context.Context, u model.Principal, q responseapi.ConnectorQuery,
+	authorize func(context.Context, pgx.Tx, model.Principal) error) (ResponseConnectorPage, error) {
 	out := ResponseConnectorPage{Items: []ResponseConnector{}, Query: q}
 	if q.Validate() != nil {
 		return out, responseapi.ErrInput
@@ -52,7 +61,7 @@ func (p *Postgres) ResponseConnectors(ctx context.Context, u model.Principal, q 
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		if err := responseTaskActor(ctx, tx, u); err != nil {
+		if err := authorize(ctx, tx, u); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT transaction_timestamp()`).Scan(&out.ObservedAt); err != nil {

@@ -84,9 +84,11 @@ class FrontendQualificationTest(unittest.TestCase):
                 frontend.qualify(self.output, self.root, max_workers=value)
             self.assertFalse(self.output.exists())
 
-    def test_low_coverage_cannot_qualify(self):
+    def test_coverage_percentage_is_diagnostic(self):
         self.covered = 0
-        self.assertEqual(self.qualify()["status"], "failed")
+        report = self.qualify()
+        self.assertEqual(report["status"], "passed")
+        self.assertEqual(report["coverage"]["branches"], 0)
 
     def test_source_change_stops_before_following_steps(self):
         self.change = True

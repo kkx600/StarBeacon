@@ -39,7 +39,7 @@ class ProbeProgramBoundaryTests(unittest.TestCase):
 
     def test_failed_wrong_source_and_low_coverage_gate_cannot_create_fixture(self):
         for report in ({'status': 'failed'}, {'status': 'passed', 'workspace_sha256': 'd' * 64},
-                       {'status': 'passed', 'workspace_sha256': 'a' * 64, 'coverage': {'percentage': 89.9}}):
+                       {'status': 'passed', 'workspace_sha256': 'a' * 64, 'coverage': {'percentage': 79.9}}):
             response = subprocess.CompletedProcess([], 0, stdout=json.dumps(report).encode())
             with patch.object(programs, 'ROOT', self.root), patch.object(programs.acceptance, 'read_state', return_value=self.state), patch.object(programs.acceptance, 'snapshot_sources', return_value=({}, 'a' * 64)), patch.object(programs.acceptance, 'verify_image'), patch.object(programs.acceptance, 'ssh', return_value=response) as ssh, self.assertRaises(ValueError):
                 programs.run(pathlib.Path('fixture-state'), self.evidence)

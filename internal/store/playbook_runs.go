@@ -18,18 +18,35 @@ import (
 	"github.com/kkx600/StarBeacon/internal/watchlist"
 )
 
-const playbookRunColumns = `r.id,r.playbook_id,r.revision,v.sha256,v.definition,r.alert,r.results,r.created_at
+const playbookRunColumns = `r.id,r.playbook_id,r.revision,v.sha256,v.definition,r.alert,r.results,r.created_at,r.automation
  FROM playbook_runs r JOIN playbook_revisions v ON (v.tenant_id,v.playbook_id,v.revision)=(r.tenant_id,r.playbook_id,r.revision)`
 const playbookRunOwner = ` WHERE r.tenant_id=$1 AND r.owner_id=$2 AND r.expires_at>now()`
+const playbookRunVisible = ` WHERE r.tenant_id=$1 AND (r.owner_id=$2 OR r.automation IS NOT NULL) AND r.expires_at>now()`
 
 func readPlaybookRun(row pgx.Row) (playbook.Run, error) {
 	var r playbook.Run
-	var definition, alert, results []byte
-	if err := row.Scan(&r.ID, &r.PlaybookID, &r.Revision.Revision, &r.SHA256, &definition, &alert, &results, &r.CreatedAt); err != nil {
+	var definition, alert, results, automatic []byte
+	if err := row.Scan(&r.ID, &r.PlaybookID, &r.Revision.Revision, &r.SHA256, &definition, &alert, &results, &r.CreatedAt, &automatic); err != nil {
 		return r, err
 	}
 	if json.Unmarshal(definition, &r.Definition) != nil || !r.Definition.ValidDraft() || len(r.Definition.Issues()) != 0 || playbook.Digest(r.Definition) != r.SHA256 ||
-		json.Unmarshal(alert, &r.Alert) != nil || json.Unmarshal(results, &r.Results) != nil || len(r.Results) == 0 || len(r.Results) > len(r.Definition.Steps) {
+		json.Unmarshal(alert, &r.Alert) != nil || json.Unmarshal(results, &r.Results) != nil || len(r.Results) == 0 {
+		return r, playbook.ErrSource
+	}
+	if automatic != nil {
+		if json.Unmarshal(automatic, &r.Automation) != nil || r.Automation == nil || !r.Automation.Valid(r.Definition) || len(r.Results) > playbook.MaxRunResults {
+			return r, playbook.ErrSource
+		}
+		for _, result := range r.Results {
+			step, ok := r.Definition.Step(result.StepID)
+			if !ok || result.Kind != step.Kind || result.At.Before(r.CreatedAt) {
+				return r, playbook.ErrSource
+			}
+		}
+		r.RefreshState()
+		return r, nil
+	}
+	if r.Definition.Automation != nil || len(r.Results) > len(r.Definition.Steps) {
 		return r, playbook.ErrSource
 	}
 	for i, result := range r.Results {
@@ -54,12 +71,12 @@ func (p *Postgres) PlaybookRuns(ctx context.Context, u model.Principal, cursor s
 		}
 		var before *time.Time
 		if cursor != "" {
-			if err := tx.QueryRow(ctx, `SELECT created_at FROM playbook_runs WHERE tenant_id=$1 AND owner_id=$2 AND id=$3 AND expires_at>now()`,
+			if err := tx.QueryRow(ctx, `SELECT r.created_at FROM playbook_runs r`+playbookRunVisible+` AND r.id=$3`,
 				u.TenantID, u.ID, cursor).Scan(&before); err != nil {
 				return err
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT `+playbookRunColumns+playbookRunOwner+`
+		rows, err := tx.Query(ctx, `SELECT `+playbookRunColumns+playbookRunVisible+`
 			AND ($3::timestamptz IS NULL OR (r.created_at,r.id)<($3,$4)) ORDER BY r.created_at DESC,r.id DESC LIMIT $5`,
 			u.TenantID, u.ID, before, cursor, limit+1)
 		if err != nil {
@@ -85,7 +102,7 @@ func (p *Postgres) PlaybookRun(ctx context.Context, u model.Principal, id string
 			return err
 		}
 		var err error
-		out, err = readPlaybookRun(tx.QueryRow(ctx, `SELECT `+playbookRunColumns+playbookRunOwner+` AND r.id=$3`, u.TenantID, u.ID, id))
+		out, err = readPlaybookRun(tx.QueryRow(ctx, `SELECT `+playbookRunColumns+playbookRunVisible+` AND r.id=$3`, u.TenantID, u.ID, id))
 		return err
 	})
 	return out, err
@@ -121,7 +138,7 @@ func (p *Postgres) StartPlaybookRun(ctx context.Context, u model.Principal, id, 
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(raw, &out.Definition) != nil || !out.Definition.ValidDraft() || playbook.Digest(out.Definition) != input.SHA256 {
+		if json.Unmarshal(raw, &out.Definition) != nil || !out.Definition.ValidDraft() || out.Definition.Automation != nil || playbook.Digest(out.Definition) != input.SHA256 {
 			return playbook.ErrSource
 		}
 		issues, err := playbookIssues(ctx, tx, u.TenantID, out.Definition)
@@ -177,6 +194,9 @@ func (p *Postgres) AcknowledgePlaybookStep(ctx context.Context, u model.Principa
 		out, err = readPlaybookRun(tx.QueryRow(ctx, `SELECT `+playbookRunColumns+playbookRunOwner+` AND r.id=$3 FOR UPDATE OF r`, u.TenantID, u.ID, id))
 		if err != nil {
 			return err
+		}
+		if out.Automation != nil {
+			return playbook.ErrInput
 		}
 		if input.Step < len(out.Results) {
 			return nil
@@ -292,6 +312,12 @@ func playbookStepResult(ctx context.Context, tx pgx.Tx, u model.Principal, r pla
 }
 
 func triageResult(r playbook.Run) playbook.Result {
+	if r.Automation != nil {
+		return lastPlaybookResult(r, "triage")
+	}
+	if r.Automation != nil {
+		return lastPlaybookResult(r, "triage")
+	}
 	for _, step := range r.Results {
 		if step.Kind == "triage" {
 			return step

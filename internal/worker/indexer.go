@@ -162,6 +162,9 @@ func (w *Indexer) Process(ctx context.Context, data []byte) error {
 		if e := w.DB.RecordAutomaticTriage(ctx, envelope.TenantID, docs); e != nil {
 			return e
 		}
+		if e := w.DB.RecordAutomaticPlaybooks(ctx, envelope.TenantID, docs); e != nil {
+			return e
+		}
 		// 观察名单命中同样以稳定事件身份去重；暂时性失败整批重投，确定性失败只记录而不阻塞告警流。
 		if e := recordWatchlistHits(ctx, w.DB.RecordWatchlistHits, envelope.TenantID, docs); e != nil {
 			return e

@@ -36,7 +36,7 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   playbookRuns: () => import('./views/PlaybookRunsView.vue'),
 };
 function decisionPolicyScreen(screen: PlatformScreen): boolean {
-  return ['decision-policies', 'decision-evaluations', 'ai-ops'].includes(screen.id);
+  return ['decision-policies', 'decision-evaluations', 'ai-ops', 'playbooks', 'playbook-runs'].includes(screen.id);
 }
 
 export function decisionAutomationSettings(route: Pick<RouteLocationNormalized, 'path' | 'query'>): boolean {

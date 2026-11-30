@@ -8,10 +8,19 @@ import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
+import { toneOf } from '@starbeacon/shared/terms.ts';
 import { useCursorPageSize } from '@starbeacon/shared/composables/useCursorPageSize.ts';
 import { session } from '../session';
-import { errorText, runStates, type Page, type PlaybookRun } from '../features/playbooks/playbooks';
+import {
+  activePlaybookStates,
+  automaticRunStates,
+  errorText,
+  runStates,
+  type Page,
+  type PlaybookRun,
+} from '../features/playbooks/playbooks';
 import PlaybookRunDetails from '../features/playbooks/PlaybookRunDetails.vue';
+import AutomaticPlaybookRun from '../features/playbooks/AutomaticPlaybookRun.vue';
 
 const route = useRoute(),
   router = useRouter();
@@ -23,17 +32,18 @@ const cursors = shallowRef(['']),
   detailError = shallowRef('');
 const { pageSize, changePageSize } = useCursorPageSize(cursors, pending, load);
 let read: AbortController | undefined, detail: AbortController | undefined;
+let poll: ReturnType<typeof setInterval> | undefined;
 const id = computed(() =>
   typeof route.query.run === 'string' && /^pbr_[a-f0-9]{32}$/.test(route.query.run) ? route.query.run : '',
 );
 const columns = [
-  { title: '运行标识', dataIndex: 'id', width: 280, className: 'technical' },
+  { title: '运行标识', dataIndex: 'id', width: 168, className: 'technical', ellipsis: true },
   { title: '编排', key: 'name', ellipsis: true },
-  { title: '发布修订', dataIndex: 'revision', width: 92 },
-  { title: '进度', key: 'progress', width: 100 },
-  { title: '状态', key: 'state', width: 100 },
-  { title: '启动时间', key: 'created', width: 165 },
-  { title: '操作', key: 'action', width: 90, fixed: 'right' as const },
+  { title: '发布修订', dataIndex: 'revision', width: 80 },
+  { title: '进度', key: 'progress', width: 92 },
+  { title: '状态', key: 'state', width: 88 },
+  { title: '启动时间', key: 'created', width: 157 },
+  { title: '操作', key: 'action', width: 64, fixed: 'right' as const },
 ];
 async function load() {
   read?.abort();
@@ -64,7 +74,7 @@ async function loadDetail() {
   if (chosen.value?.id !== requested) chosen.value = undefined;
   try {
     const value = await session.api.request<PlaybookRun>('/playbook-runs/' + requested, { signal: control.signal });
-    if (!control.signal.aborted) chosen.value = value;
+    if (!control.signal.aborted) update(value);
   } catch (cause) {
     if (!control.signal.aborted) detailError.value = errorText(cause);
   }
@@ -77,24 +87,46 @@ function pageBy(delta: -1 | 1) {
   void load();
 }
 function update(run: PlaybookRun) {
-  detail?.abort();
+  if (run.id !== id.value) return;
   chosen.value = run;
   if (page.value) page.value = { ...page.value, items: page.value.items.map(row => (row.id === run.id ? run : row)) };
+}
+function updateFromAction(run: PlaybookRun) {
+  detail?.abort();
+  update(run);
+}
+function progress(run: PlaybookRun) {
+  if (!run.automation) return run.results.length + ' / ' + run.definition.steps.length;
+  return new Set(run.results.map(result => result.step_id)).size + ' 步已记录';
+}
+function state(run: PlaybookRun) {
+  return run.automation ? automaticRunStates[run.automation.state] : runStates[run.state as keyof typeof runStates];
 }
 function open(run: PlaybookRun) {
   chosen.value = run;
   void router.push({ path: '/response/playbook-runs', query: { run: run.id } });
 }
 watch(id, loadDetail, { immediate: true });
-onMounted(load);
+onMounted(() => {
+  void load();
+  poll = setInterval(() => {
+    if (chosen.value?.automation && activePlaybookStates.includes(chosen.value.state) && !document.hidden)
+      void loadDetail();
+  }, 5000);
+});
 onScopeDispose(() => {
+  clearInterval(poll);
   read?.abort();
   detail?.abort();
 });
 </script>
 
 <template>
-  <PageHeader title="编排运行记录" description="核对本人启动的运行、授权和设备回执。">
+  <PageHeader
+    class="playbook-run-workspace"
+    title="编排运行记录"
+    description="核对自动触发、人工启动、确认和设备回执。"
+  >
     <RouterLink to="/response/playbooks">编排工作台</RouterLink>
     <Button
       @click="
@@ -105,7 +137,14 @@ onScopeDispose(() => {
     >
   </PageHeader>
   <StatePanel v-if="detailError" :error="detailError" @retry="loadDetail" />
-  <PlaybookRunDetails v-if="chosen" :key="chosen.id" :run="chosen" @updated="update" />
+  <AutomaticPlaybookRun
+    v-if="chosen?.automation"
+    :key="chosen.id"
+    :run="chosen"
+    :execution="chosen.automation"
+    @updated="updateFromAction"
+  />
+  <PlaybookRunDetails v-else-if="chosen" :key="chosen.id" :run="chosen" @updated="updateFromAction" />
   <StatePanel
     v-if="pending || error || !page?.items?.length"
     :loading="pending"
@@ -118,13 +157,11 @@ onScopeDispose(() => {
     <ListTable :columns="columns" :data-source="page.items" row-key="id">
       <template #bodyCell="{ column, record }">
         <span v-if="column.key === 'name'">{{ record.definition.name }}</span>
-        <span v-else-if="column.key === 'progress'"
-          >{{ record.results.length }} / {{ record.definition.steps.length }}</span
-        >
+        <span v-else-if="column.key === 'progress'">{{ progress(record) }}</span>
         <StatusTag
           v-else-if="column.key === 'state'"
-          :value="runStates[record.state as PlaybookRun['state']]"
-          :tone="record.state === 'completed' ? 'success' : record.state === 'stopped' ? 'warning' : 'neutral'"
+          :value="state(record)"
+          :tone="toneOf(state(record)) ?? (record.state === 'stopped' ? 'warning' : 'neutral')"
         />
         <span v-else-if="column.key === 'created'">{{ formatTime(record.created_at) }}</span>
         <Button v-else-if="column.key === 'action'" type="link" @click="open(record)">查看</Button>
@@ -144,3 +181,12 @@ onScopeDispose(() => {
     />
   </section>
 </template>
+
+<style scoped>
+@media (min-width: 1024px) {
+  :global(body:has(.playbook-run-workspace)),
+  :global(.app-shell:has(.playbook-run-workspace)) {
+    min-width: 0;
+  }
+}
+</style>

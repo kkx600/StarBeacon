@@ -18,6 +18,7 @@ import {
   newDefinition,
   request,
   stepNames,
+  verdictNames,
   type AlertIdentity,
   type Page,
   type Playbook,
@@ -38,7 +39,10 @@ const busy = ref(false),
   catalogError = ref('');
 const aiOpen = ref(false),
   rehearsal = ref(false),
+  templateOpen = ref(false),
+  publication = ref<'publish' | 'unpublish'>(),
   startOpen = ref(false);
+const templateText = ref('');
 const source = ref<AlertIdentity>({ event_id: '', raw_sha256: '' });
 let read: AbortController | undefined;
 let mutation: AbortController | undefined;
@@ -49,6 +53,7 @@ const dirty = computed(
   () => !saved.value || JSON.stringify(saved.value.definition) !== JSON.stringify(definition.value),
 );
 const mine = computed(() => !saved.value || saved.value.owner_id === session.current.value?.id);
+const admin = computed(() => session.current.value?.role === 'admin');
 const options = computed(() =>
   catalog.value.map(item => ({
     value: item.id,
@@ -79,10 +84,10 @@ async function load() {
     if (read === control) loading.value = false;
   }
 }
-function select(id?: string) {
+function select(id?: string, automatic = false) {
   const item = catalog.value.find(row => row.id === id);
   selected.value = item?.id;
-  definition.value = item ? structuredClone(item.definition) : newDefinition();
+  definition.value = item ? structuredClone(item.definition) : newDefinition(automatic);
   issues.value = undefined;
   failure.value = '';
 }
@@ -145,21 +150,54 @@ function save() {
     feedback.success('草稿已保存');
   });
 }
-function publish() {
+function changePublication() {
   const item = saved.value;
-  if (!item || dirty.value || !mine.value) return;
+  const action = publication.value;
+  if (!item || !action || !admin.value) return;
+  const unpublish = action === 'unpublish';
+  const revision = unpublish ? item.published_revision : item.revision;
+  const digest = unpublish ? item.published_sha256 : item.sha256;
+  if (!revision || !digest || (!unpublish && dirty.value)) return;
   void perform(async signal => {
-    if (!(await validate(signal)) || signal.aborted) return;
+    if (!unpublish && (!(await validate(signal)) || signal.aborted)) {
+      publication.value = undefined;
+      return;
+    }
     const result = await request<Playbook>(
-      '/playbooks/' + item.id + '/publish',
+      '/playbooks/' + item.id + '/' + action,
       'POST',
-      { revision: item.revision, sha256: item.sha256 },
+      { revision, sha256: digest },
       undefined,
       signal,
     );
     if (signal.aborted) return;
-    update(result);
-    feedback.success('编排修订已发布');
+    catalog.value = catalog.value.map(row => (row.id === result.id ? result : row));
+    publication.value = undefined;
+    feedback.success(unpublish ? '编排已停用' : '编排修订已发布');
+  });
+}
+function importTemplate() {
+  void perform(async signal => {
+    let candidate: unknown;
+    try {
+      candidate = JSON.parse(templateText.value);
+    } catch {
+      throw new Error('模板不是有效的 JSON。');
+    }
+    const result = await request<{ issues: PlaybookIssue[] }>(
+      '/playbooks/validate',
+      'POST',
+      candidate,
+      undefined,
+      signal,
+    );
+    if (signal.aborted) return;
+    selected.value = undefined;
+    definition.value = candidate as typeof definition.value;
+    issues.value = result.issues;
+    templateOpen.value = false;
+    templateText.value = '';
+    feedback.success('模板已载入草稿');
   });
 }
 function importSteps(steps: DraftStep[]) {
@@ -173,7 +211,7 @@ function openStart() {
 }
 function start() {
   const item = saved.value;
-  if (!item?.published_revision || !item.published_sha256 || !sourceValid.value) return;
+  if (!item?.published_revision || item.definition.automation || !item.published_sha256 || !sourceValid.value) return;
   void perform(async signal => {
     const input = { ...source.value, revision: item.published_revision, sha256: item.published_sha256 };
     const stamp = item.id + JSON.stringify(input);
@@ -199,10 +237,18 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <PageHeader title="自动化编排" description="编辑顺序步骤，校验并发布固定修订。运行时由操作员逐步确认。">
+  <PageHeader class="playbook-workspace" title="自动化编排" description="按告警条件自动启动，或从指定告警逐步运行。">
     <RouterLink to="/response/playbook-runs">运行记录</RouterLink>
-    <Button :disabled="busy" @click="select()"><PlusOutlined aria-hidden="true" /> 新建编排</Button>
-    <Button :disabled="busy || !mine" @click="aiOpen = true"><RobotOutlined aria-hidden="true" /> AI 生成编排</Button>
+    <Button :disabled="busy" @click="select(undefined, true)"><PlusOutlined aria-hidden="true" /> 新建自动编排</Button>
+    <Button :disabled="busy" @click="select()">新建人工编排</Button>
+    <Button
+      :disabled="busy"
+      @click="
+        templateOpen = true;
+        failure = '';
+      "
+      >导入模板</Button
+    >
   </PageHeader>
   <div class="playbook-toolbar">
     <Select
@@ -219,17 +265,33 @@ onScopeDispose(() => {
       :value="'修订 ' + saved.revision + (saved.revision === saved.published_revision ? ' · 已发布' : ' · 草稿')"
       :tone="saved.revision === saved.published_revision ? 'success' : 'neutral'"
     />
-    <Button :disabled="busy" @click="rehearsal = true">演练路径</Button>
+    <Button v-if="!definition.automation" :disabled="busy || !mine" @click="aiOpen = true"
+      ><RobotOutlined aria-hidden="true" /> AI 生成编排</Button
+    >
+    <Button :disabled="busy" @click="rehearsal = true">预览出口</Button>
     <Button :disabled="busy || !definition.name.trim()" @click="perform(validate)">校验</Button>
     <Button :disabled="busy || !mine || !dirty || !definition.name.trim()" @click="save">保存草稿</Button>
     <Button
+      v-if="admin"
       type="primary"
-      :disabled="busy || !mine || !saved || dirty || saved.published_revision === saved.revision"
-      @click="publish"
+      :disabled="busy || !saved || dirty || saved.published_revision === saved.revision"
+      @click="
+        publication = 'publish';
+        failure = '';
+      "
       >发布修订</Button
     >
     <Button
-      v-if="saved?.published_revision"
+      v-if="admin && saved?.published_revision"
+      :disabled="busy"
+      @click="
+        publication = 'unpublish';
+        failure = '';
+      "
+      >停用编排</Button
+    >
+    <Button
+      v-if="saved?.published_revision && !saved.definition.automation"
       :type="routeAlert ? 'primary' : 'default'"
       :disabled="busy"
       @click="openStart"
@@ -240,7 +302,7 @@ onScopeDispose(() => {
   <Alert v-if="catalogError" type="error" show-icon :message="catalogError">
     <template #action><Button size="small" @click="load">重试</Button></template>
   </Alert>
-  <Alert v-if="failure && !startOpen" type="error" show-icon :message="failure" />
+  <Alert v-if="failure && !startOpen && !templateOpen && !publication" type="error" show-icon :message="failure" />
   <Alert
     v-if="issues"
     :type="issues.length ? 'warning' : 'success'"
@@ -255,18 +317,75 @@ onScopeDispose(() => {
       </ul>
     </template>
   </Alert>
-  <PlaybookEditor :key="selected ?? 'draft'" v-model="definition" :disabled="busy || !mine" />
+  <PlaybookEditor
+    :key="selected ?? (definition.automation ? 'automatic' : 'manual')"
+    v-model="definition"
+    :disabled="busy || !mine"
+  />
   <Modal v-model:open="aiOpen" title="AI 生成编排" :footer="null" :width="680" destroy-on-close>
     <CopilotAnalysis v-if="aiOpen" draft adoptable context="自动化编排" @adopt="importSteps" />
   </Modal>
-  <Modal v-model:open="rehearsal" title="演练路径" :footer="null" :width="640">
+  <Modal v-model:open="rehearsal" title="步骤出口" :footer="null" :width="640">
     <ol class="rehearsal">
       <li v-for="(step, index) in definition.steps" :key="index">
         <strong>{{ step.name || stepNames[step.kind] }}</strong>
         <p v-if="step.description" class="muted">{{ step.description }}</p>
+        <ul v-if="step.flow && step.kind !== 'end'">
+          <li>下一步 {{ step.flow.next || '未配置' }}</li>
+          <li v-if="step.flow.otherwise">不满足时 {{ step.flow.otherwise }}</li>
+          <li v-for="item in step.flow.verdict_routes" :key="item.verdict">
+            {{ verdictNames[item.verdict] }} {{ item.next }}
+          </li>
+          <li v-if="step.flow.on_failure">失败后 {{ step.flow.on_failure }}</li>
+          <li v-if="step.flow.on_timeout">超时后 {{ step.flow.on_timeout }}</li>
+        </ul>
       </li>
     </ol>
-    <p class="muted">此处预览步骤顺序。实际运行需要已发布修订和真实告警。</p>
+  </Modal>
+  <Modal
+    v-model:open="templateOpen"
+    title="导入编排模板"
+    ok-text="载入草稿"
+    cancel-text="取消"
+    :confirm-loading="busy"
+    :ok-button-props="{ disabled: !templateText.trim() }"
+    :closable="!busy"
+    :mask-closable="!busy"
+    @ok="importTemplate"
+  >
+    <div class="start-form">
+      <label for="playbook-template">编排定义 JSON</label>
+      <Input.TextArea
+        id="playbook-template"
+        v-model:value="templateText"
+        :rows="10"
+        :maxlength="32768"
+        :disabled="busy"
+      />
+      <Alert v-if="failure" type="error" show-icon :message="failure" />
+    </div>
+  </Modal>
+  <Modal
+    :open="!!publication"
+    wrap-class-name="playbook-publication"
+    :title="publication === 'unpublish' ? '停用编排' : '发布编排修订'"
+    :ok-text="publication === 'unpublish' ? '停用编排' : '发布修订'"
+    cancel-text="取消"
+    :confirm-loading="busy"
+    :closable="!busy"
+    :mask-closable="!busy"
+    @ok="changePublication"
+    @cancel="!busy && (publication = undefined)"
+  >
+    <p>
+      {{ saved?.definition.name }} · 修订
+      {{ publication === 'unpublish' ? saved?.published_revision : saved?.revision }}
+    </p>
+    <p v-if="publication === 'unpublish' && saved?.definition.automation">
+      停用后停止接收触发，现有运行会核对已执行动作和补偿结果。
+    </p>
+    <p v-else-if="saved?.definition.automation">发布后，符合条件的新告警会自动启动此修订。</p>
+    <Alert v-if="failure" type="error" show-icon :message="failure" />
   </Modal>
   <Modal
     v-model:open="startOpen"
@@ -291,11 +410,18 @@ onScopeDispose(() => {
 </template>
 
 <style scoped>
+@media (min-width: 1024px) {
+  :global(body:has(.playbook-workspace)),
+  :global(.app-shell:has(.playbook-workspace)) {
+    min-width: 0;
+  }
+}
 .playbook-toolbar {
   display: flex;
   align-items: center;
   gap: var(--related-gap);
   flex-wrap: wrap;
+  margin-bottom: var(--section-gap);
 }
 .playbook-toolbar :deep(.ant-select) {
   min-width: 220px;

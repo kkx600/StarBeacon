@@ -65,10 +65,10 @@ func (p *Postgres) ExistingAlertTriage(ctx context.Context, u model.Principal, k
 }
 
 func (p *Postgres) CreateAlertTriage(ctx context.Context, u model.Principal, input triage.Request, key string, evidence triage.Evidence, queue *river.Client[pgx.Tx], vault *secrets.Vault, requestID string) (triage.Job, error) {
-	return p.createAlertTriage(ctx, u, input, key, evidence, queue, vault, requestID, nil)
+	return p.createAlertTriage(ctx, u, input, key, evidence, queue, vault, requestID, nil, "")
 }
 
-func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, input triage.Request, key string, evidence triage.Evidence, queue *river.Client[pgx.Tx], vault *secrets.Vault, requestID string, automatic *AutomaticTriageCandidate) (triage.Job, error) {
+func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, input triage.Request, key string, evidence triage.Evidence, queue *river.Client[pgx.Tx], vault *secrets.Vault, requestID string, automatic *AutomaticTriageCandidate, playbookRun string) (triage.Job, error) {
 	var job triage.Job
 	prompt, err := triage.Prompt(input, evidence)
 	if err != nil || !u.CanManageDecisionPolicies() || !contract.ValidID(u.ID) || !contract.ValidID(key) || queue == nil || queue.Schema() != assistant.QueueSchema {
@@ -102,7 +102,7 @@ func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, inp
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if err := checkPlaybookTriage(ctx, tx, u, key, input); err != nil {
+		if err := checkPlaybookTriage(ctx, tx, u, key, input, evidence, playbookRun); err != nil {
 			return err
 		}
 		var revision int64
@@ -140,6 +140,11 @@ func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, inp
 		}
 		if _, err := tx.Exec(ctx, `UPDATE alert_triage_jobs SET river_job_id=$3 WHERE tenant_id=$1 AND id=$2`, u.TenantID, job.ID, queued.Job.ID); err != nil {
 			return err
+		}
+		if playbookRun != "" {
+			if _, err := tx.Exec(ctx, `UPDATE alert_triage_jobs SET playbook_run_id=$3 WHERE tenant_id=$1 AND id=$2`, u.TenantID, job.ID, playbookRun); err != nil {
+				return err
+			}
 		}
 		if automatic != nil {
 			if _, err := tx.Exec(ctx, `UPDATE decision_triage_triggers SET state='submitted',code='model_queue_accepted',triage_id=$3 WHERE tenant_id=$1 AND id=$2 AND state='pending'`, u.TenantID, automatic.ID, job.ID); err != nil {
@@ -244,9 +249,10 @@ func (p *Postgres) StartAlertTriage(ctx context.Context, args triage.Args, river
 			return err
 		}
 		var raw []byte
-		var prompt, promptHash, owner string
+		var prompt, promptHash, owner, playbookRun, keyHash string
 		var recorded int64
-		if err := tx.QueryRow(ctx, `SELECT `+triageJSON+`,prompt,prompt_hash,created_by,river_job_id FROM alert_triage_jobs WHERE tenant_id=$1 AND id=$2 AND expires_at>now() FOR UPDATE`, args.TenantID, args.JobID).Scan(&raw, &prompt, &promptHash, &owner, &recorded); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT `+triageJSON+`,prompt,prompt_hash,created_by,river_job_id,COALESCE(playbook_run_id,''),idempotency_key_hash
+			FROM alert_triage_jobs WHERE tenant_id=$1 AND id=$2 AND expires_at>now() FOR UPDATE`, args.TenantID, args.JobID).Scan(&raw, &prompt, &promptHash, &owner, &recorded, &playbookRun, &keyHash); err != nil {
 			return err
 		}
 		if recorded != riverID {
@@ -259,6 +265,15 @@ func (p *Postgres) StartAlertTriage(ctx context.Context, args triage.Args, river
 			return nil
 		}
 		code := ""
+		if playbookRun != "" {
+			allowed, err := playbookModelDispatchable(ctx, tx, args.TenantID, playbookRun, owner, keyHash, lease.Job)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				code = "authorization_revoked"
+			}
+		}
 		var automated, triggerAuthorized bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM decision_triage_triggers q WHERE q.tenant_id=$1 AND q.triage_id=$2), EXISTS(SELECT 1 FROM decision_triage_triggers q JOIN decision_policies h ON h.tenant_id=q.tenant_id AND h.id=q.policy_id AND h.revision=q.policy_revision JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision JOIN sensors s ON s.tenant_id=q.tenant_id AND s.id=q.sensor_id AND s.registration_id=q.registration_id AND s.active JOIN users u ON u.tenant_id=q.tenant_id AND u.id=q.created_by AND u.active AND (u.role='admin' OR u.decision_policy_access) JOIN tenants t ON t.id=q.tenant_id AND t.active WHERE q.tenant_id=$1 AND q.triage_id=$2 AND q.created_by=$3 AND q.state='submitted' AND h.active AND v.definition_sha256=q.definition_sha256 AND v.created_by=q.created_by AND v.definition->'continuous'->'trigger' IS NOT NULL AND q.observed_at>=now()-make_interval(secs=>(v.definition->>'max_age_seconds')::integer))`, args.TenantID, args.JobID, owner).Scan(&automated, &triggerAuthorized); err != nil {
 			return err

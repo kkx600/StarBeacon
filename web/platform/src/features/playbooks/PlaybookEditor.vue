@@ -5,35 +5,40 @@ import { ArrowDownOutlined, PlusOutlined } from '@ant-design/icons-vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { emptyDeviceQuery, readDevicePage, type ResponseDevice } from '@starbeacon/shared/responseDevices.ts';
 import { session } from '../../session';
-import { useModels } from '../models/useModels';
 import type { PolicyPage, PolicyRecord } from '../decisions/decisionPolicies';
-import type { GatewayPage, GatewayPolicy } from '../gateway/gatewayBlocks';
+import PlaybookFlowFields from './PlaybookFlowFields.vue';
 import {
   actionSteps,
   bindingValue,
   deviceValue,
   errorText,
+  insertFlowSteps,
+  maxGraphSteps,
   maxSteps,
   stepNames,
   type ModelBinding,
   type PlaybookDefinition,
+  type PlaybookResources,
   type PluginBinding,
   type StepKind,
 } from './playbooks';
 
 const definition = defineModel<PlaybookDefinition>({ required: true });
 const props = defineProps<{ disabled?: boolean }>();
-const modelState = useModels();
 const selected = ref(0);
 const kind = ref<StepKind>();
 const loading = ref(false);
 const error = ref('');
 const policies = shallowRef<PolicyRecord[]>([]);
-const gateways = shallowRef<GatewayPolicy[]>([]);
+const resources = shallowRef<PlaybookResources>({ models: [], gateways: [], approvers: [], channels: [] });
 const devices = shallowRef<ResponseDevice[]>([]);
-const options = Object.entries(stepNames)
-  .filter(([key]) => key !== 'trigger')
-  .map(([value, label]) => ({ value, label }));
+const automatic = computed(() => definition.value.automation);
+const stepLimit = computed(() => (automatic.value ? maxGraphSteps : maxSteps));
+const options = computed(() =>
+  Object.entries(stepNames)
+    .filter(([key]) => key !== 'trigger' && (automatic.value || (key !== 'record' && key !== 'end')))
+    .map(([value, label]) => ({ value, label })),
+);
 const severities = [
   { value: '', label: '全部严重级别' },
   { value: 'low', label: '低危及以上' },
@@ -42,31 +47,22 @@ const severities = [
   { value: 'critical', label: '严重' },
 ];
 const current = computed(() => definition.value.steps[selected.value] ?? definition.value.steps[0]);
-const usableModels = computed(() => modelState.items.value.filter(m => m.enabled && m.has_key));
 const modelOptions = computed(() =>
-  usableModels.value.map(m => ({ value: bindingValue(m)!, label: m.name + ' · 修订 ' + m.revision })),
+  resources.value.models.map(m => ({ value: bindingValue(m)!, label: m.name + ' · 修订 ' + m.revision })),
 );
 const policyOptions = computed(() =>
   policies.value
     .filter(
       p =>
         p.active &&
-        p.definition.mode === 'approval' &&
+        (p.definition.mode === 'approval' || (automatic.value && p.definition.mode === 'automatic')) &&
         p.definition.automation_level !== 'observe' &&
         ['block_source', 'isolate_host'].includes(p.definition.candidate_action),
     )
     .map(p => ({ value: bindingValue(p)!, label: p.name + ' · 修订 ' + p.revision })),
 );
 const gatewayOptions = computed(() =>
-  gateways.value
-    .filter(
-      p =>
-        p.definition.enabled &&
-        p.definition.trigger === 'review' &&
-        !p.definition.follow_up &&
-        Date.parse(p.definition.valid_until) > Date.now(),
-    )
-    .map(p => ({ value: bindingValue(p)!, label: p.definition.name + ' · 修订 ' + p.revision })),
+  resources.value.gateways.map(p => ({ value: bindingValue(p)!, label: p.name + ' · 修订 ' + p.revision })),
 );
 const deviceOptions = computed(() =>
   devices.value
@@ -93,12 +89,12 @@ async function loadResources() {
   const query = new URLSearchParams(Object.entries(q).map(([key, value]) => [key, String(value)]));
   const [a, b, c] = await Promise.allSettled([
     session.api.request<PolicyPage>('/decision-policies?limit=100', { signal }),
-    session.api.request<GatewayPage<GatewayPolicy>>('/gateway-block/policies?limit=100', { signal }),
-    session.api.request('/response-connectors?' + query.toString(), { signal }).then(v => readDevicePage(v, q)),
+    session.api.request<PlaybookResources>('/playbooks/options', { signal }),
+    session.api.request('/playbooks/connectors?' + query.toString(), { signal }).then(v => readDevicePage(v, q)),
   ]);
   if (signal.aborted) return;
   if (a.status === 'fulfilled') policies.value = a.value.items ?? [];
-  if (b.status === 'fulfilled') gateways.value = b.value.items ?? [];
+  if (b.status === 'fulfilled') resources.value = b.value;
   if (c.status === 'fulfilled') devices.value = c.value.items;
   const failure = [a, b, c].find(result => result.status === 'rejected');
   if (failure?.status === 'rejected') error.value = errorText(failure.reason);
@@ -109,7 +105,7 @@ onScopeDispose(() => read?.abort());
 
 function setModel(value?: string) {
   if (!current.value) return;
-  const candidate = usableModels.value.find(item => bindingValue(item) === value);
+  const candidate = resources.value.models.find(item => bindingValue(item) === value);
   const next: ModelBinding | undefined = candidate
     ? {
         id: candidate.id,
@@ -149,13 +145,15 @@ function setDevice(value?: string) {
 }
 function setGateway(value?: string) {
   if (!current.value) return;
-  const candidate = gateways.value.find(p => bindingValue(p) === value);
+  const candidate = resources.value.gateways.find(p => bindingValue(p) === value);
   current.value.gateway = candidate ? { id: candidate.id, revision: candidate.revision } : undefined;
 }
 function add() {
   if (!kind.value || props.disabled) return;
-  const steps = actionSteps(kind.value);
-  if (steps.length + definition.value.steps.length > maxSteps) return;
+  const steps = automatic.value
+    ? insertFlowSteps(definition.value.steps, selected.value, kind.value)
+    : actionSteps(kind.value);
+  if (steps.length === 0 || steps.length + definition.value.steps.length > stepLimit.value) return;
   selected.value = definition.value.steps.length + (steps.length > 1 ? 2 : 0);
   definition.value.steps.push(...steps);
   kind.value = undefined;
@@ -170,6 +168,17 @@ function move(delta: -1 | 1) {
 }
 function remove() {
   if (selected.value < 1) return;
+  const removed = definition.value.steps[selected.value]?.flow;
+  if (removed) {
+    for (const step of definition.value.steps) {
+      const flow = step.flow;
+      if (!flow || flow === removed) continue;
+      for (const edge of ['next', 'otherwise', 'on_failure', 'on_timeout'] as const) {
+        if (flow[edge] === removed.id) flow[edge] = removed.next;
+      }
+      flow.verdict_routes = flow.verdict_routes?.filter(route => route.next !== removed.id);
+    }
+  }
   definition.value.steps.splice(selected.value, 1);
   selected.value = Math.min(selected.value, definition.value.steps.length - 1);
 }
@@ -187,14 +196,14 @@ function remove() {
         placeholder="输入编排名"
       />
       <ol class="flow-list" aria-label="编排步骤">
-        <li v-for="(step, index) in definition.steps" :key="index">
+        <li v-for="(step, index) in definition.steps" :key="step.flow?.id ?? index">
           <button type="button" class="flow-step" :aria-pressed="current === step" @click="selected = index">
             <span class="step-number technical">{{ String(index + 1).padStart(2, '0') }}</span>
             <span>
               <strong>{{ step.name || stepNames[step.kind] }}</strong>
-              <small>{{ stepNames[step.kind] }}</small>
+              <small>{{ stepNames[step.kind] }}{{ step.flow?.next ? ' · 下一步 ' + step.flow.next : '' }}</small>
             </span>
-            <ArrowDownOutlined v-if="index < definition.steps.length - 1" aria-hidden="true" />
+            <ArrowDownOutlined v-if="!automatic && index < definition.steps.length - 1" aria-hidden="true" />
           </button>
         </li>
       </ol>
@@ -204,10 +213,10 @@ function remove() {
           aria-label="步骤类型"
           :options="options"
           placeholder="选择步骤类型"
-          :disabled="disabled || definition.steps.length >= maxSteps"
+          :disabled="disabled || definition.steps.length >= stepLimit"
         />
         <Button
-          :disabled="disabled || !kind || actionSteps(kind).length + definition.steps.length > maxSteps"
+          :disabled="disabled || !kind || actionSteps(kind).length + definition.steps.length > stepLimit"
           @click="add"
           ><PlusOutlined aria-hidden="true" /> 添加步骤</Button
         >
@@ -216,6 +225,7 @@ function remove() {
     <section v-if="current" class="panel step-panel">
       <div class="inspector-heading">
         <h2>步骤配置</h2>
+        <span v-if="current.flow" class="muted technical">{{ current.flow.id }}</span>
         <StatusTag :value="stepNames[current.kind]" tone="neutral" />
       </div>
       <label for="playbook-step-name">步骤名称</label>
@@ -239,7 +249,7 @@ function remove() {
           :value="bindingValue(current.model)"
           :options="modelOptions"
           placeholder="请选择已启用的模型"
-          :loading="modelState.pending.value"
+          :loading="loading"
           :disabled="disabled"
           @update:value="v => setModel(String(v))"
         />
@@ -256,7 +266,7 @@ function remove() {
         </template>
       </template>
       <template v-else-if="current.kind === 'plugin'">
-        <label for="playbook-policy">人机协同策略</label>
+        <label for="playbook-policy">决策策略</label>
         <Select
           id="playbook-policy"
           :value="bindingValue(current.plugin?.policy)"
@@ -301,7 +311,7 @@ function remove() {
           @update:value="v => setGateway(String(v))"
         />
       </template>
-      <template v-else>
+      <template v-else-if="!automatic && current.kind !== 'end' && current.kind !== 'record'">
         <Alert
           type="info"
           show-icon
@@ -317,12 +327,25 @@ function remove() {
           "
         />
       </template>
+      <PlaybookFlowFields
+        v-if="current.flow && automatic"
+        :step="current"
+        :flow="current.flow"
+        :automation="automatic"
+        :steps="definition.steps"
+        :approvers="resources.approvers"
+        :channels="resources.channels"
+        :disabled="disabled"
+      />
       <Alert v-if="error" type="warning" show-icon :message="error">
         <template #action><Button size="small" @click="loadResources">重试</Button></template>
       </Alert>
       <div class="step-buttons">
-        <Button :disabled="disabled || selected <= 1" @click="move(-1)">上移</Button>
-        <Button :disabled="disabled || selected === 0 || selected >= definition.steps.length - 1" @click="move(1)"
+        <Button v-if="!automatic" :disabled="disabled || selected <= 1" @click="move(-1)">上移</Button>
+        <Button
+          v-if="!automatic"
+          :disabled="disabled || selected === 0 || selected >= definition.steps.length - 1"
+          @click="move(1)"
           >下移</Button
         >
         <Button danger :disabled="disabled || selected === 0" @click="remove">删除</Button>
@@ -343,6 +366,7 @@ function remove() {
   display: grid;
   gap: var(--related-gap);
   min-width: 0;
+  padding: var(--section-gap) var(--panel-inset);
 }
 .flow-list {
   list-style: none;
@@ -371,6 +395,10 @@ function remove() {
 .flow-step small {
   display: block;
   color: var(--muted);
+}
+.flow-step span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .inspector-heading,
 .flow-add,

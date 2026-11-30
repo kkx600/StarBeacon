@@ -15,6 +15,7 @@ import zipfile
 
 import remote_acceptance as acceptance
 import remote_review as review_tools
+from check_go_coverage import MINIMUM_GO_COVERAGE
 from check_release import verify_archive
 from package_linux import ROLES
 
@@ -130,7 +131,7 @@ print('远程 ZIP 与五个程序摘要核对通过')
 def verify_backend_report(backend, state):
     phases = backend.get('phases')
     percentage = backend.get('coverage', {}).get('percentage')
-    if backend.get('scope') != 'backend_functional_and_live_af_packet' or backend.get('status') != 'passed' or backend.get('project') != state['project'] or backend.get('workspace_sha256') != state['workspace_sha256'] or backend.get('commit') != state['commit'] or type(percentage) not in (int, float) or not math.isfinite(percentage) or not 90 <= percentage <= 100 or not isinstance(phases, list) or len(phases) != 3:
+    if backend.get('scope') != 'backend_functional_and_live_af_packet' or backend.get('status') != 'passed' or backend.get('project') != state['project'] or backend.get('workspace_sha256') != state['workspace_sha256'] or backend.get('commit') != state['commit'] or type(percentage) not in (int, float) or not math.isfinite(percentage) or not MINIMUM_GO_COVERAGE <= percentage <= 100 or not isinstance(phases, list) or len(phases) != 3:
         raise ValueError('最新同源完整后端与覆盖率门禁未通过')
     if {row.get('phase') for row in phases} != {'baseline', 'capture', 'combine'} or any(row.get('status') != 'passed' or row.get('exit_code') != 0 for row in phases) or len({row.get('container_id') for row in phases}) != 3:
         raise ValueError('完整后端缺少三个独立通过的真实执行阶段')

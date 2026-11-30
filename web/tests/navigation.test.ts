@@ -173,12 +173,24 @@ describe('业务导航与路由契约', () => {
     }
     expect(admin.find(group => group.key === 'system')?.children.map(item => item.label)).toContain('平台运维');
   });
-  it('决策策略授权开放三个相关视图和自动处置设置入口', () => {
+  it('决策策略授权开放策略、编排和自动处置设置入口', () => {
     const ordinary = new Set(navigationForRole(false).flatMap(group => group.children.map(item => item.key)));
     const delegated = navigationForRole(false, true)
       .flatMap(group => group.children)
       .filter(item => !ordinary.has(item.key));
-    expect(delegated.map(item => item.path).sort()).toEqual(['/ai/ai-ops', '/response/policies']);
+    expect(delegated.map(item => item.path).sort()).toEqual([
+      '/ai/ai-ops',
+      '/response/playbooks',
+      '/response/policies',
+    ]);
+    const router = createRouter({ history: createMemoryHistory(), routes: platformRoutes() });
+    for (const path of ['/response/playbooks', '/response/playbook-runs']) {
+      expect(router.resolve(path).meta).toMatchObject({ admin: true, decisionPolicy: true });
+    }
+    expect(router.resolve('/response/gateway-blocks').meta).toMatchObject({
+      admin: true,
+      decisionPolicy: false,
+    });
     expect(decisionAutomationSettings({ path: '/system/settings', query: { section: 'automation' } })).toBe(true);
     expect(
       decisionAutomationSettings({ path: '/system/settings', query: { section: ['automation', 'emergency'] } }),

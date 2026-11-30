@@ -14,6 +14,7 @@ import PlaybooksView from '../platform/src/views/PlaybooksView.vue';
 import PlaybookRunsView from '../platform/src/views/PlaybookRunsView.vue';
 import PlaybookEditor from '../platform/src/features/playbooks/PlaybookEditor.vue';
 import PlaybookRunDetails from '../platform/src/features/playbooks/PlaybookRunDetails.vue';
+import AutomaticPlaybookRun from '../platform/src/features/playbooks/AutomaticPlaybookRun.vue';
 import CopilotAnalysis from '../platform/src/features/copilot/CopilotAnalysis.vue';
 import {
   actionSteps,
@@ -21,7 +22,9 @@ import {
   authorizePlugin,
   beginTriage,
   bindingValue,
+  canConfirmPlaybook,
   deviceValue,
+  insertFlowSteps,
   newDefinition,
   type Playbook,
   type PlaybookDefinition,
@@ -82,17 +85,17 @@ function catalog(path: string) {
       ],
       next_cursor: '',
     };
-  if (path.startsWith('/gateway-block/policies?'))
+  if (path === '/playbooks/options')
     return {
-      items: [
-        {
-          ...gateway,
-          definition: { enabled: true, name: '原网关策略', trigger: 'review', valid_until: '2099-01-01T00:00:00Z' },
-        },
+      models: [analysisProvider],
+      gateways: [{ ...gateway, name: '原网关策略' }],
+      approvers: [
+        { id: principal.id, name: '值班管理员' },
+        { id: 'next_reviewer', name: '复核员' },
       ],
-      next_cursor: '',
+      channels: [{ id: 'response_team', name: '处置通知' }],
     };
-  if (path.startsWith('/response-connectors?')) {
+  if (path.startsWith('/playbooks/connectors?')) {
     const query = Object.fromEntries(
       [...new URL(path, 'http://stub.invalid').searchParams].map(([k, v]) => [k, k === 'limit' ? Number(v) : v]),
     ) as unknown as DeviceQuery;
@@ -144,6 +147,179 @@ afterEach(() => {
 });
 
 describe('受控编排工作台', () => {
+  it('插入设备保护链时保留原出口和稳定编号，超过步骤上限时拒绝写入', () => {
+    const { steps } = newDefinition(true);
+    const chain = insertFlowSteps(steps, 0, 'plugin');
+    expect(chain.map(step => step.kind)).toEqual(['protection', 'approval', 'plugin', 'verify', 'compensate']);
+    expect(steps[0]?.flow?.next).toBe(chain[0]?.flow?.id);
+    expect(chain.at(-1)?.flow).toMatchObject({ next: 'end', compensation: 'expiry' });
+    steps.push(...chain);
+    const condition = insertFlowSteps(steps, 1, 'condition')[0]!;
+    expect(condition.flow).toMatchObject({ otherwise: chain[0]?.flow?.id, condition: 'confirmed' });
+    expect(chain.some(step => step.flow?.id === condition.flow?.id)).toBe(false);
+    expect(
+      insertFlowSteps(
+        Array.from({ length: 31 }, () => steps[0]!),
+        0,
+        'gateway',
+      ),
+    ).toEqual([]);
+    expect(insertFlowSteps([], 0, 'record')).toEqual([]);
+    expect(insertFlowSteps(steps, 0, 'end')[0]?.flow?.next).toBeUndefined();
+  });
+
+  it('单一策略授权可以导入模板和保存草稿，发布控件只向管理员展示', async () => {
+    current.value = { ...principal, role: 'viewer', decision_policy_access: true };
+    const definition = { ...newDefinition(true), name: '受控模板' };
+    api.mockImplementation(async (path: string, options) => {
+      if (path === '/playbooks/validate') return { issues: [] };
+      if (path === '/playbooks')
+        return {
+          id: rowID,
+          owner_id: principal.id,
+          revision: 1,
+          published_revision: 0,
+          sha256: event.raw_sha256,
+          updated_at: now,
+          definition: JSON.parse(JSON.stringify(options.body.definition)),
+        };
+      return catalog(path) ?? { items: [], next_cursor: '' };
+    });
+    const router = await routerFor('/response/playbooks');
+    const w = mount(PlaybooksView, { attachTo: document.body, global: { plugins: [registerAnt, router] } });
+    roots.push(w);
+    await flushPromises();
+    await clicked('新建自动编排', w);
+    expect(w.text()).toContain('每小时启动上限');
+    await clicked('导入模板', w);
+    const dialog = new DOMWrapper(document.body);
+    await dialog.get('#playbook-template').setValue('错误的模板');
+    await click('载入草稿');
+    expect(document.body.textContent).toContain('模板不是有效的 JSON');
+    await dialog.get('#playbook-template').setValue(JSON.stringify(definition));
+    await click('载入草稿');
+    expect((w.get('#playbook-name').element as HTMLInputElement).value).toBe(definition.name);
+    expect(api).toHaveBeenCalledWith('/playbooks/validate', expect.objectContaining({ body: definition }));
+    await clicked('保存草稿', w);
+    expect(w.text()).toContain('修订 1 · 草稿');
+    expect(w.text()).not.toContain('发布修订');
+    expect(w.text()).not.toContain('从告警运行');
+  });
+
+  it('自动编排配置保存研判分支、设备两端范围和指定通知渠道', async () => {
+    const definition = reactive({ ...newDefinition(true), name: '受控步骤配置' });
+    const triage = insertFlowSteps(definition.steps, 0, 'triage')[0]!;
+    definition.steps.push(triage);
+    const notice = insertFlowSteps(definition.steps, 2, 'notify')[0]!;
+    definition.steps.push(notice);
+    const chain = insertFlowSteps(definition.steps, 3, 'gateway');
+    definition.steps.push(...chain);
+    const action = chain[2]!;
+    api.mockImplementation(async (path: string) => catalog(path));
+    const w = mount(PlaybookEditor, {
+      props: { modelValue: definition },
+      global: { plugins: [registerAnt] },
+    });
+    roots.push(w);
+    await flushPromises();
+    const select = (id: string, value: unknown) => {
+      const target = w.findAllComponents(Select).find(item => item.props('id') === id);
+      expect(target, '配置应提供 ' + id).toBeDefined();
+      target!.vm.$emit('update:value', value);
+    };
+    await w.findAll('.flow-step')[2]!.trigger('click');
+    select('flow-false_positive', definition.steps[1]!.flow!.id);
+    await nextTick();
+    expect(triage.flow?.verdict_routes).toEqual([{ verdict: 'false_positive', next: 'end' }]);
+    select('flow-false_positive', undefined);
+    await nextTick();
+    expect(triage.flow?.verdict_routes).toEqual([]);
+    await w.findAll('.flow-step')[3]!.trigger('click');
+    select('flow-channels', ['response_team']);
+    await nextTick();
+    expect(notice.flow?.channel_ids).toEqual(['response_team']);
+    await w.findAll('.flow-step')[6]!.trigger('click');
+    select('playbook-gateway', bindingValue(gateway));
+    select('flow-sources', ['192.0.2.0/24']);
+    await nextTick();
+    select('flow-destinations', ['198.51.100.0/24']);
+    await nextTick();
+    expect(action.gateway).toEqual(gateway);
+    expect(action.flow?.scope).toEqual({ sources: ['192.0.2.0/24'], destinations: ['198.51.100.0/24'] });
+    await clicked('删除', w);
+    expect(definition.steps).not.toContain(action);
+    expect(chain[1]!.flow?.next).toBe(chain[3]!.flow!.id);
+  });
+
+  it('顺序确认提交绑定摘要，取消后继续显示设备补偿的独立结果', async () => {
+    const definition = { ...newDefinition(true), name: '需要顺序确认' };
+    const approval = insertFlowSteps(definition.steps, 0, 'approval')[0]!;
+    approval.flow!.approver_ids = [principal.id, 'next_reviewer'];
+    approval.flow!.approval_count = 2;
+    definition.steps.push(approval);
+    const first = run('approval', definition);
+    first.state = 'awaiting_confirmation';
+    first.results[0]!.step_id = 'trigger';
+    first.automation = {
+      state: 'awaiting_confirmation',
+      step_id: approval.flow!.id,
+      merged_count: 2,
+      approval: {
+        sha256: event.raw_sha256,
+        step_id: approval.flow!.id,
+        required: 2,
+        deadline: '2099-01-01T00:00:00Z',
+        decisions: [],
+      },
+    };
+    const pending = first.automation.approval!;
+    expect(canConfirmPlaybook(first, 'next_reviewer')).toBe(false);
+    expect(canConfirmPlaybook(first, principal.id, Date.parse(pending.deadline))).toBe(false);
+    const next = {
+      ...first,
+      automation: {
+        ...first.automation,
+        approval: { ...pending, decisions: [{ actor_id: principal.id, revision: 1, at: now }] },
+      },
+    };
+    const cancelled: PlaybookRun = {
+      ...next,
+      state: 'unknown',
+      automation: {
+        state: 'unknown',
+        code: 'compensation_unknown',
+        effects: [{ step_id: approval.flow!.id, kind: 'plugin', state: 'unknown', undo_task_id: 'task_undo' }],
+      },
+    };
+    api.mockImplementation(async (path: string) => (path.endsWith('/approval') ? next : cancelled));
+    const w = mount(AutomaticPlaybookRun, {
+      attachTo: document.body,
+      props: { run: first, execution: first.automation },
+      global: { plugins: [registerAnt] },
+    });
+    roots.push(w);
+    expect(w.text()).toContain('已合并 2 条重复告警');
+    await clicked('确认', w);
+    await click('确认', document.querySelector('.playbook-action-confirmation')!);
+    expect(api).toHaveBeenCalledWith(
+      '/playbook-runs/' + id + '/approval',
+      expect.objectContaining({
+        body: { sha256: pending.sha256, decision: 'approve', reason: '' },
+      }),
+    );
+    expect(w.emitted('updated')?.[0]).toEqual([next]);
+    expect(canConfirmPlaybook(next, principal.id)).toBe(false);
+    await w.setProps({ run: next, execution: next.automation });
+    expect(w.text()).toContain('顺序确认 1 / 2');
+    expect(w.text()).not.toContain('驳回');
+    await clicked('取消运行', w);
+    await click('确认', document.querySelector('.playbook-action-confirmation')!);
+    expect(api).toHaveBeenCalledWith('/playbook-runs/' + id + '/cancel', expect.objectContaining({ body: {} }));
+    await w.setProps({ run: cancelled, execution: cancelled.automation! });
+    expect(w.text()).toContain('补偿需要人工核对');
+    expect(w.text()).toContain('补偿任务 task_undo');
+  });
+
   it('先校验后保存草稿，网络失败可核对原键，发布后从原告警启动', async () => {
     let saved: Playbook | undefined;
     let firstSave = true;
@@ -189,10 +365,11 @@ describe('受控编排工作台', () => {
     const writes = api.mock.calls.filter(([path]) => path === '/playbooks');
     expect(writes[0]?.[1].headers).toEqual(writes[1]?.[1].headers);
     expect(writes[0]?.[1].body).toMatchObject({ expected_revision: 0, definition: { name: '配置审查' } });
-    await clicked('演练路径', w);
-    expect(document.body.textContent).toContain('此处预览步骤顺序');
+    await clicked('预览出口', w);
+    expect(document.body.textContent).toContain('步骤出口');
     await new DOMWrapper(document.body).get('.ant-modal-close').trigger('click');
     await clicked('发布修订', w);
+    await click('发布修订', document.querySelector('.playbook-publication')!);
     expect(w.text()).toContain('修订 1 · 已发布');
     await clicked('从告警运行', w);
     expect((document.querySelector('#playbook-event') as HTMLInputElement).value).toBe(event.event_id);
@@ -249,7 +426,7 @@ describe('受控编排工作台', () => {
     expect(w.text()).toContain('编排目录暂时不可用');
     await clicked('重试', w);
     expect(w.text()).toContain('修订 1 · 草稿');
-    await clicked('新建编排', w);
+    await clicked('新建人工编排', w);
     expect(w.findAll('.flow-step')).toHaveLength(1);
     w.getComponent(Select).vm.$emit('update:value', rowID);
     await nextTick();
@@ -262,6 +439,7 @@ describe('受控编排工作台', () => {
     );
     expect(w.text()).toContain('修订 2 · 草稿');
     await clicked('发布修订', w);
+    await click('发布修订', document.querySelector('.playbook-publication')!);
     expect(w.text()).toContain('第 2 步 动作前依次需要查保护名单和人工确认');
     expect(api.mock.calls.some(([path]) => path.endsWith('/publish'))).toBe(false);
   });

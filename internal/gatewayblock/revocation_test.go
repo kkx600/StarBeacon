@@ -90,6 +90,25 @@ func TestRevocationAcceptsOnlyOwnedFlowWithIndependentReadback(t *testing.T) {
 	if result, _, err := s.Revoke(t.Context(), saved, now.Add(DispatchWindow)); err != nil || result.State != "expired" || writes != 2 {
 		t.Fatal("未能区分已过期的原条目", result, err)
 	}
+	saved.VerifyExpired = true
+	body, _ = json.Marshal(saved)
+	if _, err := ReadRevocation(body, now, now.Add(DispatchWindow)); err != nil {
+		t.Fatal("拒绝了原租约的到期核对", err)
+	}
+	owner = v.OriginalTaskID
+	if _, _, err := s.Revoke(t.Context(), saved, now.Add(DispatchWindow)); !errors.Is(err, ErrUnknown) || writes != 2 {
+		t.Fatal("只读核对尝试变更仍存在的条目", err, writes)
+	}
+	owner = ""
+	got, _, err = s.Revoke(t.Context(), saved, now.Add(DispatchWindow))
+	if err != nil || got.State != "expired" || writes != 2 {
+		t.Fatal("独立读取未保存到期确认", err)
+	}
+	got.VerifyExpired = false
+	receipt, _ = json.Marshal(got)
+	if _, err := ReadRevocationResult(receipt, saved, now, now.Add(DispatchWindow), time.Now().UTC()); !errors.Is(err, ErrUnknown) {
+		t.Fatal("未经核对的回执替换了只读核对结果", err)
+	}
 	badSet = true
 	if _, _, err := s.Revoke(t.Context(), v, now.Add(DispatchWindow)); !errors.Is(err, ErrUnknown) || writes != 2 {
 		t.Fatal("读取失败不能证明条目已解除", err)

@@ -2,12 +2,16 @@ package platform
 
 import (
 	"bytes"
+	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/playbook"
 	"github.com/kkx600/StarBeacon/internal/response"
@@ -15,16 +19,22 @@ import (
 )
 
 func (a *API) registerPlaybooks(m *http.ServeMux) {
-	m.HandleFunc("GET /api/v1/playbooks", a.Auth.Require(true, a.playbooks))
-	m.HandleFunc("POST /api/v1/playbooks", a.Auth.Require(true, a.savePlaybook))
-	m.HandleFunc("POST /api/v1/playbooks/validate", a.Auth.Require(true, a.validatePlaybook))
-	m.HandleFunc("GET /api/v1/playbooks/{id}", a.Auth.Require(true, a.playbook))
-	m.HandleFunc("PUT /api/v1/playbooks/{id}", a.Auth.Require(true, a.savePlaybook))
+	m.HandleFunc("GET /api/v1/playbooks", a.requireDecisionPolicyAccess(a.playbooks))
+	m.HandleFunc("POST /api/v1/playbooks", a.requireDecisionPolicyAccess(a.savePlaybook))
+	m.HandleFunc("POST /api/v1/playbooks/validate", a.requireDecisionPolicyAccess(a.validatePlaybook))
+	m.HandleFunc("GET /api/v1/playbooks/options", a.requireDecisionPolicyAccess(a.playbookOptions))
+	m.HandleFunc("GET /api/v1/playbooks/connectors", a.requireDecisionPolicyAccess(a.playbookConnectors))
+	m.HandleFunc("GET /api/v1/playbooks/{id}", a.requireDecisionPolicyAccess(a.playbook))
+	m.HandleFunc("PUT /api/v1/playbooks/{id}", a.requireDecisionPolicyAccess(a.savePlaybook))
 	m.HandleFunc("POST /api/v1/playbooks/{id}/publish", a.Auth.Require(true, a.publishPlaybook))
-	m.HandleFunc("POST /api/v1/playbooks/{id}/runs", a.Auth.Require(true, a.startPlaybook))
-	m.HandleFunc("GET /api/v1/playbook-runs", a.Auth.Require(true, a.playbookRuns))
-	m.HandleFunc("GET /api/v1/playbook-runs/{id}", a.Auth.Require(true, a.playbookRun))
-	m.HandleFunc("POST /api/v1/playbook-runs/{id}/steps", a.Auth.Require(true, a.acknowledgePlaybook))
+	m.HandleFunc("POST /api/v1/playbooks/{id}/unpublish", a.Auth.Require(true, a.unpublishPlaybook))
+	m.HandleFunc("POST /api/v1/playbooks/{id}/runs", a.requireDecisionPolicyAccess(a.startPlaybook))
+	m.HandleFunc("GET /api/v1/playbook-runs", a.requireDecisionPolicyAccess(a.playbookRuns))
+	m.HandleFunc("GET /api/v1/playbook-runs/{id}", a.requireDecisionPolicyAccess(a.playbookRun))
+	m.HandleFunc("POST /api/v1/playbook-runs/{id}/steps", a.requireDecisionPolicyAccess(a.acknowledgePlaybook))
+	m.HandleFunc("POST /api/v1/playbook-runs/{id}/approval", a.requireDecisionPolicyAccess(a.decidePlaybook))
+	m.HandleFunc("POST /api/v1/playbook-runs/{id}/cancel", a.requireDecisionPolicyAccess(a.cancelPlaybook))
+	m.HandleFunc("POST /api/v1/playbook-runs/{id}/gateway-review", a.requireDecisionPolicyAccess(a.playbookGatewayReview))
 }
 
 func playbookFailure(w http.ResponseWriter, r *http.Request, err error) {
@@ -49,7 +59,10 @@ func playbookFailure(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 var playbookDefinitionFields = []string{"name", "steps", "kind", "description", "minimum_severity", "model", "plugin", "gateway",
-	"id", "revision", "minimum_confidence", "policy", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "action"}
+	"id", "revision", "minimum_confidence", "policy", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "action",
+	"automation", "level", "rule_ids", "rule_families", "asset_groups", "network_domains", "verdicts", "cooldown_seconds", "max_hourly_runs",
+	"flow", "next", "otherwise", "on_timeout", "on_failure", "verdict_routes", "verdict", "condition", "approval_count", "approver_ids", "channel_ids",
+	"timeout_seconds", "max_attempts", "scope", "sources", "destinations", "compensation"}
 
 func decodePlaybook(w http.ResponseWriter, r *http.Request, target any, fields []string) bool {
 	const maximum = 32768
@@ -97,6 +110,23 @@ func (a *API) playbooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := a.DB.Playbooks(r.Context(), httpapi.Principal(r), r.URL.Query().Get("cursor"), limit)
+	writePlaybook(w, r, out, err, 200)
+}
+
+func (a *API) playbookOptions(w http.ResponseWriter, r *http.Request) {
+	if !a.playbookReady(w, r, r.URL.RawQuery == "") {
+		return
+	}
+	out, err := a.DB.PlaybookOptions(r.Context(), httpapi.Principal(r))
+	writePlaybook(w, r, out, err, 200)
+}
+
+func (a *API) playbookConnectors(w http.ResponseWriter, r *http.Request) {
+	query, err := responseConnectorQuery(r)
+	if !a.playbookReady(w, r, err == nil) {
+		return
+	}
+	out, err := a.DB.PlaybookConnectors(r.Context(), httpapi.Principal(r), query)
 	writePlaybook(w, r, out, err, 200)
 }
 
@@ -187,4 +217,96 @@ func (a *API) acknowledgePlaybook(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := a.DB.AcknowledgePlaybookStep(r.Context(), httpapi.Principal(r), id, input)
 	writePlaybook(w, r, out, err, 200)
+}
+
+func (a *API) unpublishPlaybook(w http.ResponseWriter, r *http.Request) {
+	var input playbook.Revision
+	id := r.PathValue("id")
+	if !a.playbookReady(w, r, contract.ValidID(id) && decodePlaybook(w, r, &input, []string{"revision", "sha256"}) && input.Valid()) {
+		return
+	}
+	out, err := a.DB.UnpublishPlaybook(r.Context(), httpapi.Principal(r), id, input)
+	writePlaybook(w, r, out, err, 200)
+}
+
+func (a *API) decidePlaybook(w http.ResponseWriter, r *http.Request) {
+	var input playbook.ApprovalInput
+	id := r.PathValue("id")
+	if !a.playbookReady(w, r, contract.ValidID(id) && decodePlaybook(w, r, &input, []string{"sha256", "decision", "reason"}) && input.Valid()) {
+		return
+	}
+	out, err := a.DB.DecideAutomaticPlaybook(r.Context(), httpapi.Principal(r), id, input)
+	writePlaybook(w, r, out, err, 200)
+}
+
+func (a *API) cancelPlaybook(w http.ResponseWriter, r *http.Request) {
+	var input struct{}
+	id := r.PathValue("id")
+	if !a.playbookReady(w, r, contract.ValidID(id) && decodePlaybook(w, r, &input, nil)) {
+		return
+	}
+	out, err := a.DB.CancelAutomaticPlaybook(r.Context(), httpapi.Principal(r), id)
+	writePlaybook(w, r, out, err, 200)
+}
+
+func (a *API) playbookGatewayReview(w http.ResponseWriter, r *http.Request) {
+	var input struct{}
+	id := r.PathValue("id")
+	if !a.playbookReady(w, r, contract.ValidID(id) && decodePlaybook(w, r, &input, nil)) {
+		return
+	}
+	if a.ES == nil || len(a.Signer) != ed25519.PrivateKeySize {
+		gatewayFailure(w, r, gatewayblock.ErrUnavailable)
+		return
+	}
+	u := httpapi.Principal(r)
+	run, err := a.DB.PlaybookRun(r.Context(), u, id)
+	if err != nil {
+		playbookFailure(w, r, err)
+		return
+	}
+	step, ok := run.Current()
+	if run.Automation != nil || !ok || step.Kind != "gateway" || !run.ApprovalActive(time.Now()) {
+		playbookFailure(w, r, playbook.ErrNotReady)
+		return
+	}
+	alert, err := a.ES.ReadGatewayAlert(r.Context(), u.TenantID, run.Alert.EventID, run.Alert.RawSHA256)
+	if err != nil {
+		gatewayFailure(w, r, err)
+		return
+	}
+	result, err := a.DB.CreatePlaybookGatewayReview(r.Context(), u, *step.Gateway, run.StepKey, alert)
+	if errors.Is(err, playbook.ErrPermission) {
+		playbookFailure(w, r, err)
+		return
+	}
+	if err != nil {
+		gatewayFailure(w, r, err)
+		return
+	}
+	if result.State == "pending" && a.Wakeup != nil {
+		a.Wakeup.Notify(u.TenantID, alert.SensorID)
+	}
+	httpapi.JSON(w, 202, result)
+}
+
+func (a *API) SweepAutomaticPlaybooks(ctx context.Context, after string) (string, error) {
+	tenants, err := a.DB.NotificationTenants(ctx, after)
+	if err != nil || len(tenants) == 0 {
+		return "", err
+	}
+	var failures error
+	queue := a.Jobs
+	if a.JobsReady != nil && !a.JobsReady() {
+		queue = nil
+	}
+	for _, tenant := range tenants[:min(8, len(tenants))] {
+		if ctx.Err() != nil {
+			return after, errors.Join(failures, ctx.Err())
+		}
+		_, err := a.DB.SweepAutomaticPlaybooks(ctx, tenant, queue, a.Vault, a.Signer)
+		failures = errors.Join(failures, err)
+		after = tenant
+	}
+	return after, failures
 }

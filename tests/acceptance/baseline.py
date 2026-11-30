@@ -12,7 +12,7 @@ import urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from check_go_coverage import check_sources, merge_profiles, summarize
+from check_go_coverage import MINIMUM_GO_COVERAGE, check_sources, merge_profiles, summarize
 import integration_execution
 
 REPORTS = pathlib.Path("/reports")
@@ -78,7 +78,7 @@ def main():
         evidence.append({"path": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
     report = {"schema_version": 1, "commit": source["commit"], "workspace_sha256": source["workspace_sha256"], "clean_commit": source["clean_commit"], "environment": "remote_docker", "mode": "development", "project": os.environ["SB_ACCEPTANCE_PROJECT"], "results": results, "evidence": evidence, "status": "passed" if all(item["status"] == "passed" for item in results) else "failed", "scope": "go_unit_native_suricata_and_dependency_integration"}
     if coverage is not None:
-        report["coverage"] = {"covered": coverage["covered"], "total": coverage["total"], "percentage": coverage["percentage"], "minimum": 90, "qualified": coverage["percentage"] >= 90}
+        report["coverage"] = {"covered": coverage["covered"], "total": coverage["total"], "percentage": coverage["percentage"], "minimum": MINIMUM_GO_COVERAGE, "qualified": coverage["percentage"] >= MINIMUM_GO_COVERAGE}
     (REPORTS / "baseline.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps({"status": report["status"], "results": results, "clean_commit": report["clean_commit"], "scope": report["scope"]}, ensure_ascii=False))
     return 0 if report["status"] == "passed" else 1

@@ -4,6 +4,7 @@ import { Alert, Button, Checkbox, Modal } from 'ant-design-vue';
 import { RouterLink } from 'vue-router';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
+import { session } from '../../session';
 import AlertAssessment from '../alerts/AlertAssessment.vue';
 import {
   authorizeGateway,
@@ -100,7 +101,7 @@ onScopeDispose(() => active?.abort());
     <header class="run-title">
       <h2>{{ run.definition.name }}</h2>
       <StatusTag
-        :value="runStates[run.state]"
+        :value="runStates[run.state as keyof typeof runStates]"
         :tone="run.state === 'completed' ? 'success' : run.state === 'stopped' ? 'warning' : 'neutral'"
       />
     </header>
@@ -146,7 +147,12 @@ onScopeDispose(() => active?.abort());
         </p>
         <p v-if="step.kind === 'verify'" class="muted">以原任务回执为准，等待期间可以再次核对。</p>
         <p v-if="step.kind === 'compensate'" class="muted">记录原授权租约的到期时间。实际解除状态可在原任务核对。</p>
-        <Button v-if="step.kind === 'gateway'" :disabled="busy" @click="assessmentOpen = true">查看人工研判</Button>
+        <Button
+          v-if="step.kind === 'gateway' && session.current.value?.role === 'admin'"
+          :disabled="busy"
+          @click="assessmentOpen = true"
+          >查看人工研判</Button
+        >
         <Checkbox v-if="needsConfirmation" v-model:checked="confirmed" :disabled="busy">
           {{
             step.kind === 'triage'

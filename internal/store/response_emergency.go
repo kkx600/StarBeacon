@@ -67,6 +67,9 @@ func (p *Postgres) StopDeviceActions(ctx context.Context, u model.Principal, key
 			WHERE tenant_id=$1 AND state='pending' AND deadline>$2`, u.TenantID, now); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE playbook_runs SET due_at=LEAST(due_at,$2) WHERE tenant_id=$1 AND due_at IS NOT NULL`, u.TenantID, now); err != nil {
+			return err
+		}
 		if revoke {
 			if err := snapshotEmergencyLeases(ctx, tx, u.TenantID, out.ID, now); err != nil {
 				return err

@@ -368,6 +368,25 @@ func Run(ctx context.Context, role string, c config.Config) error {
 					return nil
 				case <-timer.C:
 					call, cancel := context.WithTimeout(run, 10*time.Second)
+					next, err := api.SweepAutomaticPlaybooks(call, after)
+					cancel()
+					after = next
+					if err != nil && run.Err() == nil {
+						slog.Warn("自动化编排巡检待重试，保留已登记的步骤和回执")
+					}
+				}
+			}
+		})
+		group.Go(func() error {
+			timer := time.NewTicker(time.Second)
+			defer timer.Stop()
+			after := ""
+			for {
+				select {
+				case <-run.Done():
+					return nil
+				case <-timer.C:
+					call, cancel := context.WithTimeout(run, 10*time.Second)
 					next, _, err := api.SweepContinuousDecisions(call, after)
 					cancel()
 					after = next

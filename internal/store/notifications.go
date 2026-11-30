@@ -168,6 +168,10 @@ func (p *Postgres) EnqueueQualityNotifications(ctx context.Context, tenant, batc
 }
 
 func enqueueMessageTx(ctx context.Context, tx pgx.Tx, message notify.Message, vault *secrets.Vault, testChannel string) error {
+	return enqueueSelectedMessageTx(ctx, tx, message, vault, testChannel, nil)
+}
+
+func enqueueSelectedMessageTx(ctx context.Context, tx pgx.Tx, message notify.Message, vault *secrets.Vault, testChannel string, channels []string) error {
 	tenant := message.TenantID
 	stream, upstream := "alerts", message.BatchID
 	switch {
@@ -183,7 +187,8 @@ func enqueueMessageTx(ctx context.Context, tx pgx.Tx, message notify.Message, va
 		upstream = "response:" + event.Kind + ":" + event.ObjectID + ":" + strconv.Itoa(event.Step)
 	}
 	rows, err := tx.Query(ctx, `SELECT id,revision,enabled,muted_until FROM notification_channels
-		WHERE tenant_id=$1 AND ($2='' OR id=$2) AND ($2<>'' OR streams ? $3) ORDER BY id LIMIT 50 FOR SHARE`, tenant, testChannel, stream)
+		WHERE tenant_id=$1 AND ($2='' OR id=$2) AND ($2<>'' OR streams ? $3)
+		AND (cardinality($4::text[])=0 OR id=ANY($4)) ORDER BY id LIMIT 50 FOR SHARE`, tenant, testChannel, stream, append([]string{}, channels...))
 	if err != nil {
 		return err
 	}

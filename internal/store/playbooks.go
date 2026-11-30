@@ -11,6 +11,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/notify"
 	"github.com/kkx600/StarBeacon/internal/playbook"
 )
 
@@ -31,7 +32,11 @@ func readPlaybook(row pgx.Row) (playbook.Record, error) {
 }
 
 func playbookActor(ctx context.Context, tx pgx.Tx, u model.Principal) error {
-	return configurationActor(ctx, tx, u, true, playbook.ErrPermission)
+	err := decisionPolicyUser(ctx, tx, u, true)
+	if errors.Is(err, decision.ErrPermission) {
+		return playbook.ErrPermission
+	}
+	return err
 }
 
 func playbookPageValid(cursor string, limit int) bool {
@@ -73,6 +78,58 @@ func (p *Postgres) Playbook(ctx context.Context, u model.Principal, id string) (
 		var err error
 		out, err = readPlaybook(tx.QueryRow(ctx, `SELECT `+playbookColumns+playbookHeaders+` WHERE h.tenant_id=$1 AND h.id=$2`, u.TenantID, id))
 		return err
+	})
+	return out, err
+}
+
+type PlaybookOption struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Revision int64  `json:"revision,omitempty"`
+}
+
+type PlaybookOptions struct {
+	Models    []PlaybookOption `json:"models"`
+	Gateways  []PlaybookOption `json:"gateways"`
+	Approvers []PlaybookOption `json:"approvers"`
+	Channels  []PlaybookOption `json:"channels"`
+}
+
+// PlaybookOptions 仅返回编排绑定所需的公开字段。
+func (p *Postgres) PlaybookOptions(ctx context.Context, u model.Principal) (PlaybookOptions, error) {
+	var out PlaybookOptions
+	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := playbookActor(ctx, tx, u); err != nil {
+			return err
+		}
+		queries := []struct {
+			target *[]PlaybookOption
+			sql    string
+		}{
+			{&out.Models, `SELECT id,public->>'name' AS name,revision FROM model_providers
+				WHERE tenant_id=$1 AND public->>'enabled'='true' AND public->>'has_key'='true'`},
+			{&out.Gateways, `SELECT id,definition->>'name' AS name,revision FROM gateway_block_policies
+				WHERE tenant_id=$1 AND definition->>'enabled'='true' AND definition->>'trigger'='review'
+				AND NOT (definition ? 'follow_up') AND (definition->>'valid_until')::timestamptz>now()`},
+			{&out.Approvers, `SELECT id,username AS name,0::bigint AS revision FROM users
+				WHERE tenant_id=$1 AND active AND (role='admin' OR decision_policy_access)`},
+			{&out.Channels, `SELECT id,name,0::bigint AS revision FROM notification_channels
+				WHERE tenant_id=$1 AND enabled AND streams ? 'response'`},
+		}
+		for _, query := range queries {
+			rows, err := tx.Query(ctx, query.sql+` ORDER BY id LIMIT 100`, u.TenantID)
+			if err != nil {
+				return err
+			}
+			*query.target, err = pgx.CollectRows(rows, pgx.RowToStructByName[PlaybookOption])
+			if err != nil {
+				return err
+			}
+			if *query.target == nil {
+				*query.target = []PlaybookOption{}
+			}
+		}
+		return nil
 	})
 	return out, err
 }
@@ -122,7 +179,10 @@ func (p *Postgres) SavePlaybook(ctx context.Context, u model.Principal, id, key 
 				return err
 			}
 		} else {
-			result, err := tx.Exec(ctx, `UPDATE playbooks SET revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND owner_id=$3 AND revision=$4`, u.TenantID, id, u.ID, change.ExpectedRevision)
+			result, err := tx.Exec(ctx, `UPDATE playbooks h SET revision=h.revision+1,updated_at=clock_timestamp()
+				FROM playbook_revisions v WHERE h.tenant_id=$1 AND h.id=$2 AND h.owner_id=$3 AND h.revision=$4
+				AND (v.tenant_id,v.playbook_id,v.revision)=(h.tenant_id,h.id,h.revision)
+				AND (v.definition ? 'automation')=$5`, u.TenantID, id, u.ID, change.ExpectedRevision, change.Definition.Automation != nil)
 			if err != nil {
 				return err
 			}
@@ -165,11 +225,14 @@ func (p *Postgres) PublishPlaybook(ctx context.Context, u model.Principal, id st
 		return out, issues, playbook.ErrInput
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		if err := playbookActor(ctx, tx, u); err != nil {
+		if err := configurationActor(ctx, tx, u, true, playbook.ErrPermission); err != nil {
+			return err
+		}
+		if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
 			return err
 		}
 		var err error
-		out, err = readPlaybook(tx.QueryRow(ctx, `SELECT `+playbookColumns+playbookHeaders+` WHERE h.tenant_id=$1 AND h.id=$2 AND h.owner_id=$3 FOR UPDATE OF h`, u.TenantID, id, u.ID))
+		out, err = readPlaybook(tx.QueryRow(ctx, `SELECT `+playbookColumns+playbookHeaders+` WHERE h.tenant_id=$1 AND h.id=$2 FOR UPDATE OF h`, u.TenantID, id))
 		if err != nil {
 			return err
 		}
@@ -183,7 +246,12 @@ func (p *Postgres) PublishPlaybook(ctx context.Context, u model.Principal, id st
 		if err != nil || len(issues) > 0 {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `UPDATE playbooks SET published_revision=$3,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 RETURNING updated_at`, u.TenantID, id, rev.Revision).Scan(&out.UpdatedAt); err != nil {
+		if err := tx.QueryRow(ctx, `UPDATE playbooks h SET published_revision=$3,publisher_id=u.id,publisher_revision=u.revision,
+			published_at=clock_timestamp(),updated_at=clock_timestamp() FROM users u
+			WHERE h.tenant_id=$1 AND h.id=$2 AND u.tenant_id=h.tenant_id AND u.id=$4 RETURNING h.updated_at`, u.TenantID, id, rev.Revision, u.ID).Scan(&out.UpdatedAt); err != nil {
+			return err
+		}
+		if err := wakePlaybookRevision(ctx, tx, u.TenantID, id, out.PublishedRevision); err != nil {
 			return err
 		}
 		out.PublishedRevision, out.PublishedSHA256 = rev.Revision, rev.SHA256
@@ -192,13 +260,83 @@ func (p *Postgres) PublishPlaybook(ctx context.Context, u model.Principal, id st
 	return out, issues, err
 }
 
+func (p *Postgres) UnpublishPlaybook(ctx context.Context, u model.Principal, id string, rev playbook.Revision) (playbook.Record, error) {
+	var out playbook.Record
+	if !contract.ValidID(id) || !rev.Valid() {
+		return out, playbook.ErrInput
+	}
+	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := configurationActor(ctx, tx, u, true, playbook.ErrPermission); err != nil {
+			return err
+		}
+		if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
+			return err
+		}
+		var err error
+		out, err = readPlaybook(tx.QueryRow(ctx, `SELECT `+playbookColumns+playbookHeaders+` WHERE h.tenant_id=$1 AND h.id=$2 FOR UPDATE OF h`, u.TenantID, id))
+		if err != nil || out.PublishedRevision == 0 {
+			return err
+		}
+		if out.PublishedRevision != rev.Revision || out.PublishedSHA256 != rev.SHA256 {
+			return ErrConflict
+		}
+		if err := tx.QueryRow(ctx, `UPDATE playbooks SET published_revision=0,publisher_id=NULL,publisher_revision=NULL,
+			published_at=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 RETURNING updated_at`, u.TenantID, id).Scan(&out.UpdatedAt); err != nil {
+			return err
+		}
+		if err := wakePlaybookRevision(ctx, tx, u.TenantID, id, out.PublishedRevision); err != nil {
+			return err
+		}
+		out.PublishedRevision, out.PublishedSHA256 = 0, ""
+		return insertOperationAudit(ctx, tx, u, "playbook.unpublish", id, model.RequestMetadataFrom(ctx).RequestID)
+	})
+	return out, err
+}
+
+func wakePlaybookRevision(ctx context.Context, tx pgx.Tx, tenant, id string, revision int64) error {
+	if revision == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE playbook_runs SET due_at=clock_timestamp()
+		WHERE tenant_id=$1 AND playbook_id=$2 AND revision=$3 AND due_at>now()`, tenant, id, revision)
+	return err
+}
+
 func playbookIssues(ctx context.Context, tx pgx.Tx, tenant string, d playbook.Definition) ([]playbook.Issue, error) {
 	issues := d.Issues()
 	if len(issues) > 0 {
 		return issues, nil
 	}
 	var provider *playbook.ModelBinding
+	if d.Automation != nil {
+		for _, step := range d.Steps {
+			if step.Model != nil {
+				provider = step.Model
+				break
+			}
+		}
+	}
 	for i, s := range d.Steps {
+		if s.Flow != nil && len(s.Flow.ApproverIDs) > 0 {
+			var count int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM users WHERE tenant_id=$1 AND id=ANY($2) AND active
+				AND (role='admin' OR decision_policy_access)`, tenant, s.Flow.ApproverIDs).Scan(&count); err != nil {
+				return nil, err
+			}
+			if count != len(s.Flow.ApproverIDs) {
+				issues = append(issues, playbook.Issue{Step: i, Code: "approver_current"})
+			}
+		}
+		if s.Flow != nil && len(s.Flow.ChannelIDs) > 0 {
+			var count int
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM notification_channels WHERE tenant_id=$1 AND id=ANY($2)
+				AND enabled AND streams ? $3`, tenant, s.Flow.ChannelIDs, notify.ResponseStream).Scan(&count); err != nil {
+				return nil, err
+			}
+			if count != len(s.Flow.ChannelIDs) {
+				issues = append(issues, playbook.Issue{Step: i, Code: "channel_current"})
+			}
+		}
 		var ok bool
 		var err error
 		var code string
@@ -209,7 +347,7 @@ func playbookIssues(ctx context.Context, tx pgx.Tx, tenant string, d playbook.De
 			err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM model_providers WHERE tenant_id=$1 AND id=$2 AND revision=$3 AND public->>'enabled'='true')`, tenant, provider.ID, provider.Revision).Scan(&ok)
 		case "plugin":
 			code = "plugin_current"
-			ok, err = playbookPluginQualified(ctx, tx, tenant, *s.Plugin, *provider)
+			ok, err = playbookPluginQualified(ctx, tx, tenant, *s.Plugin, *provider, d.Automation != nil)
 		case "gateway":
 			code = "gateway_current"
 			var policy gatewayblock.Policy
@@ -228,7 +366,7 @@ func playbookIssues(ctx context.Context, tx pgx.Tx, tenant string, d playbook.De
 	return issues, nil
 }
 
-func playbookPluginQualified(ctx context.Context, tx pgx.Tx, tenant string, b playbook.PluginBinding, provider playbook.ModelBinding) (bool, error) {
+func playbookPluginQualified(ctx context.Context, tx pgx.Tx, tenant string, b playbook.PluginBinding, provider playbook.ModelBinding, automatic bool) (bool, error) {
 	policy, err := readDecisionPolicy(tx.QueryRow(ctx, `SELECT `+decisionPolicyColumns+` FROM decision_policies h JOIN decision_policy_revisions v
 		ON (v.tenant_id,v.policy_id,v.revision)=(h.tenant_id,h.id,h.revision) WHERE h.tenant_id=$1 AND h.id=$2`, tenant, b.Policy.ID))
 	if err != nil {
@@ -239,9 +377,21 @@ func playbookPluginQualified(ctx context.Context, tx pgx.Tx, tenant string, b pl
 	if b.Isolates() {
 		action, capability = decision.IsolateHost, "isolate"
 	}
-	if !policy.Active || policy.Revision != b.Policy.Revision || d.Mode != "approval" || d.Level() != decision.Approval || d.CandidateAction != action ||
+	allowed := d.Mode == "approval" && d.Level() == decision.Approval
+	if automatic && d.Continuous != nil && d.Continuous.Automatic != nil {
+		a := d.Continuous.Automatic
+		allowed = d.Mode == "automatic" && a.SensorID == b.SensorID && a.RegistrationID == b.RegistrationID &&
+			a.ConnectorID == b.ConnectorID && a.ConfigSHA256 == b.ConfigSHA256 && a.TTLSeconds == b.TTLSeconds
+	}
+	if !policy.Active || policy.Revision != b.Policy.Revision || !allowed || d.CandidateAction != action || d.Continuous == nil ||
 		d.Continuous.ProviderID != provider.ID || d.Continuous.ProviderRevision != provider.Revision {
 		return false, nil
+	}
+	if automatic {
+		scope, err := responseDeviceScope(ctx, tx, tenant, b.SensorID, b.ConnectorID)
+		if err != nil || scope == nil || scope.RegistrationID != b.RegistrationID || scope.ConfigSHA256 != b.ConfigSHA256 {
+			return false, err
+		}
 	}
 	var ok bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sensors s CROSS JOIN LATERAL jsonb_to_recordset(COALESCE(s.health->'response_connectors','[]'))

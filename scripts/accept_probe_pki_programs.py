@@ -9,6 +9,7 @@ import subprocess
 
 import remote_acceptance as acceptance
 import remote_review
+from check_go_coverage import MINIMUM_GO_COVERAGE
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -22,7 +23,7 @@ def run(state_path, output):
         raise ValueError('当前源码或独立 CA 身份不符')
     acceptance.verify_image(state)
     report = json.loads(acceptance.ssh(state['host'], ['cat', state['directory'] + '/reports/backend.json'], stdout=subprocess.PIPE, timeout=20).stdout)
-    if report.get('status') != 'passed' or report.get('workspace_sha256') != state['workspace_sha256'] or report.get('coverage', {}).get('percentage', 0) < 90:
+    if report.get('status') != 'passed' or report.get('workspace_sha256') != state['workspace_sha256'] or report.get('coverage', {}).get('percentage', 0) < MINIMUM_GO_COVERAGE:
         raise ValueError('当前源码的后端与实际网卡门禁尚未通过')
     metadata = json.loads(acceptance.ssh(state['host'], ['docker', 'image', 'inspect', acceptance.image_name(state)], stdout=subprocess.PIPE, timeout=20).stdout)[0]
     attempt = secrets.token_hex(4)

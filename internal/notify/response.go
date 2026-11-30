@@ -13,6 +13,7 @@ const (
 	ResponseDecisionNotification = "decision_notification"
 	ResponsePlaybookPending      = "playbook_pending"
 	ResponsePlaybookUnknown      = "playbook_unknown"
+	ResponsePlaybookNotification = "playbook_notification"
 	ResponseDeviceFailed         = "device_failed"
 	ResponseDeviceUnknown        = "device_unknown"
 	ResponseEmergencyStarted     = "emergency_started"
@@ -35,7 +36,7 @@ func (e ResponseEvent) Valid() bool {
 	switch e.Kind {
 	case ResponseDecisionPending:
 		return e.Step == 0 && e.ConfirmUntil != nil && e.ConfirmUntil.After(e.OccurredAt) && e.ConfirmUntil.Year() <= 2100
-	case ResponsePlaybookPending, ResponsePlaybookUnknown:
+	case ResponsePlaybookPending, ResponsePlaybookUnknown, ResponsePlaybookNotification:
 		return e.Step >= 1 && e.Step <= 32 && e.ConfirmUntil == nil
 	case ResponseDecisionNotification, ResponseDeviceFailed, ResponseDeviceUnknown, ResponseEmergencyStarted, ResponseEmergencyResumed:
 		return e.Step == 0 && e.ConfirmUntil == nil
@@ -61,6 +62,7 @@ func (e ResponseEvent) text(id string) string {
 		ResponseDecisionNotification: "决策策略通知",
 		ResponsePlaybookPending:      "编排进入待确认",
 		ResponsePlaybookUnknown:      "编排结果未知",
+		ResponsePlaybookNotification: "自动化编排通知",
 		ResponseDeviceFailed:         "设备动作失败",
 		ResponseDeviceUnknown:        "设备动作结果未知",
 		ResponseEmergencyStarted:     "应急停止已生效",

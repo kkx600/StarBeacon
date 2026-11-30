@@ -1,4 +1,4 @@
-// Package playbook 定义防御响应的顺序编排、发布校验和人工步骤记录。
+// Package playbook 定义防御响应的编排、发布校验和运行记录。
 package playbook
 
 import (
@@ -64,11 +64,13 @@ type Step struct {
 	Model           *ModelBinding  `json:"model,omitempty"`
 	Plugin          *PluginBinding `json:"plugin,omitempty"`
 	Gateway         *PolicyBinding `json:"gateway,omitempty"`
+	Flow            *Flow          `json:"flow,omitempty"`
 }
 
 type Definition struct {
-	Name  string `json:"name"`
-	Steps []Step `json:"steps"`
+	Name       string      `json:"name"`
+	Steps      []Step      `json:"steps"`
+	Automation *Automation `json:"automation,omitempty"`
 }
 
 type Issue struct {
@@ -126,6 +128,12 @@ type Result struct {
 	Outcome    string               `json:"outcome,omitempty"`
 	LeaseUntil *time.Time           `json:"lease_until,omitempty"`
 	Isolation  *response.HostTarget `json:"isolation,omitempty"`
+	StepID     string               `json:"step_id,omitempty"`
+	Attempt    int                  `json:"attempt,omitempty"`
+	Approval   *AutomaticApproval   `json:"approval,omitempty"`
+	Verdict    string               `json:"verdict,omitempty"`
+	Confidence float64              `json:"confidence,omitempty"`
+	Note       string               `json:"note,omitempty"`
 }
 
 type Run struct {
@@ -138,6 +146,7 @@ type Run struct {
 	StepKey    string     `json:"step_key,omitempty"`
 	State      string     `json:"state"`
 	CreatedAt  time.Time  `json:"created_at"`
+	Automation *Execution `json:"automation,omitempty"`
 }
 
 type Acknowledge struct {
@@ -199,11 +208,14 @@ func (s Step) IsAction() bool { return s.Kind == "plugin" || s.Kind == "gateway"
 
 // 草稿可以保留待填写的绑定。发布前重新核对每个设备步骤的完整闭环。
 func (d Definition) ValidDraft() bool {
+	if d.Automation != nil {
+		return d.validGraph()
+	}
 	if !clean(d.Name, 128, true) || len(d.Steps) == 0 || len(d.Steps) > MaxSteps || d.Steps[0].Kind != "trigger" {
 		return false
 	}
 	for i, s := range d.Steps {
-		if !clean(s.Name, 128, true) || !clean(s.Description, 240, false) ||
+		if s.Flow != nil || !clean(s.Name, 128, true) || !clean(s.Description, 240, false) ||
 			s.MinimumSeverity != "" && (s.Kind != "trigger" || severityLevel(s.MinimumSeverity) == 0) ||
 			s.Model != nil && s.Kind != "triage" || s.Plugin != nil && s.Kind != "plugin" || s.Gateway != nil && s.Kind != "gateway" {
 			return false
@@ -222,6 +234,9 @@ func (d Definition) ValidDraft() bool {
 }
 
 func (d Definition) Issues() []Issue {
+	if d.Automation != nil {
+		return d.automaticIssues()
+	}
 	issues := []Issue{}
 	triage := false
 	for i, s := range d.Steps {
@@ -310,6 +325,12 @@ func ParseStepKey(key string) (id string, index int, guarded bool, err error) {
 }
 
 func (r Run) Current() (Step, bool) {
+	if r.Automation != nil {
+		if r.State == "queued" || r.State == "running" || r.State == "awaiting_confirmation" {
+			return r.Definition.Step(r.Automation.StepID)
+		}
+		return Step{}, false
+	}
 	index := len(r.Results)
 	if r.State == "running" && index < len(r.Definition.Steps) {
 		return r.Definition.Steps[index], true
@@ -318,6 +339,11 @@ func (r Run) Current() (Step, bool) {
 }
 
 func (r *Run) RefreshState() {
+	if r.Automation != nil {
+		r.State = r.Automation.State
+		r.StepKey = ""
+		return
+	}
 	r.State = "running"
 	r.StepKey = ""
 	switch r.Results[len(r.Results)-1].Outcome {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -38,7 +39,35 @@ func playbookStepForKey(ctx context.Context, tx pgx.Tx, u model.Principal, key, 
 	return run, step, nil
 }
 
-func checkPlaybookTriage(ctx context.Context, tx pgx.Tx, u model.Principal, key string, input triage.Request) error {
+func checkPlaybookTriage(ctx context.Context, tx pgx.Tx, u model.Principal, key string, input triage.Request, evidence triage.Evidence, automaticRun string) error {
+	if strings.HasPrefix(key, "pb_auto_") {
+		if automaticRun == "" {
+			return ErrConflict
+		}
+		if err := lockDecisionAutomation(ctx, tx, u.TenantID); err != nil {
+			return err
+		}
+		run, err := loadAutomaticPlaybook(ctx, tx, u.TenantID, automaticRun)
+		if err != nil {
+			return err
+		}
+		step, ok := run.Current()
+		settings, err := decisionAutomationSettings(ctx, tx, u.TenantID)
+		if err != nil {
+			return err
+		}
+		if !ok || step.Kind != "triage" || run.actor.ID != u.ID || run.actor.CredentialRevision != u.CredentialRevision ||
+			settings.Paused || settings.EmergencyStopped || playbookModelKey(run, step) != key || run.Automation.Deadline == nil || !run.Automation.Deadline.After(time.Now()) ||
+			!input.ManualOnly || input.ObservationOnly || input.ProviderID != step.Model.ID || input.ProviderRevision != step.Model.Revision ||
+			input.EventID != run.Alert.EventID || input.RawSHA256 != run.Alert.RawSHA256 || evidence.SHA256 != run.material.Evidence.SHA256 {
+			return ErrConflict
+		}
+		allowed, err := automaticPlaybookAuthorized(ctx, tx, run)
+		if err != nil || allowed {
+			return err
+		}
+		return playbook.ErrPermission
+	}
 	run, step, err := playbookStepForKey(ctx, tx, u, key, "triage")
 	if err != nil || run.ID == "" {
 		return err
@@ -47,7 +76,30 @@ func checkPlaybookTriage(ctx context.Context, tx pgx.Tx, u model.Principal, key 
 		step.Model.ID != input.ProviderID || step.Model.Revision != input.ProviderRevision {
 		return ErrConflict
 	}
-	return configurationActor(ctx, tx, u, true, ErrConflict)
+	return playbookActor(ctx, tx, u)
+}
+
+func playbookModelDispatchable(ctx context.Context, tx pgx.Tx, tenant, id, owner, keyHash string, job triage.Job) (bool, error) {
+	if err := lockDecisionAutomation(ctx, tx, tenant); err != nil {
+		return false, err
+	}
+	run, err := loadAutomaticPlaybook(ctx, tx, tenant, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	step, ok := run.Current()
+	if !ok || step.Kind != "triage" || run.Automation.Deadline == nil || !run.Automation.Deadline.After(time.Now()) || run.actor.ID != owner || Hash(playbookModelKey(run, step)) != keyHash ||
+		job.Request.EventID != run.Alert.EventID || job.Evidence.SHA256 != run.material.Evidence.SHA256 {
+		return false, nil
+	}
+	settings, err := decisionAutomationSettings(ctx, tx, tenant)
+	if err != nil || settings.Paused || settings.EmergencyStopped {
+		return false, err
+	}
+	return automaticPlaybookAuthorized(ctx, tx, run)
 }
 
 func checkPlaybookPlugin(ctx context.Context, tx pgx.Tx, u model.Principal, key string, e decision.Evaluation, input decision.ResponseRequest, now time.Time) error {
@@ -103,4 +155,40 @@ func checkPlaybookGateway(ctx context.Context, tx pgx.Tx, u model.Principal, key
 func playbookGatewayAllowed(ctx context.Context, tx pgx.Tx, tenant string) (bool, error) {
 	settings, err := decisionAutomationSettings(ctx, tx, tenant)
 	return err == nil && !settings.EmergencyStopped && settings.Effective(decision.Approval) == decision.Approval, err
+}
+
+func manualPlaybookGatewayDispatchable(ctx context.Context, tx pgx.Tx, tenant string, request gatewayEvidence,
+	policy gatewayblock.Policy, settings decision.AutomationSettings, now time.Time) (bool, error) {
+	if settings.Effective(decision.Approval) != decision.Approval {
+		return false, nil
+	}
+	run, err := readPlaybookRun(tx.QueryRow(ctx, `SELECT `+playbookRunColumns+playbookRunOwner+` AND r.id=$3`, tenant, request.ActorID, request.PlaybookRunID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	step, ok := run.Current()
+	if run.Automation != nil || !ok {
+		return false, nil
+	}
+	approval := run
+	if step.Kind == "verify" && len(run.Results) >= 2 {
+		index := len(run.Results) - 1
+		last := run.Results[index]
+		if last.Kind != "gateway" || last.Reference != request.ID || last.Outcome != "requested" {
+			return false, nil
+		}
+		step, approval.Results = run.Definition.Steps[index], run.Results[:index]
+	}
+	if step.Kind != "gateway" || !approval.ApprovalActive(now) ||
+		step.Gateway.ID != policy.ID || step.Gateway.Revision != policy.Revision || run.Alert.EventID != request.EventID ||
+		run.Alert.RawSHA256 != request.RawSHA256 || run.Alert.SensorID != request.SensorID || run.Alert.RegistrationID != request.RegistrationID {
+		return false, nil
+	}
+	var allowed bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2
+		AND u.active AND t.active AND (u.role='admin' OR u.decision_policy_access))`, tenant, request.ActorID).Scan(&allowed)
+	return allowed, err
 }

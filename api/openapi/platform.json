@@ -20859,7 +20859,7 @@
     "/api/v1/playbooks": {
       "get": {
         "summary": "列出本租户的编排",
-        "x-required-role": "admin",
+        "x-required-permission": "decision_policy_access",
         "parameters": [
           {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 64}},
           {"$ref": "#/components/parameters/ListPageLimit"}
@@ -20868,13 +20868,13 @@
           "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookPage"}}}},
           "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "403": {"description": "管理员或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "决策策略授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "存储或告警服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       },
       "post": {
         "summary": "保存新编排草稿",
-        "x-required-role": "admin",
+        "x-required-permission": "decision_policy_access",
         "description": "保存前检查输入形状，保留尚待填写的绑定。原键与原内容可复核。",
         "parameters": [
           {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "minLength": 8}},
@@ -20885,7 +20885,7 @@
           "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRecord"}}}},
           "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "403": {"description": "管理员或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "决策策略授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "409": {"description": "修订、材料或步骤需重新核对", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "429": {"description": "达到有界配额", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
@@ -20896,7 +20896,7 @@
     "/api/v1/playbooks/validate": {
       "post": {
         "summary": "核对编排步骤与绑定",
-        "x-required-role": "admin",
+        "x-required-permission": "decision_policy_access",
         "description": "依次检查各设备动作的保护、确认、核验和到期解除步骤，并核对当前模型、设备和策略修订。",
         "parameters": [
           {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
@@ -20906,7 +20906,7 @@
           "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookValidation"}}}},
           "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "403": {"description": "管理员或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "决策策略授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "存储或告警服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
@@ -20914,7 +20914,7 @@
     "/api/v1/playbooks/{id}": {
       "get": {
         "summary": "读取编排草稿与发布指针",
-        "x-required-role": "admin",
+        "x-required-permission": "decision_policy_access",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}
         ],
@@ -20922,14 +20922,14 @@
           "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRecord"}}}},
           "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "403": {"description": "管理员或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "决策策略授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "存储或告警服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       },
       "put": {
         "summary": "保存新的编排修订",
-        "x-required-role": "admin",
+        "x-required-permission": "decision_policy_access",
         "description": "所有者按预期修订写入。每次成功保存新增不可变修订，已发布对象继续可追溯。",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
@@ -20941,7 +20941,7 @@
           "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRecord"}}}},
           "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "403": {"description": "管理员或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "决策策略授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "409": {"description": "修订、材料或步骤需重新核对", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "429": {"description": "达到有界配额", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
@@ -20972,8 +20972,8 @@
     },
     "/api/v1/playbooks/{id}/runs": {
       "post": {
-        "summary": "从实际告警启动编排",
-        "x-required-role": "admin",
+        "summary": "从实际告警启动人工编排",
+        "x-required-permission": "decision_policy_access",
         "description": "按本租户精确核对告警与原文摘要，冻结当前已发布的修订并记录触发步骤。",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
@@ -20985,7 +20985,7 @@
           "201": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRun"}}}},
           "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "403": {"description": "管理员或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "决策策略授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "409": {"description": "修订、材料或步骤需重新核对", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "429": {"description": "达到有界配额", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
@@ -20996,7 +20996,7 @@
     "/api/v1/playbook-runs": {
       "get": {
         "summary": "列出本人启动的编排",
-        "x-required-role": "admin",
+        "x-required-permission": "decision_policy_access",
         "parameters": [
           {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 64}},
           {"$ref": "#/components/parameters/ListPageLimit"}
@@ -21005,7 +21005,7 @@
           "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRunPage"}}}},
           "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "403": {"description": "管理员或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "决策策略授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "存储或告警服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
@@ -21013,7 +21013,7 @@
     "/api/v1/playbook-runs/{id}": {
       "get": {
         "summary": "读取本人编排的运行记录",
-        "x-required-role": "admin",
+        "x-required-permission": "decision_policy_access",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}
         ],
@@ -21021,7 +21021,7 @@
           "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRun"}}}},
           "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "403": {"description": "管理员或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "决策策略授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "存储或告警服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
@@ -21030,7 +21030,7 @@
     "/api/v1/playbook-runs/{id}/steps": {
       "post": {
         "summary": "登记当前编排步骤结果",
-        "x-required-role": "admin",
+        "x-required-permission": "decision_policy_access",
         "description": "按顺序的当前步读取原业务记录或保护名单。重复确认返回已记录结果。设备动作在原模型研判、响应确认和网关入口处理，并核对本运行步骤键。",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
@@ -21041,10 +21041,107 @@
           "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRun"}}}},
           "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "403": {"description": "管理员或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "决策策略授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "409": {"description": "修订、材料或步骤需重新核对", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "存储或告警服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/playbooks/options": {
+      "get": {
+        "summary": "读取编排绑定选项",
+        "x-required-permission": "decision_policy_access",
+        "responses": {
+          "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookOptions"}}}},
+          "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "编排服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/playbooks/connectors": {
+      "get": {
+        "summary": "读取编排可绑定的联动设备",
+        "x-required-permission": "decision_policy_access",
+        "parameters": [{"name": "sensor_id", "in": "query", "schema": {"type": "string", "maxLength": 64}}, {"name": "device_id", "in": "query", "schema": {"type": "string", "maxLength": 64}}, {"name": "status", "in": "query", "schema": {"enum": ["", "ready", "unverified", "unavailable"]}}, {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 512}}, {"$ref": "#/components/parameters/ListPageLimit"}],
+        "responses": {
+          "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseConnectorPage"}}}},
+          "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "编排服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/playbooks/{id}/unpublish": {
+      "post": {
+        "summary": "停用已发布的编排",
+        "x-required-role": "admin",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookVersion"}}}},
+        "responses": {
+          "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRecord"}}}},
+          "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "修订、授权或步骤已变化", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "编排服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/playbook-runs/{id}/approval": {
+      "post": {
+        "summary": "确认或驳回自动编排当前步骤",
+        "x-required-permission": "decision_policy_access",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookApprovalChange"}}}},
+        "responses": {
+          "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRun"}}}},
+          "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "修订、授权或步骤已变化", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "编排服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/playbook-runs/{id}/cancel": {
+      "post": {
+        "summary": "取消自动编排并安排补偿",
+        "x-required-permission": "decision_policy_access",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookCancel"}}}},
+        "responses": {
+          "200": {"description": "操作完成", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookRun"}}}},
+          "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "修订、授权或步骤已变化", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "编排服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/playbook-runs/{id}/gateway-review": {
+      "post": {
+        "summary": "提交本人当前人工网关步骤",
+        "description": "从当前步骤读取策略和真实告警，沿用已确认的人工研判和编排确认窗口。",
+        "x-required-permission": "decision_policy_access",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PlaybookCancel"}}}},
+        "responses": {
+          "202": {"description": "网关请求已登记", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GatewayBlockRequest"}}}},
+          "400": {"description": "编排输入有误", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "会话无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "授权或来源校验未通过", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "记录不存在或不可访问", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "修订、授权或步骤已变化", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {"description": "设备待办已达上限", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "网关服务不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     }
@@ -39023,18 +39120,143 @@
           }
         }
       },
+      "PlaybookVerdict": {
+        "type": "string",
+        "enum": ["confirmed", "suspicious", "false_positive", "undetermined"]
+      },
+      "PlaybookAutomaticTrigger": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["level", "cooldown_seconds", "max_hourly_runs"],
+        "properties": {
+          "level": {"enum": ["observe", "approval", "conditional", "full"]},
+          "rule_ids": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}, "maxItems": 32},
+          "rule_families": {"type": "array", "items": {"type": "string", "maxLength": 128}, "maxItems": 16},
+          "asset_groups": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}, "maxItems": 16},
+          "network_domains": {"type": "array", "items": {"type": "string", "maxLength": 128}, "maxItems": 16},
+          "verdicts": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookVerdict"}, "maxItems": 4},
+          "minimum_confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "cooldown_seconds": {"type": "integer", "minimum": 30, "maximum": 86400},
+          "max_hourly_runs": {"type": "integer", "minimum": 1, "maximum": 60}
+        }
+      },
+      "PlaybookFlow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "timeout_seconds", "max_attempts"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "next": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "otherwise": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "on_timeout": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "on_failure": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "verdict_routes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["verdict", "next"], "properties": {"verdict": {"$ref": "#/components/schemas/PlaybookVerdict"}, "next": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}}, "maxItems": 4},
+          "condition": {"enum": ["confirmed", "high_severity", "confidence_met"]},
+          "approval_count": {"type": "integer", "minimum": 1, "maximum": 3},
+          "approver_ids": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}, "maxItems": 3},
+          "channel_ids": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}, "maxItems": 8},
+          "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+          "max_attempts": {"type": "integer", "minimum": 1, "maximum": 4},
+          "scope": {"type": "object", "additionalProperties": false, "required": ["sources", "destinations"], "properties": {"sources": {"type": "array", "items": {"type": "string", "maxLength": 64}, "minItems": 1, "maxItems": 8}, "destinations": {"type": "array", "items": {"type": "string", "maxLength": 64}, "minItems": 1, "maxItems": 8}}},
+          "compensation": {"enum": ["expiry", "release"]}
+        }
+      },
+      "PlaybookOption": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "name": {"type": "string", "maxLength": 128},
+          "revision": {"type": "integer", "minimum": 1}
+        }
+      },
+      "PlaybookOptions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["models", "gateways", "approvers", "channels"],
+        "properties": {
+          "models": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookOption"}, "maxItems": 100},
+          "gateways": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookOption"}, "maxItems": 100},
+          "approvers": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookOption"}, "maxItems": 100},
+          "channels": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookOption"}, "maxItems": 100}
+        }
+      },
+      "PlaybookApprovalChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sha256", "decision"],
+        "properties": {
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "decision": {"enum": ["approve", "reject"]},
+          "reason": {"type": "string", "maxLength": 240}
+        }
+      },
+      "PlaybookCancel": {
+        "type": "object",
+        "additionalProperties": false,
+        "maxProperties": 0
+      },
+      "PlaybookApproval": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sha256", "step_id", "required", "deadline", "decisions"],
+        "properties": {
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "step_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "action_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "required": {"type": "integer", "minimum": 1, "maximum": 3},
+          "deadline": {"type": "string", "format": "date-time"},
+          "decisions": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["actor_id", "revision", "at"], "properties": {"actor_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}, "revision": {"type": "integer", "minimum": 1}, "at": {"type": "string", "format": "date-time"}}}, "maxItems": 3}
+        }
+      },
+      "PlaybookEffect": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step_id", "kind", "method", "state"],
+        "properties": {
+          "step_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "kind": {"enum": ["plugin", "gateway"]},
+          "task_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "reference": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "lease_until": {"type": "string", "format": "date-time"},
+          "method": {"enum": ["expiry", "release"]},
+          "state": {"type": "string"},
+          "undo_task_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "undo_until": {"type": "string", "format": "date-time"}
+        }
+      },
+      "PlaybookExecution": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["state"],
+        "properties": {
+          "state": {"enum": ["queued", "running", "awaiting_confirmation", "compensating", "completed", "failed", "cancelled", "unknown", "skipped"]},
+          "step_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "code": {"type": "string", "maxLength": 64},
+          "deadline": {"type": "string", "format": "date-time"},
+          "attempt": {"type": "integer", "minimum": 1, "maximum": 4},
+          "approval": {"$ref": "#/components/schemas/PlaybookApproval"},
+          "effects": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookEffect"}, "maxItems": 32},
+          "final_state": {"type": "string", "maxLength": 64},
+          "resume_at": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "merged_count": {"type": "integer", "minimum": 1},
+          "cancelled_at": {"type": "string", "format": "date-time"}
+        }
+      },
       "PlaybookStep": {
         "type": "object",
         "additionalProperties": false,
         "required": ["kind", "name", "description"],
         "properties": {
-          "kind": {"enum": ["trigger", "triage", "condition", "protection", "approval", "plugin", "gateway", "verify", "notify", "compensate"]},
+          "kind": {"enum": ["trigger", "triage", "condition", "protection", "approval", "plugin", "gateway", "verify", "notify", "compensate", "record", "end"]},
           "name": {"type": "string", "minLength": 1, "maxLength": 128},
           "description": {"type": "string", "maxLength": 240},
           "minimum_severity": {"enum": ["", "low", "medium", "high", "critical"]},
           "model": {"$ref": "#/components/schemas/PlaybookModelBinding"},
           "plugin": {"$ref": "#/components/schemas/PlaybookPluginBinding"},
-          "gateway": {"$ref": "#/components/schemas/PlaybookBinding"}
+          "gateway": {"$ref": "#/components/schemas/PlaybookBinding"},
+          "flow": {"$ref": "#/components/schemas/PlaybookFlow"}
         }
       },
       "PlaybookDefinition": {
@@ -39043,7 +39265,8 @@
         "required": ["name", "steps"],
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 128},
-          "steps": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookStep"}, "minItems": 1, "maxItems": 16}
+          "steps": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookStep"}, "minItems": 1, "maxItems": 32},
+          "automation": {"$ref": "#/components/schemas/PlaybookAutomaticTrigger"}
         }
       },
       "PlaybookVersion": {
@@ -39146,12 +39369,18 @@
         "additionalProperties": false,
         "required": ["kind", "at", "outcome"],
         "properties": {
-          "kind": {"enum": ["trigger", "triage", "condition", "protection", "approval", "plugin", "gateway", "verify", "notify", "compensate"]},
+          "kind": {"enum": ["trigger", "triage", "condition", "protection", "approval", "plugin", "gateway", "verify", "notify", "compensate", "record", "end"]},
           "at": {"type": "string", "format": "date-time"},
           "reference": {"type": "string"},
           "task_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "outcome": {"type": "string"},
           "lease_until": {"type": "string", "format": "date-time"},
+          "step_id": {"type": "string"},
+          "attempt": {"type": "integer", "minimum": 1, "maximum": 4},
+          "approval": {"$ref": "#/components/schemas/PlaybookApproval"},
+          "verdict": {"$ref": "#/components/schemas/PlaybookVerdict"},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "note": {"type": "string", "maxLength": 240},
           "isolation": {
             "$ref": "#/components/schemas/IsolationHostTarget"
           }
@@ -39168,10 +39397,11 @@
           "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "definition": {"$ref": "#/components/schemas/PlaybookDefinition"},
           "alert": {"$ref": "#/components/schemas/PlaybookAlert"},
-          "results": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookStepResult"}, "minItems": 1, "maxItems": 16},
-          "state": {"enum": ["running", "completed", "stopped"]},
+          "results": {"type": "array", "items": {"$ref": "#/components/schemas/PlaybookStepResult"}, "minItems": 1, "maxItems": 128},
+          "state": {"enum": ["queued", "running", "awaiting_confirmation", "compensating", "completed", "stopped", "failed", "cancelled", "unknown", "skipped"]},
           "step_key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
-          "created_at": {"type": "string", "format": "date-time"}
+          "created_at": {"type": "string", "format": "date-time"},
+          "automation": {"$ref": "#/components/schemas/PlaybookExecution"}
         }
       },
       "PlaybookRunPage": {

@@ -37,7 +37,7 @@ function investigate() {
   emit('close');
 }
 function startPlaybook() {
-  if (!props.alert || locked.value || session.current.value?.role !== 'admin') return;
+  if (!props.alert || locked.value || !canManageDecisionPolicies(session.current.value)) return;
   void router.push({
     path: '/response/playbooks',
     query: { event_id: props.alert.event_id, sha256: props.alert.raw_sha256 },
@@ -78,7 +78,7 @@ function startPlaybook() {
             在 AI 助手中查看
           </a-button>
           <a-button
-            v-if="session.current.value?.role === 'admin' && !deviceAlert"
+            v-if="canManageDecisionPolicies(session.current.value) && !deviceAlert"
             class="section-gap"
             :disabled="locked"
             @click="startPlaybook"

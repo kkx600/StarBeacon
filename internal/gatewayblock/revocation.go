@@ -15,15 +15,17 @@ type Revocation struct {
 	ConfigSHA256   string    `json:"config_sha256"`
 	Flow           Flow      `json:"flow"`
 	LeaseUntil     time.Time `json:"lease_until"`
+	VerifyExpired  bool      `json:"verify_expired,omitempty"`
 }
 
-var revocationFields = []string{"original_task_id", "config_sha256", "flow", "source_ip", "source_port", "destination_ip", "destination_port", "transport", "lease_until"}
+var revocationFields = []string{"original_task_id", "config_sha256", "flow", "source_ip", "source_port", "destination_ip", "destination_port", "transport", "lease_until", "verify_expired"}
 
 func ReadRevocation(raw []byte, issued, expires time.Time) (Revocation, error) {
 	var v Revocation
 	if contract.JSONFields(string(raw), revocationFields, 4096) != nil || json.Unmarshal(raw, &v) != nil ||
 		!contract.ValidID(v.OriginalTaskID) || !ValidDigest(v.ConfigSHA256) || !v.Flow.Valid() ||
-		!v.LeaseUntil.After(issued) || v.LeaseUntil.After(issued.Add(time.Minute)) ||
+		v.LeaseUntil.IsZero() || !v.VerifyExpired && (!v.LeaseUntil.After(issued) || v.LeaseUntil.After(issued.Add(time.Minute))) ||
+		v.VerifyExpired && (v.LeaseUntil.After(issued) || issued.Sub(v.LeaseUntil) > 15*time.Minute) ||
 		!expires.After(issued) || expires.Sub(issued) > DispatchWindow {
 		return v, ErrInput
 	}
@@ -41,7 +43,7 @@ func ReadRevocationResult(raw []byte, v Revocation, issued, expires, finished ti
 	fields := append(append([]string{}, revocationFields...), "state", "verified_at")
 	if contract.JSONFields(string(raw), fields, 4096) != nil || json.Unmarshal(raw, &result) != nil ||
 		result.OriginalTaskID != v.OriginalTaskID || result.ConfigSHA256 != v.ConfigSHA256 || result.Flow != v.Flow ||
-		!result.LeaseUntil.Equal(v.LeaseUntil) || result.VerifiedAt.Before(issued.Add(-2*time.Second)) ||
+		!result.LeaseUntil.Equal(v.LeaseUntil) || result.VerifyExpired != v.VerifyExpired || result.VerifiedAt.Before(issued.Add(-2*time.Second)) ||
 		result.VerifiedAt.After(expires) || result.VerifiedAt.After(finished) ||
 		result.State != revocationState(result.VerifiedAt, v.LeaseUntil) {
 		return RevocationResult{}, ErrUnknown
@@ -100,6 +102,9 @@ func (s *Service) Revoke(ctx context.Context, v Revocation, expires time.Time) (
 		return RevocationResult{}, "result_unknown", ErrUnknown
 	}
 	if item != nil {
+		if v.VerifyExpired {
+			return RevocationResult{}, "result_unknown", ErrUnknown
+		}
 		now := time.Now()
 		if item.Comment != v.OriginalTaskID || item.Timeout < 1 || item.Timeout > 60 ||
 			item.Expires < 1 || item.Expires > int(v.LeaseUntil.Sub(now)/time.Second)+1 ||

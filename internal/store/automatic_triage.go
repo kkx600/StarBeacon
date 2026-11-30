@@ -175,7 +175,7 @@ func (p *Postgres) CreateAutomaticAlertTriage(ctx context.Context, c AutomaticTr
 		return triage.Job{}, decision.ErrSource
 	}
 	input := triage.Request{EventID: c.EventID, RawSHA256: c.RawSHA256, ProviderID: c.Policy.Definition.Continuous.ProviderID, ProviderRevision: c.Policy.Definition.Continuous.ProviderRevision, Note: "持续决策自动研判；策略 " + c.Policy.ID, AllowContext: true}
-	return p.createAlertTriage(ctx, c.Principal, input, c.key(), evidence, queue, vault, c.ID, &c)
+	return p.createAlertTriage(ctx, c.Principal, input, c.key(), evidence, queue, vault, c.ID, &c, "")
 }
 
 func checkAutomaticTrigger(ctx context.Context, tx pgx.Tx, c AutomaticTriageCandidate) error {

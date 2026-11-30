@@ -12,9 +12,14 @@ import type { GatewayRecord } from '../gateway/gatewayBlocks';
 import { validResponseHost, type ResponseHost } from '@starbeacon/shared/response.ts';
 
 export const maxSteps = 16;
-export type StepKind = DraftStep['kind'];
-export const stepNames = { ...draftStepNames, protection: '保护名单检查', gateway: '网关阻断', compensate: '到期解除' };
+export const maxGraphSteps = 32;
+export type StepKind = DraftStep['kind'] | 'record' | 'end';
+export const stepNames = { ...draftStepNames, record: '记录', end: '结束' };
 export const issueNames: Record<string, string> = {
+  invalid_graph: '请核对步骤是否全部可达、出口是否完整，以及是否存在回路。',
+  action_before_triage: '设备动作只能从完成研判的路径进入。',
+  approver_current: '确认人已停用或缺少决策策略权限。',
+  channel_current: '通知渠道已停用或未订阅处置事件。',
   model_binding: '请选择一个可用模型并填写置信度门槛。每条编排只使用一个研判步骤。',
   model_current: '模型配置已停用或修订已变化。',
   triage_required: '先添加 AI 研判，才能核对研判结论。',
@@ -73,10 +78,84 @@ export interface Step {
   model?: ModelBinding;
   plugin?: PluginBinding;
   gateway?: Binding;
+  flow?: StepFlow;
+}
+export const verdictNames = {
+  confirmed: '真实攻击',
+  suspicious: '可疑',
+  false_positive: '误报',
+  undetermined: '证据不足',
+} as const;
+export type Verdict = keyof typeof verdictNames;
+export type AutomationLevel = 'observe' | 'approval' | 'conditional' | 'full';
+export interface Automation {
+  level: AutomationLevel;
+  rule_ids?: string[];
+  rule_families?: string[];
+  asset_groups?: string[];
+  network_domains?: string[];
+  verdicts?: Verdict[];
+  minimum_confidence?: number;
+  cooldown_seconds: number;
+  max_hourly_runs: number;
+}
+export interface StepFlow {
+  id: string;
+  next?: string;
+  otherwise?: string;
+  on_timeout?: string;
+  on_failure?: string;
+  verdict_routes?: { verdict: Verdict; next: string }[];
+  condition?: 'confirmed' | 'high_severity' | 'confidence_met';
+  approval_count?: number;
+  approver_ids?: string[];
+  channel_ids?: string[];
+  timeout_seconds: number;
+  max_attempts: number;
+  scope?: { sources: string[]; destinations: string[] };
+  compensation?: 'expiry' | 'release';
+}
+export interface PlaybookOption {
+  id: string;
+  name: string;
+}
+export interface PlaybookResources {
+  models: (PlaybookOption & Binding)[];
+  gateways: (PlaybookOption & Binding)[];
+  approvers: PlaybookOption[];
+  channels: PlaybookOption[];
+}
+export interface PlaybookApproval {
+  sha256: string;
+  step_id: string;
+  action_id?: string;
+  required: number;
+  deadline: string;
+  decisions: { actor_id: string; revision: number; at: string }[];
+}
+export interface PlaybookEffect {
+  step_id: string;
+  kind: 'plugin' | 'gateway';
+  state: string;
+  task_id?: string;
+  lease_until?: string;
+  undo_task_id?: string;
+}
+export interface PlaybookExecution {
+  state: keyof typeof automaticRunStates;
+  step_id?: string;
+  code?: string;
+  deadline?: string;
+  attempt?: number;
+  approval?: PlaybookApproval;
+  effects?: PlaybookEffect[];
+  merged_count?: number;
+  cancelled_at?: string;
 }
 export interface PlaybookDefinition {
   name: string;
   steps: Step[];
+  automation?: Automation;
 }
 export interface Playbook {
   id: string;
@@ -108,6 +187,12 @@ export interface StepResult {
   outcome: string;
   lease_until?: string;
   isolation?: ResponseHost;
+  step_id?: string;
+  attempt?: number;
+  verdict?: Verdict;
+  confidence?: number;
+  approval?: PlaybookApproval;
+  note?: string;
 }
 export interface PlaybookRun {
   id: string;
@@ -118,10 +203,47 @@ export interface PlaybookRun {
   alert: AlertIdentity & { source_ip: string; destination_ip: string; sensor_id: string };
   results: StepResult[];
   step_key?: string;
-  state: 'running' | 'completed' | 'stopped';
+  state: keyof typeof automaticRunStates | 'stopped';
   created_at: string;
+  automation?: PlaybookExecution;
 }
 export const runStates = { running: '进行中', completed: '已完成', stopped: '已停止' } as const;
+export const automaticRunStates = {
+  queued: '排队中',
+  running: '运行中',
+  awaiting_confirmation: '待确认',
+  compensating: '运行中',
+  completed: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+  unknown: '结果未知',
+  skipped: '已跳过',
+} as const;
+export const activePlaybookStates = ['queued', 'running', 'awaiting_confirmation', 'compensating'];
+export const automaticOutcomes: Record<string, string> = {
+  ...outcomeNames,
+  hourly_quota: '超过启动上限',
+  action_quota: '达到动作预算',
+  authorization_revoked: '原授权已收回',
+  scope_denied: '告警超出冻结的网络范围',
+  step_timeout: '超过步骤时限',
+  step_completed: '步骤已完成',
+  trigger_not_matched: '研判结果未达触发条件',
+  evidence_recorded: '已记录依据',
+  action_queued: '已提交签名任务',
+  device_unavailable: '设备当前不可用',
+  notification_accepted: '通知渠道已接收',
+  notification_failed: '通知投递失败',
+  notification_unknown: '通知结果待核对',
+  retry_waiting: '等待重试',
+  model_result_unknown: '模型结果待核对',
+  operator_cancelled: '操作员取消运行',
+  operator_rejected: '确认人驳回',
+  compensation_registered: '已登记补偿方式',
+  compensation_unknown: '补偿需要人工核对',
+  execution_window_closed: '运行有效期已结束',
+  observation_only: '当前自动化上限为观察',
+};
 export const isDigest = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 export const bindingValue = (b?: Binding) => (b ? b.id + '/' + b.revision : undefined);
 export const deviceValue = (d?: {
@@ -136,8 +258,70 @@ export const errorText = (cause: unknown) =>
 export function newStep(kind: StepKind): Step {
   return { kind, name: stepNames[kind], description: '' };
 }
-export function newDefinition(): PlaybookDefinition {
-  return { name: '', steps: [newStep('trigger')] };
+export function newDefinition(automatic = false): PlaybookDefinition {
+  return automatic
+    ? {
+        name: '',
+        automation: { level: 'observe', cooldown_seconds: 300, max_hourly_runs: 10 },
+        steps: [newFlowStep('trigger', 'trigger', 'end'), newFlowStep('end', 'end')],
+      }
+    : { name: '', steps: [newStep('trigger')] };
+}
+function newFlowStep(kind: StepKind, id: string, next?: string): Step {
+  return {
+    ...newStep(kind),
+    flow: {
+      id,
+      next: kind === 'end' ? undefined : next,
+      timeout_seconds: kind === 'approval' ? 900 : 120,
+      max_attempts: 1,
+      ...(kind === 'compensate' ? { compensation: 'expiry' as const } : {}),
+      ...(kind === 'condition' ? { condition: 'confirmed' as const, otherwise: next } : {}),
+    },
+  };
+}
+export function insertFlowSteps(steps: Step[], selected: number, kind: StepKind): Step[] {
+  const preceding = steps[selected]?.flow?.next ? steps[selected] : steps.find(row => row.kind === 'trigger');
+  const linked = preceding?.flow;
+  if (!linked) return [];
+  const added = actionSteps(kind);
+  if (steps.length + added.length > maxGraphSteps) return [];
+  const used = new Set(steps.map(step => step.flow?.id));
+  const ids = added.map(() => {
+    let n = 1;
+    while (used.has('s' + n)) n++;
+    const id = 's' + n;
+    used.add(id);
+    return id;
+  });
+  const next = linked.next;
+  if (kind !== 'end') linked.next = ids[0];
+  return added.map((step, i) => newFlowStep(step.kind, ids[i]!, ids[i + 1] ?? next));
+}
+export function automaticApprovalStep(run: PlaybookRun) {
+  const pending = run.automation?.approval;
+  if (!pending) return undefined;
+  const current = run.definition.steps.find(step => step.flow?.id === pending.step_id);
+  if (current?.kind === 'gateway' || current?.kind === 'plugin') {
+    return (
+      run.definition.steps.find(step => step.kind === 'approval' && step.flow?.next === pending.step_id)?.flow ??
+      current.flow
+    );
+  }
+  return current?.flow;
+}
+export function canConfirmPlaybook(run: PlaybookRun, actor?: string, now = Date.now()) {
+  const approval = run.automation?.approval;
+  if (
+    !actor ||
+    !approval ||
+    run.automation?.state !== 'awaiting_confirmation' ||
+    Date.parse(approval.deadline) <= now ||
+    approval.decisions.some(decision => decision.actor_id === actor)
+  )
+    return false;
+  const next = automaticApprovalStep(run)?.approver_ids?.[approval.decisions.length];
+  return !next || next === actor;
 }
 export function actionSteps(kind: StepKind): Step[] {
   return (
@@ -219,6 +403,9 @@ export async function authorizePlugin(run: PlaybookRun, config: PluginBinding, s
   );
 }
 export async function authorizeGateway(run: PlaybookRun, policy: Binding, signal: AbortSignal) {
+  if (session.current.value?.role !== 'admin') {
+    return request<GatewayRecord>('/playbook-runs/' + run.id + '/gateway-review', 'POST', {}, undefined, signal);
+  }
   const root = '/alerts/' + run.alert.event_id;
   const a = await session.api.request<AlertAssessment>(root + '/assessment?sha256=' + run.alert.raw_sha256, { signal });
   if (

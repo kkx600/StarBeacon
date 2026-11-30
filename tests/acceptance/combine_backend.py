@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "scripts"))
-from check_go_coverage import merge_profiles, summarize, check_sources, packages_without_tests
+from check_go_coverage import MINIMUM_GO_COVERAGE, merge_profiles, summarize, check_sources, packages_without_tests
 import integration_execution
 
 
@@ -96,7 +96,7 @@ def main():
     evidence = []
     for path in [directory / "baseline.json", directory / "capture/capture.json", merged_path, *profiles]:
         evidence.append({"path": path.relative_to(directory).as_posix(), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
-    report = {"schema_version": 1, **{key: source[key] for key in ("commit", "workspace_sha256", "project", "clean_commit")}, "environment": "remote_docker", "mode": "development", "scope": "backend_functional_and_live_af_packet", "status": "passed" if coverage["percentage"] >= 90 else "failed", "coverage": {"covered": coverage["covered"], "total": coverage["total"], "percentage": coverage["percentage"], "minimum": 90}, "evidence": evidence}
+    report = {"schema_version": 1, **{key: source[key] for key in ("commit", "workspace_sha256", "project", "clean_commit")}, "environment": "remote_docker", "mode": "development", "scope": "backend_functional_and_live_af_packet", "status": "passed" if coverage["percentage"] >= MINIMUM_GO_COVERAGE else "failed", "coverage": {"covered": coverage["covered"], "total": coverage["total"], "percentage": coverage["percentage"], "minimum": MINIMUM_GO_COVERAGE}, "evidence": evidence}
     target.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps({"status": report["status"], "scope": report["scope"], "coverage": report["coverage"], "clean_commit": report["clean_commit"]}, ensure_ascii=False))
     return 0 if report["status"] == "passed" else 1

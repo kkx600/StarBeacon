@@ -158,7 +158,7 @@ func TestMTLSRejectsInvalidControlAndBatchBeforeAcknowledgment(t *testing.T) {
 		}
 	})
 	t.Run("task_dispatch_storage", func(t *testing.T) {
-		db, tracer := disconnectedStore(t, ctx, f.RuntimeDSN, "WITH picked")
+		db, tracer := disconnectedStore(t, ctx, f.RuntimeDSN, "SELECT id,COALESCE(playbook_run_id")
 		wake := &control.Wakeup{}
 		fault := connect(t, &ingest.Server{DB: db, ControlOnly: true, TasksEnabled: true, Wakeup: wake})
 		stream, err := fault.Control(ctx)
