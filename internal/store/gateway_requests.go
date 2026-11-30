@@ -75,15 +75,15 @@ const gatewayRequestColumns = `id,event_id,raw_sha256,policy_id,policy_revision,
  COALESCE((SELECT t.state FROM sensor_tasks t WHERE t.tenant_id=gateway_block_requests.tenant_id AND t.id=gateway_block_requests.task_id),''),
  follow_up_state,follow_up_code,follow_up_until,COALESCE(follow_up_task_id,''),
  COALESCE((SELECT t.state FROM sensor_tasks t WHERE t.tenant_id=gateway_block_requests.tenant_id AND t.id=gateway_block_requests.follow_up_task_id),''),
- COALESCE(playbook_run_id,'')`
+ COALESCE(playbook_run_id,''),executor`
 
 func scanGatewayRequest(row pgx.Row) (gatewayEvidence, error) {
 	var r gatewayEvidence
-	var flow, result []byte
+	var flow, result, executor []byte
 	if err := row.Scan(&r.ID, &r.EventID, &r.RawSHA256, &r.PolicyID, &r.PolicyRevision, &r.AssessmentRevision,
 		&r.SensorID, &r.RegistrationID, &r.Trigger, &flow, &r.State, &r.Code, &r.TaskID, &r.ObservedAt,
 		&r.CreatedAt, &r.AuthorizedAt, &r.LeaseUntil, &r.RuleID, &r.RuleRevision, &r.EventAt, &r.ReceivedAt, &r.ActorID, &r.KeyHash, &r.Deadline,
-		&result, &r.TaskState, &r.FollowUpState, &r.FollowUpCode, &r.FollowUpUntil, &r.FollowUpTaskID, &r.FollowUpTaskState, &r.PlaybookRunID); err != nil {
+		&result, &r.TaskState, &r.FollowUpState, &r.FollowUpCode, &r.FollowUpUntil, &r.FollowUpTaskID, &r.FollowUpTaskState, &r.PlaybookRunID, &executor); err != nil {
 		return r, err
 	}
 	if json.Unmarshal(flow, &r.Flow) != nil || !r.Flow.Valid() {
@@ -91,6 +91,9 @@ func scanGatewayRequest(row pgx.Row) (gatewayEvidence, error) {
 	}
 	if len(result) != 0 && json.Unmarshal(result, &r.GatewayResult) != nil {
 		return gatewayEvidence{}, gatewayblock.ErrUnknown
+	}
+	if len(executor) != 0 && (json.Unmarshal(executor, &r.Executor) != nil || r.Executor == nil || !r.Executor.ValidFor(r.SensorID)) {
+		return gatewayEvidence{}, gatewayblock.ErrInput
 	}
 	return r, nil
 }
@@ -105,15 +108,19 @@ func insertGatewayRequest(ctx context.Context, tx pgx.Tx, tenant string, e gatew
 		deadline = minTime(deadline, e.Deadline)
 	}
 	flow, _ := json.Marshal(e.Flow)
+	var executor []byte
+	if policy.Definition.Executor != nil {
+		executor, _ = json.Marshal(policy.Definition.Executor)
+	}
 	id := "gateway_" + Hash(tenant + "/" + e.EventID)[:40]
 	return scanGatewayRequest(tx.QueryRow(ctx, `INSERT INTO gateway_block_requests
 		(tenant_id,id,event_id,raw_sha256,policy_id,policy_revision,sensor_id,registration_id,trigger,rule_id,rule_revision,
-		 assessment_revision,actor_id,client_key_hash,flow,flow_key,observed_at,event_at,received_at,deadline,expires_at,playbook_run_id)
+		 assessment_revision,actor_id,client_key_hash,flow,flow_key,observed_at,event_at,received_at,deadline,expires_at,playbook_run_id,executor)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,''),$15,$16,$17,$18,$19,$20,
-		now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180)),NULLIF($21,''))
+		now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180)),NULLIF($21,''),$22)
 		ON CONFLICT DO NOTHING RETURNING `+gatewayRequestColumns, tenant, id, e.EventID, e.RawSHA256, policy.ID, policy.Revision,
 		e.SensorID, e.RegistrationID, policy.Definition.Trigger, e.RuleID, e.RuleRevision, e.AssessmentRevision,
-		actor, e.KeyHash, flow, e.Flow.Key(), e.ObservedAt, e.EventAt, e.ReceivedAt, deadline, e.PlaybookRunID))
+		actor, e.KeyHash, flow, e.Flow.Key(), e.ObservedAt, e.EventAt, e.ReceivedAt, deadline, e.PlaybookRunID, executor))
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -144,7 +151,7 @@ func (p *Postgres) RecordGatewayBlockMatches(ctx context.Context, tenant string,
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT `+gatewayPolicyColumns+` FROM gateway_block_policies WHERE tenant_id=$1 AND
-			definition->>'trigger'='rule' AND definition->>'enabled'='true' ORDER BY id LIMIT $2`, tenant, gatewayblock.MaxPolicies)
+			definition->>'trigger' IN ('rule','managed_rule') AND definition->>'enabled'='true' ORDER BY id LIMIT $2`, tenant, gatewayblock.MaxPolicies)
 		if err != nil {
 			return err
 		}

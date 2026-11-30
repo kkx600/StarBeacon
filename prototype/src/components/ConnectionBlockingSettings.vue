@@ -25,38 +25,37 @@ const props = defineProps<{ state: PreviewState }>();
 const emit = defineEmits<{ state: [value: PreviewState] }>();
 const feedback = useFeedback();
 const channel = ref<BlockingChannel>('gateway');
-const drafts = reactive({
-  gateway: { ...blockingSettings.gateway, limit: blockingSettings.gateway.limit as number | null },
-  bypass: { ...blockingSettings.bypass, limit: blockingSettings.bypass.limit as number | null },
-});
+const draft = reactive({ ...blockingSettings, limit: blockingSettings.limit as number | null });
 const current = computed(() => blockingChannels[channel.value]);
-const draft = computed(() => drafts[channel.value]);
 const policies = computed(() =>
   props.state === 'empty' ? [] : blockingPolicies.filter(policy => policy.channel === channel.value),
 );
 const columns = [
   { title: '编号', dataIndex: 'id', key: 'id', width: 74 },
   { title: '策略名称', dataIndex: 'name', key: 'name', ellipsis: true },
+  { title: '执行网关', dataIndex: 'executor', key: 'executor', width: 118, ellipsis: true },
   { title: '授权截止', dataIndex: 'expires', key: 'expires', width: 119 },
   { title: '状态', key: 'status', width: 76 },
   { title: '操作', key: 'actions', width: 104, fixed: 'right' as const },
 ];
 
-function saveChannel() {
-  const { enabled, limit } = draft.value;
+function saveSettings() {
+  const { enabled, limit } = draft;
   if (limit === null || !Number.isInteger(limit) || limit < 1 || limit > 60) {
     feedback.error('每分钟限额需为 1–60 次。');
     return;
   }
-  Object.assign(blockingSettings[channel.value], { enabled, limit });
-  feedback.success(`${current.value.label}的示例参数已保存。`);
+  Object.assign(blockingSettings, { enabled, limit });
+  feedback.success('连接阻断的共享参数已保存。');
 }
 
-function blankPolicy() {
+function blankPolicy(channel: BlockingChannel) {
   return {
     name: '',
     trigger: blockingTriggers[0]!,
     scope: blockingScopes[0]!,
+    observer: channel === 'gateway' ? '业务网关 01' : '办公镜像 01',
+    executor: channel === 'gateway' ? '业务网关 01' : '办公网关 01',
     followUp: followUpOptions[0]!,
     hours: 1 as number | null,
     confirmed: false,
@@ -65,13 +64,13 @@ function blankPolicy() {
 const editing = ref<BlockingPolicy>();
 const editingChannel = ref<BlockingChannel>('gateway');
 const open = ref(false);
-const policyDraft = ref(blankPolicy());
+const policyDraft = ref(blankPolicy('gateway'));
 const options = (values: string[]) => values.map(value => ({ value, label: value }));
 
 function editPolicy(record?: BlockingPolicy) {
   editingChannel.value = channel.value;
   editing.value = record;
-  policyDraft.value = record ? { ...record, confirmed: false } : blankPolicy();
+  policyDraft.value = record ? { ...record, confirmed: false } : blankPolicy(channel.value);
   open.value = true;
 }
 function close() {
@@ -79,7 +78,7 @@ function close() {
   if (props.state === 'action' || props.state === 'detail') emit('state', 'data');
 }
 function savePolicy() {
-  const { name, trigger, scope, followUp, hours, confirmed } = policyDraft.value;
+  const { name, trigger, scope, observer, executor, followUp, hours, confirmed } = policyDraft.value;
   if (!confirmed || !name.trim() || hours === null || !Number.isInteger(hours) || hours < 1 || hours > 24) {
     feedback.error('请填写策略名称和 1–24 小时的有效期，并确认授权范围。');
     return;
@@ -88,6 +87,8 @@ function savePolicy() {
     name: name.trim(),
     trigger,
     scope,
+    observer,
+    executor: editingChannel.value === 'gateway' ? observer : executor,
     followUp,
     hours,
     owner: '陈宁',
@@ -132,7 +133,7 @@ watch(
     </a-radio-group>
     <p class="muted channel-description">{{ current.description }}</p>
     <a-form layout="vertical" class="channel-form">
-      <a-form-item label="通道开关" html-for="blocking-enabled">
+      <a-form-item label="连接阻断总开关" html-for="blocking-enabled">
         <a-switch
           id="blocking-enabled"
           v-model:checked="draft.enabled"
@@ -140,7 +141,7 @@ watch(
           un-checked-children="停用"
         />
       </a-form-item>
-      <a-form-item label="每分钟限额" html-for="blocking-limit">
+      <a-form-item label="共享每分钟限额" html-for="blocking-limit">
         <a-input-number id="blocking-limit" v-model:value="draft.limit" :min="1" :max="60" class="full-width">
           <template #addonAfter>次</template>
         </a-input-number>
@@ -149,7 +150,7 @@ watch(
         <span class="observation">{{ current.observation }}</span>
       </a-form-item>
     </a-form>
-    <a-button type="primary" @click="saveChannel">保存参数</a-button>
+    <a-button type="primary" @click="saveSettings">保存参数</a-button>
   </div>
 
   <section class="channel-policies">
@@ -189,6 +190,22 @@ watch(
       </a-form-item>
       <a-form-item label="触发条件" html-for="blocking-trigger">
         <a-select id="blocking-trigger" v-model:value="policyDraft.trigger" :options="options(blockingTriggers)" />
+      </a-form-item>
+      <a-form-item label="观测采集器" html-for="blocking-observer">
+        <a-select
+          id="blocking-observer"
+          v-model:value="policyDraft.observer"
+          :options="
+            options(editingChannel === 'gateway' ? ['业务网关 01', '业务网关 02'] : ['办公镜像 01', '办公镜像 02'])
+          "
+        />
+      </a-form-item>
+      <a-form-item v-if="editingChannel === 'bypass'" label="已登记执行网关" html-for="blocking-executor">
+        <a-select
+          id="blocking-executor"
+          v-model:value="policyDraft.executor"
+          :options="options(['办公网关 01', '办公网关 02'])"
+        />
       </a-form-item>
       <a-form-item label="资产组" html-for="blocking-scope" extra="保护名单内的对象始终排除。">
         <a-select id="blocking-scope" v-model:value="policyDraft.scope" :options="options(blockingScopes)" />

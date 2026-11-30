@@ -109,7 +109,7 @@ func (p *Postgres) PlaybookOptions(ctx context.Context, u model.Principal) (Play
 			{&out.Models, `SELECT id,public->>'name' AS name,revision FROM model_providers
 				WHERE tenant_id=$1 AND public->>'enabled'='true' AND public->>'has_key'='true'`},
 			{&out.Gateways, `SELECT id,definition->>'name' AS name,revision FROM gateway_block_policies
-				WHERE tenant_id=$1 AND definition->>'enabled'='true' AND definition->>'trigger'='review'
+			WHERE tenant_id=$1 AND definition->>'enabled'='true' AND definition->>'trigger' IN ('review','managed_review')
 				AND NOT (definition ? 'follow_up') AND (definition->>'valid_until')::timestamptz>now()`},
 			{&out.Approvers, `SELECT id,username AS name,0::bigint AS revision FROM users
 				WHERE tenant_id=$1 AND active AND (role='admin' OR decision_policy_access)`},

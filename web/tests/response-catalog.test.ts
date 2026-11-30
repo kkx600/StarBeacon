@@ -230,7 +230,7 @@ describe('响应动作检索与来源核对', () => {
     await flushPromises();
     await vi.waitFor(() => expect(wrapper.text()).toContain('当前条件下没有响应动作'));
     expect(wrapper.get('h1').text()).toBe('响应动作');
-    expect(wrapper.get('a[href="/response/gateway-blocks"]').text()).toBe('网关阻断');
+    expect(wrapper.get('a[href="/response/gateway-blocks"]').text()).toBe('连接阻断');
     for (const [id, label] of [
       ['response-kind', '动作类型'],
       ['response-state', '执行状态'],

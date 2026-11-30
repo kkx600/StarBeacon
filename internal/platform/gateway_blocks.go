@@ -114,7 +114,7 @@ func (a *API) gatewayBlockPolicies(w http.ResponseWriter, r *http.Request) {
 func (a *API) saveGatewayBlockPolicy(w http.ResponseWriter, r *http.Request) {
 	var change gatewayblock.PolicyChange
 	fields := []string{"expected_revision", "definition", "name", "enabled", "trigger", "sensor_id", "registration_id",
-		"rule_id", "rule_revision", "scope", "sources", "destinations", "lease_seconds", "valid_until", "follow_up",
+		"rule_id", "rule_revision", "scope", "sources", "destinations", "lease_seconds", "valid_until", "executor", "follow_up",
 		"plugin_id", "generation", "connector_id", "config_sha256", "target_side", "ttl_seconds"}
 	if !a.gatewayReady(w, r, contract.ValidID(r.PathValue("id")) && readGatewayJSON(w, r, &change, fields)) {
 		return
@@ -190,7 +190,8 @@ func (a *API) createGatewayBlockReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.State == "pending" && a.Wakeup != nil {
-		a.Wakeup.Notify(user.TenantID, alert.SensorID)
+		sensor, _ := result.ExecutionRegistration()
+		a.Wakeup.Notify(user.TenantID, sensor)
 	}
 	httpapi.JSON(w, 202, result)
 }

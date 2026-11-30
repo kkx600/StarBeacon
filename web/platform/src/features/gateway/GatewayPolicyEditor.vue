@@ -8,8 +8,10 @@ import {
   gatewayID,
   readGatewayDevices,
   saveGatewayPolicy,
+  validGatewayExecutor,
   type GatewayDefinition,
   type GatewayDevice,
+  type GatewayExecutor,
   type GatewayFollowUp,
   type GatewayPolicy,
 } from './gatewayBlocks';
@@ -21,6 +23,9 @@ const prior = d?.follow_up;
 const pluginKey = (device: Pick<GatewayFollowUp, 'plugin_id' | 'generation' | 'connector_id' | 'config_sha256'>) =>
   [device.plugin_id, device.generation, device.connector_id, device.config_sha256].join('/');
 const priorPlugin = prior ? pluginKey(prior) : '';
+const executorKey = (executor: GatewayExecutor) =>
+  [executor.sensor_id, executor.registration_id, executor.config_sha256].join('/');
+const priorExecutor = d?.executor ? executorKey(d.executor) : '';
 const defaultTime = new Date(Date.now() + 3600000);
 const deadline = d ? new Date(d.valid_until) : defaultTime;
 const localTime = new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -30,6 +35,7 @@ const draft = ref({
   enabled: d?.enabled ?? false,
   trigger: d?.trigger ?? 'rule',
   registration: d ? d.sensor_id + '/' + d.registration_id : '',
+  executor: priorExecutor,
   rule: d?.rule_id ?? '',
   revision: d?.rule_revision ?? '',
   sources: d?.scope.sources.join('\n') ?? '',
@@ -51,6 +57,33 @@ const saving = shallowRef(false);
 const error = shallowRef('');
 const current = computed(() => devices.value.find(device => pluginKey(device) === draft.value.plugin));
 const registrationOf = (sensor: Sensor) => sensor.id + '/' + sensor.registration_id;
+const executors = computed(() => {
+  const observer = draft.value.registration.split('/')[0] ?? '';
+  return sensors.value.flatMap(sensor => {
+    const binding = sensor.health.gateway_block;
+    const capabilities = sensor.health.task_capabilities;
+    if (
+      !observer ||
+      sensor.status !== 'online' ||
+      binding?.observation !== true ||
+      !Array.isArray(capabilities) ||
+      !capabilities.includes('gateway.revoke_flow')
+    )
+      return [];
+    const executor = {
+      sensor_id: sensor.id,
+      registration_id: sensor.registration_id,
+      config_sha256: binding.config_sha256,
+    };
+    return validGatewayExecutor(executor, observer)
+      ? [{ executor, name: sensor.name, key: executorKey(executor) }]
+      : [];
+  });
+});
+const executionRegistration = computed(() => {
+  const { registration, executor } = draft.value;
+  return executor ? executor.split('/').slice(0, 2).join('/') : registration;
+});
 const fallbackRegistration = computed(
   () => d && !sensors.value.some(sensor => registrationOf(sensor) === d.sensor_id + '/' + d.registration_id),
 );
@@ -94,10 +127,11 @@ async function loadDevices(registration: string, followUp: boolean) {
   }
 }
 function changeRegistration() {
+  if (draft.value.executor.split('/')[0] === draft.value.registration.split('/')[0]) draft.value.executor = '';
   draft.value.plugin = '';
 }
 watch(
-  [() => draft.value.registration, () => draft.value.followUp],
+  [executionRegistration, () => draft.value.followUp],
   ([registration, followUp]) => {
     void loadDevices(registration, followUp);
   },
@@ -149,6 +183,18 @@ function toDefinition(): GatewayDefinition {
     lease_seconds: lease,
     valid_until: d && input.expires === localTime ? d.valid_until : new Date(expires).toISOString(),
   };
+  if (input.executor) {
+    const selected = executors.value.find(item => item.key === input.executor);
+    if (selected) definition.executor = selected.executor;
+    else if (
+      !input.enabled &&
+      d?.executor &&
+      priorExecutor === input.executor &&
+      validGatewayExecutor(d.executor, sensor)
+    )
+      definition.executor = d.executor;
+    else throw new Error('请选择心跳和独立出侧观察均有效的已登记执行网关。');
+  }
   if (input.followUp) {
     const selected = current.value;
     const ttl = Number(input.ttl);
@@ -167,6 +213,7 @@ function toDefinition(): GatewayDefinition {
       !input.enabled &&
       prior &&
       input.registration === d?.sensor_id + '/' + d?.registration_id &&
+      input.executor === priorExecutor &&
       input.plugin === priorPlugin &&
       input.side === prior.target_side &&
       ttl === prior.ttl_seconds
@@ -222,7 +269,7 @@ async function submit() {
           </select>
         </label>
         <label
-          >采集器注册
+          >观测采集器
           <select v-model="draft.registration" class="ant-input" required @change="changeRegistration">
             <option value="" disabled>{{ sensorPending ? '读取采集器目录中' : '选择采集器' }}</option>
             <option v-if="fallbackRegistration && d" :value="d.sensor_id + '/' + d.registration_id">
@@ -230,6 +277,18 @@ async function submit() {
             </option>
             <option v-for="sensor in sensors" :key="sensor.id" :value="registrationOf(sensor)">
               {{ sensor.name }} · {{ registrationOf(sensor) }}
+            </option>
+          </select>
+        </label>
+        <label>
+          执行网关
+          <select v-model="draft.executor" class="ant-input" @change="draft.plugin = ''">
+            <option value="">与观测采集器相同</option>
+            <option v-if="d?.executor && !executors.some(item => item.key === priorExecutor)" :value="priorExecutor">
+              {{ d.executor.sensor_id }} · {{ d.executor.registration_id }}（原绑定）
+            </option>
+            <option v-for="item in executors" :key="item.key" :value="item.key">
+              {{ item.name }} · {{ item.executor.sensor_id }}/{{ item.executor.registration_id }}
             </option>
           </select>
         </label>
@@ -320,7 +379,13 @@ async function submit() {
 }
 .policy-fields label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: var(--label-gap);
+}
+.policy-fields .ant-input {
+  min-width: 0;
+  width: 100%;
 }
 .policy-fields .policy-check,
 .policy-actions,

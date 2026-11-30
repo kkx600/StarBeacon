@@ -8,9 +8,9 @@ export const blockingChannels = {
     description: '核对限时条目的设备回读，再独立查看出侧流量。',
   },
   bypass: {
-    label: '旁路 RST 注入',
-    observation: '探针回执与流量观察',
-    description: '核对探针回执，再查看目标连接是否仍有流量。',
+    label: '受管设备阻断',
+    observation: '执行网关回读与出侧观察',
+    description: '镜像采集器提供观测证据，已登记执行网关应用限时条目并回读。',
   },
 } as const;
 
@@ -21,10 +21,7 @@ export const blockingChannelOptions = (Object.keys(blockingChannels) as Blocking
   label: blockingChannels[value].label,
 }));
 
-export const blockingSettings = reactive({
-  gateway: { enabled: true, limit: 10 },
-  bypass: { enabled: false, limit: 6 },
-});
+export const blockingSettings = reactive({ enabled: true, limit: 10 });
 
 export const blockingScopes = ['业务应用组', '办公应用组', '测试应用组'];
 export const blockingTriggers = ['规则触发', '研判后触发'];
@@ -36,6 +33,8 @@ export interface BlockingPolicy {
   name: string;
   trigger: string;
   scope: string;
+  observer: string;
+  executor: string;
   followUp: string;
   owner: string;
   hours: number;
@@ -50,6 +49,8 @@ export const blockingPolicies = reactive<BlockingPolicy[]>([
     name: '业务入口保护',
     trigger: blockingTriggers[1]!,
     scope: blockingScopes[0]!,
+    observer: '业务网关 01',
+    executor: '业务网关 01',
     followUp: followUpOptions[1]!,
     owner: '林悦',
     hours: 8,
@@ -62,6 +63,8 @@ export const blockingPolicies = reactive<BlockingPolicy[]>([
     name: '办公应用连接核对',
     trigger: blockingTriggers[0]!,
     scope: blockingScopes[1]!,
+    observer: '办公镜像 01',
+    executor: '办公网关 01',
     followUp: followUpOptions[2]!,
     owner: '陈宁',
     hours: 4,

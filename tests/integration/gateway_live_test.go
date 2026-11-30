@@ -148,12 +148,17 @@ func TestGatewayBlockLiveDockerObservation(t *testing.T) {
 		Destinations: []netip.Prefix{netip.MustParsePrefix(destination + "/32")}}
 	f := newGatewayFixture(t, ctx, scope)
 	f.allowAutomatic()
-	startLiveGatewayAgent(t, ctx, f, gatewayblock.LocalConfig{Enabled: true, Scope: scope, ObserveInterface: egress})
+	local := gatewayblock.LocalConfig{Enabled: true, Scope: scope, ObserveInterface: egress}
+	startLiveGatewayAgent(t, ctx, f, local)
+	mirror := f.registerMirrorObserver()
 	rule, _ := f.policies(18)
+	rule = f.routePolicy(rule, mirror, local.Binding())
+	rule.ExpectedRevision = 1
+	f.client.request("PUT", "/gateway-block/policies/"+testRulePolicy, "", rule, nil, 200)
 	f.settings(true, 10)
 	for _, state := range []string{gatewayblock.FlowPaused, gatewayblock.FlowContinued, gatewayblock.FlowUnknown} {
 		if state == gatewayblock.FlowUnknown {
-			rule.ExpectedRevision, rule.Definition.LeaseSeconds = 1, 5
+			rule.ExpectedRevision, rule.Definition.LeaseSeconds = 2, 5
 			f.client.request("PUT", "/gateway-block/policies/"+testRulePolicy, "", rule, nil, 200)
 		}
 		peer := startGatewayHTTPPeer(t, ctx, pid, os.Getenv("SB_GATEWAY_FIXTURE"), destination)
@@ -162,12 +167,17 @@ func TestGatewayBlockLiveDockerObservation(t *testing.T) {
 		}
 		sampleGatewayPackets(t, left)
 		sampleGatewayPackets(t, right)
+		f.heartbeatMirrorObserver(mirror)
 		alert := f.observe("1003340", source, destination, peer.ports[0])
+		alert.SensorID, alert.RegistrationID = mirror.SensorID, mirror.RegistrationID
 		require(t, f.db.Runtime.RecordGatewayBlockMatches(ctx, f.id.TenantID, []model.Alert{alert}))
 		eventually(t, ctx, "原连接的限时条目实际写入", func() bool {
 			record := f.gatewayRecord(alert.EventID)
 			if record.TaskID == "" {
 				return false
+			}
+			if record.SensorID != mirror.SensorID || record.Executor == nil || *record.Executor != *rule.Definition.Executor {
+				t.Fatal("观测端和实际执行网关没有分别留档", record)
 			}
 			got, err := exec.CommandContext(ctx, "/usr/sbin/nft", "-n", "list", "set", "inet", "starbeacon_gateway", "tcp4").Output()
 			require(t, err)
@@ -211,6 +221,12 @@ func TestGatewayBlockLiveDockerObservation(t *testing.T) {
 		t.Logf("%s，原连接数据入侧 %d 包、出侧 %d 包，对照连接出侧 %d 包，观察出侧 %d 包，新连接 SYN %d 包，原因 %q。",
 			state, in[peer.ports[0]].payload, out[peer.ports[0]].payload, out[peer.ports[1]].payload,
 			seen.EgressPackets, out[freshPort].syn, seen.Code)
+		if state == gatewayblock.FlowPaused {
+			eventually(t, ctx, "受管网关租约到期后原连接恢复传输", func() bool {
+				return !time.Now().Before(result.LeaseUntil) && peer.exchange(t, 0)
+			})
+			t.Log("受管网关的原连接在租约到期后恢复传输。")
+		}
 		require(t, peer.input.Close())
 	}
 }

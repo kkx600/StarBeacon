@@ -12,6 +12,7 @@ import { formatTime, taskStates, type MetricSpec } from '@starbeacon/shared/type
 import {
   formatGatewayFlow,
   gatewayCodes,
+  gatewayChannel,
   readGatewayRecord,
   readGatewayRecords,
   type GatewayRecord,
@@ -30,13 +31,15 @@ const metrics = computed<MetricSpec[]>(() => [
   { label: '保护名单命中', value: current.value?.last_day.protected ?? '—' },
 ]);
 const columns = [
+  { key: 'id', title: '编号', dataIndex: 'id', width: 128, ellipsis: true },
   { key: 'time', title: '登记时间', width: 160 },
-  { key: 'flow', title: '连接', width: 285 },
-  { key: 'policy', title: '策略与触发', width: 185 },
+  { key: 'channel', title: '通道', width: 112 },
+  { key: 'flow', title: '连接', width: 270, ellipsis: true },
+  { key: 'policy', title: '策略与触发', width: 185, ellipsis: true },
   { key: 'firewall', title: '防火墙回读', width: 115 },
   { key: 'observation', title: '流量观察', width: 105 },
   { key: 'followUp', title: '联动封禁', width: 125 },
-  { key: 'view', title: '操作', width: 75 },
+  { key: 'view', title: '操作', width: 75, fixed: 'right' as const },
 ];
 const observationStatus: Record<string, { value: string; tone: StatusTone }> = {
   paused: { value: '流量暂停', tone: 'success' },
@@ -94,13 +97,13 @@ onScopeDispose(() => detailRequest?.abort());
 </script>
 
 <template>
-  <PageHeader title="网关阻断" description="核对连接阻断、防火墙条目回读、出侧流量观察和后续设备任务。">
+  <PageHeader title="连接阻断" description="核对采集器观测、执行网关回读、出侧流量观察和后续设备任务。">
     <RouterLink to="/response/actions">响应动作</RouterLink>
-    <RouterLink :to="{ path: '/system/settings', query: { section: 'gateway-block' } }">网关阻断设置</RouterLink>
+    <RouterLink :to="{ path: '/system/settings', query: { section: 'gateway-block' } }">连接阻断设置</RouterLink>
     <AButton :loading="loading" @click="reload">刷新记录</AButton>
   </PageHeader>
   <MetricBar :items="metrics" />
-  <section class="panel table-panel">
+  <section class="panel table-panel gateway-records">
     <div class="table-toolbar">
       <h2>阻断记录</h2>
       <div v-if="current" class="gateway-status">
@@ -112,7 +115,7 @@ onScopeDispose(() => detailRequest?.abort());
       :loading="loading"
       :error="error"
       :empty="!items.length"
-      description="当前没有网关阻断请求。"
+      description="当前没有连接阻断请求。"
       @retry="reload"
     >
       <ATable
@@ -120,18 +123,18 @@ onScopeDispose(() => detailRequest?.abort());
         :data-source="items"
         row-key="id"
         :pagination="false"
-        :scroll="{ x: 1050 }"
+        :scroll="{ x: 1275 }"
         size="small"
       >
         <template #bodyCell="{ column, record }">
           <span v-if="column.key === 'time'" class="mono">{{ formatTime(record.created_at) }}</span>
+          <span v-else-if="column.key === 'channel'">{{ gatewayChannel(record.executor) }}</span>
           <template v-else-if="column.key === 'flow'">
-            <div class="mono">{{ formatGatewayFlow(record.flow) }}</div>
-            <small>{{ record.flow.transport.toUpperCase() }} · {{ record.sensor_id }}</small>
+            <span class="mono">{{ record.flow.transport.toUpperCase() }} {{ formatGatewayFlow(record.flow) }}</span>
           </template>
           <template v-else-if="column.key === 'policy'">
-            <div class="mono">{{ record.policy_id }} · v{{ record.policy_revision }}</div>
-            <small>{{ triggers[record.trigger as keyof typeof triggers] }}</small>
+            {{ record.policy_id }} · v{{ record.policy_revision }} ·
+            {{ triggers[record.trigger as keyof typeof triggers] }}
           </template>
           <StatusTag v-else-if="column.key === 'firewall'" v-bind="firewall(record as GatewayRecord)" />
           <StatusTag v-else-if="column.key === 'observation'" v-bind="observation(record as GatewayRecord)" />
@@ -159,7 +162,7 @@ onScopeDispose(() => detailRequest?.abort());
     />
   </section>
 
-  <AModal :open="!!detailID" title="网关阻断详情" :footer="null" width="680px" @cancel="closeDetail">
+  <AModal :open="!!detailID" title="连接阻断详情" :footer="null" width="680px" @cancel="closeDetail">
     <StatePanel :loading="detailPending" :error="detailError" @retry="openDetail(detailID)">
       <ADescriptions v-if="detail" size="small" bordered :column="1">
         <ADescriptions.Item label="告警事件"
@@ -168,8 +171,14 @@ onScopeDispose(() => detailRequest?.abort());
         <ADescriptions.Item label="请求"
           ><span class="gateway-identity mono">{{ detail.id }}</span></ADescriptions.Item
         >
-        <ADescriptions.Item label="采集器与注册">
+        <ADescriptions.Item label="通道">{{ gatewayChannel(detail.executor) }}</ADescriptions.Item>
+        <ADescriptions.Item label="观测采集器">
           <span class="gateway-identity mono">{{ detail.sensor_id }} · {{ detail.registration_id }}</span>
+        </ADescriptions.Item>
+        <ADescriptions.Item v-if="detail.executor" label="执行网关">
+          <span class="gateway-identity mono"
+            >{{ detail.executor.sensor_id }} · {{ detail.executor.registration_id }}</span
+          >
         </ADescriptions.Item>
         <ADescriptions.Item label="观测连接">
           {{ formatGatewayFlow(detail.flow) }} · {{ formatTime(detail.observed_at, { fraction: 'milliseconds' }) }}
@@ -220,6 +229,12 @@ onScopeDispose(() => detailRequest?.abort());
 </template>
 
 <style scoped>
+@media (min-width: 1024px) {
+  :global(body:has(.gateway-records)),
+  :global(.app-shell:has(.gateway-records)) {
+    min-width: 0;
+  }
+}
 .gateway-status {
   display: flex;
   align-items: center;

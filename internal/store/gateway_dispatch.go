@@ -29,7 +29,7 @@ func (p *Postgres) NextGatewayBlock(ctx context.Context, sensor transport.Sensor
 		tenant := sensor.TenantID
 		var pending bool
 		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM gateway_block_requests
-			WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3
+			WHERE tenant_id=$1 AND `+gatewayExecutorCondition+`
 			AND ((state='pending' AND deadline>clock_timestamp()) OR
 			(follow_up_state='pending' AND follow_up_until>clock_timestamp())))`,
 			tenant, sensor.SensorID, sensor.RegistrationID).Scan(&pending)
@@ -54,7 +54,7 @@ func (p *Postgres) NextGatewayBlock(ctx context.Context, sensor transport.Sensor
 			return err
 		}
 		effect, err := scanGatewayRequest(tx.QueryRow(ctx, `SELECT `+gatewayRequestColumns+` FROM gateway_block_requests
-			WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND follow_up_state='pending' AND follow_up_until>clock_timestamp()
+			WHERE tenant_id=$1 AND `+gatewayExecutorCondition+` AND follow_up_state='pending' AND follow_up_until>clock_timestamp()
 			ORDER BY follow_up_until,id LIMIT 1 FOR UPDATE`, tenant, sensor.SensorID, sensor.RegistrationID))
 		if err == nil {
 			delivery, err = authorizeGatewayFollowUp(ctx, tx, sensor, effect, *binding, automation, signer)
@@ -64,7 +64,7 @@ func (p *Postgres) NextGatewayBlock(ctx context.Context, sensor transport.Sensor
 			return err
 		}
 		r, err := scanGatewayRequest(tx.QueryRow(ctx, `SELECT `+gatewayRequestColumns+` FROM gateway_block_requests
-			WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND state='pending' AND deadline>clock_timestamp()
+			WHERE tenant_id=$1 AND `+gatewayExecutorCondition+` AND state='pending' AND deadline>clock_timestamp()
 			ORDER BY created_at,id LIMIT 1 FOR UPDATE`, tenant, sensor.SensorID, sensor.RegistrationID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -78,7 +78,7 @@ func (p *Postgres) NextGatewayBlock(ctx context.Context, sensor transport.Sensor
 	return delivery, err
 }
 
-func gatewayBinding(ctx context.Context, tx pgx.Tx, sensor transport.SensorIdentity, public ed25519.PublicKey) (*gatewayblock.Health, error) {
+func gatewayBinding(ctx context.Context, tx pgx.Tx, sensor transport.SensorIdentity, public ed25519.PublicKey) (*model.HostHealth, error) {
 	var encoded []byte
 	var seen *time.Time
 	err := tx.QueryRow(ctx, `SELECT health,last_seen FROM sensors WHERE tenant_id=$1 AND id=$2 AND registration_id=$3 AND active FOR UPDATE`,
@@ -91,9 +91,8 @@ func gatewayBinding(ctx context.Context, tx pgx.Tx, sensor transport.SensorIdent
 	}
 	var h model.HostHealth
 	now := time.Now()
-	if json.Unmarshal(encoded, &h) != nil || seen == nil || h.GatewayBlock == nil ||
-		now.Sub(*seen) > 35*time.Second || seen.After(now.Add(2*time.Second)) ||
-		now.Sub(h.ObservedAt) > 35*time.Second || h.ObservedAt.After(now.Add(2*time.Second)) ||
+	if json.Unmarshal(encoded, &h) != nil || h.GatewayBlock == nil ||
+		!gatewayHeartbeatFresh(now, seen) || !gatewayHeartbeatFresh(now, &h.ObservedAt) ||
 		h.CommandSignerSHA256 != control.Digest(public) || !gatewayblock.ValidDigest(h.GatewayBlock.ConfigSHA256) {
 		return nil, nil
 	}
@@ -103,10 +102,10 @@ func gatewayBinding(ctx context.Context, tx pgx.Tx, sensor transport.SensorIdent
 	if err != nil || busy {
 		return nil, err
 	}
-	return h.GatewayBlock, nil
+	return &h, nil
 }
 
-func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gatewayEvidence, binding gatewayblock.Health,
+func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gatewayEvidence, health model.HostHealth,
 	automation decision.AutomationSettings, signer ed25519.PrivateKey) (*TaskDelivery, error) {
 	deny := func(code string) (*TaskDelivery, error) {
 		_, err := tx.Exec(ctx, `UPDATE gateway_block_requests SET state='denied',code=$3 WHERE tenant_id=$1 AND id=$2`, tenant, r.ID, code)
@@ -135,6 +134,11 @@ func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gate
 	}
 	if policy.Revision != r.PolicyRevision || policy.Definition.Trigger != r.Trigger || !r.qualifies(policy, settings, now) {
 		return deny("policy_changed")
+	}
+	if code, err := checkGatewayRoute(ctx, tx, tenant, r, policy.Definition, health, now); err != nil {
+		return nil, err
+	} else if code != "" {
+		return deny(code)
 	}
 	if r.PlaybookRunID != "" {
 		allowed, err := playbookGatewayDispatchable(ctx, tx, tenant, r, policy, automation, now)
@@ -183,10 +187,11 @@ func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gate
 	}
 	var count int
 	var occupied bool
+	executor := r.executionSensor(tenant)
 	err = tx.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM gateway_block_requests WHERE tenant_id=$1 AND state='authorized' AND authorized_at>clock_timestamp()-interval '60 seconds'),
-		EXISTS(SELECT 1 FROM gateway_block_requests WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3
-		 AND state='authorized' AND flow_key=$4 AND lease_until>clock_timestamp())`, tenant, r.SensorID, r.RegistrationID, r.Flow.Key()).
+		EXISTS(SELECT 1 FROM gateway_block_requests WHERE tenant_id=$1 AND `+gatewayExecutorCondition+`
+		 AND state='authorized' AND flow_key=$4 AND lease_until>clock_timestamp())`, tenant, executor.SensorID, executor.RegistrationID, r.Flow.Key()).
 		Scan(&count, &occupied)
 	if err != nil {
 		return nil, err
@@ -201,15 +206,28 @@ func authorizeGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gate
 	if !r.Deadline.After(now) || !r.qualifies(policy, settings, now) {
 		return deny("observation_expired")
 	}
-	return signGatewayBlock(ctx, tx, tenant, r, policy, binding, stateSHA, now, signer)
+	return signGatewayBlock(ctx, tx, tenant, r, policy, *health.GatewayBlock, stateSHA, now, signer)
 }
 
 func gatewayProtection(ctx context.Context, tx pgx.Tx, tenant string, r gatewayEvidence, now time.Time) (string, error) {
-	source, err := CheckWatchlistResponseTx(ctx, tx, tenant, r.SensorID, r.RegistrationID, r.Flow.SourceIP.String(), now)
+	observer := transport.SensorIdentity{TenantID: tenant, SensorID: r.SensorID, RegistrationID: r.RegistrationID}
+	state, err := gatewayFlowProtection(ctx, tx, observer, r.Flow, now)
+	if err != nil || r.Executor == nil {
+		return state, err
+	}
+	executorState, err := gatewayFlowProtection(ctx, tx, r.executionSensor(tenant), r.Flow, now)
 	if err != nil {
 		return "", err
 	}
-	dest, err := CheckWatchlistResponseTx(ctx, tx, tenant, r.SensorID, r.RegistrationID, r.Flow.DestinationIP.String(), now)
+	return Hash(state + "/" + executorState), nil
+}
+
+func gatewayFlowProtection(ctx context.Context, tx pgx.Tx, sensor transport.SensorIdentity, flow gatewayblock.Flow, now time.Time) (string, error) {
+	source, err := CheckWatchlistResponseTx(ctx, tx, sensor.TenantID, sensor.SensorID, sensor.RegistrationID, flow.SourceIP.String(), now)
+	if err != nil {
+		return "", err
+	}
+	dest, err := CheckWatchlistResponseTx(ctx, tx, sensor.TenantID, sensor.SensorID, sensor.RegistrationID, flow.DestinationIP.String(), now)
 	if err != nil {
 		return "", err
 	}
@@ -231,14 +249,15 @@ func signGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gatewayEv
 	if err != nil {
 		return nil, err
 	}
-	c := control.Command{ID: id, TenantID: tenant, SensorID: r.SensorID, RegistrationID: r.RegistrationID,
+	executor := r.executionSensor(tenant)
+	c := control.Command{ID: id, TenantID: tenant, SensorID: executor.SensorID, RegistrationID: executor.RegistrationID,
 		Kind: gatewayblock.CommandKind, IssuedAt: now, ExpiresAt: expires, Payload: payload}
 	raw, signature, err := control.Encode(c, signer)
 	if err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE sensor_tasks SET state='expired',updated_at=now() WHERE tenant_id=$1 AND sensor_id=$2
-		AND state='queued' AND delivery_count=0 AND expires_at<=now()`, tenant, r.SensorID); err != nil {
+		AND state='queued' AND delivery_count=0 AND expires_at<=now()`, tenant, executor.SensorID); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO sensor_tasks(tenant_id,id,sensor_id,registration_id,kind,state,idempotency_key,
@@ -246,7 +265,7 @@ func signGatewayBlock(ctx context.Context, tx pgx.Tx, tenant string, r gatewayEv
 		 SELECT $1,$2,$3,$4,$5,'delivered',$6,$7,$8,$9,$10,$11,$12,g.expires_at,clock_timestamp(),1,p.id
 		 FROM gateway_block_requests g LEFT JOIN playbook_runs p ON p.tenant_id=g.tenant_id AND p.id=g.playbook_run_id AND p.automation IS NOT NULL
 		 WHERE g.tenant_id=$1 AND g.id=$6`,
-		tenant, id, r.SensorID, r.RegistrationID, c.Kind, r.ID, control.Digest(payload), raw, signature, control.Digest(raw), r.ActorID, expires); err != nil {
+		tenant, id, executor.SensorID, executor.RegistrationID, c.Kind, r.ID, control.Digest(payload), raw, signature, control.Digest(raw), r.ActorID, expires); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE gateway_block_requests SET state='authorized',task_id=$3,

@@ -32,7 +32,7 @@ const sections = [
   { key: 'emergency', title: '应急控制', to: emergencyLocation, icon: StopOutlined },
   {
     key: 'gateway-block',
-    title: '网关阻断',
+    title: '连接阻断',
     to: { path: '/system/settings', query: { section: 'gateway-block' } },
     icon: SafetyOutlined,
   },

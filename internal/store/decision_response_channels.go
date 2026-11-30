@@ -28,7 +28,7 @@ func (p *Postgres) DecisionGatewayOptions(ctx context.Context, u model.Principal
 			return err
 		}
 		rows, err := tx.Query(ctx, `SELECT id,revision,definition->>'sensor_id',definition->>'registration_id'
-			FROM gateway_block_policies WHERE tenant_id=$1 AND definition->>'trigger'='review'
+			FROM gateway_block_policies WHERE tenant_id=$1 AND definition->>'trigger' IN ('review','managed_review')
 			AND definition->>'enabled'='true' AND (definition->>'valid_until')::timestamptz>now() ORDER BY id`, u.TenantID)
 		if err != nil {
 			return err

@@ -170,6 +170,21 @@ const sensor = {
   status: 'online',
   health: {},
 };
+const executorBinding = {
+  sensor_id: 'sensor_gateway',
+  registration_id: 'registration_gateway',
+  config_sha256: 'a'.repeat(64),
+};
+const executorSensor = {
+  ...sensor,
+  id: executorBinding.sensor_id,
+  registration_id: executorBinding.registration_id,
+  name: '已登记执行网关',
+  health: {
+    gateway_block: { observation: true, config_sha256: executorBinding.config_sha256 },
+    task_capabilities: ['gateway.revoke_flow'],
+  },
+};
 const wrappers: VueWrapper[] = [];
 const body = () => new DOMWrapper(document.body);
 function action(w: { findAll(selector: 'button'): DOMWrapper<HTMLButtonElement>[] }, title: string) {
@@ -221,7 +236,7 @@ function mockSuccess() {
     if (path === '/gateway-block/settings') return settings;
     if (path.split('?')[0] === '/gateway-block/policies') return { items: [policy, archived], next_cursor: '' };
     if (path.startsWith('/gateway-block/plugins?')) return { items: [device] };
-    if (path === '/sensors') return { items: [sensor] };
+    if (path === '/sensors') return { items: [sensor, executorSensor] };
     throw new Error('未登记的测试请求 ' + path);
   });
 }
@@ -235,9 +250,9 @@ afterEach(() => wrappers.splice(0).forEach(w => w.unmount()));
 describe('网关阻断记录', () => {
   it('分开展示原防火墙回读、三种出侧观察、研判修订和已执行的设备任务', async () => {
     const w = await screen(GatewayBlocksView);
-    expect(w.get('h1').text()).toBe('网关阻断');
+    expect(w.get('h1').text()).toBe('连接阻断');
     expect(w.text()).toContain('可用网关 1 台');
-    expect(w.get('a[href="/system/settings?section=gateway-block"]').text()).toBe('网关阻断设置');
+    expect(w.get('a[href="/system/settings?section=gateway-block"]').text()).toBe('连接阻断设置');
     expect(w.get('[data-row-key="gateway_denied"]').text()).toContain('已拒绝');
     expect(w.get('[data-row-key="gateway_pending"]').text()).toContain('待授权');
     expect(w.get('[data-row-key="gateway_wait"]').text()).toContain('运行中');
@@ -260,7 +275,7 @@ describe('网关阻断记录', () => {
     }
     await action(w, '下一页').trigger('click');
     await flushPromises();
-    expect(w.text()).toContain('当前没有网关阻断请求');
+    expect(w.text()).toContain('当前没有连接阻断请求');
     expect(w.text()).toContain('已停用');
     await action(w, '上一页').trigger('click');
     await flushPromises();
@@ -283,12 +298,39 @@ describe('网关阻断记录', () => {
     expect(body().get('.ant-modal').text()).toContain('详情不可用');
     await action(body().get('.ant-modal'), '重试').trigger('click');
     await flushPromises();
-    expect(body().get('.ant-modal').text()).toContain('网关阻断详情');
+    expect(body().get('.ant-modal').text()).toContain('连接阻断详情');
     expect(body().get('.ant-modal').text()).toContain('设备任务');
   });
 });
 
 describe('网关阻断设置', () => {
+  it('绑定独立执行网关，拒绝绑定未回读的保存结果', async () => {
+    await screen(GatewayPolicyEditor, { policy: archived });
+    const editor = body().get('.ant-modal');
+    const selector = field('执行网关').get('select');
+    const selected = [executorBinding.sensor_id, executorBinding.registration_id, executorBinding.config_sha256].join(
+      '/',
+    );
+    expect(selector.findAll('option').map(option => option.element.value)).toEqual(['', selected]);
+    await selector.setValue(selected);
+    request.mockResolvedValueOnce({ ...archived, revision: archived.revision + 1 });
+    await editor.get('form').trigger('submit');
+    await flushPromises();
+    expect(request).toHaveBeenCalledWith(
+      '/gateway-block/policies/' + archived.id,
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({
+          definition: expect.objectContaining({
+            sensor_id: sensor.id,
+            registration_id: sensor.registration_id,
+            executor: executorBinding,
+          }),
+        }),
+      }),
+    );
+    expect(editor.text()).toContain('执行网关的绑定回执不一致');
+  });
   it('可重试读取设置和策略，拒绝超限并刷新并发更新后的修订', async () => {
     request.mockRejectedValueOnce(new Error('设置读取失败')).mockRejectedValueOnce(new Error('策略读取失败'));
     const w = await screen(GatewayBlockSettings);
@@ -374,7 +416,7 @@ describe('网关阻断设置', () => {
     expect(form.text()).toContain('选择已注册的采集器');
     await field('策略标识').get('input').setValue('owned');
     await field('名称').get('input').setValue('实验新建');
-    await field('采集器注册').get('select').setValue('sensor_owned/registration_owned');
+    await field('观测采集器').get('select').setValue('sensor_owned/registration_owned');
     await form.trigger('submit');
     expect(form.text()).toContain('规则编号和修订');
     await field('规则编号').get('input').setValue('1003340');

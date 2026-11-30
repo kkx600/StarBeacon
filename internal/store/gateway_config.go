@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -85,7 +86,17 @@ func scanGatewayPolicy(row pgx.Row) (gatewayblock.Policy, error) {
 	if err := row.Scan(&policy.ID, &policy.Revision, &raw, &policy.AuthorID, &policy.UpdatedAt); err != nil {
 		return policy, err
 	}
-	if json.Unmarshal(raw, &policy.Definition) != nil || !policy.Definition.Valid() || policy.UpdatedAt.IsZero() ||
+	if json.Unmarshal(raw, &policy.Definition) != nil {
+		return gatewayblock.Policy{}, gatewayblock.ErrInput
+	}
+	if policy.Definition.Executor != nil {
+		trigger, ok := strings.CutPrefix(policy.Definition.Trigger, "managed_")
+		if !ok {
+			return gatewayblock.Policy{}, gatewayblock.ErrInput
+		}
+		policy.Definition.Trigger = trigger
+	}
+	if !policy.Definition.Valid() || policy.UpdatedAt.IsZero() ||
 		!contract.ValidID(policy.ID) || !contract.ValidID(policy.AuthorID) || policy.Revision < 1 || policy.Revision > gatewayblock.MaxRevision {
 		return gatewayblock.Policy{}, gatewayblock.ErrInput
 	}
@@ -133,6 +144,13 @@ func (p *Postgres) SaveGatewayBlockPolicy(ctx context.Context, u model.Principal
 	}
 	change.Definition.ValidUntil = change.Definition.ValidUntil.UTC()
 	raw, _ := json.Marshal(change.Definition)
+	stored := raw
+	if change.Definition.Executor != nil {
+		// 独立执行策略在持久化时具有专用触发值，旧进程会安全拒绝。
+		definition := change.Definition
+		definition.Trigger = "managed_" + definition.Trigger
+		stored, _ = json.Marshal(definition)
+	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
 		if err := configurationActor(ctx, tx, u, true, gatewayblock.ErrPermission); err != nil {
 			return err
@@ -170,9 +188,15 @@ func (p *Postgres) SaveGatewayBlockPolicy(ctx context.Context, u model.Principal
 			if !available {
 				return gatewayblock.ErrIneligible
 			}
+			now := time.Now().UTC()
+			sensor := transport.SensorIdentity{TenantID: u.TenantID, SensorID: change.Definition.SensorID, RegistrationID: change.Definition.RegistrationID}
+			if executor := change.Definition.Executor; executor != nil {
+				if err := checkManagedGateway(ctx, tx, u.TenantID, *executor, now); err != nil {
+					return err
+				}
+				sensor.SensorID, sensor.RegistrationID = executor.SensorID, executor.RegistrationID
+			}
 			if follow := change.Definition.FollowUp; follow != nil {
-				sensor := transport.SensorIdentity{TenantID: u.TenantID, SensorID: change.Definition.SensorID, RegistrationID: change.Definition.RegistrationID}
-				now := time.Now().UTC()
 				h, err := gatewayDeviceHealth(ctx, tx, sensor, now)
 				if err != nil {
 					return err
@@ -189,7 +213,7 @@ func (p *Postgres) SaveGatewayBlockPolicy(ctx context.Context, u model.Principal
 		out, err = scanGatewayPolicy(tx.QueryRow(ctx, `INSERT INTO gateway_block_policies(tenant_id,id,revision,definition,author_id)
 			VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,id) DO UPDATE SET revision=EXCLUDED.revision,definition=EXCLUDED.definition,
 			author_id=EXCLUDED.author_id,updated_at=clock_timestamp() RETURNING `+gatewayPolicyColumns,
-			u.TenantID, id, current.Revision+1, raw, u.ID))
+			u.TenantID, id, current.Revision+1, stored, u.ID))
 		if err != nil {
 			return err
 		}

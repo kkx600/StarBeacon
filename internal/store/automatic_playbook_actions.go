@@ -313,6 +313,7 @@ func preparePlaybookGateway(ctx context.Context, tx pgx.Tx, r automaticPlaybookR
 	if out.policy.Revision != step.Gateway.Revision || out.policy.Definition.Trigger != gatewayblock.Review || out.policy.Definition.FollowUp != nil || !out.gateway.qualifies(out.policy, settings, now) {
 		return out, gatewayblock.ErrIneligible
 	}
+	out.gateway.Executor = out.policy.Definition.Executor
 	err = tx.QueryRow(ctx, `SELECT revision FROM alert_assessments WHERE tenant_id=$1 AND event_id=$2 AND raw_sha256=$3
 		AND record->'spec'->>'verdict'='confirmed' AND expires_at>now() FOR SHARE`, tenant, r.Alert.EventID, r.Alert.RawSHA256).Scan(&out.gateway.AssessmentRevision)
 	if err != nil {

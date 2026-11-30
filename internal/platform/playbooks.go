@@ -285,7 +285,8 @@ func (a *API) playbookGatewayReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.State == "pending" && a.Wakeup != nil {
-		a.Wakeup.Notify(u.TenantID, alert.SensorID)
+		sensor, _ := result.ExecutionRegistration()
+		a.Wakeup.Notify(u.TenantID, sensor)
 	}
 	httpapi.JSON(w, 202, result)
 }

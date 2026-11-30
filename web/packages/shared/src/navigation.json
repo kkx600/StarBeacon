@@ -546,7 +546,7 @@
       "id": "bypass-blocking",
       "workspace": "actions",
       "path": "/response/gateway-blocks",
-      "title": "网关阻断",
+      "title": "连接阻断",
       "module": "gatewayBlocks",
       "admin": true
     },

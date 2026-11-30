@@ -10,7 +10,7 @@ import { click } from './fixtures';
 
 const initialDraft = automationDraft.value;
 const initialRuns = structuredClone(toRaw(playbookRuns.value));
-const initialSettings = { gateway: { ...blockingSettings.gateway }, bypass: { ...blockingSettings.bypass } };
+const initialSettings = { ...blockingSettings };
 const initialPolicies = blockingPolicies.map(record => ({ ...record }));
 let app: VueWrapper;
 
@@ -20,8 +20,7 @@ beforeEach(() => {
 afterEach(() => {
   app?.unmount();
   message.destroy();
-  Object.assign(blockingSettings.gateway, initialSettings.gateway);
-  Object.assign(blockingSettings.bypass, initialSettings.bypass);
+  Object.assign(blockingSettings, initialSettings);
   blockingPolicies.splice(0, blockingPolicies.length, ...initialPolicies.map(record => ({ ...record })));
   automationDraft.value = initialDraft;
   playbookRuns.value = structuredClone(initialRuns);
@@ -73,8 +72,8 @@ describe('连接阻断交互原型', () => {
     const router = await open('/response/gateway-blocks');
     expect(app.get('h1').text()).toBe('连接阻断');
     expect(row('BLK-004').text()).toContain('受控网关');
-    expect(row('BLK-003').text()).toContain('旁路 RST 注入');
-    await click('旁路RST注入', app.element);
+    expect(row('BLK-003').text()).toContain('受管设备阻断');
+    await click('受管设备阻断', app.element);
     expect(app.find('tr[data-row-key="BLK-004"]').exists()).toBe(false);
     await click('详情', row('BLK-003').element);
     const detail = modal('连接阻断详情').text();
@@ -86,21 +85,20 @@ describe('连接阻断交互原型', () => {
     expect(app.text()).toContain('暂无阻断记录');
   });
 
-  it('从记录进入设置，分别保存通道参数与授权策略', async () => {
+  it('从记录进入设置，保存共享参数及受管网关授权策略', async () => {
     const router = await open('/response/gateway-blocks');
     await app.get('a[href="/page/system-settings?section=bypass"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.query.section).toBe('bypass');
     expect(app.find('section[aria-label="连接阻断"]').exists()).toBe(true);
     expect(row('BP-001').text()).toContain('业务入口保护');
-    await click('旁路RST注入', app.element);
+    await click('受管设备阻断', app.element);
     expect(app.find('tr[data-row-key="BP-001"]').exists()).toBe(false);
     await app.get('#blocking-enabled').trigger('click');
     await app.get('#blocking-limit').setValue('12');
     await app.get('#blocking-limit').trigger('blur');
     await click('保存参数', app.element);
-    expect(blockingSettings.gateway).toEqual(initialSettings.gateway);
-    expect(blockingSettings.bypass).toEqual({ enabled: true, limit: 12 });
+    expect(blockingSettings).toEqual({ enabled: false, limit: 12 });
     await click('新建策略', app.element);
     const editor = modal('新建阻断策略');
     await editor.get('#blocking-policy-name').setValue('办公应用复核');
@@ -114,7 +112,7 @@ describe('连接阻断交互原型', () => {
     expect(app.find('tr[data-row-key="BP-003"]').exists()).toBe(false);
     await router.push('/response/gateway-blocks');
     await flushPromises();
-    expect(app.get('.channels').text()).toContain('旁路 RST 注入启用');
+    expect(app.get('.channels').text()).toContain('受管设备阻断停用');
   });
 });
 

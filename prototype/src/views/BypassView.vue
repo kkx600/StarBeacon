@@ -52,7 +52,7 @@ const records: BlockingRecord[] = [
     time: '11-29 10:06:15',
     session: '办公应用 → 外部服务',
     receipt: '已完成',
-    receiptNote: '探针已返回处理回执。',
+    receiptNote: '执行网关回读到有效限时条目。',
     effect: '结果未知',
     observation: '观察采样不完整，无法确认连接是否中止。',
     followUp: '已通知值班组复核，后续动作未执行。',
@@ -78,7 +78,7 @@ const records: BlockingRecord[] = [
     time: '11-29 09:41:09',
     session: '外部访问 → 办公应用',
     receipt: '已完成',
-    receiptNote: '探针已返回处理回执。',
+    receiptNote: '执行网关回读到有效限时条目。',
     effect: '失败',
     observation: '观察窗内仍有该连接的流量。',
     followUp: '已通知值班组；后续动作待人工确认。',
@@ -107,7 +107,7 @@ const summary = computed(() =>
     const rows = available.value.filter(row => row.channel === option.value);
     return {
       ...option,
-      status: blockingSettings[option.value].enabled ? ('启用' as const) : ('停用' as const),
+      status: blockingSettings.enabled ? ('启用' as const) : ('停用' as const),
       total: rows.length,
       effective: rows.filter(row => row.effect === '已生效').length,
       attention: rows.filter(row => row.effect === '结果未知' || row.effect === '失败').length,
@@ -198,6 +198,7 @@ function close() {
     <div v-if="selected" class="record-detail">
       <p class="muted">{{ selected.id }} · {{ blockingChannels[selected.channel].label }} · {{ selected.time }}</p>
       <p>{{ selected.session }} · 告警 {{ selected.alert }} · 策略 {{ selected.policy }}</p>
+      <p v-if="selected.channel === 'bypass'">观测采集器 办公镜像 01 · 执行网关 办公网关 01</p>
       <section>
         <h3>执行回执 <StatusTag :value="selected.receipt" :tone="statusTerms[selected.receipt]" /></h3>
         <p>{{ selected.receiptNote }}</p>

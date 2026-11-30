@@ -19,6 +19,11 @@ export interface GatewayDevice extends Omit<GatewayFollowUp, 'target_side' | 'tt
   version: number;
   max_ttl_seconds: number;
 }
+export interface GatewayExecutor {
+  sensor_id: string;
+  registration_id: string;
+  config_sha256: string;
+}
 export interface GatewayDefinition {
   name: string;
   enabled: boolean;
@@ -30,6 +35,7 @@ export interface GatewayDefinition {
   scope: { sources: string[]; destinations: string[] };
   lease_seconds: number;
   valid_until: string;
+  executor?: GatewayExecutor;
   follow_up?: GatewayFollowUp;
 }
 export interface GatewayPolicy {
@@ -63,6 +69,7 @@ export interface GatewayRecord {
   assessment_revision?: number;
   sensor_id: string;
   registration_id: string;
+  executor?: GatewayExecutor;
   trigger: 'rule' | 'review';
   state: 'pending' | 'denied' | 'authorized';
   code: string;
@@ -92,6 +99,17 @@ export interface GatewayRecords extends GatewayPage<GatewayRecord> {
 export const gatewayID = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
 const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+export const gatewayChannel = (executor?: GatewayExecutor) => (executor ? '受管设备阻断' : '受控网关');
+
+export function validGatewayExecutor(value: GatewayExecutor | undefined, observer: string) {
+  return (
+    value === undefined ||
+    (!!value &&
+      [value.sensor_id, value.registration_id].every(gatewayID) &&
+      value.sensor_id !== observer &&
+      digest(value.config_sha256))
+  );
+}
 const counter = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
 const timestamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
@@ -139,6 +157,7 @@ function validPolicy(row: GatewayPolicy) {
     typeof d.enabled === 'boolean' &&
     ['rule', 'review'].includes(d.trigger) &&
     [d.sensor_id, d.registration_id].every(gatewayID) &&
+    validGatewayExecutor(d.executor, d.sensor_id) &&
     typeof d.rule_id === 'string' &&
     typeof d.rule_revision === 'string' &&
     counter(d.lease_seconds) &&
@@ -168,6 +187,14 @@ export async function saveGatewayPolicy(
   });
   if (!validPolicy(result) || result.id !== id || result.revision !== revision + 1)
     throw new Error('网关策略回执不一致，请刷新后核对。');
+  const received = result.definition.executor;
+  const requested = definition.executor;
+  if (
+    received?.sensor_id !== requested?.sensor_id ||
+    received?.registration_id !== requested?.registration_id ||
+    received?.config_sha256 !== requested?.config_sha256
+  )
+    throw new Error('执行网关的绑定回执不一致，请刷新后核对。');
   return result;
 }
 
@@ -184,6 +211,7 @@ function validRecord(v: GatewayRecord) {
   return (
     v &&
     [v.id, v.policy_id, v.sensor_id, v.registration_id].every(gatewayID) &&
+    validGatewayExecutor(v.executor, v.sensor_id) &&
     digest(v.event_id) &&
     digest(v.raw_sha256) &&
     counter(v.policy_revision) &&
@@ -303,6 +331,8 @@ export const gatewayCodes: Record<string, string> = {
   observation_unavailable: '缺少可用的出侧观察证据',
   traffic_continued: '出侧仍有流量',
   observer_changed: '网关观察绑定已变化',
+  executor_changed: '执行网关的配置或能力已变化',
+  mirror_observer_inactive: '原观测采集器已离线、停用或更换注册',
   observer_unavailable: '观察口不可用',
   window_short: '租约不足以覆盖观察窗口',
   packet_loss: '出侧采样不完整',

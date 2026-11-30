@@ -38890,7 +38890,19 @@
           "scope": {"$ref": "#/components/schemas/GatewayBlockScope"},
           "lease_seconds": {"type": "integer","minimum": 5,"maximum": 60},
           "valid_until": {"type": "string","format": "date-time"},
+          "executor": {"$ref": "#/components/schemas/GatewayExecutorBinding"},
           "follow_up": {"$ref": "#/components/schemas/GatewayFollowUp"}
+        }
+      },
+      "GatewayExecutorBinding": {
+        "type": "object",
+        "description": "与观测采集器分离的同租户执行网关绑定。",
+        "additionalProperties": false,
+        "required": ["sensor_id","registration_id","config_sha256"],
+        "properties": {
+          "sensor_id": {"type": "string","pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "registration_id": {"type": "string","pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "config_sha256": {"type": "string","pattern": "^[a-f0-9]{64}$"}
         }
       },
       "GatewayFollowUp": {
@@ -39013,6 +39025,7 @@
           "assessment_revision": {"type": "integer","minimum": 1,"maximum": 9007199254740991},
           "sensor_id": {"type": "string","pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "registration_id": {"type": "string","pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "executor": {"$ref": "#/components/schemas/GatewayExecutorBinding"},
           "trigger": {"type": "string","enum": ["rule","review"]},
           "flow": {"$ref": "#/components/schemas/GatewayBlockFlow"},
           "state": {"type": "string","enum": ["pending","denied","authorized"]},

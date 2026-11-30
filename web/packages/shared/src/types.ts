@@ -32,6 +32,7 @@ export interface HostHealth {
   network_interfaces?: NetworkInterface[];
   task_capabilities?: string[];
   command_signer_sha256?: string;
+  gateway_block?: { config_sha256: string; observation?: boolean };
   registered_rules_available?: boolean;
   registered_rules_sha256?: string;
   syslog_sources?: import('./syslog').SyslogSource[];

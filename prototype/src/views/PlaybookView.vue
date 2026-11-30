@@ -130,7 +130,7 @@ const stepFields: Record<string, StepField[]> = {
     { key: 'release', label: '到期自动解除', kind: 'switch', value: true },
   ],
   旁路阻断: [
-    { key: 'channel', label: '示例通道', kind: 'select', options: ['旁路 RST 注入'], value: '旁路 RST 注入' },
+    { key: 'channel', label: '示例通道', kind: 'select', options: ['受管设备阻断'], value: '受管设备阻断' },
     {
       key: 'policy',
       label: '阻断策略',
@@ -246,7 +246,7 @@ const aiDraft: StepNode[] = [
   { id: 'trigger', type: '触发器', name: '高危 Web 攻击告警', note: '严重级别为高危或严重，目标属于核心业务资产组' },
   { id: 'triage', type: 'AI 研判', name: 'AI 研判', note: '结论为真实攻击且置信度不低于 90%，否则转人工' },
   { id: 'protect', type: '条件', name: '核对保护名单', note: '来源与目标都不在保护名单内' },
-  { id: 'bypass', type: '旁路阻断', name: '旁路阻断当前连接', note: '示例通道，核对回执和流量观察' },
+  { id: 'bypass', type: '网关阻断', name: '经登记网关阻断当前连接', note: '使用镜像观测，核对执行回执和出侧流量' },
   { id: 'action', type: '联动插件', name: '防火墙封禁来源 2 小时', note: '总部边界防火墙，到期自动解除' },
   { id: 'verify', type: '核验', name: '回读与效果观察', note: '回读设备配置，观察 5 分钟内是否仍有该来源流量' },
   { id: 'notify', type: '通知', name: '通知值班组', note: '附带研判依据与处置结果' },

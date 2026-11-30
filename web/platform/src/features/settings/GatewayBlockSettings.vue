@@ -10,6 +10,7 @@ import GatewayPolicyEditor from '../gateway/GatewayPolicyEditor.vue';
 import {
   readGatewayPolicies,
   readGatewaySettings,
+  gatewayChannel,
   saveGatewaySettings,
   type GatewayPolicy,
   type GatewaySettings,
@@ -88,11 +89,14 @@ const { data, cursors, loading, error, pageSize, changePageSize, first, next, pr
 const items = computed(() => data.value?.items ?? []);
 const editor = shallowRef<{ policy?: GatewayPolicy }>();
 const columns = [
-  { key: 'policy', title: '策略', width: 180 },
-  { key: 'gateway', title: '采集器与规则', width: 170 },
+  { key: 'id', title: '编号', dataIndex: 'id', width: 130, ellipsis: true },
+  { key: 'policy', title: '策略', width: 160, ellipsis: true },
+  { key: 'channel', title: '通道', width: 112 },
+  { key: 'gateway', title: '观测与执行', width: 190, ellipsis: true },
+  { key: 'rule', title: '规则与触发', width: 155, ellipsis: true },
   { key: 'deadline', title: '授权截止时间', width: 155 },
   { key: 'followUp', title: '联动封禁预授权', width: 180 },
-  { key: 'edit', title: '操作', width: 72 },
+  { key: 'edit', title: '操作', width: 72, fixed: 'right' as const },
 ];
 function policySaved() {
   editor.value = undefined;
@@ -103,7 +107,7 @@ function policySaved() {
 <template>
   <section class="panel table-panel">
     <div class="table-toolbar">
-      <h2>网关阻断</h2>
+      <h2>连接阻断</h2>
       <RouterLink to="/response/gateway-blocks">查看阻断记录</RouterLink>
     </div>
     <StatePanel :loading="settingsLoading" :error="settingsError" @retry="loadSettings">
@@ -111,7 +115,7 @@ function policySaved() {
         <AAlert v-if="saveError" type="error" show-icon :message="saveError" />
         <AAlert v-if="notice" type="success" show-icon :message="notice" />
         <div class="gateway-settings-fields">
-          <label><input v-model="enabled" type="checkbox" :disabled="saving" />启用平台网关阻断</label>
+          <label><input v-model="enabled" type="checkbox" :disabled="saving" />启用连接阻断</label>
           <label>
             每分钟限额
             <input
@@ -133,14 +137,14 @@ function policySaved() {
   </section>
   <section class="panel table-panel">
     <div class="table-toolbar">
-      <h2>网关阻断策略</h2>
+      <h2>连接阻断策略</h2>
       <AButton type="primary" @click="editor = {}">新建策略</AButton>
     </div>
     <StatePanel
       :loading="loading"
       :error="error"
       :empty="!items.length"
-      description="当前没有网关阻断策略。"
+      description="当前没有连接阻断策略。"
       @retry="reload"
     >
       <ATable
@@ -148,21 +152,25 @@ function policySaved() {
         :data-source="items"
         row-key="id"
         :pagination="false"
-        :scroll="{ x: 757 }"
+        :scroll="{ x: 1154 }"
         size="small"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'policy'">
-            <div>{{ record.definition.name }}</div>
-            <small class="mono">{{ record.id }} · v{{ record.revision }}</small>
+          <template v-if="column.key === 'policy'"> {{ record.definition.name }} · v{{ record.revision }} </template>
+          <template v-else-if="column.key === 'channel'">
+            {{ gatewayChannel(record.definition.executor) }}
           </template>
           <template v-else-if="column.key === 'gateway'">
-            <div class="mono">{{ record.definition.sensor_id }}</div>
-            <small
-              >{{ record.definition.trigger === 'rule' ? '规则即时' : '研判后' }} · {{ record.definition.rule_id }}.{{
-                record.definition.rule_revision
-              }}</small
+            <span class="mono"
+              >{{ record.definition.sensor_id
+              }}<template v-if="record.definition.executor">
+                → {{ record.definition.executor.sensor_id }}</template
+              ></span
             >
+          </template>
+          <template v-else-if="column.key === 'rule'">
+            {{ record.definition.rule_id }}.{{ record.definition.rule_revision }} ·
+            {{ record.definition.trigger === 'rule' ? '规则即时' : '研判后' }}
           </template>
           <template v-else-if="column.key === 'deadline'">
             <StatusTag

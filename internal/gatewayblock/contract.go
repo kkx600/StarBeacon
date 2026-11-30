@@ -116,18 +116,31 @@ type Settings struct {
 	UpdatedAt *time.Time `json:"updated_at"`
 }
 
+// ExecutorBinding 固定从镜像观测转交到受管网关的注册代次和本地配置。
+type ExecutorBinding struct {
+	SensorID       string `json:"sensor_id"`
+	RegistrationID string `json:"registration_id"`
+	ConfigSHA256   string `json:"config_sha256"`
+}
+
+func (b ExecutorBinding) ValidFor(observer string) bool {
+	return b.SensorID != observer && contract.ValidID(b.SensorID) &&
+		contract.ValidID(b.RegistrationID) && ValidDigest(b.ConfigSHA256)
+}
+
 type Definition struct {
-	Name           string    `json:"name"`
-	Enabled        bool      `json:"enabled"`
-	Trigger        string    `json:"trigger"`
-	SensorID       string    `json:"sensor_id"`
-	RegistrationID string    `json:"registration_id"`
-	RuleID         string    `json:"rule_id"`
-	RuleRevision   string    `json:"rule_revision"`
-	Scope          Scope     `json:"scope"`
-	LeaseSeconds   int       `json:"lease_seconds"`
-	ValidUntil     time.Time `json:"valid_until"`
-	FollowUp       *FollowUp `json:"follow_up,omitempty"`
+	Name           string           `json:"name"`
+	Enabled        bool             `json:"enabled"`
+	Trigger        string           `json:"trigger"`
+	SensorID       string           `json:"sensor_id"`
+	RegistrationID string           `json:"registration_id"`
+	RuleID         string           `json:"rule_id"`
+	RuleRevision   string           `json:"rule_revision"`
+	Scope          Scope            `json:"scope"`
+	LeaseSeconds   int              `json:"lease_seconds"`
+	ValidUntil     time.Time        `json:"valid_until"`
+	Executor       *ExecutorBinding `json:"executor,omitempty"`
+	FollowUp       *FollowUp        `json:"follow_up,omitempty"`
 }
 
 func numbered(value string) bool {
@@ -141,6 +154,7 @@ func (d Definition) Valid() bool {
 		(d.Trigger == Rule || d.Trigger == Review) && contract.ValidID(d.SensorID) &&
 		contract.ValidID(d.RegistrationID) && numbered(d.RuleID) && numbered(d.RuleRevision) &&
 		d.Scope.Valid() && d.LeaseSeconds >= 5 && d.LeaseSeconds <= 60 && !d.ValidUntil.IsZero() &&
+		(d.Executor == nil || d.Executor.ValidFor(d.SensorID)) &&
 		(d.FollowUp == nil || d.LeaseSeconds >= 8 && d.FollowUp.Valid())
 }
 
@@ -196,29 +210,37 @@ func (r ReviewRequest) Valid() bool {
 }
 
 type Request struct {
-	ID                 string     `json:"id"`
-	EventID            string     `json:"event_id"`
-	RawSHA256          string     `json:"raw_sha256"`
-	PolicyID           string     `json:"policy_id"`
-	PolicyRevision     int64      `json:"policy_revision"`
-	AssessmentRevision int64      `json:"assessment_revision,omitempty"`
-	SensorID           string     `json:"sensor_id"`
-	RegistrationID     string     `json:"registration_id"`
-	Trigger            string     `json:"trigger"`
-	Flow               Flow       `json:"flow"`
-	State              string     `json:"state"`
-	Code               string     `json:"code"`
-	TaskID             string     `json:"task_id,omitempty"`
-	ObservedAt         time.Time  `json:"observed_at"`
-	CreatedAt          time.Time  `json:"created_at"`
-	AuthorizedAt       *time.Time `json:"authorized_at,omitempty"`
-	LeaseUntil         *time.Time `json:"lease_until,omitempty"`
-	GatewayResult      *Result    `json:"gateway_result,omitempty"`
-	TaskState          string     `json:"task_state,omitempty"`
-	FollowUpState      string     `json:"follow_up_state"`
-	FollowUpCode       string     `json:"follow_up_code"`
-	FollowUpTaskID     string     `json:"follow_up_task_id,omitempty"`
-	FollowUpTaskState  string     `json:"follow_up_task_state,omitempty"`
+	ID                 string           `json:"id"`
+	EventID            string           `json:"event_id"`
+	RawSHA256          string           `json:"raw_sha256"`
+	PolicyID           string           `json:"policy_id"`
+	PolicyRevision     int64            `json:"policy_revision"`
+	AssessmentRevision int64            `json:"assessment_revision,omitempty"`
+	SensorID           string           `json:"sensor_id"`
+	RegistrationID     string           `json:"registration_id"`
+	Executor           *ExecutorBinding `json:"executor,omitempty"`
+	Trigger            string           `json:"trigger"`
+	Flow               Flow             `json:"flow"`
+	State              string           `json:"state"`
+	Code               string           `json:"code"`
+	TaskID             string           `json:"task_id,omitempty"`
+	ObservedAt         time.Time        `json:"observed_at"`
+	CreatedAt          time.Time        `json:"created_at"`
+	AuthorizedAt       *time.Time       `json:"authorized_at,omitempty"`
+	LeaseUntil         *time.Time       `json:"lease_until,omitempty"`
+	GatewayResult      *Result          `json:"gateway_result,omitempty"`
+	TaskState          string           `json:"task_state,omitempty"`
+	FollowUpState      string           `json:"follow_up_state"`
+	FollowUpCode       string           `json:"follow_up_code"`
+	FollowUpTaskID     string           `json:"follow_up_task_id,omitempty"`
+	FollowUpTaskState  string           `json:"follow_up_task_state,omitempty"`
+}
+
+func (r Request) ExecutionRegistration() (sensor, registration string) {
+	if r.Executor != nil {
+		return r.Executor.SensorID, r.Executor.RegistrationID
+	}
+	return r.SensorID, r.RegistrationID
 }
 
 type LocalConfig struct {

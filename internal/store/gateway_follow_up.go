@@ -48,7 +48,7 @@ func recordGatewayResult(ctx context.Context, tx pgx.Tx, tenant, task string, ac
 }
 
 func authorizeGatewayFollowUp(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, r gatewayEvidence,
-	binding gatewayblock.Health, automation decision.AutomationSettings, signer ed25519.PrivateKey) (*TaskDelivery, error) {
+	health model.HostHealth, automation decision.AutomationSettings, signer ed25519.PrivateKey) (*TaskDelivery, error) {
 	skip := func(code string) (*TaskDelivery, error) {
 		_, err := tx.Exec(ctx, `UPDATE gateway_block_requests SET follow_up_state='skipped',follow_up_code=$3,follow_up_until=NULL
 			WHERE tenant_id=$1 AND id=$2`, id.TenantID, r.ID, code)
@@ -62,7 +62,7 @@ func authorizeGatewayFollowUp(ctx context.Context, tx pgx.Tx, id transport.Senso
 	if r.AuthorizedAt == nil || !automation.AllowsAutomatic(decision.Conditional, *r.AuthorizedAt) {
 		return skip("automation_restricted")
 	}
-	if !binding.Observation || r.GatewayResult.ConfigSHA256 != binding.ConfigSHA256 {
+	if !health.GatewayBlock.Observation || r.GatewayResult.ConfigSHA256 != health.GatewayBlock.ConfigSHA256 {
 		return skip("observer_changed")
 	}
 	valid, err := gatewayFollowUpProof(ctx, tx, id, r, signer.Public().(ed25519.PublicKey))
@@ -88,8 +88,13 @@ func authorizeGatewayFollowUp(ctx context.Context, tx pgx.Tx, id transport.Senso
 	}
 	d := policy.Definition
 	if policy.Revision != r.PolicyRevision || !d.Enabled || !d.ValidUntil.After(now) || d.FollowUp == nil ||
-		d.SensorID != id.SensorID || d.RegistrationID != id.RegistrationID || d.Trigger != r.Trigger || !d.Scope.Allows(r.Flow) {
+		d.SensorID != r.SensorID || d.RegistrationID != r.RegistrationID || d.Trigger != r.Trigger || !d.Scope.Allows(r.Flow) {
 		return skip("policy_changed")
+	}
+	if code, err := checkGatewayRoute(ctx, tx, id.TenantID, r, d, health, now); err != nil {
+		return nil, err
+	} else if code != "" {
+		return skip(code)
 	}
 	actor := model.Principal{TenantID: id.TenantID, ID: policy.AuthorID, Role: "admin"}
 	for _, owner := range []string{actor.ID, r.ActorID} {
