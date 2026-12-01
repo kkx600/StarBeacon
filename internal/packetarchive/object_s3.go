@@ -50,7 +50,7 @@ func (s *S3Objects) existing(ctx context.Context, key string, size int64, digest
 	return info.VersionID, nil
 }
 func (s *S3Objects) Put(ctx context.Context, key string, source io.Reader, size int64, digest string) (string, error) {
-	if !validObjectKey(key) || splitObjectKey(key)[5] != digest || size < 1 || size > MaxStoredBytes || source == nil {
+	if !validObjectKey(key) || objectKeyDigest(key) != digest || size < 1 || size > MaxStoredBytes || source == nil {
 		return "", ErrIntegrity
 	}
 	if version, err := s.existing(ctx, key, size, digest); err == nil {
@@ -117,7 +117,7 @@ func (s *S3Objects) Remove(ctx context.Context, key, version string) error {
 }
 
 func (s *S3Objects) Locate(ctx context.Context, key string, size int64, digest string) (string, bool, error) {
-	if !validObjectKey(key) || splitObjectKey(key)[5] != digest || size < 1 || size > MaxStoredBytes {
+	if !validObjectKey(key) || objectKeyDigest(key) != digest || size < 1 || size > MaxStoredBytes {
 		return "", false, ErrIntegrity
 	}
 	version, err := s.existing(ctx, key, size, digest)

@@ -124,21 +124,41 @@ type SessionRetention struct {
 	RetainedBytes  uint64 `json:"retained_bytes"`
 }
 type SessionReport struct {
-	Schema             string             `json:"schema"`
-	Request            SessionRequest     `json:"request"`
-	Sources            []SessionReference `json:"sources"`
-	Completeness       string             `json:"completeness"`
-	Handshake          string             `json:"handshake_status"`
-	Bidirectional      string             `json:"bidirectional_status"`
-	PayloadCoverage    string             `json:"payload_coverage"`
-	PayloadVisibility  string             `json:"payload_visibility"`
-	Termination        string             `json:"termination_status"`
-	ChecksumValidation string             `json:"checksum_validation"`
-	Packets            uint64             `json:"packets"`
-	PacketBytes        uint64             `json:"packet_bytes"`
-	FirstPacketAt      *time.Time         `json:"first_packet_at"`
-	LastPacketAt       *time.Time         `json:"last_packet_at"`
-	Reasons            []string           `json:"reasons"`
+	Schema             string                    `json:"schema"`
+	Request            SessionRequest            `json:"request"`
+	Sources            []SessionReference        `json:"sources"`
+	Completeness       string                    `json:"completeness"`
+	Handshake          string                    `json:"handshake_status"`
+	HandshakeMode      string                    `json:"handshake_mode,omitempty"`
+	Bidirectional      string                    `json:"bidirectional_status"`
+	PayloadCoverage    string                    `json:"payload_coverage"`
+	PayloadVisibility  string                    `json:"payload_visibility"`
+	Termination        string                    `json:"termination_status"`
+	ResetEvidence      string                    `json:"reset_evidence,omitempty"`
+	ChecksumValidation string                    `json:"checksum_validation"`
+	Packets            uint64                    `json:"packets"`
+	PacketBytes        uint64                    `json:"packet_bytes"`
+	FirstPacketAt      *time.Time                `json:"first_packet_at"`
+	LastPacketAt       *time.Time                `json:"last_packet_at"`
+	DirectionTiming    [2]SessionDirectionTiming `json:"direction_timing"`
+	Reasons            []string                  `json:"reasons"`
+}
+
+type SessionDirectionTiming struct {
+	First *time.Time `json:"first_seen_at"`
+	Last  *time.Time `json:"last_seen_at"`
+}
+
+func (w *SessionDirectionTiming) observe(stamp time.Time) {
+	if stamp.IsZero() {
+		return
+	}
+	if w.First == nil || stamp.Before(*w.First) {
+		w.First = &stamp
+	}
+	if w.Last == nil || stamp.After(*w.Last) {
+		w.Last = &stamp
+	}
 }
 
 type sessionSpan struct {
@@ -146,23 +166,30 @@ type sessionSpan struct {
 	data   []byte
 }
 type sessionHalf struct {
-	syn       bool
-	seq       uint32
-	fin       bool
-	finOffset uint32
-	maxACK    uint32
-	spans     []sessionSpan
-	bytes     int64
+	syn         bool
+	initial     bool
+	synACK      bool
+	finalACK    bool
+	synData     uint32
+	synAccepted uint32
+	fastOpen    bool
+	fallback    bool
+	seq         uint32
+	fin         bool
+	finOffset   uint32
+	maxACK      uint32
+	spans       []sessionSpan
+	bytes       int64
 }
 type sessionProof struct {
-	report        SessionReport
-	half          [2]sessionHalf
-	synAck        bool
-	handshake     bool
-	reset         bool
-	macs          [2][]byte
-	ips           [2]netip.Addr
-	udpDirections [2]bool
+	report            SessionReport
+	half              [2]sessionHalf
+	handshake         bool
+	reset             bool
+	trafficAfterReset bool
+	macs              [2][]byte
+	ips               [2]netip.Addr
+	udpDirections     [2]bool
 }
 
 func (p *sessionProof) reason(code string) {
@@ -317,6 +344,7 @@ func walkSession(ctx context.Context, inputs []SessionInput, proof *sessionProof
 				return ErrLimit
 			}
 			stamp := ci.Timestamp.UTC()
+			proof.report.DirectionTiming[direction].observe(stamp)
 			if proof.report.FirstPacketAt == nil || stamp.Before(*proof.report.FirstPacketAt) {
 				proof.report.FirstPacketAt = &stamp
 			}
@@ -451,7 +479,8 @@ func (p *sessionProof) match(raw []byte, observe bool) (*layers.TCP, int, bool) 
 }
 func (p *sessionProof) observe(tcp *layers.TCP, direction int) error {
 	h, peer := &p.half[direction], &p.half[1-direction]
-	if p.reset && len(tcp.Payload) > 0 {
+	if p.reset && !tcp.RST && len(tcp.Payload) > 0 {
+		p.trafficAfterReset = true
 		p.reason("payload_after_reset")
 	}
 	if tcp.SYN {
@@ -460,21 +489,15 @@ func (p *sessionProof) observe(tcp *layers.TCP, direction int) error {
 			return nil
 		}
 		h.syn, h.seq = true, tcp.Seq
-		if len(tcp.Payload) > 0 {
-			p.reason("tcp_fast_open_unqualified")
-		}
-		if direction == 1 {
-			if !tcp.ACK || !peer.syn || tcp.Ack != peer.seq+1 {
-				p.reason("syn_ack_unconfirmed")
-			} else {
-				p.synAck = true
-			}
-		} else if tcp.ACK {
-			p.reason("tuple_reuse_or_simultaneous_open")
-		}
+		p.observeSYN(tcp, direction)
 	}
-	if direction == 0 && p.synAck && !tcp.SYN && tcp.ACK && tcp.Seq == h.seq+1 && tcp.Ack == peer.seq+1 {
-		p.handshake = true
+	if !tcp.SYN && !tcp.RST && tcp.ACK && h.syn && peer.synACK &&
+		tcp.Seq == h.seq+1+h.synAccepted && synDataACK(peer, tcp.Ack) {
+		h.finalACK = true
+		peer.synAccepted = max(peer.synAccepted, tcp.Ack-(peer.seq+1))
+		if h.fastOpen && h.synAccepted == 0 && uint32(len(tcp.Payload)) >= h.synData {
+			h.fallback = true
+		}
 	}
 	if !h.syn {
 		p.reason("connection_start_not_observed")
@@ -515,6 +538,40 @@ func (p *sessionProof) observe(tcp *layers.TCP, direction int) error {
 	}
 	return nil
 }
+
+func synDataACK(h *sessionHalf, ack uint32) bool {
+	return h.syn && (ack == h.seq+1 || ack == h.seq+1+h.synData)
+}
+
+func (p *sessionProof) observeSYN(tcp *layers.TCP, direction int) {
+	h, peer := &p.half[direction], &p.half[1-direction]
+	if !tcp.ACK {
+		h.initial = true
+	} else if direction == 0 && !h.initial {
+		p.reason("tuple_reuse_or_simultaneous_open")
+	}
+	if len(tcp.Payload) > 0 {
+		// 仅用已观察到的握手选项和对端确认资格化早期数据。
+		option := slices.ContainsFunc(tcp.Options, func(v layers.TCPOption) bool {
+			return v.OptionType == 34 && len(v.OptionData) >= 4 && len(v.OptionData) <= 16
+		})
+		serverEarlyData := tcp.ACK && peer.fastOpen && tcp.Ack == peer.seq+1+peer.synData
+		if !option && !serverEarlyData {
+			p.reason("tcp_fast_open_unqualified")
+		}
+		h.fastOpen = true
+		h.synData = max(h.synData, uint32(len(tcp.Payload)))
+	}
+	if tcp.ACK {
+		if !synDataACK(peer, tcp.Ack) {
+			p.reason("syn_ack_unconfirmed")
+			return
+		}
+		h.synACK = true
+		peer.synAccepted = max(peer.synAccepted, tcp.Ack-(peer.seq+1))
+	}
+}
+
 func (p *sessionProof) finish() {
 	if p.report.Request.Transport == "udp" {
 		if p.udpDirections[0] && p.udpDirections[1] {
@@ -528,6 +585,23 @@ func (p *sessionProof) finish() {
 	if p.half[0].syn && p.half[1].syn {
 		p.report.Bidirectional = "observed"
 	}
+	client, server := &p.half[0], &p.half[1]
+	if client.initial && server.initial {
+		p.handshake = client.synACK && server.synACK && client.finalACK && server.finalACK
+		if p.handshake {
+			p.report.HandshakeMode = "simultaneous_open"
+		} else if !client.synACK || !server.synACK {
+			p.reason("syn_ack_unconfirmed")
+		}
+	} else {
+		p.handshake = client.initial && server.synACK && client.finalACK
+		if p.handshake {
+			p.report.HandshakeMode = "three_way"
+		}
+	}
+	if p.handshake && (client.fastOpen || server.fastOpen) {
+		p.report.HandshakeMode = "tcp_fast_open"
+	}
 	if p.handshake {
 		p.report.Handshake = "verified"
 	} else {
@@ -536,6 +610,9 @@ func (p *sessionProof) finish() {
 	contiguous := true
 	for i := range p.half {
 		h := &p.half[i]
+		if h.fastOpen && h.synData > h.synAccepted && !h.fallback && h.maxACK < h.synData {
+			p.reason("tcp_fast_open_unqualified")
+		}
 		sort.SliceStable(h.spans, func(i, j int) bool { return h.spans[i].offset < h.spans[j].offset })
 		var base, end uint32
 		var merged []byte
@@ -580,6 +657,10 @@ func (p *sessionProof) finish() {
 	}
 	if p.reset {
 		p.report.Termination = "rst_observed"
+		p.report.ResetEvidence = "acceptance_unknown"
+		if p.trafficAfterReset {
+			p.report.ResetEvidence = "traffic_observed_after_reset"
+		}
 		p.reason("reset_acceptance_unqualified")
 	} else if p.half[0].fin && p.half[1].fin && p.half[0].maxACK == p.half[0].finOffset+1 && p.half[1].maxACK == p.half[1].finOffset+1 {
 		p.report.Termination = "fin_verified"

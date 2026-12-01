@@ -194,6 +194,11 @@ func CreateRuntimeRole(ctx context.Context, p *store.Postgres, password string) 
 		GRANT EXECUTE ON FUNCTION public.lock_packet_sensor(text,text) TO starbeacon_app`); e != nil {
 		return e
 	}
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE,DELETE ON packet_analysis_jobs TO starbeacon_app;
+		GRANT SELECT,INSERT ON packet_analysis_frames,packet_analysis_derivations TO starbeacon_app;
+		GRANT SELECT,INSERT,DELETE ON packet_analysis_downloads TO starbeacon_app`); e != nil {
+		return e
+	}
 	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE,DELETE ON incidents TO starbeacon_app; GRANT SELECT,INSERT,DELETE ON incident_changes TO starbeacon_app; GRANT SELECT,INSERT ON incident_alert_links TO starbeacon_app`); e != nil {
 		return e
 	}

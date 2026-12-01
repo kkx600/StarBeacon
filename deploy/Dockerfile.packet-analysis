@@ -1,0 +1,57 @@
+FROM public.ecr.aws/docker/library/golang:1.26.8-bookworm@sha256:a688600ca24f8a4d3ca77f95b0dd40704a9fc787c826660eb7ba0b641b8b175d AS build
+
+# 由上游签名清单核验的源码包是此制品唯一的解析器源码输入。
+COPY wireshark-4.6.9.tar.xz /tmp/wireshark-4.6.9.tar.xz
+RUN printf '%s  %s\n' d062d416a1ab3a49975aafe3a671c882dde0562ccd71b078808ceb59d465fc0f /tmp/wireshark-4.6.9.tar.xz | sha256sum -c -
+
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends bison cmake flex libc-ares-dev libgcrypt20-dev libglib2.0-dev \
+       liblz4-dev libpcre2-dev libxml2-dev libzstd-dev ninja-build pkg-config python3 xz-utils zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN mkdir /wireshark \
+    && tar -xJf /tmp/wireshark-4.6.9.tar.xz --strip-components=1 -C /wireshark
+
+ARG SB_TSHARK_BUILD_JOBS=4
+RUN cmake -S /wireshark -B /build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/tshark \
+      -DBUILD_wireshark=OFF -DBUILD_stratoshark=OFF -DBUILD_sharkd=OFF -DBUILD_dumpcap=OFF \
+      -DBUILD_SHARED_LIBS=OFF -DENABLE_PCAP=OFF -DENABLE_PLUGINS=OFF -DENABLE_LUA=OFF \
+    && cmake --build /build --target tshark --parallel "${SB_TSHARK_BUILD_JOBS}"
+
+# 拼装解析器、只读数据及实际链接库。运行制品里没有构建工具或 shell。
+RUN set -eu; \
+    install -Dm 0555 /build/run/tshark /rootfs/opt/tshark/bin/tshark; \
+    install -Dm 0444 /wireshark/COPYING /rootfs/usr/share/licenses/tshark/COPYING; \
+    mkdir -p /rootfs/opt/tshark/share/wireshark /rootfs/etc; \
+    find /build/run -mindepth 1 -maxdepth 1 ! -name tshark \
+      -exec cp -a --target-directory=/rootfs/opt/tshark/share/wireshark -- {} +; \
+    ldd /build/run/tshark > /tmp/tshark-libs; \
+    ! grep -q 'not found' /tmp/tshark-libs; \
+    awk '$2 == "=>" && $3 ~ /^\// {print $3}; $1 ~ /^\// {print $1}' /tmp/tshark-libs \
+      | xargs cp --parents -L --target-directory=/rootfs; \
+    printf '%s\n' 'tshark:x:65532:65532:StarBeacon offline parser:/nonexistent:/sbin/nologin' > /rootfs/etc/passwd; \
+    printf '%s\n' 'tshark:x:65532:' > /rootfs/etc/group; \
+    /build/run/tshark --version > /tmp/tshark-version; \
+    grep -Eq '^TShark \(Wireshark\) 4\.6\.9([ .(]|$)' /tmp/tshark-version
+
+WORKDIR /source
+COPY go.mod go.sum ./
+COPY internal/packetanalysis/command.go ./internal/packetanalysis/command.go
+COPY internal/packetanalysis/pdml.go ./internal/packetanalysis/pdml.go
+COPY deploy/packet-analysis ./deploy/packet-analysis
+RUN CGO_ENABLED=0 GOPROXY=off go build -trimpath -o /rootfs/opt/tshark/bin/packet-analysis ./deploy/packet-analysis \
+    && mkdir -p /rootfs/evidence /rootfs/dev /rootfs/proc \
+    && touch /rootfs/evidence/input.pcapng
+
+FROM scratch
+COPY --from=build /rootfs /
+ENV LANG=C.UTF-8 TZ=UTC0 XDG_CONFIG_HOME=/nonexistent XDG_CACHE_HOME=/nonexistent
+USER 65532:65532
+WORKDIR /evidence
+LABEL org.opencontainers.image.title="StarBeacon 离线数据包解析器" \
+      org.opencontainers.image.version="4.6.9" \
+      org.opencontainers.image.source="https://gitlab.com/wireshark/wireshark" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later" \
+      io.starbeacon.packet-analysis.upstream-sha256="d062d416a1ab3a49975aafe3a671c882dde0562ccd71b078808ceb59d465fc0f"
+ENTRYPOINT ["/opt/tshark/bin/packet-analysis"]

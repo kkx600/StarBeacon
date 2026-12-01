@@ -29,7 +29,8 @@ import PacketArchiveDetail from './PacketArchiveDetail.vue';
 import SessionExportDialog from './SessionExportDialog.vue';
 import PacketInspector from './PacketInspector.vue';
 const message = useFeedback();
-const props = defineProps<{ api: ApiClient; local?: boolean }>();
+const props = defineProps<{ api: ApiClient; local?: boolean; analysis?: boolean }>();
+const emit = defineEmits<{ analyze: [archiveID: string] }>();
 const {
   page,
   pending,
@@ -256,6 +257,13 @@ function inspect(row: PacketRecord) {
           >
           <template v-else-if="column.key === 'time'">{{ formatTime(packetCapture(record).started_at) }}</template>
           <div v-else-if="column.key === 'actions'" class="table-row-actions">
+            <a-button
+              v-if="analysis && canDownloadPacket(record)"
+              type="link"
+              size="small"
+              @click="emit('analyze', record.id)"
+              >取证</a-button
+            >
             <a-button type="link" size="small" @click="view(record)">查看</a-button
             ><a-button
               type="link"

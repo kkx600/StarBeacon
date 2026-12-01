@@ -2,7 +2,14 @@
 import { computed, nextTick, shallowRef, useId, useTemplateRef, watch } from 'vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import SearchFieldCatalog from './SearchFieldCatalog.vue';
-import { insertSearchField, suggestFields } from './filterCompletion';
+import {
+  insertSearchField,
+  insertSearchOperator,
+  suggestFields,
+  suggestOperators,
+  type SearchField,
+  type SearchOperator,
+} from './filterCompletion';
 import { useSearchFields } from './useSearchFields';
 
 const model = defineModel<string>({ required: true });
@@ -18,11 +25,11 @@ const cursor = shallowRef(0),
 const suggestionGroup = useTemplateRef<HTMLElement>('suggestionGroup');
 const inputId = `search-expression-${useId()}`;
 let textarea: HTMLTextAreaElement | undefined;
-const suggestions = computed(() =>
-  focused.value && !dismissed.value && !props.disabled
-    ? suggestFields(model.value, cursor.value, fields.value, explicit.value)
-    : [],
-);
+const suggestions = computed<(SearchField | SearchOperator)[]>(() => {
+  if (!focused.value || dismissed.value || props.disabled) return [];
+  const ops = suggestOperators(model.value, cursor.value, fields.value);
+  return ops.length ? ops : suggestFields(model.value, cursor.value, fields.value, explicit.value);
+});
 
 function track(event: Event) {
   if (event.target instanceof HTMLTextAreaElement) {
@@ -47,10 +54,15 @@ function blur(event: FocusEvent) {
   focused.value = false;
 }
 function insert(name: string) {
-  if (props.disabled) return;
   const field = fields.value.find(value => value.name === name);
-  if (!field) return;
-  const result = insertSearchField(model.value, Math.min(cursor.value, model.value.length), field);
+  if (field) choose(field);
+}
+function choose(option: SearchField | SearchOperator) {
+  if (props.disabled) return;
+  const result =
+    'range' in option
+      ? insertSearchOperator(model.value, option)
+      : insertSearchField(model.value, Math.min(cursor.value, model.value.length), option);
   if (new TextEncoder().encode(result.value).length > 4096) {
     insertionError.value = '表达式不能超过 4096 字节，请先精简条件';
     return;
@@ -96,7 +108,7 @@ function keydown(event: KeyboardEvent) {
     buttons?.[active.value]?.focus();
   } else if (event.key === 'Enter' && event.target instanceof HTMLTextAreaElement) {
     event.preventDefault();
-    insert(suggestions.value[active.value]!.name);
+    choose(suggestions.value[active.value]!);
   }
 }
 watch(
@@ -119,8 +131,8 @@ watch(suggestions, items => {
         <label :for="inputId">高级过滤表达式</label>
         <PageHelp title="高级过滤表达式">
           <p>
-            作用于{{ dataset === 'context' ? '协议事件' : '告警' }}索引。支持
-            and／or／not、括号、比较、contains、in、端口范围及原始字符串。尚未提供原生逐包检索。
+            作用于{{ dataset === 'context' ? '协议事件' : '告警' }}索引。支持 and／or／xor／not、括号、any／all
+            量词、contains、in、端口范围及原始字符串。
           </p>
         </PageHelp>
       </div>
@@ -147,25 +159,25 @@ watch(suggestions, items => {
       v-if="suggestions.length"
       ref="suggestionGroup"
       role="group"
-      aria-label="检索字段建议"
+      :aria-label="suggestions[0] && 'range' in suggestions[0] ? '检索运算符建议' : '检索字段建议'"
       class="filter-suggestions"
       @keydown="keydown"
       @focusout="blur"
     >
       <button
-        v-for="(field, index) in suggestions"
-        :key="field.name"
+        v-for="(option, index) in suggestions"
+        :key="option.name"
         type="button"
         :class="{ selected: active === index }"
         @focus="active = index"
         @mousedown.prevent
-        @click="insert(field.name)"
+        @click="choose(option)"
       >
-        <span class="technical">{{ field.name }}</span><span>{{ field.label }}</span>
+        <span class="technical">{{ option.name }}</span><span>{{ option.label }}</span>
       </button>
     </div>
     <p :id="`${inputId}-help`" class="page-description">
-      输入字段前缀可补全。Ctrl＋空格查看建议，方向键选择，Esc 关闭。
+      支持字段和比较运算符补全。Ctrl＋空格查看建议，方向键选择，Esc 关闭。
     </p>
     <a-alert v-if="insertionError" :message="insertionError" type="warning" show-icon />
     <SearchFieldCatalog

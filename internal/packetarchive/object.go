@@ -26,7 +26,19 @@ func ObjectKey(m Manifest) string {
 }
 func validObjectKey(key string) bool {
 	parts := splitObjectKey(key)
+	if len(parts) == 4 && parts[0] == "pcap-analysis" {
+		return contract.ValidID(parts[1]) && contract.ValidID(parts[2]) && validDigest(parts[3])
+	}
 	return len(parts) == 6 && parts[0] == "pcap" && contract.ValidID(parts[1]) && contract.ValidID(parts[2]) && contract.ValidID(parts[3]) && contract.ValidID(parts[4]) && validDigest(parts[5])
+}
+
+func objectKeyDigest(key string) string {
+	parts := splitObjectKey(key)
+	return parts[len(parts)-1]
+}
+
+func AnalysisObjectKey(tenant, id, digest string) string {
+	return "pcap-analysis/" + tenant + "/" + id + "/" + digest
 }
 
 type LocalObjects struct{ Dir string }
@@ -46,7 +58,7 @@ func NewLocalObjects(dir string) (*LocalObjects, error) {
 	return &LocalObjects{absolute}, nil
 }
 func (s *LocalObjects) path(key, version string) (string, error) {
-	if !validObjectKey(key) || !validDigest(version) || splitObjectKey(key)[5] != version {
+	if !validObjectKey(key) || !validDigest(version) || objectKeyDigest(key) != version {
 		return "", ErrIntegrity
 	}
 	return filepath.Join(s.Dir, Digest([]byte(key))+"-"+version+".stored"), nil

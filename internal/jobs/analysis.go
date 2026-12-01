@@ -11,6 +11,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/intelligence"
 	"github.com/kkx600/StarBeacon/internal/llm"
 	"github.com/kkx600/StarBeacon/internal/outbound"
+	"github.com/kkx600/StarBeacon/internal/packetanalysis"
 	"github.com/kkx600/StarBeacon/internal/plugingen"
 	"github.com/kkx600/StarBeacon/internal/secrets"
 	"github.com/kkx600/StarBeacon/internal/store"
@@ -64,6 +65,10 @@ func (w *AnalysisWorker) Work(ctx context.Context, job *river.Job[assistant.Args
 }
 
 func NewAnalysis(db *store.Postgres, vault *secrets.Vault, policy outbound.Policy, source TriageSource, snapshots ...ReportSnapshot) (*river.Client[pgx.Tx], error) {
+	return NewAnalysisWithPackets(db, vault, policy, source, nil, snapshots...)
+}
+
+func NewAnalysisWithPackets(db *store.Postgres, vault *secrets.Vault, policy outbound.Policy, source TriageSource, packets *PacketAnalysisWorker, snapshots ...ReportSnapshot) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &AnalysisWorker{DB: db, Vault: vault, Client: llm.Client{Policy: policy}})
 	var snapshot ReportSnapshot
@@ -76,13 +81,20 @@ func NewAnalysis(db *store.Postgres, vault *secrets.Vault, policy outbound.Polic
 	river.AddWorker(workers, &AlertTriageWorker{DB: db, Vault: vault, Client: llm.Client{Policy: policy}, Source: source})
 	intelSource, _ := source.(IntelligenceSource)
 	river.AddWorker(workers, &IntelligenceWorker{DB: db, Source: intelSource})
+	queues := map[string]river.QueueConfig{
+		"assistant": {MaxWorkers: 3}, "reports": {MaxWorkers: 1}, "report_plans": {MaxWorkers: 1},
+		"rule_generation": {MaxWorkers: 1}, "alert_triage": {MaxWorkers: 1}, plugingen.Queue: {MaxWorkers: 1},
+		intelligence.Queue: {MaxWorkers: 1},
+	}
+	if packets == nil {
+		packets = &PacketAnalysisWorker{DB: db}
+	}
+	river.AddWorker(workers, packets)
+	if packets.Parser != nil {
+		queues[packetanalysis.Queue] = river.QueueConfig{MaxWorkers: 1}
+	}
 	return river.NewClient(riverpgxv5.New(db.Pool), &river.Config{
-		Schema: assistant.QueueSchema, Workers: workers,
-		Queues: map[string]river.QueueConfig{
-			"assistant": {MaxWorkers: 3}, "reports": {MaxWorkers: 1}, "report_plans": {MaxWorkers: 1},
-			"rule_generation": {MaxWorkers: 1}, "alert_triage": {MaxWorkers: 1}, plugingen.Queue: {MaxWorkers: 1},
-			intelligence.Queue: {MaxWorkers: 1},
-		},
+		Schema: assistant.QueueSchema, Workers: workers, Queues: queues,
 		MaxAttempts: 1, JobTimeout: 140 * time.Second, RescueStuckJobsAfter: 3 * time.Minute, SoftStopTimeout: 5 * time.Second,
 		// 运行账号不持有 REINDEX 权限；索引维护由受控运维命令承担。
 		ReindexerIndexNames:         []string{},

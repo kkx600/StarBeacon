@@ -49,8 +49,12 @@ func (q AuditQuery) Validate() error {
 	return nil
 }
 func insertOperationAudit(ctx context.Context, tx pgx.Tx, u model.Principal, action, object, request string) error {
+	return insertOperationAuditReason(ctx, tx, u, action, object, request, "")
+}
+
+func insertOperationAuditReason(ctx context.Context, tx pgx.Tx, u model.Principal, action, object, request, reason string) error {
 	meta := model.RequestMetadataFrom(ctx)
-	_, e := tx.Exec(ctx, `INSERT INTO operation_audits(tenant_id,user_id,action,object_id,request_id,source_ip,user_agent,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180)))`, u.TenantID, u.ID, action, object, request, meta.SourceIP, meta.UserAgent)
+	_, e := tx.Exec(ctx, `INSERT INTO operation_audits(tenant_id,user_id,action,object_id,request_id,source_ip,user_agent,reason,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180)))`, u.TenantID, u.ID, action, object, request, meta.SourceIP, meta.UserAgent, reason)
 	return e
 }
 func (p *Postgres) Audits(ctx context.Context, tenant, category string, q AuditQuery) (AuditResult, error) {

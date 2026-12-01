@@ -5,15 +5,23 @@ import AdvancedFilter from '../platform/src/features/alerts/AdvancedFilter.vue';
 import {
   completionRange,
   insertSearchField,
+  insertSearchOperator,
   readSearchFields,
   suggestFields,
+  suggestOperators,
   type SearchField,
 } from '../platform/src/features/alerts/filterCompletion';
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../platform/src/session', () => ({ session: { api: { request } } }));
 const fields: SearchField[] = [
-  { name: 'source.ip', label: '源 IP', type: 'ip', aliases: ['ip.src'], operators: ['exists', '==', 'in'] },
+  {
+    name: 'source.ip',
+    label: '源 IP',
+    type: 'ip',
+    aliases: ['ip.src'],
+    operators: ['exists', '==', '===', '!==', 'in'],
+  },
   {
     name: 'http.path',
     label: 'HTTP 路径',
@@ -112,6 +120,19 @@ describe('类型化检索字段与插入边界', () => {
       ),
     ).toHaveLength(8);
   });
+  it('比较符随当前字段变化，插入保留之后已有的参数与条件', () => {
+    const source = 'all ip.src== 192.0.2.1 xor tcp';
+    const ops = suggestOperators(source, 'all ip.src='.length, fields);
+    expect(ops.map(op => op.name)).toEqual(['==', '===']);
+    expect(insertSearchOperator(source, ops[1]!)).toEqual({
+      value: 'all ip.src === 192.0.2.1 xor tcp',
+      cursor: 'all ip.src === '.length,
+    });
+    expect(suggestOperators('http.path c', 11, fields).map(op => op.name)).toEqual(['contains']);
+    expect(suggestOperators('tcp ', 4, fields)).toEqual([]);
+    const literal = 'http.path == "ip.src =';
+    expect(suggestOperators(literal, literal.length, fields)).toEqual([]);
+  });
 });
 
 describe('高级检索输入交互', () => {
@@ -162,6 +183,18 @@ describe('高级检索输入交互', () => {
       .trigger('click');
     await flushPromises();
     expect(document.body.textContent).toContain('检索字段目录格式无效');
+  });
+  it('可用键盘选择量词比较符，并把焦点移到操作数位置', async () => {
+    const wrapper = await editor();
+    const textarea = wrapper.get('textarea');
+    textarea.element.focus();
+    await textarea.setValue('ip.src !');
+    await flushPromises();
+    expect(wrapper.get('[aria-label="检索运算符建议"]').text()).toContain('任意值不等于');
+    await textarea.trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(wrapper.props('modelValue')).toBe('ip.src !== ');
+    expect(textarea.element.selectionStart).toBe('ip.src !== '.length);
   });
   it('外部条件替换后收敛选择位置，输入法回车不抢占文本提交', async () => {
     const wrapper = await editor('http.');

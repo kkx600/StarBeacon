@@ -71,6 +71,7 @@ type Config struct {
 	CaptureRotateBytes                                                        int64
 	PacketCapture                                                             bool
 	PacketDir, PacketBackend, PacketCodec                                     string
+	PacketAnalysisRootFS                                                      string
 	PacketRetentionFile                                                       string
 	PacketColdDir, PacketColdBucket, PacketColdClass                          string
 	PacketSpoolBytes, PacketSegmentBytes, PacketPoolBytes, PacketFreeBytes    int64
@@ -313,6 +314,12 @@ func Load(role string) (Config, error) {
 		}
 		if c.PacketBackend == "s3" && (c.ReplayS3Endpoint == "" || c.ReplayS3Bucket == "" || c.ReplayS3AccessKey == "" || c.ReplayS3SecretKey == "" || c.Mode == "production" && !c.ReplayS3Secure) {
 			return c, fmt.Errorf("原包对象存储配置不完整或未启用 TLS")
+		}
+		if role == "platform" {
+			c.PacketAnalysisRootFS = env("PACKET_ANALYSIS_ROOTFS", "")
+			if c.PacketAnalysisRootFS != "" && (!filepath.IsAbs(c.PacketAnalysisRootFS) || c.PacketBackend == "") {
+				return c, fmt.Errorf("启用离线取证须指定解析器根文件系统绝对路径和原包对象存储")
+			}
 		}
 		c.PacketColdDir = env("PACKET_COLD_DIR", "")
 		c.PacketColdBucket = env("PACKET_COLD_BUCKET", "")

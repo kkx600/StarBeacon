@@ -471,6 +471,15 @@
       "view": "archives"
     },
     {
+      "id": "pcap-tasks",
+      "workspace": "sessions",
+      "path": "/traffic/packet-analysis",
+      "title": "PCAP 取证",
+      "module": "traffic",
+      "view": "packet-analysis",
+      "admin": true
+    },
+    {
       "id": "capture-quality",
       "workspace": "capture-policy",
       "path": "/traffic/capture/quality",

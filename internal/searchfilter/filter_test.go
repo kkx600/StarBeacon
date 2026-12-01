@@ -73,6 +73,43 @@ func TestNotEqualAllValuesAndMissingFields(t *testing.T) {
 	}
 }
 
+func TestQuantifiedFieldComparisons(t *testing.T) {
+	for _, aliases := range [][2]string{
+		{`all tcp.port == 443`, `tcp.port === 443`},
+		{`tcp.port all_eq 443`, `tcp.port === 443`},
+		{`any tcp.port != 443`, `tcp.port !== 443`},
+		{`tcp.port any_ne 443`, `tcp.port !== 443`},
+		{`tcp.port all_ne 443`, `tcp.port != 443`},
+		{`source.ip any_eq 192.0.2.1`, `source.ip == 192.0.2.1`},
+	} {
+		if left, right := jsonQuery(t, aliases[0]), jsonQuery(t, aliases[1]); left != right {
+			t.Fatalf("等价的量词和比较符产生不同查询：%s／%s", left, right)
+		}
+	}
+	for _, expression := range []string{`tcp.port === 443`, `tcp.port !== 443`, `all tcp.port >= 443`} {
+		result := jsonQuery(t, expression)
+		for _, fragment := range []string{`"exists":{"field":"source.port"}`, `"exists":{"field":"destination.port"}`, `"must_not"`, `"network.transport":"tcp"`} {
+			if !strings.Contains(result, fragment) {
+				t.Fatalf("缺少逐值存在性、反例或协议限制：%s／%s", expression, result)
+			}
+		}
+	}
+}
+
+func TestExclusiveOrPrecedenceAndExpansionLimit(t *testing.T) {
+	if jsonQuery(t, `dns ^^ http`) != jsonQuery(t, `(dns or http) and not (dns and http)`) {
+		t.Fatal("异或没有要求恰好一个条件成立")
+	}
+	if jsonQuery(t, `tcp or dns xor http and eth`) != jsonQuery(t, `tcp or (dns xor (http and eth))`) {
+		t.Fatal("异或和与、或的优先级不一致")
+	}
+	_, err := Compile(strings.Repeat("tcp xor ", 8) + "dns")
+	var detail *Error
+	if !errors.As(err, &detail) || detail.Line != 1 || !strings.Contains(detail.Message, "异或展开") {
+		t.Fatal("异或扩展预算没有阻止过大的查询", err)
+	}
+}
+
 func TestInvalidFiltersFailWithPosition(t *testing.T) {
 	cases := []string{
 		`tenant_id == "tenant_other"`, `tcp.flags.syn == 1`, `http.host matches "x.*"`, `script == "return true"`,
@@ -83,6 +120,7 @@ func TestInvalidFiltersFailWithPosition(t *testing.T) {
 		`frame.time < "2026-10-01"`, `http contains "x"`, `http.method contains ""`, `http.path == "a\nb"`,
 		`http.path == "a\u0000b"`, `http.path == "` + strings.Repeat("x", 1025) + `"`,
 		`ip == true`, `ipv6 contains "x"`, `eth == true`, `source.ip > 192.0.2.0/24`, `http.path == r"unfinished`,
+		`all tcp`, `all tcp.port in {80,443}`, `any http.path contains "a"`, `dns xor`,
 		`http &&`, `http | tls`, `(`, `http)`, `http.path == "unfinished`, `http.request.uri[0:2] == "xx"`,
 		strings.Repeat("(", 17) + "http" + strings.Repeat(")", 17), strings.Repeat("http or ", 128) + "tls",
 		`tcp.port in {` + strings.Repeat("80 ", 65) + `}`, strings.Repeat("x", 4097), string([]byte{0xff}),

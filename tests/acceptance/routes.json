@@ -93,6 +93,7 @@
     "/system/users",
     "/traffic/applications",
     "/traffic/archives",
+    "/traffic/packet-analysis",
     "/traffic/capture",
     "/traffic/capture/quality",
     "/traffic/events",

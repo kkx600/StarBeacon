@@ -159,6 +159,66 @@ export class ApiClient {
     });
   }
 
+  async downloadPacketEvidence(path: string, signal?: AbortSignal): Promise<Blob> {
+    const epoch = this.authEpoch;
+    const grant = await this.request<{ token: string }>(path + '/exports', { method: 'POST', signal });
+    if (epoch !== this.authEpoch || !/^[a-f0-9]{64}$/.test(grant.token))
+      throw new ApiError(409, 'invalid_packet_grant', '下载授权已变化，请重新申请');
+    const response = await this.fetch(path + '/download', {
+      method: 'POST',
+      credentials: 'same-origin',
+      signal,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.csrf },
+      body: JSON.stringify({ token: grant.token }),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      if (response.status === 401 && epoch === this.authEpoch) this.onUnauthorized?.();
+      throw new ApiError(
+        response.status,
+        body?.code ?? 'packet_download_failed',
+        body?.message ?? '取证制品下载失败，请稍后重试',
+        body?.request_id,
+      );
+    }
+    return this.verifiedFile(response, signal, epoch, {
+      type: 'application/zip',
+      min: 22,
+      max: 100 * 1024 * 1024,
+      label: '取证制品',
+      code: 'invalid_packet_download',
+      unavailable: 'packet_verification_unavailable',
+    });
+  }
+
+  async derivePacketEvidence(path: string, input: unknown, signal?: AbortSignal): Promise<Blob> {
+    const epoch = this.authEpoch;
+    const response = await this.fetch(path + '/derive', {
+      method: 'POST',
+      credentials: 'same-origin',
+      signal,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.csrf },
+      body: JSON.stringify(input),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      if (response.status === 401 && epoch === this.authEpoch) this.onUnauthorized?.();
+      throw new ApiError(
+        response.status,
+        body?.code ?? 'packet_derivation_failed',
+        body?.message ?? '派生文件生成失败',
+      );
+    }
+    return this.verifiedFile(response, signal, epoch, {
+      type: 'application/octet-stream',
+      min: 0,
+      max: 4 * 1024 * 1024,
+      label: '派生文件',
+      code: 'invalid_packet_download',
+      unavailable: 'packet_verification_unavailable',
+    });
+  }
+
   async downloadSearch(
     dataset: 'alerts' | 'context',
     query: SearchRequest,

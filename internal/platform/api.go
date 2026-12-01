@@ -28,29 +28,30 @@ import (
 )
 
 type API struct {
-	DB             *store.Postgres
-	ES             *store.Elasticsearch
-	Redis          *redis.Client
-	Auth           *httpapi.Auth
-	Signer         ed25519.PrivateKey
-	Wakeup         *control.Wakeup
-	Samples        replay.Storage
-	Packets        packetarchive.ObjectStorage
-	ColdPackets    packetarchive.ObjectStorage
-	PacketStaging  string
-	PacketBackend  string
-	PacketPool     packetarchive.Pool
-	SampleQuota    int64
-	Vault          *secrets.Vault
-	Outbound       outbound.Policy
-	Jobs           *river.Client[pgx.Tx]
-	JobsReady      func() bool
-	MCP            *mcpserver.Server
-	MCPBudgetClock func() time.Time
-	Authority      probepki.Authority
-	overviewFlight singleflight.Group
-	exportMu       sync.Mutex
-	exportActive   map[string]bool
+	DB                    *store.Postgres
+	ES                    *store.Elasticsearch
+	Redis                 *redis.Client
+	Auth                  *httpapi.Auth
+	Signer                ed25519.PrivateKey
+	Wakeup                *control.Wakeup
+	Samples               replay.Storage
+	Packets               packetarchive.ObjectStorage
+	ColdPackets           packetarchive.ObjectStorage
+	PacketStaging         string
+	PacketAnalysisEnabled bool
+	PacketBackend         string
+	PacketPool            packetarchive.Pool
+	SampleQuota           int64
+	Vault                 *secrets.Vault
+	Outbound              outbound.Policy
+	Jobs                  *river.Client[pgx.Tx]
+	JobsReady             func() bool
+	MCP                   *mcpserver.Server
+	MCPBudgetClock        func() time.Time
+	Authority             probepki.Authority
+	overviewFlight        singleflight.Group
+	exportMu              sync.Mutex
+	exportActive          map[string]bool
 }
 
 func (a *API) Handler() http.Handler {
@@ -95,6 +96,7 @@ func (a *API) Handler() http.Handler {
 	a.registerSavedSearches(m)
 	a.registerReplay(m)
 	a.registerPacketArchives(m)
+	a.registerPacketAnalysis(m)
 	a.registerPacketRetention(m)
 	a.registerInventory(m)
 	a.registerDiscovery(m)

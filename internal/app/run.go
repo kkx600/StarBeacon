@@ -29,6 +29,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/mcpserver"
 	"github.com/kkx600/StarBeacon/internal/notify"
 	"github.com/kkx600/StarBeacon/internal/outbound"
+	"github.com/kkx600/StarBeacon/internal/packetanalysis"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/platform"
 	"github.com/kkx600/StarBeacon/internal/probepki"
@@ -266,6 +267,12 @@ func Run(ctx context.Context, role string, c config.Config) error {
 						case <-time.After(time.Second):
 						}
 					}
+					call, cancel := context.WithTimeout(run, 20*time.Second)
+					err := db.SweepPacketAnalysis(call, packets)
+					cancel()
+					if err != nil && run.Err() == nil {
+						slog.Warn("到期取证制品清理未完成")
+					}
 				}
 			})
 		}
@@ -313,7 +320,16 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			}
 		})
 		{
-			analysisQueue, err := jobs.NewAnalysis(db, vault, policy, es, api.Overview)
+			var worker *jobs.PacketAnalysisWorker
+			if c.PacketAnalysisRootFS != "" {
+				parser, err := packetanalysis.NewRunner(run, c.PacketAnalysisRootFS)
+				if err != nil {
+					return err
+				}
+				worker = &jobs.PacketAnalysisWorker{DB: db, Parser: parser, Objects: packets, Cold: coldPackets, Samples: samples, Staging: packetStaging}
+				api.PacketAnalysisEnabled = true
+			}
+			analysisQueue, err := jobs.NewAnalysisWithPackets(db, vault, policy, es, worker, api.Overview)
 			if err != nil {
 				return err
 			}

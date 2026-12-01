@@ -1,0 +1,93 @@
+package packetanalysis
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+func frame(ordinal int, timestamp, protocol string) string {
+	return fmt.Sprintf(`<packet><proto name="geninfo">
+<field name="num" show="%d"/><field name="len" show="90"/><field name="caplen" show="60"/>%s
+</proto>%s</packet>`, ordinal, timestamp, protocol)
+}
+
+func TestReadPDMLPreservesRepeatedFieldsAndEngineHints(t *testing.T) {
+	input := `<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="pdml2html.xsl"?>
+<pdml creator="wireshark/4.6.9">` +
+		frame(2, `<field name="timestamp" show="Nov 14, 2023 22:13:20.123456789 UTC" value="1700000000.123456789"/>`,
+			`<proto name="ip" showname="外层 IP" pos="14" size="20"><field name="ip.addr" show="192.0.2.1"/><field name="ip.addr" show="192.0.2.2"/></proto><proto name="ip" showname="内层 IP"><field name="ip.addr" show="198.51.100.1"/></proto>`) +
+		frame(5, "", "") + `</pdml>`
+	var packets []Packet
+	count, err := ReadPDML(strings.NewReader(input), int64(len(input)), func(packet Packet) error {
+		packets = append(packets, packet)
+		return nil
+	})
+	if err != nil || count != 2 || len(packets) != 2 {
+		t.Fatal("没有顺序读取两条匹配帧", count, err)
+	}
+	first := packets[0]
+	if first.Ordinal != 2 || first.OriginalLength != 90 || first.CapturedLength != 60 ||
+		first.EngineCapturedAt == nil || !first.EngineCapturedAt.Equal(time.Unix(1700000000, 123456789)) {
+		t.Fatalf("元数据未保留原序号和纳秒值：%+v", first)
+	}
+	if len(first.Layers) != 3 || first.Layers[1].Display != "外层 IP" || first.Layers[2].Display != "内层 IP" ||
+		len(first.Layers[1].Subfields) != 2 || first.Layers[1].Subfields[1].Display != "192.0.2.2" {
+		t.Fatal("同名字段或内外层顺序出现丢失", first.Layers)
+	}
+	if hint := first.Layers[1].Range; hint == nil || hint.Offset != "14" || hint.Length != "20" || hint.Status != "engine_hint" {
+		t.Fatal("范围必须标记为解析器提示", hint)
+	}
+	if packets[1].Ordinal != 5 || packets[1].EngineCapturedAt != nil {
+		t.Fatal("筛选后的原序号或未采集的时间被改写", packets[1])
+	}
+}
+
+func TestReadPDMLRejectsIncompleteAndOversizedResults(t *testing.T) {
+	valid := `<pdml>` + frame(1, "", "") + `</pdml>`
+	noop := func(Packet) error { return nil }
+	for name, input := range map[string]string{
+		"截断":   strings.TrimSuffix(valid, `</pdml>`),
+		"指令":   `<!DOCTYPE pdml>` + valid,
+		"重复":   `<pdml>` + frame(1, "", "") + frame(1, "", "") + `</pdml>`,
+		"无效长度": strings.Replace(valid, `name="caplen" show="60"`, `name="caplen" show="100"`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := ReadPDML(strings.NewReader(input), int64(len(input)), noop)
+			if !errors.Is(err, ErrPDMLFormat) {
+				t.Fatal("损坏结果未被明确拒绝", err)
+			}
+		})
+	}
+	if _, err := ReadPDML(strings.NewReader(valid), int64(len(valid)-1), noop); !errors.Is(err, ErrOutputLimit) {
+		t.Fatal("输出字节预算失效", err)
+	}
+	deep := `<pdml>` + frame(1, "", strings.Repeat(`<field name="f">`, maxNodeDepth+1)+strings.Repeat(`</field>`, maxNodeDepth+1)) + `</pdml>`
+	if _, err := ReadPDML(strings.NewReader(deep), int64(len(deep)), noop); !errors.Is(err, ErrOutputLimit) {
+		t.Fatal("字段树深度预算失效", err)
+	}
+}
+
+func TestReadPDMLBoundsDisplayAndReturnsConsumerErrors(t *testing.T) {
+	long := strings.Repeat("长", maxAttribute)
+	input := `<pdml>` + frame(1, `<field name="timestamp" value="-0.500000001"/>`,
+		`<proto name="data"><field name="data.text" show="`+long+`"/></proto>`) + `</pdml>`
+	stop := errors.New("取消写入制品")
+	count, err := ReadPDML(strings.NewReader(input), int64(len(input)), func(packet Packet) error {
+		field := packet.Layers[1].Subfields[0]
+		if !field.DisplayLimited || len(field.Display) > maxAttribute || !utf8.ValidString(field.Display) {
+			t.Fatal("长字段的显示边界不可靠", len(field.Display))
+		}
+		if packet.EngineCapturedAt == nil || packet.EngineCapturedAt.UnixNano() != -500000001 {
+			t.Fatal("纪元前捕获时间计算错误", packet.EngineCapturedAt)
+		}
+		return stop
+	})
+	if count != 0 || !errors.Is(err, stop) {
+		t.Fatal("消费者失败被伪装为已交付的结果", count, err)
+	}
+}

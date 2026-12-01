@@ -1,0 +1,89 @@
+// 离线镜像入口只接受一次受限分析，使用固定程序、输入路径和环境。
+package main
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"syscall"
+
+	"github.com/kkx600/StarBeacon/internal/packetanalysis"
+)
+
+const tshark = "/opt/tshark/bin/tshark"
+
+var environment = []string{
+	"LANG=C.UTF-8",
+	"TZ=UTC0",
+	"XDG_CONFIG_HOME=/nonexistent",
+	"XDG_CACHE_HOME=/nonexistent",
+}
+
+func main() {
+	if err := launch(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func launch(args []string) error {
+	if os.Geteuid() == 0 {
+		return errors.New("离线解析器要求非 root 用户")
+	}
+	if len(args) == 1 && args[0] == "--version" {
+		return syscall.Exec(tshark, []string{tshark, "--version"}, environment)
+	}
+	if len(args) != 2 || args[0] != "analyze" {
+		return errors.New("解析器需要单个离线分析请求")
+	}
+	command, err := packetanalysis.NativeArguments(args[1])
+	if err != nil {
+		return err
+	}
+	if err := verifyOfflineNetwork(); err != nil {
+		return err
+	}
+	info, err := os.Lstat(packetanalysis.EvidencePath)
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 12 || info.Size() > packetanalysis.MaxInputBytes {
+		return errors.New("离线解析输入缺失或超过大小预算")
+	}
+	for _, limit := range []struct {
+		resource int
+		ceiling  uint64
+	}{
+		{syscall.RLIMIT_AS, 4 << 30},
+		{syscall.RLIMIT_CPU, 600},
+		{syscall.RLIMIT_FSIZE, packetanalysis.MaxPDMLBytes},
+		{syscall.RLIMIT_NOFILE, 64},
+		{syscall.RLIMIT_CORE, 0},
+	} {
+		if err := lowerLimit(limit.resource, limit.ceiling); err != nil {
+			return errors.New("无法设置离线解析器资源预算")
+		}
+	}
+	return syscall.Exec(tshark, append([]string{tshark}, command...), environment)
+}
+
+func verifyOfflineNetwork() error {
+	devices, err := net.Interfaces()
+	if err != nil {
+		return errors.New("无法核对离线解析器的网络隔离")
+	}
+	for _, device := range devices {
+		if device.Flags&net.FlagLoopback == 0 {
+			return errors.New("离线解析器所在容器仍有非回环网卡")
+		}
+	}
+	return nil
+}
+
+func lowerLimit(resource int, ceiling uint64) error {
+	var existing syscall.Rlimit
+	if err := syscall.Getrlimit(resource, &existing); err != nil {
+		return err
+	}
+	existing.Cur = min(existing.Cur, ceiling)
+	existing.Max = min(existing.Max, ceiling)
+	return syscall.Setrlimit(resource, &existing)
+}

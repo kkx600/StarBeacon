@@ -76,7 +76,12 @@ var protocols = map[string]string{
 }
 
 type expression struct {
-	Terms []*conjunction `parser:"@@ ( (\"or\" | \"||\") @@ )*"`
+	Pos   lexer.Position
+	Terms []*exclusiveOr `parser:"@@ ( (\"or\" | \"||\") @@ )*"`
+}
+type exclusiveOr struct {
+	Pos   lexer.Position
+	Terms []*conjunction `parser:"@@ ( (\"xor\" | \"^^\") @@ )*"`
 }
 type conjunction struct {
 	Terms []*unary `parser:"@@ ( (\"and\" | \"&&\") @@ )*"`
@@ -88,11 +93,12 @@ type unary struct {
 }
 type predicate struct {
 	Pos        lexer.Position
+	Quantifier string      `parser:"@(\"any\" | \"all\")?"`
 	Name       string      `parser:"@Word"`
 	Comparison *comparison `parser:"@@?"`
 }
 type comparison struct {
-	Operator string    `parser:"@(\"==\" | \"!=\" | \">=\" | \"<=\" | \">\" | \"<\" | \"eq\" | \"ne\" | \"ge\" | \"le\" | \"gt\" | \"lt\" | \"contains\" | \"in\")"`
+	Operator string    `parser:"@(\"==\" | \"!=\" | \"===\" | \"!==\" | \">=\" | \"<=\" | \">\" | \"<\" | \"eq\" | \"ne\" | \"any_eq\" | \"all_eq\" | \"any_ne\" | \"all_ne\" | \"ge\" | \"le\" | \"gt\" | \"lt\" | \"contains\" | \"in\")"`
 	Set      *valueSet `parser:"( @@"`
 	Scalar   *value    `parser:"| @@ )"`
 }
@@ -109,7 +115,7 @@ var grammar = participle.MustBuild[expression](participle.Lexer(lexer.MustSimple
 	{Name: "whitespace", Pattern: `\s+`},
 	{Name: "RawString", Pattern: `r"(?:[^"\\]|\\.)*"`},
 	{Name: "String", Pattern: `"(?:[^"\\]|\\.)*"`},
-	{Name: "Operator", Pattern: `==|!=|>=|<=|&&|\|\||[(){}!,<>]`},
+	{Name: "Operator", Pattern: `===|!==|==|!=|>=|<=|&&|\|\||\^\^|[(){}!,<>]`},
 	{Name: "Word", Pattern: `[@A-Za-z0-9_][A-Za-z0-9_@.:/+-]*`},
 })), participle.Unquote("String"), participle.UseLookahead(2))
 
@@ -163,7 +169,7 @@ func CatalogForDataset(dataset string) ([]Field, error) {
 	return filtered, nil
 }
 func operators(kind string) []string {
-	out := []string{"exists", "==", "!=", "in"}
+	out := []string{"exists", "==", "!=", "===", "!==", "in"}
 	if kind == "port" || kind == "time" || kind == "ip" {
 		out = append(out, ">", ">=", "<", "<=")
 	}
@@ -227,7 +233,8 @@ func compile(source string, catalog []Field) (any, error) {
 		return nil, err
 	}
 	budget := 128
-	return compileExpression(ast, &budget, catalog)
+	query, err := compileExpression(ast, &budget, catalog)
+	return query.node, err
 }
 func boolQuery(key string, nodes []any) any {
 	if len(nodes) == 1 && key != "must_not" {
@@ -249,35 +256,114 @@ func addressFamily(path string, ipv6 bool) any {
 	// 存在性同时排除缺失地址，避免把无地址记录归为 IPv6。
 	return boolQuery("filter", []any{exists(path), boolQuery("must_not", []any{term(path, "0.0.0.0/0")})})
 }
-func compileExpression(e *expression, budget *int, catalog []Field) (any, error) {
-	or := make([]any, 0, len(e.Terms))
-	for _, c := range e.Terms {
-		and := make([]any, 0, len(c.Terms))
-		for _, u := range c.Terms {
-			var node any
-			var err error
-			if u.Group != nil {
-				node, err = compileExpression(u.Group, budget, catalog)
-			} else {
-				*budget--
-				if *budget < 0 {
-					return nil, fail(u.Predicate.Pos, "过滤条件不能超过 128 项")
-				}
-				node, err = compilePredicate(u.Predicate, catalog)
-			}
-			if err != nil {
-				return nil, err
-			}
-			if len(u.Not)%2 == 1 {
-				node = boolQuery("must_not", []any{node})
-			}
-			and = append(and, node)
+
+type compiledQuery struct {
+	node       any
+	conditions int
+}
+
+// 异或展开会重复两侧条件。限制展开后的规模，保留普通表达式的原有预算。
+const expandedConditionsLimit = 256
+
+func compileExpression(e *expression, budget *int, catalog []Field) (compiledQuery, error) {
+	nodes := make([]any, 0, len(e.Terms))
+	var total int
+	for _, term := range e.Terms {
+		query, err := compileExclusiveOr(term, budget, catalog)
+		if err != nil {
+			return compiledQuery{}, err
 		}
-		or = append(or, boolQuery("filter", and))
+		total += query.conditions
+		if total > expandedConditionsLimit {
+			return compiledQuery{}, fail(e.Pos, "异或展开后的过滤条件过多")
+		}
+		nodes = append(nodes, query.node)
 	}
-	return boolQuery("should", or), nil
+	return compiledQuery{boolQuery("should", nodes), total}, nil
+}
+
+func compileExclusiveOr(e *exclusiveOr, budget *int, catalog []Field) (compiledQuery, error) {
+	query, err := compileConjunction(e.Terms[0], budget, catalog)
+	if err != nil {
+		return compiledQuery{}, err
+	}
+	for _, term := range e.Terms[1:] {
+		next, err := compileConjunction(term, budget, catalog)
+		if err != nil {
+			return compiledQuery{}, err
+		}
+		total := 2 * (query.conditions + next.conditions)
+		if total > expandedConditionsLimit {
+			return compiledQuery{}, fail(e.Pos, "异或展开后的过滤条件过多")
+		}
+		pair := []any{query.node, next.node}
+		query = compiledQuery{boolQuery("filter", []any{
+			boolQuery("should", pair), boolQuery("must_not", []any{boolQuery("filter", pair)}),
+		}), total}
+	}
+	return query, nil
+}
+
+func compileConjunction(c *conjunction, budget *int, catalog []Field) (compiledQuery, error) {
+	nodes := make([]any, 0, len(c.Terms))
+	var total int
+	for _, u := range c.Terms {
+		var query compiledQuery
+		var err error
+		if u.Group != nil {
+			query, err = compileExpression(u.Group, budget, catalog)
+		} else {
+			*budget -= 1
+			if *budget < 0 {
+				return compiledQuery{}, fail(u.Predicate.Pos, "过滤条件不能超过 128 项")
+			}
+			query.node, err = compilePredicate(u.Predicate, catalog)
+			query.conditions = 1
+		}
+		if err != nil {
+			return compiledQuery{}, err
+		}
+		if len(u.Not)%2 == 1 {
+			query.node = boolQuery("must_not", []any{query.node})
+		}
+		total += query.conditions
+		nodes = append(nodes, query.node)
+	}
+	return compiledQuery{boolQuery("filter", nodes), total}, nil
+}
+
+func comparisonMode(c *comparison, quantifier string) (op string, universal, negated bool) {
+	if c == nil {
+		return "", false, false
+	}
+	op = c.Operator
+	switch op {
+	case "eq", "any_eq":
+		op = "=="
+	case "===", "all_eq":
+		op, universal = "==", true
+	case "!=", "ne", "all_ne":
+		op, universal, negated = "==", true, true
+	case "!==", "any_ne":
+		op, negated = "==", true
+	case "gt":
+		op = ">"
+	case "ge":
+		op = ">="
+	case "lt":
+		op = "<"
+	case "le":
+		op = "<="
+	}
+	if quantifier != "" {
+		universal = quantifier == "all"
+	}
+	return op, universal, negated
 }
 func compilePredicate(p *predicate, catalog []Field) (any, error) {
+	if p.Quantifier != "" && p.Comparison == nil {
+		return nil, fail(p.Pos, "量词需要字段比较条件")
+	}
 	if p.Name == "ip" || p.Name == "ipv6" || p.Name == "eth" {
 		if p.Comparison != nil {
 			return nil, fail(p.Pos, "协议存在性请直接使用协议名称")
@@ -314,16 +400,19 @@ func compilePredicate(p *predicate, catalog []Field) (any, error) {
 	if f == nil {
 		return nil, fail(p.Pos, "字段未纳入当前数据集索引，不能转换："+p.Name)
 	}
-	var matches, present []any
-	negative := p.Comparison != nil && (p.Comparison.Operator == "!=" || p.Comparison.Operator == "ne")
-	comparisonPredicate := *p
-	if negative {
-		comparisonCopy := *p.Comparison
-		comparisonCopy.Operator = "=="
-		comparisonPredicate.Comparison = &comparisonCopy
+	op, universal, negated := comparisonMode(p.Comparison, p.Quantifier)
+	if p.Quantifier != "" && (op == "contains" || op == "in") {
+		return nil, fail(p.Pos, "量词用于相等或大小比较")
 	}
+	normalized := *p
+	if p.Comparison != nil {
+		comparisonCopy := *p.Comparison
+		comparisonCopy.Operator = op
+		normalized.Comparison = &comparisonCopy
+	}
+	var matches, present []any
 	for _, path := range f.Paths {
-		node, err := compileComparison(path, *f, &comparisonPredicate)
+		node, err := compileComparison(path, *f, &normalized)
 		if err != nil {
 			return nil, err
 		}
@@ -336,12 +425,15 @@ func compilePredicate(p *predicate, catalog []Field) (any, error) {
 			node = boolQuery("filter", []any{addressFamily(path, true), node})
 			presence = boolQuery("filter", []any{addressFamily(path, true), presence})
 		}
+		// 发布的每条路径是单值投影。全称比较搜寻反例，缺失路径不构成反例。
+		if universal != negated {
+			node = boolQuery("filter", []any{presence, boolQuery("must_not", []any{node})})
+		}
 		present = append(present, presence)
 		matches = append(matches, node)
 	}
 	result := boolQuery("should", matches)
-	// Wireshark 3.6 起 != 表示所有已出现的值都不相等；缺失字段不能命中。
-	if negative {
+	if universal {
 		result = boolQuery("filter", []any{boolQuery("should", present), boolQuery("must_not", []any{result})})
 	}
 	if f.Protocol != "" {
@@ -355,9 +447,6 @@ func compileComparison(path string, f Field, p *predicate) (any, error) {
 		return exists(path), nil
 	}
 	op := c.Operator
-	if alias := map[string]string{"eq": "==", "ne": "!=", "gt": ">", "ge": ">=", "lt": "<", "le": "<="}[op]; alias != "" {
-		op = alias
-	}
 	allowed := false
 	for _, candidate := range operators(f.Type) {
 		allowed = allowed || candidate == op
@@ -404,8 +493,6 @@ func compileComparison(path string, f Field, p *predicate) (any, error) {
 		}
 		node := term(path, value)
 		switch op {
-		case "!=":
-			node = boolQuery("filter", []any{exists(path), boolQuery("must_not", []any{node})})
 		case ">", ">=", "<", "<=":
 			key := map[string]string{">": "gt", ">=": "gte", "<": "lt", "<=": "lte"}[op]
 			node = map[string]any{"range": map[string]any{path: map[string]any{key: value}}}
