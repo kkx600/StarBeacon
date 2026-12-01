@@ -2,7 +2,6 @@ package platform
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -10,7 +9,6 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/inventory"
-	"github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
@@ -19,6 +17,7 @@ func (a *API) registerInventory(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/inventory/{kind}", a.Auth.Require(true, a.inventorySave))
 	m.HandleFunc("GET /api/v1/inventory/{kind}/{id}", a.Auth.Require(false, a.inventoryObject))
 	m.HandleFunc("GET /api/v1/inventory/{kind}/{id}/history", a.Auth.Require(false, a.inventoryHistory))
+	a.registerInventoryGovernance(m)
 }
 func (a *API) inventoryList(w http.ResponseWriter, r *http.Request) {
 	limit, ok := requestListLimit(w, r)
@@ -78,11 +77,7 @@ func (a *API) inventorySave(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := a.DB.SaveInventory(r.Context(), httpapi.Principal(r), kind, input.ID, input.ExpectedRevision, normalized.Data, httpapi.RequestID(r))
 	if err != nil {
-		if errors.Is(err, response.ErrPermission) {
-			httpapi.Fail(w, r, 403, "permission_denied", "当前账号没有资产维护权限")
-			return
-		}
-		operationError(w, r, err)
+		inventoryFailure(w, r, err)
 		return
 	}
 	httpapi.JSON(w, 201, result)

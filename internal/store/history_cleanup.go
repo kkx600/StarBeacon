@@ -14,6 +14,7 @@ type historyCategory struct {
 	table, expiry, predicate string
 }
 
+// 分类下标是数据库中的续点，新增分类只追加到末尾。
 var historyCategories = []historyCategory{
 	{"operation_audits", "expires_at", "true"},
 	{"login_audits", "expires_at", "true"},
@@ -31,7 +32,7 @@ var historyCategories = []historyCategory{
 	{"analysis_threads", "expires_at", `NOT EXISTS(SELECT 1 FROM analysis_jobs j WHERE j.tenant_id=h.tenant_id AND j.thread_id=h.id)`},
 	{"sessions", "expires_at", `user_id IN(SELECT id FROM users WHERE tenant_id=$1)`},
 	{"routes", "expires_at", "true"},
-	// 已持久化的分类游标保持原序，新分类放在末尾；先清历史，再清无引用的当前记录。
+	// 先清历史，再清无引用的当前记录。
 	{"alert_assessment_changes", "expires_at", "true"},
 	{"alert_assessments", "expires_at", `NOT EXISTS(SELECT 1 FROM alert_assessment_changes c WHERE c.tenant_id=h.tenant_id AND c.event_id=h.event_id)`},
 	{"rule_generation_jobs", "expires_at", `state NOT IN ('queued','running') AND NOT EXISTS(SELECT 1 FROM starbeacon_jobs.river_job j WHERE j.id=h.river_job_id AND j.state NOT IN ('completed','cancelled','discarded')) AND NOT EXISTS(SELECT 1 FROM rule_packages p WHERE p.tenant_id=h.tenant_id AND p.generation_id=h.id)`},
@@ -74,6 +75,9 @@ var historyCategories = []historyCategory{
 	{"intelligence_hits", "expires_at", "true"},
 	{"intelligence_history_jobs", "expires_at", `NOT EXISTS(SELECT 1 FROM intelligence_hits m WHERE m.tenant_id=h.tenant_id AND m.origin_id=h.id) AND NOT EXISTS(SELECT 1 FROM starbeacon_jobs.river_job j WHERE j.id=h.river_job_id AND j.state NOT IN ('completed','cancelled','discarded'))`},
 	{"intelligence_gaps", "expires_at", "true"},
+	{"ingest_source_receipts", "expires_at", "true"},
+	{"ingest_source_quality", "expires_at", "true"},
+	{"ingest_source_positions", "expires_at", "true"},
 }
 
 type HistorySweep struct {

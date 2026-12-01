@@ -103,7 +103,10 @@
       "group": "assets",
       "pages": [
         "asset-groups",
-        "networks"
+        "networks",
+        "organizations",
+        "businesses",
+        "asset-membership"
       ]
     },
     {
@@ -1909,6 +1912,153 @@
           "title": "加载失败",
           "url": "/inventory/groups?state=error",
           "image": "asset-groups/error.jpg"
+        }
+      ]
+    },
+    {
+      "id": "organizations",
+      "workspace": "资产组与网段",
+      "title": "组织目录",
+      "group": "assets",
+      "kind": "table",
+      "description": "维护资产所属组织、责任人及启停状态，保留历史修订。",
+      "requirements": [
+        "SB-AST-006"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/inventory/organizations?state=data",
+          "image": "organizations/data.jpg"
+        },
+        {
+          "state": "empty",
+          "title": "无数据",
+          "url": "/inventory/organizations?state=empty",
+          "image": "organizations/empty.jpg"
+        },
+        {
+          "state": "detail",
+          "title": "查看详情",
+          "url": "/inventory/organizations?state=detail",
+          "image": "organizations/detail.jpg"
+        },
+        {
+          "state": "action",
+          "title": "操作表单",
+          "url": "/inventory/organizations?state=action",
+          "image": "organizations/action.jpg"
+        },
+        {
+          "state": "loading",
+          "title": "加载中",
+          "url": "/inventory/organizations?state=loading",
+          "image": "organizations/loading.jpg"
+        },
+        {
+          "state": "error",
+          "title": "加载失败",
+          "url": "/inventory/organizations?state=error",
+          "image": "organizations/error.jpg"
+        }
+      ]
+    },
+    {
+      "id": "businesses",
+      "workspace": "资产组与网段",
+      "title": "业务系统",
+      "group": "assets",
+      "kind": "table",
+      "description": "登记业务系统、所属组织、责任人、重要性及业务时间。",
+      "requirements": [
+        "SB-AST-006"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/inventory/businesses?state=data",
+          "image": "businesses/data.jpg"
+        },
+        {
+          "state": "empty",
+          "title": "无数据",
+          "url": "/inventory/businesses?state=empty",
+          "image": "businesses/empty.jpg"
+        },
+        {
+          "state": "detail",
+          "title": "查看详情",
+          "url": "/inventory/businesses?state=detail",
+          "image": "businesses/detail.jpg"
+        },
+        {
+          "state": "action",
+          "title": "操作表单",
+          "url": "/inventory/businesses?state=action",
+          "image": "businesses/action.jpg"
+        },
+        {
+          "state": "loading",
+          "title": "加载中",
+          "url": "/inventory/businesses?state=loading",
+          "image": "businesses/loading.jpg"
+        },
+        {
+          "state": "error",
+          "title": "加载失败",
+          "url": "/inventory/businesses?state=error",
+          "image": "businesses/error.jpg"
+        }
+      ]
+    },
+    {
+      "id": "asset-membership",
+      "workspace": "资产组与网段",
+      "title": "资产归属",
+      "group": "assets",
+      "kind": "table",
+      "description": "按资产组、组织和业务系统核对在用资产；指定时间时查询已保留的历史修订。",
+      "requirements": [
+        "SB-AST-006"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/inventory/membership?state=data",
+          "image": "asset-membership/data.jpg"
+        },
+        {
+          "state": "empty",
+          "title": "无数据",
+          "url": "/inventory/membership?state=empty",
+          "image": "asset-membership/empty.jpg"
+        },
+        {
+          "state": "detail",
+          "title": "查看详情",
+          "url": "/inventory/membership?state=detail",
+          "image": "asset-membership/detail.jpg"
+        },
+        {
+          "state": "action",
+          "title": "操作表单",
+          "url": "/inventory/membership?state=action",
+          "image": "asset-membership/action.jpg"
+        },
+        {
+          "state": "loading",
+          "title": "加载中",
+          "url": "/inventory/membership?state=loading",
+          "image": "asset-membership/loading.jpg"
+        },
+        {
+          "state": "error",
+          "title": "加载失败",
+          "url": "/inventory/membership?state=error",
+          "image": "asset-membership/error.jpg"
         }
       ]
     },
@@ -5212,37 +5362,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/data-sources?state=data",
+          "url": "/system/data-sources/sources?state=data",
           "image": "data-sources/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/data-sources?state=empty",
+          "url": "/system/data-sources/sources?state=empty",
           "image": "data-sources/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/data-sources?state=detail",
+          "url": "/system/data-sources/sources?state=detail",
           "image": "data-sources/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/data-sources?state=action",
+          "url": "/system/data-sources/sources?state=action",
           "image": "data-sources/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/data-sources?state=loading",
+          "url": "/system/data-sources/sources?state=loading",
           "image": "data-sources/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/data-sources?state=error",
+          "url": "/system/data-sources/sources?state=error",
           "image": "data-sources/error.jpg"
         }
       ]
@@ -5506,37 +5656,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/data-quality?state=data",
+          "url": "/system/data-sources/quality?state=data",
           "image": "data-quality/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/data-quality?state=empty",
+          "url": "/system/data-sources/quality?state=empty",
           "image": "data-quality/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/data-quality?state=detail",
+          "url": "/system/data-sources/quality?state=detail",
           "image": "data-quality/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/data-quality?state=action",
+          "url": "/system/data-sources/quality?state=action",
           "image": "data-quality/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/data-quality?state=loading",
+          "url": "/system/data-sources/quality?state=loading",
           "image": "data-quality/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/data-quality?state=error",
+          "url": "/system/data-sources/quality?state=error",
           "image": "data-quality/error.jpg"
         }
       ]

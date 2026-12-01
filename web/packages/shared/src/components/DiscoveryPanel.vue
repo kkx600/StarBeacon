@@ -18,6 +18,12 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ retry: []; register: [row: DiscoveryAddress, result: DiscoveryResult] }>();
 const selected = shallowRef<DiscoveryAddress | null>(null);
+const macQuality = {
+  unknown: '无可靠 MAC 观测',
+  observed: '已观测，归属待确认',
+  shared: '多地址共用，可能来自路由网关',
+  locally_administered: '本地管理地址，可能为随机 MAC',
+};
 watch(
   () => [props.result, props.initialIP],
   () => {
@@ -105,7 +111,7 @@ const columns = [
           <div v-else-if="column.key === 'actions'" class="table-row-actions">
             <a-button size="small" type="link" @click="selected = record">证据</a-button
             ><a-button v-if="canRegister && result" size="small" type="link" @click="emit('register', record, result)"
-              >登记资产</a-button
+              >认领资产</a-button
             >
           </div></template
         >
@@ -126,6 +132,10 @@ const columns = [
       <dd>{{ result.scope.sensor_name }} / {{ result.scope.registration_id }}</dd>
       <dt>网络域 / 网段修订</dt>
       <dd>{{ result.scope.network_domain }} / {{ result.scope.network_name }} · {{ result.scope.network_revision }}</dd>
+      <template v-if="selected.mac_changed"
+        ><dt>地址变化</dt>
+        <dd>首末记录的 MAC 不同</dd></template
+      >
     </dl>
     <section v-for="(sample, index) in [selected.first, selected.last]" :key="index" class="discovery-evidence">
       <h3>{{ index === 0 ? '首次记录' : '末次记录' }} · {{ sample.side === 'source' ? '源方向' : '目的方向' }}</h3>
@@ -142,6 +152,8 @@ const columns = [
         <dd>{{ discoveryEndpoint(sample.source) }} · MAC {{ sample.source.mac || '未记录' }}</dd>
         <dt>目的端点</dt>
         <dd>{{ discoveryEndpoint(sample.destination) }} · MAC {{ sample.destination.mac || '未记录' }}</dd>
+        <dt>MAC 归属</dt>
+        <dd>{{ macQuality[(index === 0 ? selected.first_mac_quality : selected.last_mac_quality) ?? 'unknown'] }}</dd>
         <dt>事件 / 流标识</dt>
         <dd>{{ sample.event_id }} / {{ sample.flow_id }}</dd>
         <dt>源代次 / 序号</dt>
@@ -160,7 +172,7 @@ const columns = [
           emit('register', selected, result);
           selected = null;
         "
-        >登记资产</a-button
+        >认领资产</a-button
       ><a-button @click="selected = null">关闭</a-button>
     </div>
   </a-modal>

@@ -43,6 +43,7 @@ func syslogSourceQuery(r *http.Request) (syslogdata.SourceQuery, error) {
 	return q, q.Validate()
 }
 func (a *API) registerSyslog(m *http.ServeMux) {
+	a.registerDataSources(m)
 	m.HandleFunc("GET /api/v1/syslog/sources", a.Auth.Require(true, a.syslogSources))
 	m.HandleFunc("POST /api/v1/logs/search", a.Auth.Require(true, a.searchLogs))
 	m.HandleFunc("GET /api/v1/logs/{id}", a.Auth.Require(true, a.logDetail))

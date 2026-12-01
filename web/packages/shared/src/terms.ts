@@ -24,6 +24,9 @@ export const statusTerms = {
   草稿: 'neutral',
   启用: 'success',
   停用: 'neutral',
+  在用: 'success',
+  维护: 'warning',
+  退役: 'neutral',
   // 机器执行的任务
   排队中: 'neutral',
   运行中: 'info',

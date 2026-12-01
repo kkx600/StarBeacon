@@ -273,7 +273,7 @@
         "internal/store/shared_index_test.go",
         "tests/integration/event_index_test.go"
       ],
-      "boundary": "实际捕获或已有 EVE 文件进入 WAL、mTLS、持久队列、幂等 ES 与隔离记录。ES 按「数据流×保留期×UTC 周期」写入多租户共享索引，索引名在路由创建时固化，重试与重投沿用同一索引保证文档去重；查询强制租户条件并逐条核对返回记录的租户与数据流。托管模式使用私有 EVE 和持久轮转记录，核对实际写端关闭、旧来源全部进入持久队列及后继断点提交后才回收；异常和暂存超额时停止检测，不清空待传队列。连续 PCAP 原包归档通过独立传输链路实现，详见原包捕获与归档；尚无多源接入或检测覆盖推断。 两个消费者都准备完成后才开始取数，第二条流启动失败不遗留第一条流的后台消费。"
+      "boundary": "实际捕获或已有 EVE 文件进入 WAL、mTLS、持久队列、幂等 ES 与隔离记录。ES 按「数据流×保留期×UTC 周期」写入多租户共享索引，索引名在路由创建时固化，重试与重投沿用同一索引保证文档去重；查询强制租户条件并逐条核对返回记录的租户与数据流。托管模式使用私有 EVE 和持久轮转记录，核对实际写端关闭、旧来源全部进入持久队列及后继断点提交后才回收；异常和暂存超额时停止检测，不清空待传队列。连续 PCAP 原包归档通过独立传输链路实现，详见原包捕获与归档；已登记来源接入范围见数据源中心；接入量与检测覆盖分别记录。 两个消费者都准备完成后才开始取数，第二条流启动失败不遗留第一条流的后台消费。"
     },
     {
       "id": "search",
@@ -489,7 +489,7 @@
     },
     {
       "id": "inventory",
-      "name": "资产、资产组与网段",
+      "name": "资产、组织、业务系统和地址历史",
       "code": [
         "internal/inventory/inventory.go",
         "internal/store/inventory.go",
@@ -499,13 +499,23 @@
         "internal/store/discovery.go",
         "internal/platform/discovery.go",
         "web/platform/src/features/inventory/DiscoveryWorkspace.vue",
-        "web/packages/shared/src/components/DiscoveryPanel.vue"
+        "web/packages/shared/src/components/DiscoveryPanel.vue",
+        "internal/inventory/governance.go",
+        "internal/store/inventory_governance.go",
+        "internal/store/inventory_timeline.go",
+        "internal/platform/inventory_governance.go",
+        "migrations/00080_asset_governance.sql",
+        "web/platform/src/features/inventory/InventoryMembership.vue",
+        "web/platform/src/features/inventory/AssetConflicts.vue"
       ],
       "pages": [
         "platform:/inventory/list",
         "platform:/inventory/groups",
         "platform:/inventory/networks",
-        "platform:/inventory/discovery"
+        "platform:/inventory/discovery",
+        "platform:/inventory/organizations",
+        "platform:/inventory/businesses",
+        "platform:/inventory/membership"
       ],
       "tests": [
         "internal/inventory/inventory_test.go",
@@ -517,9 +527,11 @@
         "internal/store/discovery_test.go",
         "internal/platform/discovery_test.go",
         "tests/integration/discovery_test.go",
-        "web/tests/discovery.test.ts"
+        "web/tests/discovery.test.ts",
+        "internal/inventory/governance_test.go",
+        "tests/integration/asset_governance_test.go"
       ],
-      "boundary": "人工登记、多接口/IP/MAC、CIDR、CAS 与不可变历史；支持按当前探针注册和网段修订、24 小时以内窗口查询已有 flow 的被动地址观测，双向分别计数，最多 512 个地址且超限不截断。地址与 MAC 观测不证明设备身份、地址租约或归属；没有持续自动建档、DHCP/NAT 身份融合、业务拓扑或被监测账号身份关联。"
+      "boundary": "人工登记、多接口及地址、版本控制和审计。被动发现按当前探针注册、网段修订和 24 小时窗口核对已有流记录，最多 512 个地址。认领重查事件和原始摘要，以认证探针及确认网段冻结观测依据。共享或本地管理 MAC 只作为归属线索。维护、退役和恢复留存原修订，未关闭案件及活动主机隔离租约会阻止退役。同域地址冲突按有效窗计算。受限动态组按标签、网段、组织和业务求值，预览报告下限；归属查询使用指定时刻有效修订。大组能力与响应范围约束留在 6C。"
     },
     {
       "id": "operations",
@@ -1890,30 +1902,57 @@
         "web/tests/intelligence.test.ts"
       ],
       "boundary": "同租户管理员登记许可、驻留、分享限制和连接身份。TAXII 2.1 按集合分页并保留增量游标，MISP 接受离线 JSON、直接 JSON 地址或增量属性查询。STIX 支持单字段等值指标，MISP 支持可用于检测的原子属性，其他表达式计入预览。单次最多 2,000 条、1.5 MiB。凭据单独加密，原始材料在 Elasticsearch 留存，业务状态与审计原子提交。实时匹配从规范 IP／网段、精确域名、已观测绝对 URL 和文件哈希登记不可变证据。案件以事件编号和摘要关联，资产以观测时刻唯一登记地址及修订关联。历史任务固定来源修订与范围，在 PIT 中核对分片与证据，最多扫描 5,000 条并记录字段覆盖和缺口。百万指标容量验收留在 6C。"
+    },
+    {
+      "id": "data_source_center",
+      "name": "数据源中心、每源配额与接入质量",
+      "code": [
+        "internal/datasource/source.go",
+        "internal/datasource/observe.go",
+        "internal/platform/data_sources.go",
+        "internal/store/data_sources.go",
+        "internal/store/data_source_admission.go",
+        "internal/ingest/server.go",
+        "internal/agent/run.go",
+        "migrations/00081_data_sources.sql",
+        "migrations/00082_data_source_cleanup_cursor.sql",
+        "web/platform/src/views/DataSourcesView.vue",
+        "web/platform/src/features/data-sources/DataSourceCatalog.vue"
+      ],
+      "pages": [
+        "platform:/system/data-sources/sources",
+        "platform:/system/data-sources/quality"
+      ],
+      "tests": [
+        "internal/datasource/source_test.go",
+        "internal/agent/data_source_test.go",
+        "tests/integration/data_source_admission_test.go",
+        "web/tests/data-sources.test.ts"
+      ],
+      "boundary": "登记探针 EVE、已配置 Syslog 或已分配插件的设备事件，确认同租户身份、当前运行证据和观测域；责任人移交与审计同事务。启用后按源限制持续 EPS 和载荷字节，最小突发容量可容纳合法 WAL 批次。候选批次通过 mTLS 和原有入队验证；限流来源留在各自队列，其他来源可独立上传。同一封签批次在回执有效期内重试共用一次扣额。按实际持久接收统计缺失、迟到、乱序和时差依据，分别展示来源健康及最近镜像采集间隔。"
     }
   ],
   "requirements": [
     {
       "id": "SB-DAT-001",
       "release_scope": "v1.0",
-      "state": "partial",
+      "state": "implemented",
       "acceptance": "pending",
       "capabilities": [
         "sensors",
         "pipeline",
-        "syslog"
+        "syslog",
+        "data_source_center"
       ],
       "implemented": [
         "探针身份由证书和注册代次绑定",
         "启停与审计",
         "Syslog 固定来源身份与授权网段",
-        "按探针与来源游标读取当前日志来源观测"
+        "按探针与来源游标读取当前日志来源观测",
+        "统一数据源登记、运行证据验证、启停、同租户责任人移交和并发修订校验",
+        "探针 EVE、Syslog 和设备事件的每来源 EPS 与字节令牌额度，已扣批次回执与独立 WAL 退避"
       ],
-      "remaining": [
-        "通用数据源中心与移交",
-        "每源 EPS/字节配额",
-        "多类型来源接入"
-      ]
+      "remaining": []
     },
     {
       "id": "SB-DAT-002",
@@ -2008,21 +2047,20 @@
     {
       "id": "SB-DAT-007",
       "release_scope": "v1.0",
-      "state": "partial",
+      "state": "implemented",
       "acceptance": "pending",
       "capabilities": [
         "pipeline",
-        "operations"
+        "operations",
+        "data_source_center"
       ],
       "implemented": [
         "来源序号/摘要/偏移核验和幂等索引",
-        "时间异常与隔离记录"
+        "时间异常与隔离记录",
+        "按 UTC 接收日和观测域记录持久接收量、字段缺失、重复、迟到、乱序、时差与时钟依据",
+        "Syslog 序列跳号、接收器累计缺口与最近镜像采集区间分别展示"
       ],
-      "remaining": [
-        "字段缺失率/迟到/乱序/漂移统计",
-        "源与镜像缺口视图",
-        "按观测域标注时钟可信等级"
-      ]
+      "remaining": []
     },
     {
       "id": "SB-DAT-008",
@@ -2054,19 +2092,18 @@
       ],
       "implemented": [
         "人工登记、启停、编辑和不可变历史",
-        "当前探针注册、网段修订和 24 小时窗口内的有界流量地址发现；人工确认后独立登记",
-        "管理员维护唯一的活动 EDR 终端绑定及终端保护状态，和资产修订一同留档"
+        "按当前探针注册、网段修订和 24 小时窗口执行有界被动发现；人工认领重新核对观测和原始摘要",
+        "管理员维护唯一的活动 EDR 终端绑定及终端保护状态，和资产修订一同留档",
+        "在用、维护、退役和恢复的版本历史与审计；退役事务核对未关闭案件和活动隔离租约"
       ],
       "remaining": [
-        "持续发现水位、观测保存和外源导入幂等",
-        "认领/维护/退役/恢复完整状态机",
-        "保全依赖检查"
+        "〔容量〕持续发现水位、观测保存和外源导入幂等"
       ]
     },
     {
       "id": "SB-AST-002",
       "release_scope": "v1.0",
-      "state": "partial",
+      "state": "implemented",
       "acceptance": "pending",
       "capabilities": [
         "inventory",
@@ -2074,13 +2111,11 @@
       ],
       "implemented": [
         "人工多网卡/IP/6 字节 MAC",
-        "资产修订历史和 EVE 实测地址"
+        "资产修订历史和 EVE 实测地址",
+        "自动计算共同占用同域 IP 的冲突时间线，按修订有效窗记录两端",
+        "实际探针观测按网络域核对，标注共享 MAC、本地管理 MAC、首末 MAC 变化与缺测"
       ],
-      "remaining": [
-        "自动地址冲突时间线",
-        "观测域和有效时间关联",
-        "路由网关/随机 MAC 归属质量"
-      ]
+      "remaining": []
     },
     {
       "id": "SB-AST-003",
@@ -2128,12 +2163,12 @@
       ],
       "implemented": [
         "静态资产组、责任人、重要性和网络域",
-        "CIDR 网段与历史修订"
+        "CIDR 网段与历史修订",
+        "业务系统和组织可登记关联；动态组按标签、观测域、网段、组织及业务条件求值并提供预览",
+        "当前与指定时刻检索有效资产组、组织及业务归属"
       ],
       "remaining": [
-        "动态组/组织业务关联",
-        "历史与当前归属检索",
-        "大组计算水位与响应范围约束"
+        "〔容量〕大组计算水位与响应范围约束"
       ]
     },
     {
@@ -2391,7 +2426,9 @@
       "release_scope": "v1.0",
       "state": "implemented",
       "acceptance": "pending",
-      "capabilities": ["threat_intelligence"],
+      "capabilities": [
+        "threat_intelligence"
+      ],
       "implemented": [
         "STIX 2.1 Bundle、TAXII 2.1 集合同步及 MISP JSON 和属性查询接口；登记授权、驻留及分享范围，连接凭据租户隔离加密",
         "离线试导入、全量和增量同步、事务内版本与审计、暂停、重新启用和撤回；原始材料与历史版本可追溯"
@@ -2427,7 +2464,9 @@
       "release_scope": "v1.0",
       "state": "partial",
       "acceptance": "pending",
-      "capabilities": ["threat_intelligence"],
+      "capabilities": [
+        "threat_intelligence"
+      ],
       "implemented": [
         "告警与网络事件实时 IOC 命中按源和上游版本登记；案件按事件身份和原文摘要、资产按观测时刻唯一登记地址关联",
         "历史回溯使用固定情报快照、时间和数据集，报告实际扫描量、命中量、字段覆盖及缺口；暂停与撤回保留原有证据"

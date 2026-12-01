@@ -12,6 +12,7 @@ import (
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/config"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/datasource"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/probepki"
@@ -19,7 +20,10 @@ import (
 	"github.com/kkx600/StarBeacon/internal/transport"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 func pause(ctx context.Context, d time.Duration) bool {
@@ -34,9 +38,19 @@ func pause(ctx context.Context, d time.Duration) bool {
 }
 func upload(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, streamID string) {
 	backoff := time.Second
+	delayed := map[datasource.Key]time.Time{}
+	var after uint64
 	for ctx.Err() == nil {
-		b, e := wal.Next(streamID)
+		now := time.Now()
+		for key, until := range delayed {
+			if !now.Before(until) {
+				delete(delayed, key)
+				after = 0
+			}
+		}
+		b, through, e := wal.nextEligible(streamID, after, delayed)
 		if e == nil && b == nil {
+			after = through
 			if !pause(ctx, 200*time.Millisecond) {
 				return
 			}
@@ -72,6 +86,12 @@ func upload(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, 
 				_ = stream.CloseSend()
 			}
 			cancel()
+			if stream != nil && status.Code(e) == codes.ResourceExhausted && len(delayed) < 500 {
+				if key, wait := sourceWait(stream.Trailer(), b); wait > 0 {
+					delayed[key] = time.Now().Add(wait)
+					continue
+				}
+			}
 		}
 		if e != nil {
 			slog.Warn("事件上报待重试", "stream", streamID, "error", e)
@@ -85,6 +105,29 @@ func upload(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, 
 			wal.setFailure("upload_"+streamID+"_unavailable", false)
 		}
 	}
+}
+
+func sourceWait(trailer metadata.MD, batch *sensorv1.EventBatch) (datasource.Key, time.Duration) {
+	kind, identity, reason := trailer.Get("sb-source-kind"), trailer.Get("sb-source-key"), trailer.Get("sb-source-reason")
+	if len(kind) != 1 || len(identity) != 1 || len(reason) != 1 {
+		return datasource.Key{}, 0
+	}
+	key := datasource.Key{Kind: kind[0], SourceKey: identity[0]}
+	if !key.Valid() {
+		return datasource.Key{}, 0
+	}
+	for _, record := range batch.Records {
+		if datasource.RecordKey(record) == key {
+			switch reason[0] {
+			case "quota":
+				return key, time.Second
+			case "paused", "binding":
+				return key, 5 * time.Second
+			}
+			break
+		}
+	}
+	return datasource.Key{}, 0
 }
 func Run(ctx context.Context, c config.Config) error {
 	var identity *probepki.Local

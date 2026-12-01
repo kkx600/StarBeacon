@@ -4,7 +4,14 @@ import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import { criticalityNames, purposeNames, type InventoryKind, type InventoryRecord } from './inventory';
+import {
+  assetPhase,
+  lifecycleNames,
+  criticalityNames,
+  purposeNames,
+  type InventoryKind,
+  type InventoryRecord,
+} from './inventory';
 const props = defineProps<{ kind: InventoryKind; records: InventoryRecord[]; editable: boolean }>();
 const emit = defineEmits<{ edit: [record: InventoryRecord]; view: [record: InventoryRecord] }>();
 const columns = computed(() => [
@@ -32,6 +39,9 @@ function interfaces(record: InventoryRecord) {
     '未配置'
   );
 }
+function state(record: InventoryRecord) {
+  return record.kind === 'assets' ? lifecycleNames[assetPhase(record.data)] : record.data.active ? '启用' : '停用';
+}
 </script>
 <template>
   <ListTable :data-source="records" :columns="columns" :scroll="{ x: 1060 }">
@@ -39,11 +49,7 @@ function interfaces(record: InventoryRecord) {
       <button v-if="column.key === 'name'" class="record-link" :title="record.data.name" @click="emit('view', record)">
         {{ record.data.name }}
       </button>
-      <StatusTag
-        v-else-if="column.key === 'active'"
-        :value="record.data.active ? '启用' : '停用'"
-        :tone="record.data.active ? statusTerms.启用 : statusTerms.停用"
-      />
+      <StatusTag v-else-if="column.key === 'active'" :value="state(record)" :tone="statusTerms[state(record)]" />
       <span v-else-if="column.key === 'updated_at'">{{ formatTime(record.updated_at) }}</span>
       <span v-else-if="column.key === 'criticality'">{{
         criticalityNames[record.data.criticality ?? ''] ?? '未指定'

@@ -23,29 +23,9 @@ func (p *Postgres) DiscoveryScope(ctx context.Context, u model.Principal, q disc
 		if err := sensorManager(ctx, tx, u); err != nil {
 			return err
 		}
-		var raw json.RawMessage
-		var revision int64
-		var active bool
-		if err := tx.QueryRow(ctx, `SELECT revision,active,data FROM inventory_objects WHERE tenant_id=$1 AND kind='networks' AND id=$2 FOR SHARE`, u.TenantID, q.NetworkID).Scan(&revision, &active, &raw); err != nil {
-			return err
-		}
-		normalized, err := inventory.Validate("networks", raw)
-		var network inventory.Network
-		if err != nil || json.Unmarshal(normalized.Data, &network) != nil || normalized.Active != active {
-			return discovery.ErrIncomplete
-		}
-		if revision != q.NetworkRevision || !active {
-			return ErrConflict
-		}
-		var name, registration string
-		if err := tx.QueryRow(ctx, `SELECT name,registration_id FROM sensors WHERE tenant_id=$1 AND id=$2 FOR SHARE`, u.TenantID, q.SensorID).Scan(&name, &registration); err != nil {
-			return err
-		}
-		if registration != q.RegistrationID {
-			return ErrConflict
-		}
-		scope = discovery.Scope{NetworkID: q.NetworkID, NetworkRevision: revision, NetworkName: network.Name, NetworkDomain: network.NetworkDomain, NetworkPrefix: network.Prefix, SensorID: q.SensorID, SensorName: name, RegistrationID: registration}
-		if err := scope.Validate(q); err != nil {
+		var err error
+		scope, err = readDiscoveryScope(ctx, tx, u.TenantID, q)
+		if err != nil {
 			return err
 		}
 		if expected != nil {
@@ -57,6 +37,32 @@ func (p *Postgres) DiscoveryScope(ctx context.Context, u model.Principal, q disc
 		return nil
 	})
 	return scope, err
+}
+
+func readDiscoveryScope(ctx context.Context, tx pgx.Tx, tenant string, q discovery.Query) (discovery.Scope, error) {
+	var raw json.RawMessage
+	var revision int64
+	var active bool
+	if err := tx.QueryRow(ctx, `SELECT revision,active,data FROM inventory_objects WHERE tenant_id=$1 AND kind='networks' AND id=$2 FOR SHARE`, tenant, q.NetworkID).Scan(&revision, &active, &raw); err != nil {
+		return discovery.Scope{}, err
+	}
+	normalized, err := inventory.Validate("networks", raw)
+	var network inventory.Network
+	if err != nil || json.Unmarshal(normalized.Data, &network) != nil || normalized.Active != active {
+		return discovery.Scope{}, discovery.ErrIncomplete
+	}
+	if revision != q.NetworkRevision || !active {
+		return discovery.Scope{}, ErrConflict
+	}
+	var name, registration string
+	if err := tx.QueryRow(ctx, `SELECT name,registration_id FROM sensors WHERE tenant_id=$1 AND id=$2 FOR SHARE`, tenant, q.SensorID).Scan(&name, &registration); err != nil {
+		return discovery.Scope{}, err
+	}
+	if registration != q.RegistrationID {
+		return discovery.Scope{}, ErrConflict
+	}
+	scope := discovery.Scope{NetworkID: q.NetworkID, NetworkRevision: revision, NetworkName: network.Name, NetworkDomain: network.NetworkDomain, NetworkPrefix: network.Prefix, SensorID: q.SensorID, SensorName: name, RegistrationID: registration}
+	return scope, scope.Validate(q)
 }
 
 // DiscoverAddresses 按租户可读的协议索引查询实际事件时间，兼容跨日积压和离线事件。

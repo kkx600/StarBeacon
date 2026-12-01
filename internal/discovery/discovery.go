@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/inventory"
 	"github.com/kkx600/StarBeacon/internal/model"
 )
 
@@ -82,6 +83,9 @@ type Address struct {
 	DestinationRecords string  `json:"destination_records"`
 	First              Witness `json:"first"`
 	Last               Witness `json:"last"`
+	FirstMACQuality    string  `json:"first_mac_quality"`
+	LastMACQuality     string  `json:"last_mac_quality"`
+	MACChanged         bool    `json:"mac_changed"`
 }
 
 type Result struct {
@@ -296,6 +300,35 @@ func Decode(raw []byte, tenant string, q Query) (Result, error) {
 	for _, row := range byIP {
 		result.Addresses = append(result.Addresses, row)
 	}
+	annotateMACQuality(result.Addresses)
 	slices.SortFunc(result.Addresses, func(a, b Address) int { return netip.MustParseAddr(a.IP).Compare(netip.MustParseAddr(b.IP)) })
 	return result, nil
+}
+
+func witnessMAC(w Witness) string {
+	if w.Side == "source" {
+		return w.Source.MAC
+	}
+	return w.Destination.MAC
+}
+
+func annotateMACQuality(rows []Address) {
+	firstOwner, shared := make(map[string]string), make(map[string]bool)
+	for _, row := range rows {
+		for _, mac := range []string{witnessMAC(row.First), witnessMAC(row.Last)} {
+			if mac == "" {
+				continue
+			}
+			if previous := firstOwner[mac]; previous != "" && previous != row.IP {
+				shared[mac] = true
+			}
+			firstOwner[mac] = row.IP
+		}
+	}
+	for i := range rows {
+		row := &rows[i]
+		first, last := witnessMAC(row.First), witnessMAC(row.Last)
+		row.FirstMACQuality, row.LastMACQuality = inventory.MACQuality(first, shared[first]), inventory.MACQuality(last, shared[last])
+		row.MACChanged = row.FirstMACQuality != "unknown" && row.LastMACQuality != "unknown" && first != last
+	}
 }

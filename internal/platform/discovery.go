@@ -47,21 +47,7 @@ func (a *API) discoverAssets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	cookie, err := r.Cookie(a.Auth.CookieName)
-	if err != nil {
-		discoveryFailure(w, r, model.ErrUnauthenticated)
-		return
-	}
-	authorize := func() error {
-		current, err := a.Auth.Store.Session(ctx, cookie.Value)
-		if err != nil {
-			return err
-		}
-		if current.ID != u.ID || current.TenantID != u.TenantID || current.Role != u.Role || current.CSRF != u.CSRF || current.CredentialRevision != u.CredentialRevision {
-			return model.ErrUnauthenticated
-		}
-		return nil
-	}
+	authorize := func() error { return a.discoverySession(ctx, r, u) }
 	if err := authorize(); err != nil {
 		discoveryFailure(w, r, err)
 		return
@@ -92,6 +78,21 @@ func (a *API) discoverAssets(w http.ResponseWriter, r *http.Request) {
 	result.Scope = scope
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.JSON(w, 200, result)
+}
+
+func (a *API) discoverySession(ctx context.Context, r *http.Request, u model.Principal) error {
+	cookie, err := r.Cookie(a.Auth.CookieName)
+	if err != nil {
+		return model.ErrUnauthenticated
+	}
+	current, err := a.Auth.Store.Session(ctx, cookie.Value)
+	if err != nil {
+		return err
+	}
+	if current.ID != u.ID || current.TenantID != u.TenantID || current.Role != u.Role || current.CSRF != u.CSRF || current.CredentialRevision != u.CredentialRevision {
+		return model.ErrUnauthenticated
+	}
+	return nil
 }
 
 func discoveryFailure(w http.ResponseWriter, r *http.Request, err error) {

@@ -1,0 +1,240 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
+	"github.com/kkx600/StarBeacon/internal/datasource"
+	"github.com/kkx600/StarBeacon/internal/transport"
+)
+
+type DataSourceBatch struct {
+	AlreadyDelivered bool
+	entries          []sourceBatchEntry
+}
+
+type sourceBatchEntry struct {
+	id, kind string
+	samples  []datasource.Sample
+}
+
+type sourceAdmission struct {
+	datasource.Source
+	binding string
+	bucket  datasource.Bucket
+}
+
+// ReserveDataSources 在认证与路由检查后、持久队列发布前执行整批准入。
+// 同一封签批次的网络重试共用一次扣额，未登记来源保留原接收路径。
+func (p *Postgres) ReserveDataSources(ctx context.Context, identity transport.SensorIdentity, batch *sensorv1.EventBatch) (out DataSourceBatch, err error) {
+	records := make(map[datasource.Key][]*sensorv1.EventRecord)
+	keys := []string{}
+	for _, record := range batch.Records {
+		key := datasource.RecordKey(record)
+		if !key.Valid() {
+			return out, datasource.ErrInput
+		}
+		if len(records[key]) == 0 {
+			keys = append(keys, key.Kind+"/"+key.SourceKey)
+		}
+		records[key] = append(records[key], record)
+	}
+	err = p.TenantTx(ctx, identity.TenantID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, identity.TenantID+"/ingest/"+batch.BatchId); err != nil {
+			return err
+		}
+		var charged []string
+		var delivered *time.Time
+		err := tx.QueryRow(ctx, `SELECT source_ids,delivered_at FROM ingest_source_receipts WHERE tenant_id=$1 AND batch_id=$2 AND sensor_id=$3 AND registration_id=$4 FOR UPDATE`,
+			identity.TenantID, batch.BatchId, identity.SensorID, identity.RegistrationID).Scan(&charged, &delivered)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if delivered != nil {
+			out.AlreadyDelivered = true
+			return nil
+		}
+		sources, err := readAdmissionSources(ctx, tx, identity, keys)
+		if err != nil || len(sources) == 0 {
+			return err
+		}
+		var now time.Time
+		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return err
+		}
+		for _, source := range sources {
+			entry, err := admitSource(ctx, tx, identity.TenantID, source, batch, records[source.Key], now, slices.Contains(charged, source.ID))
+			if err != nil {
+				return err
+			}
+			out.entries = append(out.entries, entry)
+			if !slices.Contains(charged, source.ID) {
+				charged = append(charged, source.ID)
+			}
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO ingest_source_receipts(tenant_id,batch_id,sensor_id,registration_id,source_ids,expires_at)
+			VALUES($1,$2,$3,$4,$5,now()+interval '24 hours')
+			ON CONFLICT(tenant_id,batch_id) DO UPDATE SET source_ids=EXCLUDED.source_ids,expires_at=EXCLUDED.expires_at`,
+			identity.TenantID, batch.BatchId, identity.SensorID, identity.RegistrationID, charged)
+		return err
+	})
+	return out, err
+}
+
+func readAdmissionSources(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, keys []string) ([]sourceAdmission, error) {
+	rows, err := tx.Query(ctx, `SELECT `+dataSourceColumns+`,binding_sha256,token_at,event_tokens,byte_tokens FROM ingest_sources
+		WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND state<>'draft' AND (kind||'/'||source_key)=ANY($4) ORDER BY id FOR UPDATE`,
+		id.TenantID, id.SensorID, id.RegistrationID, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []sourceAdmission
+	for rows.Next() {
+		var s sourceAdmission
+		var updated *time.Time
+		if err := rows.Scan(append(sourceTargets(&s.Source), &s.binding, &updated, &s.bucket.Events, &s.bucket.Bytes)...); err != nil {
+			return nil, err
+		}
+		if updated != nil {
+			s.bucket.At = *updated
+		}
+		result = append(result, s)
+	}
+	return result, rows.Err()
+}
+
+func admitSource(ctx context.Context, tx pgx.Tx, tenant string, source sourceAdmission, batch *sensorv1.EventBatch, records []*sensorv1.EventRecord, now time.Time, charged bool) (sourceBatchEntry, error) {
+	entry := sourceBatchEntry{id: source.ID, kind: source.Kind, samples: make([]datasource.Sample, 0, len(records))}
+	if source.State == datasource.Paused {
+		return entry, &datasource.Delay{Key: source.Key, Reason: "paused"}
+	}
+	if source.Kind == datasource.Device {
+		err := registeredDeviceSource(ctx, tx, tenant, source.Source, source.binding)
+		if errors.Is(err, datasource.ErrProof) {
+			return entry, &datasource.Delay{Key: source.Key, Reason: "binding"}
+		}
+		if err != nil {
+			return entry, err
+		}
+	}
+	var bytes int64
+	for _, record := range records {
+		sample, err := datasource.Observe(source.Kind, batch, record)
+		if err != nil {
+			return entry, err
+		}
+		if source.Kind == datasource.Syslog && (sample.Binding != source.binding || sample.Domain != source.NetworkDomain) {
+			return entry, &datasource.Delay{Key: source.Key, Reason: "binding"}
+		}
+		bytes += sample.Bytes
+		entry.samples = append(entry.samples, sample)
+	}
+	if charged {
+		return entry, nil
+	}
+	bucket, allowed := source.bucket.Take(source.Quota, now, int64(len(records)), bytes)
+	if !allowed {
+		return entry, &datasource.Delay{Key: source.Key, Reason: "quota"}
+	}
+	_, err := tx.Exec(ctx, `UPDATE ingest_sources SET token_at=$3,event_tokens=$4,byte_tokens=$5 WHERE tenant_id=$1 AND id=$2`,
+		tenant, source.ID, bucket.At, bucket.Events, bucket.Bytes)
+	return entry, err
+}
+
+// FinishDataSources 只计入队列已经确认的数据。回执和聚合在同一事务提交。
+func (p *Postgres) FinishDataSources(ctx context.Context, identity transport.SensorIdentity, batch *sensorv1.EventBatch, accepted DataSourceBatch, received time.Time) error {
+	if len(accepted.entries) == 0 {
+		return nil
+	}
+	return p.TenantTx(ctx, identity.TenantID, func(tx pgx.Tx) error {
+		var delivered *time.Time
+		if err := tx.QueryRow(ctx, `SELECT delivered_at FROM ingest_source_receipts WHERE tenant_id=$1 AND batch_id=$2 AND sensor_id=$3 AND registration_id=$4 FOR UPDATE`,
+			identity.TenantID, batch.BatchId, identity.SensorID, identity.RegistrationID).Scan(&delivered); err != nil {
+			return err
+		}
+		if delivered != nil {
+			return nil
+		}
+		for _, entry := range accepted.entries {
+			// 按相同顺序锁定来源，避免并发批次覆盖相同日期的指标。
+			var id string
+			if err := tx.QueryRow(ctx, `SELECT id FROM ingest_sources WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, identity.TenantID, entry.id).Scan(&id); err != nil {
+				return err
+			}
+			if err := recordSourceQuality(ctx, tx, identity.TenantID, batch.StreamId, entry, received); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE ingest_source_receipts SET delivered_at=$3,expires_at=now()+interval '24 hours' WHERE tenant_id=$1 AND batch_id=$2`,
+			identity.TenantID, batch.BatchId, received)
+		return err
+	})
+}
+
+func recordSourceQuality(ctx context.Context, tx pgx.Tx, tenant, stream string, entry sourceBatchEntry, received time.Time) error {
+	var quality datasource.Quality
+	day := received.UTC().Format(time.DateOnly)
+	var raw []byte
+	err := tx.QueryRow(ctx, `SELECT metrics FROM ingest_source_quality WHERE tenant_id=$1 AND source_id=$2 AND arrival_day=$3::date`, tenant, entry.id, day).Scan(&raw)
+	if err == nil {
+		if err := json.Unmarshal(raw, &quality); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	positions := map[string]*datasource.Position{}
+	for _, sample := range entry.samples {
+		pos := positions[sample.Epoch]
+		if pos == nil {
+			pos, err = readSourcePosition(ctx, tx, tenant, entry.id, stream, sample.Epoch)
+			if err != nil {
+				return err
+			}
+			positions[sample.Epoch] = pos
+		}
+		pos.Count(&quality, entry.kind, sample, received)
+	}
+	for epoch, position := range positions {
+		if _, err := tx.Exec(ctx, `INSERT INTO ingest_source_positions(tenant_id,source_id,stream_id,epoch,high_sequence,recent_mask,expires_at)
+			VALUES($1,$2,$3,$4,$5,$6,now()+interval '30 days') ON CONFLICT(tenant_id,source_id,stream_id,epoch)
+			DO UPDATE SET high_sequence=EXCLUDED.high_sequence,recent_mask=EXCLUDED.recent_mask,expires_at=EXCLUDED.expires_at`,
+			tenant, entry.id, stream, epoch, strconv.FormatUint(position.High, 10), strconv.FormatUint(position.Mask, 10)); err != nil {
+			return err
+		}
+	}
+	raw, err = json.Marshal(quality)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO ingest_source_quality(tenant_id,source_id,arrival_day,metrics,expires_at)
+		VALUES($1,$2,$3::date,$4,($3::date+interval '90 days') AT TIME ZONE 'UTC')
+		ON CONFLICT(tenant_id,source_id,arrival_day) DO UPDATE SET metrics=EXCLUDED.metrics`, tenant, entry.id, day, raw)
+	return err
+}
+
+func readSourcePosition(ctx context.Context, tx pgx.Tx, tenant, id, stream, epoch string) (*datasource.Position, error) {
+	var rawSeq, rawMask string
+	err := tx.QueryRow(ctx, `SELECT high_sequence,recent_mask FROM ingest_source_positions WHERE tenant_id=$1 AND source_id=$2 AND stream_id=$3 AND epoch=$4`,
+		tenant, id, stream, epoch).Scan(&rawSeq, &rawMask)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &datasource.Position{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	high, highErr := strconv.ParseUint(rawSeq, 10, 64)
+	mask, maskErr := strconv.ParseUint(rawMask, 10, 64)
+	if highErr != nil || maskErr != nil || high == 0 || mask&1 != 1 {
+		return nil, fmt.Errorf("来源质量水位无效")
+	}
+	return &datasource.Position{High: high, Mask: mask}, nil
+}

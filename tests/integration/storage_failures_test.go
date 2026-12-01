@@ -151,7 +151,7 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 	audit := "INSERT INTO operation_audits"
 	ops := []operation{
 		{"tenant_transaction", []string{"begin", "SELECT set_config"}, func(db *store.Postgres) error { _, e := db.RetentionPolicies(ctx, tenant); return e }},
-		{"asset_save", []string{lock, "SELECT revision FROM inventory_objects", "SELECT active FROM inventory_objects", "INSERT INTO inventory_objects", "INSERT INTO inventory_history", audit}, func(db *store.Postgres) error {
+		{"asset_save", []string{lock, "SELECT revision,data FROM inventory_objects", "SELECT active,data ? 'rule' FROM inventory_objects", "INSERT INTO inventory_objects", "INSERT INTO inventory_history", audit}, func(db *store.Postgres) error {
 			_, e := db.SaveInventory(ctx, u, "assets", "asset_seed", 1, asset, "asset_save")
 			return e
 		}},
@@ -237,7 +237,7 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 	// 列表读取与依赖异常也必须返回错误，不能把服务不可用显示成业务空状态。
 	reads := []operation{
 		{"inventory_list", []string{"SELECT id,kind,revision"}, func(db *store.Postgres) error { _, e := db.Inventory(ctx, tenant, "assets", "", "", 20); return e }},
-		{"inventory_history", []string{"SELECT id,kind,revision"}, func(db *store.Postgres) error {
+		{"inventory_history", []string{"SELECT h.id,h.kind,h.revision"}, func(db *store.Postgres) error {
 			_, e := db.InventoryHistory(ctx, tenant, "assets", "asset_seed", time.Now())
 			return e
 		}},

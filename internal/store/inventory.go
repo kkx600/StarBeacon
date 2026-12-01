@@ -53,6 +53,10 @@ func (p *Postgres) InventoryObject(ctx context.Context, tenant, kind, id string)
 	return record, err
 }
 func (p *Postgres) SaveInventory(ctx context.Context, user model.Principal, kind, id string, expected int64, data json.RawMessage, request string) (inventory.Record, error) {
+	return p.saveInventory(ctx, user, kind, id, expected, data, request, "save", nil)
+}
+
+func (p *Postgres) saveInventory(ctx context.Context, user model.Principal, kind, id string, expected int64, data json.RawMessage, request, action string, claim *assetClaim) (inventory.Record, error) {
 	var result inventory.Record
 	if !contract.ValidID(id) || expected < 0 {
 		return result, ErrConflict
@@ -65,19 +69,18 @@ func (p *Postgres) SaveInventory(ctx context.Context, user model.Principal, kind
 		return result, ErrConflict
 	}
 	err = p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
-		if kind == "assets" || kind == "networks" {
-			if err := configurationActor(ctx, tx, user, true, responseapi.ErrPermission); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, user.TenantID+"/inventory/address-space"); err != nil {
-				return err
-			}
+		if err := configurationActor(ctx, tx, user, true, responseapi.ErrPermission); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, user.TenantID+"/inventory/address-space"); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, user.TenantID+"/inventory/"+kind+"/"+id); err != nil {
 			return err
 		}
 		var current int64
-		err := tx.QueryRow(ctx, `SELECT revision FROM inventory_objects WHERE tenant_id=$1 AND kind=$2 AND id=$3 FOR UPDATE`, user.TenantID, kind, id).Scan(&current)
+		var previous []byte
+		err := tx.QueryRow(ctx, `SELECT revision,data FROM inventory_objects WHERE tenant_id=$1 AND kind=$2 AND id=$3 FOR UPDATE`, user.TenantID, kind, id).Scan(&current, &previous)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -85,22 +88,16 @@ func (p *Postgres) SaveInventory(ctx context.Context, user model.Principal, kind
 			return ErrConflict
 		}
 		if normalized.GroupID != "" {
-			var active bool
-			if err := tx.QueryRow(ctx, `SELECT active FROM inventory_objects WHERE tenant_id=$1 AND kind='groups' AND id=$2 FOR SHARE`, user.TenantID, normalized.GroupID).Scan(&active); err != nil {
+			var active, dynamic bool
+			if err := tx.QueryRow(ctx, `SELECT active,data ? 'rule' FROM inventory_objects WHERE tenant_id=$1 AND kind='groups' AND id=$2 FOR SHARE`, user.TenantID, normalized.GroupID).Scan(&active, &dynamic); err != nil {
 				return err
 			}
-			if normalized.Active && !active {
+			if dynamic || normalized.Active && !active {
 				return ErrConflict
 			}
 		}
-		if kind == "groups" && !normalized.Active {
-			var linked bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM inventory_objects WHERE tenant_id=$1 AND group_id=$2 AND active)`, user.TenantID, id).Scan(&linked); err != nil {
-				return err
-			}
-			if linked {
-				return ErrConflict
-			}
+		if err := prepareInventorySave(ctx, tx, user.TenantID, kind, id, &normalized, previous, claim); err != nil {
+			return err
 		}
 		result.ID = id
 		result.Kind = kind
@@ -112,7 +109,7 @@ func (p *Postgres) SaveInventory(ctx context.Context, user model.Principal, kind
 		if _, err := tx.Exec(ctx, `INSERT INTO inventory_history(tenant_id,kind,id,revision,name,active,data,valid_from,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8::timestamptz,$8::timestamptz+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='asset_history'),180)))`, user.TenantID, kind, id, result.Revision, normalized.Name, normalized.Active, result.Data, result.UpdatedAt); err != nil {
 			return err
 		}
-		return insertOperationAudit(ctx, tx, user, "inventory."+kind+".save", id, request)
+		return insertOperationAudit(ctx, tx, user, "inventory."+kind+"."+action, id, request)
 	})
 	var pgError *pgconn.PgError
 	if errors.As(err, &pgError) {
@@ -131,14 +128,15 @@ func (p *Postgres) InventoryHistory(ctx context.Context, tenant, kind, id string
 		return result, ErrConflict
 	}
 	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id,kind,revision,data,valid_from,valid_from FROM inventory_history WHERE tenant_id=$1 AND kind=$2 AND id=$3 AND valid_from<=$4 AND expires_at>now() ORDER BY revision DESC LIMIT 100`, tenant, kind, id, at)
+		rows, err := tx.Query(ctx, `SELECT h.id,h.kind,h.revision,h.data,h.valid_from,h.valid_from,`+inventoryRevisionEnd+inventoryHistoryNeighbors+`
+			WHERE h.tenant_id=$1 AND h.kind=$2 AND h.id=$3 AND h.valid_from<=$4 AND h.expires_at>now() ORDER BY h.revision DESC LIMIT 100`, tenant, kind, id, at)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var v inventory.Record
-			if err := rows.Scan(&v.ID, &v.Kind, &v.Revision, &v.Data, &v.CreatedAt, &v.UpdatedAt); err != nil {
+			if err := rows.Scan(&v.ID, &v.Kind, &v.Revision, &v.Data, &v.CreatedAt, &v.UpdatedAt, &v.ValidUntil); err != nil {
 				return err
 			}
 			result = append(result, v)

@@ -435,7 +435,8 @@ function batch() {
           page.family !== 'audit' &&
           page.family !== 'login-log' &&
           page.family !== 'decision-evaluation' &&
-          page.family !== 'intel-sync'
+          page.family !== 'intel-sync' &&
+          page.family !== 'asset-membership'
         "
         type="primary"
         @click="create"

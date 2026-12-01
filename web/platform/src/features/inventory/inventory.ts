@@ -1,4 +1,12 @@
-export type InventoryKind = 'assets' | 'groups' | 'networks';
+export type InventoryKind = 'assets' | 'groups' | 'networks' | 'organizations' | 'businesses';
+export type AssetLifecycle = 'in_use' | 'maintenance' | 'retired';
+export interface GroupRule {
+  tags?: string[];
+  network_domain?: string;
+  prefix?: string;
+  organization_id?: string;
+  business_id?: string;
+}
 export interface AssetInterface {
   name: string;
   mac: string;
@@ -25,6 +33,13 @@ export interface InventoryData {
   edr?: EDRBinding;
   prefix?: string;
   purpose?: string;
+  lifecycle?: AssetLifecycle;
+  organization_id?: string;
+  business_id?: string;
+  tags?: string[];
+  service_hours?: string;
+  rule?: GroupRule;
+  claim?: { ip: string; event_id: string; raw_sha256: string; observed_at: string };
 }
 export interface InventoryRecord {
   id: string;
@@ -33,6 +48,7 @@ export interface InventoryRecord {
   data: InventoryData;
   created_at: string;
   updated_at: string;
+  valid_until?: string;
 }
 export interface InventoryPage {
   items: InventoryRecord[];
@@ -42,13 +58,21 @@ export const inventoryNames: Record<InventoryKind, string> = {
   assets: '资产目录',
   groups: '资产组',
   networks: '网段定义',
+  organizations: '组织目录',
+  businesses: '业务系统',
 };
 export const inventoryObjectNames: Record<InventoryKind, string> = {
   assets: '资产',
   groups: '资产组',
   networks: '网段',
+  organizations: '组织',
+  businesses: '业务系统',
 };
 export const criticalityNames: Record<string, string> = { critical: '关键', high: '重要', normal: '一般', low: '低' };
+export const lifecycleNames = { in_use: '在用', maintenance: '维护', retired: '退役' } as const;
+export function assetPhase(data: InventoryData): AssetLifecycle {
+  return data.lifecycle ?? (data.active ? 'in_use' : 'retired');
+}
 export const purposeNames: Record<string, string> = {
   internal: '内部网络',
   external: '外部网络',
@@ -57,7 +81,9 @@ export const purposeNames: Record<string, string> = {
 export function createDraft(kind: InventoryKind, data?: InventoryData): InventoryData {
   if (data) return JSON.parse(JSON.stringify(data)) as InventoryData;
   const base = { name: '', active: true, description: '' };
-  if (kind === 'groups') return { ...base, owner: '' };
+  if (kind === 'groups' || kind === 'organizations') return { ...base, owner: '' };
+  if (kind === 'businesses')
+    return { ...base, owner: '', organization_id: '', criticality: 'normal', service_hours: '' };
   if (kind === 'networks') return { ...base, group_id: '', network_domain: 'default', prefix: '', purpose: 'internal' };
   return { ...base, owner: '', group_id: '', network_domain: 'default', criticality: 'normal', interfaces: [] };
 }
@@ -65,12 +91,14 @@ export function details(record: InventoryRecord): { label: string; value: string
   const data = record.data,
     rows = [
       { label: '名称', value: data.name },
-      { label: '状态', value: data.active ? '启用' : '停用' },
+      {
+        label: '状态',
+        value: record.kind === 'assets' ? lifecycleNames[assetPhase(data)] : data.active ? '启用' : '停用',
+      },
       { label: '修订', value: String(record.revision) },
     ];
-  if (record.kind === 'assets' || record.kind === 'groups')
-    rows.push({ label: '责任人', value: data.owner || '未指定' });
-  if (record.kind !== 'groups')
+  if (record.kind !== 'networks') rows.push({ label: '责任人', value: data.owner || '未指定' });
+  if (record.kind === 'assets' || record.kind === 'networks')
     rows.push(
       { label: '网络域', value: data.network_domain || '未指定' },
       { label: '资产组标识', value: data.group_id || '未分组' },
@@ -78,6 +106,9 @@ export function details(record: InventoryRecord): { label: string; value: string
   if (record.kind === 'assets')
     rows.push(
       { label: '重要性', value: criticalityNames[data.criticality ?? ''] ?? '未指定' },
+      { label: '组织编号', value: data.organization_id || '未指定' },
+      { label: '业务系统编号', value: data.business_id || '未指定' },
+      { label: '标签', value: data.tags?.join('、') || '无' },
       {
         label: '网络接口',
         value:
@@ -85,6 +116,28 @@ export function details(record: InventoryRecord): { label: string; value: string
             ?.map(iface => `${iface.name} · ${iface.mac || '未配置 MAC'} · ${iface.ips.join('、') || '未配置 IP'}`)
             .join('\n') || '未配置网络接口',
       },
+    );
+  if (record.kind === 'assets' && data.claim)
+    rows.push({
+      label: '认领观测',
+      value: `${data.claim.ip} · ${data.claim.observed_at}\n${data.claim.event_id}\n${data.claim.raw_sha256}`,
+    });
+  if (record.kind === 'businesses')
+    rows.push(
+      { label: '组织编号', value: data.organization_id || '未指定' },
+      { label: '业务时间', value: data.service_hours || '未指定' },
+      { label: '重要性', value: criticalityNames[data.criticality ?? ''] ?? '未指定' },
+    );
+  if (record.kind === 'groups' && data.rule)
+    rows.push(
+      { label: '分组方式', value: '动态组' },
+      { label: '标签', value: data.rule.tags?.join('、') || '不限' },
+      {
+        label: '网络域／网段',
+        value: [data.rule.network_domain, data.rule.prefix].filter(Boolean).join(' / ') || '不限',
+      },
+      { label: '组织编号', value: data.rule.organization_id || '不限' },
+      { label: '业务系统编号', value: data.rule.business_id || '不限' },
     );
   if (record.kind === 'networks')
     rows.push(

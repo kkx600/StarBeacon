@@ -32,6 +32,17 @@ const names: Record<string, string[]> = {
     '办公终端 B',
     '备份服务',
   ],
+  organization: [
+    '总部运营部',
+    '身份服务组',
+    '研发中心',
+    '分支支持部',
+    '档案管理组',
+    '网络中心',
+    '客户服务部',
+    '容灾保障组',
+  ],
+  business: ['订单管理', '统一身份', '研发构建', '办公协作', '归档备份', '流量观测', '服务工单', '灾备调度'],
   application: [
     '百度网盘',
     '爱奇艺',
@@ -647,6 +658,18 @@ export function createFixtures(page: PageSpec): BusinessRecord[] {
     if (family === 'data-security') record.egress = '需授权';
     if (family === 'inspection') record.file = '32 MiB';
     if (family === 'data-quality') record.missing = '0.2%';
+    if (family === 'business') {
+      record.organization = names.organization![i % names.organization!.length]!;
+      record.criticality = ['关键', '重要', '一般'][i % 3]!;
+      record.serviceHours = i % 2 ? '工作日 09:00–18:00' : '全天';
+    }
+    if (family === 'asset-membership') {
+      const number = String(i + 1).padStart(4, '0');
+      record.name = names.asset![i % names.asset!.length]!;
+      record.organization = `ORGANIZATIONS-${number}`;
+      record.business = `BUSINESSES-${number}`;
+      record.effective = record.time;
+    }
     if (family === 'intel-history') {
       record.name = record.status === '排队中' ? '0 / 0' : `${640 + i * 120} / ${i + 2}`;
       record.window = '2026-09-30 08:00:00 至 09:45:00';

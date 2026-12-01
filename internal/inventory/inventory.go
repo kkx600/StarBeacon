@@ -20,10 +20,11 @@ import (
 )
 
 type Group struct {
-	Name        string `json:"name"`
-	Owner       string `json:"owner"`
-	Description string `json:"description"`
-	Active      bool   `json:"active"`
+	Name        string     `json:"name"`
+	Owner       string     `json:"owner"`
+	Description string     `json:"description"`
+	Active      bool       `json:"active"`
+	Rule        *GroupRule `json:"rule,omitempty"`
 }
 type Interface struct {
 	Name string   `json:"name"`
@@ -31,15 +32,20 @@ type Interface struct {
 	IPs  []string `json:"ips"`
 }
 type Asset struct {
-	Name          string      `json:"name"`
-	Owner         string      `json:"owner"`
-	GroupID       string      `json:"group_id"`
-	NetworkDomain string      `json:"network_domain"`
-	Criticality   string      `json:"criticality"`
-	Description   string      `json:"description"`
-	Interfaces    []Interface `json:"interfaces"`
-	Active        bool        `json:"active"`
-	EDR           *EDRBinding `json:"edr,omitempty"`
+	Name           string         `json:"name"`
+	Owner          string         `json:"owner"`
+	GroupID        string         `json:"group_id"`
+	NetworkDomain  string         `json:"network_domain"`
+	Criticality    string         `json:"criticality"`
+	Description    string         `json:"description"`
+	Interfaces     []Interface    `json:"interfaces"`
+	Active         bool           `json:"active"`
+	EDR            *EDRBinding    `json:"edr,omitempty"`
+	Lifecycle      Lifecycle      `json:"lifecycle,omitempty"`
+	OrganizationID string         `json:"organization_id,omitempty"`
+	BusinessID     string         `json:"business_id,omitempty"`
+	Tags           []string       `json:"tags,omitempty"`
+	Claim          *ClaimEvidence `json:"claim,omitempty"`
 }
 
 type EDRBinding struct {
@@ -80,12 +86,13 @@ type Network struct {
 	Active        bool   `json:"active"`
 }
 type Record struct {
-	ID        string          `json:"id"`
-	Kind      string          `json:"kind"`
-	Revision  int64           `json:"revision"`
-	Data      json.RawMessage `json:"data"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID         string          `json:"id"`
+	Kind       string          `json:"kind"`
+	Revision   int64           `json:"revision"`
+	Data       json.RawMessage `json:"data"`
+	CreatedAt  time.Time       `json:"created_at"`
+	UpdatedAt  time.Time       `json:"updated_at"`
+	ValidUntil *time.Time      `json:"valid_until,omitempty"`
 }
 type Page struct {
 	Items      []Record `json:"items"`
@@ -97,7 +104,9 @@ type Normalized struct {
 	Data          json.RawMessage
 }
 
-func ValidKind(kind string) bool { return kind == "assets" || kind == "groups" || kind == "networks" }
+func ValidKind(kind string) bool {
+	return kind == "assets" || kind == "groups" || kind == "networks" || kind == "organizations" || kind == "businesses"
+}
 
 func decode(raw []byte, value any) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -135,6 +144,11 @@ func Validate(kind string, raw json.RawMessage) (Normalized, error) {
 		if !name(group.Name) || !text(group.Owner, 128) || !text(group.Description, 1024) {
 			return normalized, fmt.Errorf("资产组名称、责任人或说明格式无效")
 		}
+		if group.Rule != nil {
+			if err := group.Rule.Normalize(); err != nil {
+				return normalized, err
+			}
+		}
 		normalized.Name = group.Name
 		normalized.Active = group.Active
 		value = group
@@ -148,6 +162,9 @@ func Validate(kind string, raw json.RawMessage) (Normalized, error) {
 		}
 		if asset.Criticality != "critical" && asset.Criticality != "high" && asset.Criticality != "normal" && asset.Criticality != "low" {
 			return normalized, fmt.Errorf("资产重要性无效")
+		}
+		if err := asset.validateGovernance(); err != nil {
+			return normalized, err
 		}
 		if len(asset.Interfaces) > 32 {
 			return normalized, fmt.Errorf("单资产最多配置 32 个网络接口")
@@ -219,6 +236,15 @@ func Validate(kind string, raw json.RawMessage) (Normalized, error) {
 		normalized.GroupID = network.GroupID
 		normalized.Active = network.Active
 		value = network
+	case "organizations", "businesses":
+		var entity Entity
+		if err := decode(raw, &entity); err != nil {
+			return normalized, err
+		}
+		if !entity.Valid(kind) {
+			return normalized, fmt.Errorf("组织、业务系统或责任信息无效")
+		}
+		normalized.Name, normalized.Active, value = entity.Name, entity.Active, entity
 	default:
 		return normalized, fmt.Errorf("对象类型不受支持")
 	}

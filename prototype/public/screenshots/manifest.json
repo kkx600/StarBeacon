@@ -558,6 +558,57 @@
       ]
     },
     {
+      "id": "organizations",
+      "title": "组织目录",
+      "group": "assets",
+      "description": "维护资产所属组织、责任人及启停状态，保留历史修订。",
+      "requirements": [
+        "SB-AST-006"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/inventory/organizations?state=data",
+          "image": "organizations/data.jpg"
+        }
+      ]
+    },
+    {
+      "id": "businesses",
+      "title": "业务系统",
+      "group": "assets",
+      "description": "登记业务系统、所属组织、责任人、重要性及业务时间。",
+      "requirements": [
+        "SB-AST-006"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/inventory/businesses?state=data",
+          "image": "businesses/data.jpg"
+        }
+      ]
+    },
+    {
+      "id": "asset-membership",
+      "title": "资产归属",
+      "group": "assets",
+      "description": "按资产组、组织和业务系统核对在用资产；指定时间时查询已保留的历史修订。",
+      "requirements": [
+        "SB-AST-006"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/inventory/membership?state=data",
+          "image": "asset-membership/data.jpg"
+        }
+      ]
+    },
+    {
       "id": "services",
       "title": "服务与暴露面",
       "group": "assets",
@@ -1801,7 +1852,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/data-sources?state=data",
+          "url": "/system/data-sources/sources?state=data",
           "image": "data-sources/data.jpg"
         }
       ]
@@ -1903,7 +1954,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/data-quality?state=data",
+          "url": "/system/data-sources/quality?state=data",
           "image": "data-quality/data.jpg"
         }
       ]

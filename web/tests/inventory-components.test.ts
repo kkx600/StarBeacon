@@ -267,6 +267,23 @@ describe('资产组查询和历史修订', () => {
     await wrapper.setProps({ modelValue: '' });
     expect(wrapper.text()).not.toContain('资产组不可访问');
   });
+  it('目录返回不同类型或缺少数据时提示错误，重试仍可选择合法分组', async () => {
+    request.mockResolvedValueOnce(asset).mockResolvedValueOnce({
+      items: [{ id: 'group_missing_data', kind: 'groups' }],
+      next_cursor: '',
+    });
+    const wrapper = mount(GroupSelector, {
+      props: { modelValue: group.id, disabled: false },
+      global,
+      attachTo: document.body,
+    });
+    await vi.waitFor(() => expect(wrapper.text()).toContain('资产组目录返回格式无效'));
+    expect(wrapper.text()).toContain('关联资产组返回格式无效');
+    request.mockResolvedValue({ items: [group], next_cursor: '' });
+    await wrapper.get('button').trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain(group.data.name));
+    expect(wrapper.text()).not.toContain('资产组目录返回格式无效');
+  });
   it('历史读取失败保留当前记录，重试后可核对修订且关闭取消请求', async () => {
     request.mockRejectedValueOnce(new Error('历史读取超时')).mockResolvedValueOnce({
       items: [group, { ...group, revision: 2, data: { ...group.data, name: '历史办公区' } }],

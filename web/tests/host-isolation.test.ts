@@ -203,7 +203,9 @@ describe('资产绑定和高影响隔离', () => {
   });
   it('旧绑定仍可维护保护状态，只接受稳定终端编号', async () => {
     request.mockImplementation(async (path: string) =>
-      devicePage(path, [{ ...device(), registration_id: 'registration_new' }]),
+      path.includes('/response-connectors?')
+        ? devicePage(path, [{ ...device(), registration_id: 'registration_new' }])
+        : { items: [], next_cursor: '' },
     );
     const form = mount(InventoryForm, {
       props: { kind: 'assets', record: asset, groups: [], pending: false, error: '' },

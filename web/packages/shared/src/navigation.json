@@ -413,6 +413,30 @@
       "view": "networks"
     },
     {
+      "id": "organizations",
+      "workspace": "asset-groups",
+      "path": "/inventory/organizations",
+      "title": "组织目录",
+      "module": "assets",
+      "view": "organizations"
+    },
+    {
+      "id": "businesses",
+      "workspace": "asset-groups",
+      "path": "/inventory/businesses",
+      "title": "业务系统",
+      "module": "assets",
+      "view": "businesses"
+    },
+    {
+      "id": "asset-membership",
+      "workspace": "asset-groups",
+      "path": "/inventory/membership",
+      "title": "资产归属",
+      "module": "assets",
+      "view": "membership"
+    },
+    {
       "id": "discovery",
       "workspace": "assets",
       "path": "/inventory/discovery",
@@ -740,11 +764,30 @@
       "admin": true
     },
     {
+      "id": "data-sources",
+      "workspace": "data-sources",
+      "path": "/system/data-sources/sources",
+      "title": "数据源中心",
+      "module": "dataSources",
+      "view": "sources",
+      "admin": true
+    },
+    {
       "id": "syslog-input",
       "workspace": "data-sources",
       "path": "/system/data-sources/syslog",
       "title": "Syslog 接收",
-      "module": "syslogSources",
+      "module": "dataSources",
+      "view": "syslog",
+      "admin": true
+    },
+    {
+      "id": "data-quality",
+      "workspace": "data-sources",
+      "path": "/system/data-sources/quality",
+      "title": "数据质量",
+      "module": "dataSources",
+      "view": "quality",
       "admin": true
     },
     {

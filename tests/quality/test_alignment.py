@@ -19,7 +19,7 @@ class AlignmentTests(unittest.TestCase):
         for mutate in (lambda data: data["requirements"].pop(),
                        lambda data: data["requirements"].append(copy.deepcopy(data["requirements"][0])),
                        lambda data: data["requirements"][0].update(acceptance="passed"),
-                       lambda data: data["requirements"][0].update(state="implemented"),
+                       lambda data: data["requirements"][0].update(state="implemented", remaining=["夹具缺口"]),
                        lambda data: data["requirements"][0].update(capabilities=["invented"])):
             with self.subTest(mutate=mutate), self.assertRaises(ValueError):
                 inventory = copy.deepcopy(self.inventory)

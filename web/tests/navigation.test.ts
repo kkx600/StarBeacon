@@ -152,7 +152,7 @@ describe('业务导航与路由契约', () => {
     ['/system/operations', '/system/operations/health'],
     ['/system/governance', '/system/governance/retention'],
     ['/system/audit', '/system/audit/operations'],
-    ['/system/data-sources', '/system/data-sources/syslog'],
+    ['/system/data-sources', '/system/data-sources/sources'],
   ])('目录父级 %s 进入默认页面 %s，并保留检索窗口及定位标记', async (input, expected) => {
     const router = await routerFor(input + '?start=2026-10-19T00:00:00Z&end=2026-10-20T00:00:00Z#evidence');
     expect(router.currentRoute.value.fullPath).toBe(

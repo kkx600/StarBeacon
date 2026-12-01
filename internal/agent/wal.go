@@ -15,6 +15,7 @@ import (
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/datasource"
 	"github.com/kkx600/StarBeacon/internal/enginehealth"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
@@ -229,10 +230,16 @@ func (w *WAL) AppendBatch(source Source, entries []Entry) error {
 	})
 }
 func (w *WAL) Next(stream string) (*sensorv1.EventBatch, error) {
+	b, _, err := w.nextEligible(stream, 0, nil)
+	return b, err
+}
+
+func (w *WAL) nextEligible(stream string, after uint64, delayed map[datasource.Key]time.Time) (*sensorv1.EventBatch, uint64, error) {
 	if !contract.ValidStream(stream) {
-		return nil, fmt.Errorf("数据流不合法")
+		return nil, 0, fmt.Errorf("数据流不合法")
 	}
 	b := &sensorv1.EventBatch{SensorId: w.SensorID, SensorRegistrationId: w.RegistrationID, ProducerEpoch: w.Epoch, SchemaVersion: "1.0", StreamId: stream}
+	through := after
 	e := w.DB.View(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket([]byte(stream))
 		if bucket == nil {
@@ -240,20 +247,35 @@ func (w *WAL) Next(stream string) (*sensorv1.EventBatch, error) {
 		}
 		c := bucket.Cursor()
 		size := 0
-		for k, v := c.First(); k != nil; k, v = c.Next() {
+		k, v := c.First()
+		if after > 0 {
+			k, v = c.Seek(key(after))
+			if k != nil && uintValue(k) == after {
+				k, v = c.Next()
+			}
+		}
+		for scanned := 0; k != nil && scanned < 2048; scanned++ {
 			var p Pending
 			if e := json.Unmarshal(v, &p); e != nil {
 				return e
+			}
+			if len(delayed) == 0 && len(b.Records) != 0 && b.RouteToken != p.Route {
+				break
+			}
+			var r sensorv1.EventRecord
+			if e := proto.Unmarshal(p.Record, &r); e != nil {
+				return e
+			}
+			if len(delayed) != 0 && !delayed[datasource.RecordKey(&r)].IsZero() {
+				through = uintValue(k)
+				k, v = c.Next()
+				continue
 			}
 			if len(b.Records) == 0 {
 				b.RouteToken = p.Route
 			}
 			if b.RouteToken != p.Route {
 				break
-			}
-			var r sensorv1.EventRecord
-			if e := proto.Unmarshal(p.Record, &r); e != nil {
-				return e
 			}
 			if len(b.Records) > 0 && size+len(r.Payload)+len(r.ApplicationJson) > 1024*1024 {
 				break
@@ -263,17 +285,18 @@ func (w *WAL) Next(stream string) (*sensorv1.EventBatch, error) {
 			if len(b.Records) >= contract.MaxBatchRecords {
 				break
 			}
+			k, v = c.Next()
 		}
 		return nil
 	})
 	if e != nil {
-		return nil, e
+		return nil, 0, e
 	}
 	if len(b.Records) == 0 {
-		return nil, nil
+		return nil, through, nil
 	}
 	contract.Seal(b)
-	return b, nil
+	return b, after, nil
 }
 func (w *WAL) Confirm(b *sensorv1.EventBatch, ack *sensorv1.IngestAck) error {
 	if e := contract.ValidateAck(b, ack); e != nil {

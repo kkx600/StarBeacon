@@ -38,6 +38,9 @@ export interface DiscoveryAddress {
   destination_records: string;
   first: DiscoveryWitness;
   last: DiscoveryWitness;
+  first_mac_quality?: 'unknown' | 'observed' | 'shared' | 'locally_administered';
+  last_mac_quality?: 'unknown' | 'observed' | 'shared' | 'locally_administered';
+  mac_changed?: boolean;
 }
 export interface DiscoveryResult {
   schema_version: '1.0';
@@ -141,6 +144,10 @@ export function readDiscovery(value: unknown, q: DiscoveryQuery): DiscoveryResul
       !count(row.source_records) ||
       !count(row.destination_records) ||
       BigInt(row.source_records) + BigInt(row.destination_records) === 0n ||
+      [row.first_mac_quality, row.last_mac_quality].some(
+        v => v !== undefined && !['unknown', 'observed', 'shared', 'locally_administered'].includes(String(v)),
+      ) ||
+      (row.mac_changed !== undefined && typeof row.mac_changed !== 'boolean') ||
       !witness(row.first, q, row.ip) ||
       !witness(row.last, q, row.ip)
     )

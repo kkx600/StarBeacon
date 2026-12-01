@@ -44,6 +44,9 @@
     "/inventory/groups",
     "/inventory/list",
     "/inventory/networks",
+    "/inventory/organizations",
+    "/inventory/businesses",
+    "/inventory/membership",
     "/notifications/channels",
     "/notifications/deliveries",
     "/overview/dashboard",
@@ -96,6 +99,8 @@
     "/traffic/full-traffic",
     "/traffic/pipeline-latency",
     "/system/data-sources/syslog",
+    "/system/data-sources/sources",
+    "/system/data-sources/quality",
     "/detection/correlation",
     "/detection/correlation/rules",
     "/detection/correlation/backtest"

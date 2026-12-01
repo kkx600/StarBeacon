@@ -305,6 +305,20 @@ func TestPassiveDiscoveryRealESScopesEvidenceQuotaAndNoAutomaticIdentity(t *test
 	if _, err := db.DiscoveryScope(ctx, user, v6, &scope, "test_scope"); !errors.Is(err, store.ErrConflict) {
 		t.Fatal("过期范围仍然交付", err)
 	}
+	observation := query(v6, 200).Addresses[0]
+	claim := map[string]any{"name": "已核验认领资产", "query": v6, "ip": observation.IP, "event_id": observation.Last.EventID, "raw_sha256": fmt.Sprintf("%064x", 0)}
+	a.request("POST", "/inventory/discovery/claim", "", claim, nil, 409)
+	claim["raw_sha256"] = observation.Last.RawSHA256
+	viewer.request("POST", "/inventory/discovery/claim", "", claim, nil, 403)
+	var claimed inventory.Record
+	a.request("POST", "/inventory/discovery/claim", "", claim, &claimed, 201)
+	var registered inventory.Asset
+	require(t, json.Unmarshal(claimed.Data, &registered))
+	if registered.Claim == nil || registered.Claim.EventID != observation.Last.EventID || registered.Phase() != inventory.InUse ||
+		len(registered.Interfaces) != 1 || registered.Interfaces[0].MAC != "" || registered.Interfaces[0].IPs[0] != observation.IP {
+		t.Fatal("认领应保留核验的原始证据，且不推定 MAC 归属", registered)
+	}
+	a.request("POST", "/inventory/discovery/claim", "", claim, nil, 409)
 	require(t, owner.TenantTx(ctx, tenants[0], func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE sensors SET registration_id='reg_replaced' WHERE tenant_id=$1 AND id=$2`, tenants[0], q.SensorID)
 		return err
@@ -317,5 +331,5 @@ func TestPassiveDiscoveryRealESScopesEvidenceQuotaAndNoAutomaticIdentity(t *test
 	if len(absent.Addresses) != 0 || absent.SourceExcluded != "0" || absent.DestinationExcluded != "0" || absent.PartitionStatus != "absent" && absent.PartitionStatus != "available" {
 		t.Fatal("其他租户或同前缀租户的观测进入了当前租户", absent)
 	}
-	t.Log("真实 ES 双向流记录聚合、纳秒证据、IPv6、当前探针注册、网段修订、RLS、组播排除、512 地址拒绝截断、Redis 配额与 180 天审计通过；没有自动登记资产")
+	t.Log("已核对真实 ES 双向观测、认证注册、受限认领、隔离读取及审计")
 }

@@ -1,19 +1,29 @@
 <script setup lang="ts">
-import { shallowRef, watch, computed } from 'vue';
-import { Modal as AModal, Descriptions as ADescriptions, Select as ASelect } from 'ant-design-vue';
+import { shallowRef, watch, computed, onScopeDispose } from 'vue';
+import {
+  Modal as AModal,
+  Descriptions as ADescriptions,
+  Select as ASelect,
+  Popconfirm as APopconfirm,
+} from 'ant-design-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
-import { details, inventoryNames, type InventoryRecord } from './inventory';
+import { assetPhase, details, inventoryNames, type InventoryRecord } from './inventory';
 import HostIsolationDialog from './HostIsolationDialog.vue';
+import AssetConflicts from './AssetConflicts.vue';
 const ADescriptionsItem = ADescriptions.Item;
 const props = defineProps<{ record: InventoryRecord | null }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; changed: [record: InventoryRecord] }>();
 const records = shallowRef<InventoryRecord[]>([]),
   selectedRevision = shallowRef<number | undefined>(),
   pending = shallowRef(false),
   error = shallowRef(''),
   tick = shallowRef(0),
-  isolating = shallowRef(false);
+  isolating = shallowRef(false),
+  conflicts = shallowRef(false),
+  changing = shallowRef(false),
+  changeError = shallowRef('');
+let changeRequest: AbortController | undefined;
 const selected = computed(
   () => records.value.find(record => record.revision === selectedRevision.value) ?? props.record,
 );
@@ -27,8 +37,46 @@ const canIsolate = computed(
     !props.record.data.edr.protected &&
     props.record.data.criticality !== 'critical',
 );
+const editableAsset = computed(() =>
+  session.current.value?.role === 'admin' &&
+  props.record?.kind === 'assets' &&
+  selected.value?.revision === props.record.revision
+    ? props.record
+    : undefined,
+);
+const phase = computed(() => editableAsset.value && assetPhase(editableAsset.value.data));
+async function changePhase(action: 'maintain' | 'retire' | 'restore') {
+  const record = editableAsset.value;
+  if (!record || changing.value) return;
+  const controller = new AbortController();
+  changeRequest = controller;
+  changing.value = true;
+  changeError.value = '';
+  try {
+    const next = await session.api.request<InventoryRecord>(`/inventory/assets/${record.id}/lifecycle`, {
+      method: 'POST',
+      body: { action, expected_revision: record.revision },
+      signal: controller.signal,
+    });
+    if (!controller.signal.aborted && props.record?.id === record.id) emit('changed', next);
+  } catch (cause) {
+    if (!controller.signal.aborted) changeError.value = cause instanceof Error ? cause.message : '资产状态更新失败';
+  } finally {
+    if (changeRequest === controller) changing.value = false;
+  }
+}
+onScopeDispose(() => changeRequest?.abort());
 watch(
-  () => ({ id: props.record?.id, kind: props.record?.kind, tick: tick.value }),
+  () => props.record?.id,
+  () => {
+    changeRequest?.abort();
+    changing.value = false;
+    conflicts.value = false;
+    changeError.value = '';
+  },
+);
+watch(
+  () => ({ id: props.record?.id, kind: props.record?.kind, revision: props.record?.revision, tick: tick.value }),
   async (value, _old, onCleanup) => {
     records.value = [];
     isolating.value = false;
@@ -57,7 +105,7 @@ watch(
 <template>
   <a-modal
     :title="record ? `${inventoryNames[record.kind]}详情` : '对象详情'"
-    :open="record !== null && !isolating"
+    :open="record !== null && !isolating && !conflicts"
     :width="760"
     :footer="null"
     @cancel="emit('close')"
@@ -66,7 +114,27 @@ watch(
       <a-alert v-if="error" type="error" :message="error" show-icon class="section-gap"
         ><template #action><a-button size="small" @click="tick++">重试</a-button></template></a-alert
       >
-      <a-button v-if="canIsolate" class="section-gap" danger @click="isolating = true">隔离主机</a-button>
+      <a-alert v-if="changeError" type="error" :message="changeError" show-icon class="section-gap" />
+      <div v-if="record.kind === 'assets'" class="filter-actions section-gap">
+        <a-button @click="conflicts = true">地址冲突</a-button>
+        <a-button v-if="phase === 'in_use'" :loading="changing" @click="changePhase('maintain')">维护</a-button>
+        <a-button
+          v-if="phase === 'maintenance' || phase === 'retired'"
+          :loading="changing"
+          @click="changePhase('restore')"
+          >恢复</a-button
+        >
+        <a-popconfirm
+          v-if="phase === 'in_use' || phase === 'maintenance'"
+          title="确认将资产退役？"
+          ok-text="退役"
+          cancel-text="取消"
+          @confirm="changePhase('retire')"
+        >
+          <a-button danger :loading="changing">退役</a-button>
+        </a-popconfirm>
+        <a-button v-if="canIsolate" danger @click="isolating = true">隔离主机</a-button>
+      </div>
       <div class="revision-picker">
         <label for="inventory-revision">历史修订</label
         ><a-select
@@ -88,12 +156,16 @@ watch(
         ><a-descriptions-item v-for="field in details(selected)" :key="field.label" :label="field.label"
           ><span class="inventory-value">{{ field.value }}</span></a-descriptions-item
         ><a-descriptions-item label="生效时间">{{ formatTime(selected.updated_at) }}</a-descriptions-item
+        ><a-descriptions-item v-if="selected.valid_until" label="结束时间">{{
+          formatTime(selected.valid_until)
+        }}</a-descriptions-item
         ><a-descriptions-item label="对象标识"
           ><span class="technical">{{ record.id }}</span></a-descriptions-item
         ></a-descriptions
       >
     </div>
   </a-modal>
+  <AssetConflicts v-if="conflicts && record" :asset="record" @close="conflicts = false" />
   <HostIsolationDialog
     v-if="isolating && record?.data.edr"
     :record="record"

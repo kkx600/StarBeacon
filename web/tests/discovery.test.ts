@@ -11,7 +11,6 @@ import {
 } from '../packages/shared/src/discovery';
 import DiscoveryPanel from '../packages/shared/src/components/DiscoveryPanel.vue';
 import DiscoveryWorkspace from '../platform/src/features/inventory/DiscoveryWorkspace.vue';
-import InventoryForm from '../platform/src/features/inventory/InventoryForm.vue';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../platform/src/session', () => ({ session: { api: { request } } }));
 const global = { plugins: [registerAnt] };
@@ -256,7 +255,7 @@ describe('被动发现列表和证据', () => {
     expect(document.body.textContent).toContain('不能据此认定资产身份');
     expect(document.body.textContent).toContain('18446744073709551615');
     const buttons = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.ant-modal button'));
-    buttons.find(button => button.textContent === '登记资产')!.click();
+    buttons.find(button => button.textContent === '认领资产')!.click();
     await flushPromises();
     expect(wrapper.emitted('register')![0]![0]).toEqual(result.addresses[0]);
     expect(document.body.querySelector('.ant-modal')).toBeNull();
@@ -376,29 +375,34 @@ describe('发现查询与资产登记', () => {
     expect(wrapper.findComponent(DiscoveryPanel).props('result')).toBeNull();
     wrapper.unmount();
   });
-  it('从观测登记仅预填 IP 和网络域，保存失败保留稳定表单', async () => {
+  it('按冻结的观测证据认领资产，失败时保留名称与原证据', async () => {
     const wrapper = mount(DiscoveryWorkspace, { global, attachTo: document.body });
     await flushPromises();
     wrapper.findComponent(DiscoveryPanel).vm.$emit('register', fixture().addresses[0], fixture());
     await flushPromises();
-    const editor = wrapper.findComponent(InventoryForm);
-    expect(editor.props('draft')).toMatchObject({
-      name: '',
-      network_domain: 'office',
-      interfaces: [{ name: '', mac: '', ips: ['192.0.2.10'] }],
-    });
-    expect(request.mock.calls.some(call => call[0] === '/inventory/assets')).toBe(false);
+    const input = document.body.querySelector<HTMLInputElement>('#discovery-claim-name')!;
+    const form = input.closest('form')!;
+    input.value = '已确认资产';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flushPromises();
+    expect(request.mock.calls.some(call => call[0] === '/inventory/discovery/claim')).toBe(false);
     request.mockRejectedValueOnce(new Error('修订冲突'));
-    editor.vm.$emit('save', { name: '已确认资产' }, 'asset_stable');
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await flushPromises();
-    expect(editor.props('error')).toBe('修订冲突');
-    expect(wrapper.findComponent(InventoryForm).exists()).toBe(true);
+    expect(form.textContent).toContain('修订冲突');
+    expect(input.value).toBe('已确认资产');
     request.mockResolvedValueOnce({});
-    editor.vm.$emit('save', { name: '已确认资产' }, 'asset_stable');
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await flushPromises();
-    expect(wrapper.text()).toContain('已登记');
-    expect(wrapper.findComponent(InventoryForm).exists()).toBe(false);
-    expect(request.mock.lastCall?.[1].body).toMatchObject({ id: 'asset_stable', expected_revision: 0 });
+    expect(wrapper.text()).toContain('已认领');
+    expect(request.mock.lastCall?.[0]).toBe('/inventory/discovery/claim');
+    expect(request.mock.lastCall?.[1].body).toEqual({
+      name: '已确认资产',
+      ip: '192.0.2.10',
+      query,
+      event_id: fixture().addresses[0]!.last.event_id,
+      raw_sha256: fixture().addresses[0]!.last.raw_sha256,
+    });
     wrapper.unmount();
   });
   it('拒绝未结束或重复的网段目录，不把第一页当成完整范围', async () => {

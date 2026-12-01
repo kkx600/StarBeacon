@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
-import { Select as ASelect } from 'ant-design-vue';
+import { Modal as AModal, Select as ASelect } from 'ant-design-vue';
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import type { Sensor } from '@starbeacon/shared/types.ts';
 import {
@@ -13,8 +13,7 @@ import DiscoveryPanel from '@starbeacon/shared/components/DiscoveryPanel.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import TimeRangeField from '@starbeacon/shared/components/TimeRangeField.vue';
 import { session } from '../../session';
-import InventoryForm from './InventoryForm.vue';
-import { createDraft, type InventoryRecord, type InventoryData, type InventoryPage } from './inventory';
+import type { InventoryRecord, InventoryPage } from './inventory';
 
 const networks = shallowRef<InventoryRecord[]>([]),
   sensors = shallowRef<Sensor[]>([]),
@@ -33,10 +32,11 @@ const form = reactive({
   start: localTime(new Date(Date.now() - 3600000)),
   end: localTime(new Date()),
 });
-const draft = shallowRef<InventoryData | null>(null),
+const claim = shallowRef<{ row: DiscoveryAddress; result: DiscoveryResult } | null>(null),
   saving = shallowRef(false),
   saveError = shallowRef(''),
   saved = shallowRef('');
+const claimForm = reactive({ name: '' });
 let directoryController: AbortController | undefined,
   queryController: AbortController | undefined,
   saveController: AbortController | undefined;
@@ -199,36 +199,41 @@ function cancel() {
 function register(row: DiscoveryAddress, observed: DiscoveryResult) {
   saved.value = '';
   saveError.value = '';
-  draft.value = {
-    ...createDraft('assets'),
-    network_domain: observed.scope.network_domain,
-    interfaces: [{ name: '', mac: '', ips: [row.ip] }],
-  };
+  claim.value = { row, result: observed };
+  claimForm.name = '';
 }
-async function save(data: InventoryData, id: string) {
-  if (saving.value) return;
+async function save() {
+  const selected = claim.value;
+  const name = claimForm.name.trim();
+  if (saving.value || !selected || !name) return;
   saving.value = true;
   saveError.value = '';
   const controller = new AbortController();
   saveController = controller;
   const timer = setTimeout(() => controller.abort('timeout'), 12000);
   try {
-    await session.api.request('/inventory/assets', {
+    await session.api.request('/inventory/discovery/claim', {
       method: 'POST',
-      body: { id, expected_revision: 0, data },
+      body: {
+        name,
+        ip: selected.row.ip,
+        query: selected.result.query,
+        event_id: selected.row.last.event_id,
+        raw_sha256: selected.row.last.raw_sha256,
+      },
       signal: controller.signal,
     });
     if (!controller.signal.aborted) {
-      saved.value = `资产“${data.name}”已登记，可在资产目录查看。`;
-      draft.value = null;
+      saved.value = `资产“${name}”已认领，可在资产目录查看。`;
+      claim.value = null;
     }
   } catch (e) {
     saveError.value =
       controller.signal.reason === 'timeout'
-        ? '保存结果尚未确认，请先在资产目录核对；再次提交将沿用相同对象标识。'
+        ? '认领结果尚未确认，请先在资产目录核对。'
         : e instanceof Error
           ? e.message
-          : '保存结果尚未确认，请先在资产目录核对。';
+          : '认领结果尚未确认，请先在资产目录核对。';
   } finally {
     clearTimeout(timer);
     saving.value = false;
@@ -310,14 +315,25 @@ void loadDirectory();
     @retry="discover"
     @register="register"
   />
-  <InventoryForm
-    v-if="draft"
-    kind="assets"
-    :record="null"
-    :draft="draft"
-    :pending="saving"
-    :error="saveError"
-    @close="draft = null"
-    @save="save"
-  />
+  <a-modal
+    :open="!!claim"
+    title="认领资产"
+    :width="560"
+    :footer="null"
+    :closable="!saving"
+    :mask-closable="!saving"
+    @cancel="claim = null"
+  >
+    <a-form v-if="claim" :model="claimForm" layout="vertical" @finish="save">
+      <p class="page-description">{{ claim.row.ip }} · {{ claim.result.scope.network_domain }}</p>
+      <a-alert v-if="saveError" type="error" show-icon :message="saveError" class="section-gap" />
+      <a-form-item label="资产名称" html-for="discovery-claim-name">
+        <a-input id="discovery-claim-name" v-model:value="claimForm.name" :maxlength="128" :disabled="saving" />
+      </a-form-item>
+      <div class="filter-actions">
+        <a-button type="primary" html-type="submit" :disabled="!claimForm.name.trim()" :loading="saving">认领</a-button>
+        <a-button :disabled="saving" @click="claim = null">取消</a-button>
+      </div>
+    </a-form>
+  </a-modal>
 </template>

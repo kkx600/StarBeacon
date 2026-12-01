@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, shallowRef, watch } from 'vue';
+import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { Modal as AModal, Select as ASelect, Switch as ASwitch } from 'ant-design-vue';
 import {
   createDraft,
@@ -9,6 +9,7 @@ import {
   type InventoryKind,
   type InventoryRecord,
   type InventoryData,
+  type GroupRule,
 } from './inventory';
 import GroupSelector from './GroupSelector.vue';
 import type { ResponseDevice } from '@starbeacon/shared/responseDevices.ts';
@@ -27,6 +28,52 @@ const form = reactive(createDraft(props.kind, props.record?.data ?? props.draft)
   id = props.record?.id ?? `obj_${crypto.randomUUID().replaceAll('-', '')}`;
 const interfaceKeys = shallowRef((form.interfaces ?? []).map(() => crypto.randomUUID()));
 const ipText = reactive((form.interfaces ?? []).map(iface => iface.ips.join('\n')));
+const addressed = computed(() => props.kind === 'assets' || props.kind === 'networks');
+const tags = shallowRef(form.tags?.join('、') ?? '');
+const groupMode = shallowRef(form.rule ? 'dynamic' : 'static');
+const rule = reactive({ network_domain: '', prefix: '', organization_id: '', business_id: '', ...form.rule });
+const ruleTags = shallowRef(form.rule?.tags?.join('、') ?? '');
+const preview = shallowRef<{ count: number; truncated: boolean } | null>(null),
+  previewError = shallowRef(''),
+  previewPending = shallowRef(false);
+let previewController: AbortController | undefined;
+
+function readTags(text: string) {
+  return text
+    .split(/[、,\n]/)
+    .map(value => value.trim())
+    .filter(Boolean);
+}
+function groupRule(): GroupRule {
+  return { ...rule, tags: readTags(ruleTags.value) };
+}
+watch([rule, ruleTags, groupMode], () => {
+  previewController?.abort();
+  previewPending.value = false;
+  preview.value = null;
+  previewError.value = '';
+});
+onScopeDispose(() => previewController?.abort());
+async function previewGroup() {
+  previewController?.abort();
+  const controller = new AbortController();
+  previewController = controller;
+  previewPending.value = true;
+  previewError.value = '';
+  preview.value = null;
+  try {
+    const result = await session.api.request<{ count: number; truncated: boolean }>('/inventory/groups/preview', {
+      method: 'POST',
+      body: groupRule(),
+      signal: controller.signal,
+    });
+    if (!controller.signal.aborted) preview.value = result;
+  } catch (cause) {
+    if (!controller.signal.aborted) previewError.value = cause instanceof Error ? cause.message : '无法预览资产组';
+  } finally {
+    if (controller === previewController) previewPending.value = false;
+  }
+}
 const edrEnabled = shallowRef(!!form.edr),
   devices = shallowRef<ResponseDevice[]>([]),
   devicesPending = shallowRef(false),
@@ -88,6 +135,11 @@ function removeInterface(index: number) {
 function submit() {
   if (props.pending) return;
   const data = JSON.parse(JSON.stringify(form)) as InventoryData;
+  if (props.kind === 'assets') data.tags = readTags(tags.value);
+  if (props.kind === 'groups') {
+    if (groupMode.value === 'dynamic') data.rule = groupRule();
+    else delete data.rule;
+  }
   data.interfaces?.forEach((iface, index) => {
     iface.ips = (ipText[index] ?? '')
       .trim()
@@ -147,10 +199,10 @@ function submit() {
         <a-form-item v-if="kind !== 'networks'" label="责任人" name="owner"
           ><a-input v-model:value="form.owner" :maxlength="128"
         /></a-form-item>
-        <a-form-item v-if="kind !== 'groups'" label="网络域" name="network_domain"
+        <a-form-item v-if="addressed" label="网络域" name="network_domain"
           ><a-input v-model:value="form.network_domain" :maxlength="128" placeholder="同一地址空间的稳定名称"
         /></a-form-item>
-        <a-form-item v-if="kind !== 'groups'" label="资产组" html-for="inventory-group"
+        <a-form-item v-if="addressed" label="资产组" html-for="inventory-group"
           ><a-select
             v-if="groups"
             id="inventory-group"
@@ -163,7 +215,7 @@ function submit() {
             :disabled="pending"
             @update:model-value="form.group_id = $event"
         /></a-form-item>
-        <a-form-item v-if="kind === 'assets'" label="重要性" html-for="inventory-criticality"
+        <a-form-item v-if="kind === 'assets' || kind === 'businesses'" label="重要性" html-for="inventory-criticality"
           ><a-select
             id="inventory-criticality"
             aria-label="重要性"
@@ -180,7 +232,47 @@ function submit() {
             v-model:value="form.purpose"
             :options="Object.entries(purposeNames).map(([value, label]) => ({ value, label }))"
         /></a-form-item>
-        <a-form-item label="使用状态" html-for="inventory-active"
+        <a-form-item v-if="kind === 'assets' || kind === 'businesses'" label="组织" html-for="inventory-organization">
+          <GroupSelector
+            input-id="inventory-organization"
+            kind="organizations"
+            :disabled="pending"
+            :model-value="form.organization_id ?? ''"
+            @update:model-value="
+              value => {
+                form.organization_id = value;
+                if (kind === 'assets') form.business_id = '';
+              }
+            "
+          />
+        </a-form-item>
+        <a-form-item v-if="kind === 'assets'" label="业务系统" html-for="inventory-business">
+          <GroupSelector
+            input-id="inventory-business"
+            kind="businesses"
+            :disabled="pending || !form.organization_id"
+            :organization-id="form.organization_id"
+            :model-value="form.business_id ?? ''"
+            @update:model-value="form.business_id = $event"
+          />
+        </a-form-item>
+        <a-form-item v-if="kind === 'assets'" label="标签" html-for="inventory-tags">
+          <a-input id="inventory-tags" v-model:value="tags" placeholder="用顿号分隔" />
+        </a-form-item>
+        <a-form-item v-if="kind === 'businesses'" label="业务时间" html-for="inventory-hours">
+          <a-input id="inventory-hours" v-model:value="form.service_hours" :maxlength="256" />
+        </a-form-item>
+        <a-form-item v-if="kind === 'groups'" label="分组方式" html-for="inventory-group-mode">
+          <a-select
+            id="inventory-group-mode"
+            v-model:value="groupMode"
+            :options="[
+              { value: 'static', label: '静态组' },
+              { value: 'dynamic', label: '动态组' },
+            ]"
+          />
+        </a-form-item>
+        <a-form-item v-if="kind !== 'assets'" label="使用状态" html-for="inventory-active"
           ><a-switch
             id="inventory-active"
             aria-label="使用状态"
@@ -189,6 +281,39 @@ function submit() {
             un-checked-children="停用"
         /></a-form-item>
       </div>
+      <template v-if="kind === 'groups' && groupMode === 'dynamic'">
+        <div class="inventory-fields">
+          <a-form-item label="网络域" html-for="group-rule-domain"
+            ><a-input id="group-rule-domain" v-model:value="rule.network_domain"
+          /></a-form-item>
+          <a-form-item label="网段" html-for="group-rule-prefix"
+            ><a-input id="group-rule-prefix" v-model:value="rule.prefix"
+          /></a-form-item>
+          <a-form-item label="标签" html-for="group-rule-tags"
+            ><a-input id="group-rule-tags" v-model:value="ruleTags" placeholder="用顿号分隔"
+          /></a-form-item>
+          <a-form-item label="组织" html-for="group-rule-organization"
+            ><GroupSelector
+              input-id="group-rule-organization"
+              v-model="rule.organization_id"
+              kind="organizations"
+              :disabled="pending"
+          /></a-form-item>
+          <a-form-item label="业务系统" html-for="group-rule-business"
+            ><GroupSelector
+              input-id="group-rule-business"
+              v-model="rule.business_id"
+              kind="businesses"
+              :organization-id="rule.organization_id"
+              :disabled="pending"
+          /></a-form-item>
+        </div>
+        <div class="filter-actions section-gap">
+          <a-button :loading="previewPending" @click="previewGroup">预览成员</a-button>
+          <span v-if="preview" role="status">匹配 {{ preview.count }}{{ preview.truncated ? ' 项以上' : ' 项' }}</span>
+        </div>
+        <a-alert v-if="previewError" type="error" show-icon :message="previewError" class="section-gap" />
+      </template>
       <section v-if="kind === 'assets'" class="interface-editor">
         <div class="panel-header">
           <h2>网络接口</h2>

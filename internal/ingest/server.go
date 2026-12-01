@@ -14,6 +14,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/bus"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/datasource"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
@@ -26,6 +27,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/transport"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -200,12 +202,30 @@ func (s *Server) UploadEvents(stream grpc.BidiStreamingServer[sensorv1.EventBatc
 			cancel()
 			return status.Error(codes.InvalidArgument, "批次编码失败")
 		}
-		e = s.Bus.Publish(ctx, "sb.events."+b.StreamId, b.BatchId, bus.Envelope{TenantID: id.TenantID, Partition: r.Partition, Index: r.Index, ReceivedAt: time.Now().UTC(), Batch: raw})
+		permit, e := s.DB.ReserveDataSources(ctx, id, b)
+		if e != nil {
+			cancel()
+			var delayed *datasource.Delay
+			if errors.As(e, &delayed) {
+				stream.SetTrailer(metadata.Pairs("sb-source-kind", delayed.Kind, "sb-source-key", delayed.SourceKey, "sb-source-reason", delayed.Reason))
+				return status.Error(codes.ResourceExhausted, delayed.Error())
+			}
+			return status.Error(codes.Unavailable, "暂时无法核对数据来源准入，请保留本地数据重试")
+		}
+		if !permit.AlreadyDelivered {
+			at := time.Now().UTC()
+			e = s.Bus.Publish(ctx, "sb.events."+b.StreamId, b.BatchId, bus.Envelope{TenantID: id.TenantID, Partition: r.Partition, Index: r.Index, ReceivedAt: at, Batch: raw})
+			if e == nil {
+				e = s.DB.FinishDataSources(ctx, id, b, permit, at)
+			}
+			if e == nil {
+				telemetry.Accepted.WithLabelValues(b.StreamId).Add(float64(len(b.Records)))
+			}
+		}
 		cancel()
 		if e != nil {
 			return status.Error(codes.Unavailable, "持久队列暂时不可用，请保留本地数据重试")
 		}
-		telemetry.Accepted.WithLabelValues(b.StreamId).Add(float64(len(b.Records)))
 		a := &sensorv1.IngestAck{BatchId: b.BatchId, ProducerEpoch: b.ProducerEpoch, AcceptedRanges: contract.Ranges(b.Records), Status: sensorv1.AckStatus_ACK_STATUS_ACCEPTED, SensorRegistrationId: b.SensorRegistrationId, StreamId: b.StreamId, BatchSha256: b.BatchSha256}
 		if e = stream.Send(a); e != nil {
 			return e

@@ -2,9 +2,20 @@
 import { computed, shallowRef, watch } from 'vue';
 import { Select as ASelect } from 'ant-design-vue';
 import { session } from '../../session';
-import type { InventoryPage, InventoryRecord } from './inventory';
+import { inventoryObjectNames, type InventoryPage, type InventoryRecord } from './inventory';
 const model = defineModel<string>({ required: true });
-defineProps<{ disabled: boolean; inputId?: string }>();
+const props = withDefaults(
+  defineProps<{
+    disabled: boolean;
+    inputId?: string;
+    kind?: 'groups' | 'organizations' | 'businesses';
+    includeInactive?: boolean;
+    includeDynamic?: boolean;
+    organizationId?: string;
+  }>(),
+  { kind: 'groups' },
+);
+const label = computed(() => inventoryObjectNames[props.kind]);
 const keyword = shallowRef(''),
   records = shallowRef<InventoryRecord[]>([]),
   selected = shallowRef<InventoryRecord | null>(null),
@@ -16,15 +27,30 @@ const error = computed(() => [listError.value, selectedError.value].filter(Boole
 const options = computed(() =>
   Array.from(
     new Map(
-      [...(selected.value ? [selected.value] : []), ...records.value].map(record => [
-        record.id,
-        { value: record.id, label: record.data.name, disabled: !record.data.active },
-      ]),
+      [...(selected.value ? [selected.value] : []), ...records.value]
+        .filter(
+          record =>
+            (!props.organizationId || record.data.organization_id === props.organizationId) &&
+            (props.includeDynamic || !record.data.rule),
+        )
+        .map(record => [
+          record.id,
+          { value: record.id, label: record.data.name, disabled: !props.includeInactive && !record.data.active },
+        ]),
     ).values(),
   ),
 );
+function validRecord(record: InventoryRecord, kind: typeof props.kind) {
+  return (
+    record?.kind === kind &&
+    typeof record.id === 'string' &&
+    record.id !== '' &&
+    typeof record.data?.name === 'string' &&
+    typeof record.data.active === 'boolean'
+  );
+}
 watch(
-  () => ({ keyword: keyword.value, tick: tick.value }),
+  () => ({ keyword: keyword.value, tick: tick.value, kind: props.kind }),
   async (value, _previous, onCleanup) => {
     const controller = new AbortController(),
       timer = setTimeout(async () => {
@@ -32,12 +58,15 @@ watch(
         listError.value = '';
         try {
           const result = await session.api.request<InventoryPage>(
-            `/inventory/groups?${new URLSearchParams({ keyword: value.keyword, limit: '100' })}`,
+            `/inventory/${value.kind}?${new URLSearchParams({ keyword: value.keyword, limit: '100' })}`,
             { signal: controller.signal },
           );
+          if (!Array.isArray(result?.items) || !result.items.every(record => validRecord(record, value.kind))) {
+            throw new Error(`${label.value}目录返回格式无效`);
+          }
           if (!controller.signal.aborted) records.value = result.items;
         } catch (e) {
-          if (!controller.signal.aborted) listError.value = e instanceof Error ? e.message : '资产组读取失败';
+          if (!controller.signal.aborted) listError.value = e instanceof Error ? e.message : `${label.value}读取失败`;
         } finally {
           if (!controller.signal.aborted) pending.value = false;
         }
@@ -50,20 +79,22 @@ watch(
   { immediate: true },
 );
 watch(
-  model,
-  async (id, _previous, onCleanup) => {
+  () => ({ id: model.value, kind: props.kind }),
+  async ({ id, kind }, _previous, onCleanup) => {
     selected.value = null;
     selectedError.value = '';
     if (!id) return;
     const controller = new AbortController();
     onCleanup(() => controller.abort());
     try {
-      const record = await session.api.request<InventoryRecord>(`/inventory/groups/${encodeURIComponent(id)}`, {
+      const record = await session.api.request<InventoryRecord>(`/inventory/${kind}/${encodeURIComponent(id)}`, {
         signal: controller.signal,
       });
+      if (!validRecord(record, kind) || record.id !== id) throw new Error(`关联${label.value}返回格式无效`);
       if (!controller.signal.aborted) selected.value = record;
     } catch (e) {
-      if (!controller.signal.aborted) selectedError.value = e instanceof Error ? e.message : '关联资产组无法读取';
+      if (!controller.signal.aborted)
+        selectedError.value = e instanceof Error ? e.message : `关联${label.value}无法读取`;
     }
   },
   { immediate: true },
@@ -72,7 +103,7 @@ watch(
 <template>
   <a-select
     :id="inputId"
-    aria-label="资产组"
+    :aria-label="label"
     :value="model || undefined"
     :options="options"
     :disabled="disabled"
@@ -80,7 +111,7 @@ watch(
     show-search
     allow-clear
     :filter-option="false"
-    placeholder="不分组；输入名称查找资产组"
+    :placeholder="`输入名称查找${label}`"
     @search="keyword = $event"
     @change="value => (model = String(value ?? ''))"
   />

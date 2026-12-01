@@ -124,5 +124,12 @@ async function saveRecord(data: InventoryData, id: string) {
     @save="saveRecord"
     @close="editorOpen = false"
   />
-  <InventoryDetail :record="selected" @close="selected = null" />
+  <InventoryDetail
+    :record="selected"
+    @close="selected = null"
+    @changed="
+      selected = $event;
+      refresh();
+    "
+  />
 </template>
