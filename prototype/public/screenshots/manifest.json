@@ -169,7 +169,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/response-metrics?state=data",
+          "url": "/overview/response-metrics?state=data",
           "image": "response-metrics/data.jpg"
         }
       ]
@@ -1166,7 +1166,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/intel-sources?state=data",
+          "url": "/detection/intelligence/sources?state=data",
           "image": "intel-sources/data.jpg"
         }
       ]
@@ -1183,7 +1183,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/indicators?state=data",
+          "url": "/detection/intelligence/indicators?state=data",
           "image": "indicators/data.jpg"
         }
       ]
@@ -1217,8 +1217,42 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/intel-hits?state=data",
+          "url": "/detection/intelligence/hits?state=data",
           "image": "intel-hits/data.jpg"
+        }
+      ]
+    },
+    {
+      "id": "intel-history",
+      "title": "历史回溯",
+      "group": "detection",
+      "description": "按数据集和时间范围回溯已登记的情报，核对冻结版本、扫描量、命中和字段缺口。",
+      "requirements": [
+        "SB-TI-004"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/detection/intelligence/history?state=data",
+          "image": "intel-history/data.jpg"
+        }
+      ]
+    },
+    {
+      "id": "intel-syncs",
+      "title": "同步记录",
+      "group": "detection",
+      "description": "查看同步方式、情报版本以及支持、跳过与撤回的指标数量。",
+      "requirements": [
+        "SB-TI-001"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/detection/intelligence/syncs?state=data",
+          "image": "intel-syncs/data.jpg"
         }
       ]
     },
@@ -1475,9 +1509,9 @@
     },
     {
       "id": "playbook-runs",
-      "title": "剧本实例",
+      "title": "运行记录",
       "group": "response",
-      "description": "跟踪检查点、等待、结果未知、取消与补偿。",
+      "description": "查阅自动运行、人工启动和演练的来源、确认顺序及补偿结果。",
       "requirements": [
         "SB-RSP-006"
       ],
@@ -2451,7 +2485,7 @@
       "id": "system-settings",
       "title": "系统设置",
       "group": "system",
-      "description": "集中管理用户、自动处置、网关阻断、全流量存储和探针健康设置。",
+      "description": "集中管理用户、自动处置、连接阻断、全流量存储和探针健康设置。",
       "requirements": [],
       "states": [
         {
@@ -2497,9 +2531,9 @@
     },
     {
       "id": "bypass-blocking",
-      "title": "网关阻断",
+      "title": "连接阻断",
       "group": "response",
-      "description": "受控网关对已观测的连接应用限时防火墙条目，记录出侧流量结果及按策略授权的联动封禁。",
+      "description": "查阅受控网关和受管设备阻断的执行回执、独立流量观察与后续处理。",
       "requirements": [
         "SB-RSP-004"
       ],

@@ -773,6 +773,51 @@
       "admin": true
     },
     {
+      "id": "intel-sources",
+      "workspace": "intelligence",
+      "path": "/detection/intelligence/sources",
+      "title": "情报源",
+      "module": "intelligence",
+      "view": "sources",
+      "admin": true
+    },
+    {
+      "id": "indicators",
+      "workspace": "intelligence",
+      "path": "/detection/intelligence/indicators",
+      "title": "指标目录",
+      "module": "intelligence",
+      "view": "indicators",
+      "admin": true
+    },
+    {
+      "id": "intel-hits",
+      "workspace": "intelligence",
+      "path": "/detection/intelligence/hits",
+      "title": "命中记录",
+      "module": "intelligence",
+      "view": "hits",
+      "admin": true
+    },
+    {
+      "id": "intel-history",
+      "workspace": "intelligence",
+      "path": "/detection/intelligence/history",
+      "title": "历史回溯",
+      "module": "intelligence",
+      "view": "history",
+      "admin": true
+    },
+    {
+      "id": "intel-syncs",
+      "workspace": "intelligence",
+      "path": "/detection/intelligence/syncs",
+      "title": "同步记录",
+      "module": "intelligence",
+      "view": "syncs",
+      "admin": true
+    },
+    {
       "id": "watchlists",
       "workspace": "watchlists",
       "path": "/detection/watchlists",

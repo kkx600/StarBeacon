@@ -70,6 +70,10 @@ var historyCategories = []historyCategory{
 	{"playbook_runs", "expires_at", "true"},
 	{"response_emergencies", "expires_at", "resumed_at IS NOT NULL"},
 	{"response_notification_outbox", "expires_at", "true"},
+	{"intelligence_syncs", "expires_at", "true"},
+	{"intelligence_hits", "expires_at", "true"},
+	{"intelligence_history_jobs", "expires_at", `NOT EXISTS(SELECT 1 FROM intelligence_hits m WHERE m.tenant_id=h.tenant_id AND m.origin_id=h.id) AND NOT EXISTS(SELECT 1 FROM starbeacon_jobs.river_job j WHERE j.id=h.river_job_id AND j.state NOT IN ('completed','cancelled','discarded'))`},
+	{"intelligence_gaps", "expires_at", "true"},
 }
 
 type HistorySweep struct {

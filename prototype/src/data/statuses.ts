@@ -72,6 +72,7 @@ const byFamily: Record<string, string[]> = {
   backup: ['已完成', '运行中', '待验证'],
   release: ['待验证', '灰度中', '已发布', '已回滚'],
   'intel-hit': ['待研判', '已完成', '证据不足'],
+  'intel-sync': ['已完成', '已完成', '失败'],
   indicator: ['有效', '待复核', '已过期'],
   'intel-life': ['有效', '待复核', '已过期'],
   metric: ['待验证', '待复核'],

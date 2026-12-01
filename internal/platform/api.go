@@ -88,6 +88,7 @@ func (a *API) Handler() http.Handler {
 	a.registerApplicationRules(m)
 	a.registerCorrelation(m)
 	a.registerWatchlists(m)
+	a.registerIntelligence(m)
 	a.registerDecisionPolicies(m)
 	a.registerDecisionAutomation(m)
 	a.registerPlaybooks(m)

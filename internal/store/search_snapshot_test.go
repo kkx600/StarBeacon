@@ -8,11 +8,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/elastic/go-elasticsearch/v9/esapi"
+	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/intelligence"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/searchsnapshot"
 )
@@ -89,6 +93,70 @@ func TestSnapshotUsesStableCursorNewestPITAndMetadataProjection(t *testing.T) {
 			raw, rows, err := es.ExportEvents(context.Background(), "tenant_owned", dataset, snapshotQuery(), func(context.Context) error { checked++; return nil })
 			if err != nil || rows != 501 || len(raw) == 0 || searches != 2 || !closed || checked != 5 {
 				t.Fatal("快照读取、授权回读或释放未完成", rows, err, searches, closed, checked)
+			}
+		})
+	}
+}
+
+func TestIntelSnapshotUsesRegisteredDeviceOriginalDigest(t *testing.T) {
+	record := contract.DeviceAlertRecord{PluginID: "plugin_owned", PluginName: "验收终端", DeviceID: "device_owned",
+		Alert: contract.DeviceAlert{ID: "alert_owned", Time: snapshotStart, Severity: "high", Name: "验收设备告警",
+			SourceIP: "192.0.2.23", HostID: "endpoint_owned", Raw: json.RawMessage(`{"fixture":true}`)}}
+	device, err := json.Marshal(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := contract.DeviceAlertID("tenant_owned", "registration_owned", record.PluginID, record.DeviceID, record.Alert.ID)
+	digest := intelligence.RawHash(record.Alert.Raw)
+	for _, tc := range []struct {
+		name, registration, digest string
+		accepted                   bool
+	}{
+		{"设备原文", "registration_owned", digest, true},
+		{"封装摘要", "registration_owned", intelligence.RawHash(device), false},
+		{"错误注册", "registration_other", digest, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hit := snapshotHit(0)
+			hit["_id"] = id
+			source := hit["_source"].(map[string]any)
+			source["event_id"], source["source_generation_id"] = id, record.PluginID
+			source["sensor_registration_id"], source["raw_sha256"] = tc.registration, tc.digest
+			source["event"] = map[string]string{"kind": "alert", "dataset": "设备告警 · " + record.PluginName, "original": string(device)}
+			var released atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodDelete:
+					released.Store(true)
+					_, _ = w.Write([]byte(`{"succeeded":true,"num_freed":1}`))
+				case strings.HasSuffix(r.URL.Path, "/_pit"):
+					_, _ = w.Write([]byte(`{"id":"pit_first","_shards":{"total":1,"successful":1,"skipped":0,"failed":0}}`))
+				default:
+					var q struct {
+						Fields []string `json:"_source"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&q); err != nil || !slices.Contains(q.Fields, "event.dataset") || !slices.Contains(q.Fields, "event.original") {
+						t.Error("情报快照缺少设备证据字段", err)
+					}
+					_ = json.NewEncoder(w).Encode(snapshotBody(1, hit))
+				}
+			}))
+			defer server.Close()
+			es, err := OpenES(server.URL, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			input := intelligence.HistoryInput{Dataset: "alerts", Start: snapshotStart, End: snapshotStart.Add(time.Hour)}
+			visited := false
+			count, err := es.ScanIntelligenceEvents(t.Context(), "tenant_owned", input, func(context.Context) error { return nil }, func(a model.Alert) error {
+				visited = true
+				if a.EventID != id || a.Event.Original != string(device) {
+					t.Fatal("设备证据与匹配器读取的快照不一致", a.EventID)
+				}
+				return nil
+			})
+			if !released.Load() || (tc.accepted && (err != nil || count != 1 || !visited)) || (!tc.accepted && (!errors.Is(err, ErrAlertIdentity) || count != 0 || visited)) {
+				t.Fatalf("设备原文核对结果不符：计数 %d，到达匹配器 %t，错误 %v", count, visited, err)
 			}
 		})
 	}

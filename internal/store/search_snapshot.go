@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/elastic/go-elasticsearch/v9/esapi"
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/intelligence"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/searchsnapshot"
 )
@@ -85,6 +87,35 @@ func (s *Elasticsearch) SnapshotEvents(ctx context.Context, tenant, dataset stri
 }
 
 func (s *Elasticsearch) scanSnapshot(ctx context.Context, tenant, dataset string, q model.TrafficSearchRequest, maximum int, authorize func(context.Context) error, visit func(model.Alert) error) (count int, err error) {
+	return s.scanSnapshotProjection(ctx, tenant, dataset, q, maximum, authorize, visit, false)
+}
+
+// ScanIntelligenceEvents 只在内部匹配器读取原文，沿用导出的租户、来源、时间与快照完整性核对。
+func (s *Elasticsearch) ScanIntelligenceEvents(ctx context.Context, tenant string, input intelligence.HistoryInput, authorize func(context.Context) error, visit func(model.Alert) error) (int, error) {
+	q := model.TrafficSearchRequest{SearchRequest: model.SearchRequest{Start: input.Start, End: input.End}, SensorID: input.SensorID}
+	return s.scanSnapshotProjection(ctx, tenant, input.Dataset, q, intelligence.MaxHistoryEvents, authorize, func(item model.Alert) error {
+		if err := verifyIntelligenceOriginal(item); err != nil {
+			return err
+		}
+		return visit(item)
+	}, true)
+}
+
+func verifyIntelligenceOriginal(item model.Alert) error {
+	if item.Event.Original == "" {
+		return nil
+	}
+	if item.Event.Kind == "alert" && strings.HasPrefix(item.Event.Dataset, "设备告警 · ") {
+		// 设备证据的摘要来自封装内的原文。校验副本保留匹配器所需的原始事件。
+		return freezeDeviceEndpoint(&item)
+	}
+	if len(item.Event.Original) > contract.MaxPayloadBytes || intelligence.RawHash([]byte(item.Event.Original)) != item.RawSHA256 {
+		return errors.New("情报回溯事件原文摘要不符")
+	}
+	return nil
+}
+
+func (s *Elasticsearch) scanSnapshotProjection(ctx context.Context, tenant, dataset string, q model.TrafficSearchRequest, maximum int, authorize func(context.Context) error, visit func(model.Alert) error, withOriginal bool) (count int, err error) {
 	if !contract.ValidID(tenant) || authorize == nil || visit == nil || maximum < 1 || maximum > searchsnapshot.MaxRows {
 		return 0, errors.New("导出身份或授权核验未配置")
 	}
@@ -150,6 +181,10 @@ func (s *Elasticsearch) scanSnapshot(ctx context.Context, tenant, dataset string
 	}
 	// index_filter 排除的分片没有 PIT 上下文；后续搜索必须覆盖其余全部上下文。
 	activeShards := *opened.Shards.Total - *opened.Shards.Skipped
+	fields, pageSize := snapshotFields, snapshotPageSize
+	if withOriginal {
+		fields, pageSize = append(slices.Clone(fields), "event.dataset", "event.original"), 16
+	}
 	seen := make(map[string]bool)
 	var after json.Number
 	total := int64(-1)
@@ -157,7 +192,7 @@ func (s *Elasticsearch) scanSnapshot(ctx context.Context, tenant, dataset string
 		if err = authorize(ctx); err != nil {
 			return 0, err
 		}
-		body := map[string]any{"size": snapshotPageSize, "track_total_hits": true, "timeout": "5s", "query": map[string]any{"bool": query}, "pit": map[string]string{"id": pit, "keep_alive": "1m"}, "sort": []any{map[string]string{"_shard_doc": "asc"}}, "_source": snapshotFields}
+		body := map[string]any{"size": pageSize, "track_total_hits": true, "timeout": "5s", "query": map[string]any{"bool": query}, "pit": map[string]string{"id": pit, "keep_alive": "1m"}, "sort": []any{map[string]string{"_shard_doc": "asc"}}, "_source": fields}
 		if after != "" {
 			body["search_after"] = []json.Number{after}
 		}
@@ -182,7 +217,7 @@ func (s *Elasticsearch) scanSnapshot(ctx context.Context, tenant, dataset string
 		if total > int64(maximum) {
 			return 0, searchsnapshot.ErrLimit
 		}
-		if total != *page.Hits.Total.Value || int64(len(page.Hits.Hits)) != min(int64(snapshotPageSize), total-int64(count)) {
+		if total != *page.Hits.Total.Value || int64(len(page.Hits.Hits)) != min(int64(pageSize), total-int64(count)) {
 			return 0, errors.New("快照计数或分页完整性不一致")
 		}
 		for _, hit := range page.Hits.Hits {
@@ -190,7 +225,7 @@ func (s *Elasticsearch) scanSnapshot(ctx context.Context, tenant, dataset string
 			for _, kind := range kinds {
 				allowed = allowed || kind == hit.Source.Event.Kind
 			}
-			if !contract.IndexServes(hit.Index, dataset) || !contract.ValidID(hit.ID) || hit.ID != hit.Source.EventID || hit.Source.TenantID != tenant || !allowed || hit.Source.Timestamp.Before(q.Start) || !hit.Source.Timestamp.Before(q.End) || seen[hit.ID] || hit.Source.Event.Original != "" || len(hit.Sort) != 1 {
+			if !contract.IndexServes(hit.Index, dataset) || !contract.ValidID(hit.ID) || hit.ID != hit.Source.EventID || hit.Source.TenantID != tenant || !allowed || hit.Source.Timestamp.Before(q.Start) || !hit.Source.Timestamp.Before(q.End) || seen[hit.ID] || !withOriginal && hit.Source.Event.Original != "" || len(hit.Sort) != 1 {
 				return 0, errors.New("导出记录与身份、时间或来源约束不一致")
 			}
 			number := string(hit.Sort[0])

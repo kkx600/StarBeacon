@@ -434,7 +434,8 @@ function batch() {
           page.kind === 'table' &&
           page.family !== 'audit' &&
           page.family !== 'login-log' &&
-          page.family !== 'decision-evaluation'
+          page.family !== 'decision-evaluation' &&
+          page.family !== 'intel-sync'
         "
         type="primary"
         @click="create"

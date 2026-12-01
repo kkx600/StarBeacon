@@ -22051,6 +22051,209 @@
           }
         }
       }
+    },
+    "/api/v1/intelligence/sources": {
+      "get": {
+        "summary": "列出情报源",
+        "description": "读取当前租户的来源及配置。凭据仅返回配置状态。",
+        "tags": ["威胁情报"],
+        "parameters": [
+          {"name": "source_id", "in": "query", "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
+          {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        ],
+        "responses": {
+          "200": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceSourcePage"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "post": {
+        "summary": "接入情报源",
+        "description": "管理员登记使用授权和数据边界。STIX 支持 TAXII 2.1 集合，MISP 支持 JSON 源及属性查询，留空地址可离线导入。",
+        "tags": ["威胁情报"],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceSourceCreate"}}}},
+        "parameters": [
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}
+        ],
+        "responses": {
+          "200": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceSource"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "来源不存在或不可访问。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "来源修订、上游版本或原请求冲突。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {"description": "已达处理限额。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/intelligence/sources/{id}": {
+      "patch": {
+        "summary": "启用、暂停或撤回情报源",
+        "description": "使用期望修订更新来源。撤回后清除连接凭据，保留已登记的版本和命中。",
+        "tags": ["威胁情报"],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceSourceState"}}}},
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceSource"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "来源不存在或不可访问。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "来源修订、上游版本或原请求冲突。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {"description": "已达处理限额。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/intelligence/sources/{id}/preview": {
+      "post": {
+        "summary": "试导入情报",
+        "description": "按所属来源格式返回最多 20 项规范值及支持情况，试导入不写入。",
+        "tags": ["威胁情报"],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceDocument"}}}},
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligencePreview"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "来源不存在或不可访问。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "来源修订、上游版本或原请求冲突。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {"description": "已达处理限额。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/intelligence/sources/{id}/sync": {
+      "post": {
+        "summary": "同步情报源",
+        "description": "省略 document 时读取服务器登记的源。写入不可变版本并返回同步回执。全量替换会退出本次未包含的指标，MISP 属性查询只支持增量。",
+        "tags": ["威胁情报"],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceSyncRequest"}}}},
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}
+        ],
+        "responses": {
+          "200": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceSync"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "来源不存在或不可访问。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "来源修订、上游版本或原请求冲突。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {"description": "已达处理限额。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/intelligence/syncs": {
+      "get": {
+        "summary": "列出同步记录",
+        "description": "返回当前租户内各次同步回执及解析计数。",
+        "tags": ["威胁情报"],
+        "parameters": [
+          {"name": "source_id", "in": "query", "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
+          {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        ],
+        "responses": {
+          "200": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceSyncPage"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/intelligence/indicators": {
+      "get": {
+        "summary": "列出指标",
+        "description": "返回当前租户来源的最新上游版本及当前有效状态。",
+        "tags": ["威胁情报"],
+        "parameters": [
+          {"name": "source_id", "in": "query", "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
+          {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        ],
+        "responses": {
+          "200": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceIndicatorPage"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/intelligence/hits": {
+      "get": {
+        "summary": "列出情报命中",
+        "description": "传入 job_id 时读取历史回溯的固定结果。实时命中可返回最近一次登记截断时间。案件按事件编号和摘要精确关联。",
+        "tags": ["威胁情报"],
+        "parameters": [
+          {"name": "source_id", "in": "query", "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
+          {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}},
+          {"name": "job_id", "in": "query", "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}
+        ],
+        "responses": {
+          "200": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceHitPage"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/intelligence/history": {
+      "get": {
+        "summary": "列出回溯任务",
+        "description": "返回排队、执行及最终扫描状态，含字段覆盖和可检索缺口。",
+        "tags": ["威胁情报"],
+        "parameters": [
+          {"name": "source_id", "in": "query", "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
+          {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        ],
+        "responses": {
+          "200": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceHistoryPage"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "post": {
+        "summary": "创建历史回溯",
+        "description": "按当前情报版本固定范围后进入持久队列。时间窗口不超过 7 天，最多扫描 5,000 条告警或网络事件。",
+        "tags": ["威胁情报"],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceHistoryRequest"}}}},
+        "parameters": [
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}
+        ],
+        "responses": {
+          "202": {"description": "返回当前实际结果或原请求回执。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceHistory"}}}},
+          "400": {"description": "参数或文档无效。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "需要当前有效会话。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要当前租户管理员。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "来源不存在或不可访问。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "来源修订、上游版本或原请求冲突。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {"description": "已达处理限额。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "情报存储、同步或回溯服务不可用。", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
     }
   },
   "components": {
@@ -41488,6 +41691,249 @@
               }
             }
           }
+        }
+      },
+      "IntelligenceSource": {
+        "type": "object",
+        "required": ["name", "owner", "license", "residency", "sharing", "trust", "format", "id", "revision", "state", "updated_at", "has_credential"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "maxLength": 120},
+          "owner": {"type": "string", "maxLength": 120},
+          "license": {"type": "string", "maxLength": 512},
+          "residency": {"type": "string", "maxLength": 120},
+          "sharing": {"type": "string", "enum": ["tenant", "restricted"]},
+          "trust": {"type": "string", "enum": ["unverified", "trusted"]},
+          "format": {"type": "string", "enum": ["stix_2_1", "misp_json"]},
+          "endpoint": {"type": "string", "format": "uri", "maxLength": 4096},
+          "method": {"type": "string", "enum": ["get", "search"]},
+          "auth": {"type": "string", "enum": ["none", "basic", "token"]},
+          "username": {"type": "string", "maxLength": 120},
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "state": {"type": "string", "enum": ["active", "paused", "withdrawn"]},
+          "updated_at": {"type": "string", "format": "date-time"},
+          "has_credential": {"type": "boolean"}
+        }
+      },
+      "IntelligenceSourceCreate": {
+        "type": "object",
+        "required": ["name", "owner", "license", "residency", "sharing", "trust", "format"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "maxLength": 120},
+          "owner": {"type": "string", "maxLength": 120},
+          "license": {"type": "string", "maxLength": 512},
+          "residency": {"type": "string", "maxLength": 120},
+          "sharing": {"type": "string", "enum": ["tenant", "restricted"]},
+          "trust": {"type": "string", "enum": ["unverified", "trusted"]},
+          "format": {"type": "string", "enum": ["stix_2_1", "misp_json"]},
+          "endpoint": {"type": "string", "format": "uri", "maxLength": 4096},
+          "method": {"type": "string", "enum": ["get", "search"]},
+          "auth": {"type": "string", "enum": ["none", "basic", "token"]},
+          "username": {"type": "string", "maxLength": 120},
+          "secret": {"type": "string", "writeOnly": true, "maxLength": 2048}
+        }
+      },
+      "IntelligenceSourceState": {
+        "type": "object",
+        "required": ["expected_revision", "state"],
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "state": {"type": "string", "enum": ["active", "paused", "withdrawn"]}
+        }
+      },
+      "IntelligenceDocument": {
+        "type": "object",
+        "required": ["document"],
+        "additionalProperties": false,
+        "properties": {
+          "document": {"anyOf": [{"type": "string", "maxLength": 1572864}, {"type": "object"}, {"type": "array"}], "description": "STIX 2.1 Bundle 或 MISP JSON。传入文本时保留原始文档字节。"}
+        }
+      },
+      "IntelligenceSyncRequest": {
+        "type": "object",
+        "required": ["expected_revision", "mode"],
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "mode": {"type": "string", "enum": ["incremental", "full"]},
+          "document": {"anyOf": [{"type": "string", "maxLength": 1572864}, {"type": "object"}, {"type": "array"}], "description": "STIX 2.1 Bundle 或 MISP JSON。传入文本时保留原始文档字节。"}
+        }
+      },
+      "IntelligenceVersion": {
+        "type": "object",
+        "required": ["upstream_id", "version", "kind", "value", "valid_from", "state"],
+        "additionalProperties": false,
+        "properties": {
+          "upstream_id": {"type": "string"},
+          "version": {"type": "string", "format": "date-time"},
+          "kind": {"type": "string"},
+          "value": {"type": "string"},
+          "direction": {"type": "string", "enum": ["src", "dst"]},
+          "valid_from": {"type": "string", "format": "date-time"},
+          "valid_until": {"type": "string", "format": "date-time"},
+          "state": {"type": "string", "enum": ["active", "withdrawn", "unsupported"]}
+        }
+      },
+      "IntelligenceIndicator": {
+        "type": "object",
+        "required": ["upstream_id", "version", "kind", "value", "valid_from", "state", "source_id", "current_state"],
+        "additionalProperties": false,
+        "properties": {
+          "upstream_id": {"type": "string"},
+          "version": {"type": "string", "format": "date-time"},
+          "kind": {"type": "string"},
+          "value": {"type": "string"},
+          "direction": {"type": "string", "enum": ["src", "dst"]},
+          "valid_from": {"type": "string", "format": "date-time"},
+          "valid_until": {"type": "string", "format": "date-time"},
+          "state": {"type": "string", "enum": ["active", "withdrawn", "unsupported"]},
+          "source_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "current_state": {"type": "string", "enum": ["active", "paused", "withdrawn", "unsupported", "expired", "pending"]}
+        }
+      },
+      "IntelligencePreview": {
+        "type": "object",
+        "required": ["supported", "skipped", "withdrawn", "items"],
+        "additionalProperties": false,
+        "properties": {
+          "supported": {"type": "integer", "minimum": 0},
+          "skipped": {"type": "integer", "minimum": 0},
+          "withdrawn": {"type": "integer", "minimum": 0},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/IntelligenceVersion"}}
+        }
+      },
+      "IntelligenceSync": {
+        "type": "object",
+        "required": ["id", "source_id", "revision", "mode", "state", "supported", "skipped", "withdrawn", "created_at"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "source_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "mode": {"type": "string", "enum": ["incremental", "full"]},
+          "state": {"type": "string", "enum": ["succeeded", "failed"]},
+          "code": {"type": "string"},
+          "evidence_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "supported": {"type": "integer", "minimum": 0},
+          "skipped": {"type": "integer", "minimum": 0},
+          "withdrawn": {"type": "integer", "minimum": 0},
+          "created_at": {"type": "string", "format": "date-time"}
+        }
+      },
+      "IntelligenceAssetEvidence": {
+        "type": "object",
+        "required": ["id", "revision", "address", "field"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "address": {"type": "string"},
+          "field": {"type": "string", "enum": ["source.ip", "destination.ip"]}
+        }
+      },
+      "IntelligenceHit": {
+        "type": "object",
+        "required": ["id", "source_id", "upstream_id", "version", "kind", "indicator_value", "field", "value", "event_id", "raw_sha256", "sensor_id", "registration_id", "dataset", "observed_at", "assets", "current_state"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "source_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "upstream_id": {"type": "string"},
+          "version": {"type": "string", "format": "date-time"},
+          "kind": {"type": "string"},
+          "indicator_value": {"type": "string"},
+          "field": {"type": "string"},
+          "value": {"type": "string"},
+          "event_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "raw_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "sensor_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "registration_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "dataset": {"type": "string", "enum": ["alerts", "context"]},
+          "observed_at": {"type": "string", "format": "date-time"},
+          "assets": {"type": "array", "items": {"$ref": "#/components/schemas/IntelligenceAssetEvidence"}},
+          "case_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "current_state": {"type": "string", "enum": ["active", "paused", "withdrawn", "unsupported", "expired", "pending"]}
+        }
+      },
+      "IntelligenceHistoryRequest": {
+        "type": "object",
+        "required": ["start", "end", "dataset"],
+        "additionalProperties": false,
+        "properties": {
+          "start": {"type": "string", "format": "date-time"},
+          "end": {"type": "string", "format": "date-time"},
+          "dataset": {"type": "string", "enum": ["alerts", "context"]},
+          "source_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "sensor_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+        }
+      },
+      "IntelligenceHistory": {
+        "type": "object",
+        "required": ["start", "end", "dataset", "id", "state", "created_at", "scanned", "hits", "coverage"],
+        "additionalProperties": false,
+        "properties": {
+          "start": {"type": "string", "format": "date-time"},
+          "end": {"type": "string", "format": "date-time"},
+          "dataset": {"type": "string", "enum": ["alerts", "context"]},
+          "source_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "sensor_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "state": {"type": "string", "enum": ["queued", "running", "succeeded", "failed"]},
+          "code": {"type": "string"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "finished_at": {"type": "string", "format": "date-time"},
+          "scanned": {"type": "integer", "minimum": 0},
+          "hits": {"type": "integer", "minimum": 0},
+          "coverage": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+        }
+      },
+      "IntelligenceSourcePage": {
+        "type": "object",
+        "required": ["items", "total"],
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/IntelligenceSource"}},
+          "total": {"type": "integer", "minimum": 0}
+        }
+      },
+      "IntelligenceIndicatorPage": {
+        "type": "object",
+        "required": ["items", "total"],
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/IntelligenceIndicator"}},
+          "total": {"type": "integer", "minimum": 0}
+        }
+      },
+      "IntelligenceSyncPage": {
+        "type": "object",
+        "required": ["items", "total"],
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/IntelligenceSync"}},
+          "total": {"type": "integer", "minimum": 0}
+        }
+      },
+      "IntelligenceHitPage": {
+        "type": "object",
+        "required": ["items", "total"],
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/IntelligenceHit"}},
+          "total": {"type": "integer", "minimum": 0},
+          "latest_gap_at": {"type": "string", "format": "date-time"}
+        }
+      },
+      "IntelligenceHistoryPage": {
+        "type": "object",
+        "required": ["items", "total"],
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/IntelligenceHistory"}},
+          "total": {"type": "integer", "minimum": 0}
         }
       }
     },

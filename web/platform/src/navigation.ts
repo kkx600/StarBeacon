@@ -9,6 +9,7 @@ import {
 
 const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   watchlists: () => import('./views/WatchlistsView.vue'),
+  intelligence: () => import('./views/IntelligenceView.vue'),
   correlation: () => import('./views/CorrelationView.vue'),
   syslogSources: () => import('./views/SyslogSourcesView.vue'),
   logs: () => import('./views/LogsView.vue'),

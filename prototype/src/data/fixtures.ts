@@ -647,6 +647,18 @@ export function createFixtures(page: PageSpec): BusinessRecord[] {
     if (family === 'data-security') record.egress = '需授权';
     if (family === 'inspection') record.file = '32 MiB';
     if (family === 'data-quality') record.missing = '0.2%';
+    if (family === 'intel-history') {
+      record.name = record.status === '排队中' ? '0 / 0' : `${640 + i * 120} / ${i + 2}`;
+      record.window = '2026-09-30 08:00:00 至 09:45:00';
+      record.version = `修订 ${i + 1}`;
+    }
+    if (family === 'intel-sync') {
+      const sources = names['intel-source']!;
+      record.name = sources[i % sources.length]!;
+      record.type = i % 2 ? '增量' : '全量';
+      record.summary = record.status === '已完成' ? `${100 + i * 20} / ${i % 3} / ${i % 2}` : '—';
+      record.version = record.status === '已完成' ? `修订 ${i + 1}` : '—';
+    }
     if (family === 'alert' || family === 'rule')
       record.protocol = ['HTTP', 'DNS', 'TCP', 'TLS', 'SMB', 'HTTP', 'HTTP', 'TLS', 'RDP', 'TCP'][i % 10]!;
     if (record.protocol !== 'HTTP' && family !== 'login-log') {

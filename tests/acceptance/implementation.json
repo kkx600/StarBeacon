@@ -1861,6 +1861,35 @@
         "internal/incident/workflows_test.go"
       ],
       "boundary": "研判投影在 ES 分页前生成，列表、聚合和快照导出的命中条件一致。批量分派按摘要与修订整批提交。管理员配置规则，只有人工确认威胁且匹配已登记资产才自动建案。单项事件调查权限授予协作和结案，脱敏知识由另一名当前授权账号审核。设备状态来自签名任务回读，统计按自然时间记录缺失起点、失败和未知。完整端到端、真实设备及保留回收验收安排在 6C。"
+    },
+    {
+      "id": "threat_intelligence",
+      "name": "威胁情报来源、IOC 命中与历史回溯",
+      "code": [
+        "internal/intelligence/parse.go",
+        "internal/intelligence/fetch.go",
+        "internal/intelligence/match.go",
+        "internal/platform/intelligence.go",
+        "internal/store/intelligence_import.go",
+        "internal/store/intelligence_hits.go",
+        "internal/store/intelligence_history.go",
+        "internal/jobs/intelligence.go",
+        "migrations/00079_threat_intelligence.sql",
+        "web/platform/src/features/intelligence/IntelligenceWorkspace.vue"
+      ],
+      "pages": [
+        "platform:/detection/intelligence/sources",
+        "platform:/detection/intelligence/indicators",
+        "platform:/detection/intelligence/hits",
+        "platform:/detection/intelligence/history",
+        "platform:/detection/intelligence/syncs"
+      ],
+      "tests": [
+        "internal/intelligence/intelligence_test.go",
+        "tests/integration/intelligence_test.go",
+        "web/tests/intelligence.test.ts"
+      ],
+      "boundary": "同租户管理员登记许可、驻留、分享限制和连接身份。TAXII 2.1 按集合分页并保留增量游标，MISP 接受离线 JSON、直接 JSON 地址或增量属性查询。STIX 支持单字段等值指标，MISP 支持可用于检测的原子属性，其他表达式计入预览。单次最多 2,000 条、1.5 MiB。凭据单独加密，原始材料在 Elasticsearch 留存，业务状态与审计原子提交。实时匹配从规范 IP／网段、精确域名、已观测绝对 URL 和文件哈希登记不可变证据。案件以事件编号和摘要关联，资产以观测时刻唯一登记地址及修订关联。历史任务固定来源修订与范围，在 PIT 中核对分片与证据，最多扫描 5,000 条并记录字段覆盖和缺口。百万指标容量验收留在 6C。"
     }
   ],
   "requirements": [
@@ -2360,14 +2389,14 @@
     {
       "id": "SB-TI-001",
       "release_scope": "v1.0",
-      "state": "missing",
+      "state": "implemented",
       "acceptance": "pending",
-      "capabilities": [],
-      "implemented": [],
-      "remaining": [
-        "情报源/STIX/TAXII/MISP/API 适配",
-        "试导入/同步/暂停/撤回"
-      ]
+      "capabilities": ["threat_intelligence"],
+      "implemented": [
+        "STIX 2.1 Bundle、TAXII 2.1 集合同步及 MISP JSON 和属性查询接口；登记授权、驻留及分享范围，连接凭据租户隔离加密",
+        "离线试导入、全量和增量同步、事务内版本与审计、暂停、重新启用和撤回；原始材料与历史版本可追溯"
+      ],
+      "remaining": []
     },
     {
       "id": "SB-TI-002",
@@ -2396,13 +2425,15 @@
     {
       "id": "SB-TI-004",
       "release_scope": "v1.0",
-      "state": "missing",
+      "state": "partial",
       "acceptance": "pending",
-      "capabilities": [],
-      "implemented": [],
+      "capabilities": ["threat_intelligence"],
+      "implemented": [
+        "告警与网络事件实时 IOC 命中按源和上游版本登记；案件按事件身份和原文摘要、资产按观测时刻唯一登记地址关联",
+        "历史回溯使用固定情报快照、时间和数据集，报告实际扫描量、命中量、字段覆盖及缺口；暂停与撤回保留原有证据"
+      ],
       "remaining": [
-        "实时 IOC 命中/历史任务/资产案件关联",
-        "百万指标限额回溯"
+        "〔容量〕百万指标限额回溯"
       ]
     },
     {

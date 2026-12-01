@@ -618,6 +618,26 @@ const definitions: Definition[] = [
     '创建回溯',
   ],
   [
+    'SB-TI-004',
+    'intel-history',
+    'detection',
+    '历史回溯',
+    'intel-history',
+    '按数据集和时间范围回溯已登记的情报，核对冻结版本、扫描量、命中和字段缺口。',
+    'name:扫描／命中|type:数据集|window:时段|status:任务状态|time:提交时间',
+    '创建回溯',
+  ],
+  [
+    'SB-TI-001',
+    'intel-syncs',
+    'detection',
+    '同步记录',
+    'intel-sync',
+    '查看同步方式、情报版本以及支持、跳过与撤回的指标数量。',
+    'name:情报源|type:同步方式|summary:支持／跳过／撤回|status:同步状态|time:同步时间',
+    '导出同步记录',
+  ],
+  [
     'SB-TI-005',
     'watchlists',
     'detection',
@@ -1195,6 +1215,11 @@ const field = (
   hint?: string,
 ): FieldSpec => ({ key, label, type, value, options, hint, required: !['notes', 'reason'].includes(key) });
 const policyFields: Record<string, FieldSpec[]> = {
+  'intel-history': [
+    field('type', '数据集', 'select', '告警', ['告警', '网络事件']),
+    field('sourceName', '情报源', 'select', '全部情报源', ['全部情报源', '授权 IP 情报订阅', '内部分析情报']),
+    field('window', '时间范围', 'text', '2026-09-30 08:00:00 至 09:45:00'),
+  ],
   alert: [
     field('owner', '分派给', 'select', '值班分析组', ['值班分析组', '陈宁', '林悦']),
     field('status', '处理状态', 'select', '研判中', ['待研判', '研判中', '误报', '已关联事件']),
@@ -1494,6 +1519,18 @@ const readOnlyFamilies = new Set([
   'platform',
   'risk',
   'packet-archive',
+  'intel-sync',
+]);
+const taskFamilies = new Set([
+  'scan',
+  'assessment',
+  'pcap',
+  'import',
+  'replay',
+  'sandbox',
+  'static',
+  'export',
+  'intel-history',
 ]);
 const detailTabs: Record<string, string[]> = {
   alert: ['告警信息', '通信证据', '研判与响应', '处理记录'],
@@ -1568,20 +1605,14 @@ export const pages: PageSpec[] = definitions.map(
               : '操作',
     emptyTitle: `暂无${title.replace(/列表$/, '')}数据`,
     emptyDescription: `当前租户与筛选范围内没有${title.replace(/列表$/, '')}记录。请核对时间和网络域，或${primary ?? '完成相关配置'}。`,
-    objectLabel: title.replace(/列表$/, ''),
+    objectLabel: family === 'intel-sync' ? '同步' : title.replace(/列表$/, ''),
     notice: notices[family],
     detailTabs: detailTabs[family] ?? ['基本信息'],
     readOnly: readOnlyFamilies.has(family),
-    actionMode: readOnlyFamilies.has(family)
-      ? 'export'
-      : ['scan', 'assessment', 'pcap', 'import', 'replay', 'sandbox', 'static', 'export'].includes(family)
-        ? 'task'
-        : 'create',
+    actionMode: readOnlyFamilies.has(family) ? 'export' : taskFamilies.has(family) ? 'task' : 'create',
     statusOptions: statusesFor({
       family,
-      actionMode: ['scan', 'assessment', 'pcap', 'import', 'replay', 'sandbox', 'static', 'export'].includes(family)
-        ? 'task'
-        : 'create',
+      actionMode: taskFamilies.has(family) ? 'task' : 'create',
     }),
   }),
 );

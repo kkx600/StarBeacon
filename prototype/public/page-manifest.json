@@ -228,7 +228,9 @@
         "intel-sources",
         "intel-lifecycle",
         "intel-hits",
-        "intel-sharing"
+        "intel-sharing",
+        "intel-history",
+        "intel-syncs"
       ]
     },
     {
@@ -944,37 +946,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/response-metrics?state=data",
+          "url": "/overview/response-metrics?state=data",
           "image": "response-metrics/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/response-metrics?state=empty",
+          "url": "/overview/response-metrics?state=empty",
           "image": "response-metrics/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/response-metrics?state=detail",
+          "url": "/overview/response-metrics?state=detail",
           "image": "response-metrics/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/response-metrics?state=action",
+          "url": "/overview/response-metrics?state=action",
           "image": "response-metrics/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/response-metrics?state=loading",
+          "url": "/overview/response-metrics?state=loading",
           "image": "response-metrics/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/response-metrics?state=error",
+          "url": "/overview/response-metrics?state=error",
           "image": "response-metrics/error.jpg"
         }
       ]
@@ -3641,37 +3643,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/intel-sources?state=data",
+          "url": "/detection/intelligence/sources?state=data",
           "image": "intel-sources/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/intel-sources?state=empty",
+          "url": "/detection/intelligence/sources?state=empty",
           "image": "intel-sources/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/intel-sources?state=detail",
+          "url": "/detection/intelligence/sources?state=detail",
           "image": "intel-sources/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/intel-sources?state=action",
+          "url": "/detection/intelligence/sources?state=action",
           "image": "intel-sources/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/intel-sources?state=loading",
+          "url": "/detection/intelligence/sources?state=loading",
           "image": "intel-sources/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/intel-sources?state=error",
+          "url": "/detection/intelligence/sources?state=error",
           "image": "intel-sources/error.jpg"
         }
       ]
@@ -3690,37 +3692,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/indicators?state=data",
+          "url": "/detection/intelligence/indicators?state=data",
           "image": "indicators/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/indicators?state=empty",
+          "url": "/detection/intelligence/indicators?state=empty",
           "image": "indicators/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/indicators?state=detail",
+          "url": "/detection/intelligence/indicators?state=detail",
           "image": "indicators/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/indicators?state=action",
+          "url": "/detection/intelligence/indicators?state=action",
           "image": "indicators/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/indicators?state=loading",
+          "url": "/detection/intelligence/indicators?state=loading",
           "image": "indicators/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/indicators?state=error",
+          "url": "/detection/intelligence/indicators?state=error",
           "image": "indicators/error.jpg"
         }
       ]
@@ -3788,38 +3790,136 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/intel-hits?state=data",
+          "url": "/detection/intelligence/hits?state=data",
           "image": "intel-hits/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/intel-hits?state=empty",
+          "url": "/detection/intelligence/hits?state=empty",
           "image": "intel-hits/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/intel-hits?state=detail",
+          "url": "/detection/intelligence/hits?state=detail",
           "image": "intel-hits/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/intel-hits?state=action",
+          "url": "/detection/intelligence/hits?state=action",
           "image": "intel-hits/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/intel-hits?state=loading",
+          "url": "/detection/intelligence/hits?state=loading",
           "image": "intel-hits/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/intel-hits?state=error",
+          "url": "/detection/intelligence/hits?state=error",
           "image": "intel-hits/error.jpg"
+        }
+      ]
+    },
+    {
+      "id": "intel-history",
+      "workspace": "威胁情报",
+      "title": "历史回溯",
+      "group": "detection",
+      "kind": "table",
+      "description": "按数据集和时间范围回溯已登记的情报，核对冻结版本、扫描量、命中和字段缺口。",
+      "requirements": [
+        "SB-TI-004"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/detection/intelligence/history?state=data",
+          "image": "intel-history/data.jpg"
+        },
+        {
+          "state": "empty",
+          "title": "无数据",
+          "url": "/detection/intelligence/history?state=empty",
+          "image": "intel-history/empty.jpg"
+        },
+        {
+          "state": "detail",
+          "title": "查看详情",
+          "url": "/detection/intelligence/history?state=detail",
+          "image": "intel-history/detail.jpg"
+        },
+        {
+          "state": "action",
+          "title": "操作表单",
+          "url": "/detection/intelligence/history?state=action",
+          "image": "intel-history/action.jpg"
+        },
+        {
+          "state": "loading",
+          "title": "加载中",
+          "url": "/detection/intelligence/history?state=loading",
+          "image": "intel-history/loading.jpg"
+        },
+        {
+          "state": "error",
+          "title": "加载失败",
+          "url": "/detection/intelligence/history?state=error",
+          "image": "intel-history/error.jpg"
+        }
+      ]
+    },
+    {
+      "id": "intel-syncs",
+      "workspace": "威胁情报",
+      "title": "同步记录",
+      "group": "detection",
+      "kind": "table",
+      "description": "查看同步方式、情报版本以及支持、跳过与撤回的指标数量。",
+      "requirements": [
+        "SB-TI-001"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/detection/intelligence/syncs?state=data",
+          "image": "intel-syncs/data.jpg"
+        },
+        {
+          "state": "empty",
+          "title": "无数据",
+          "url": "/detection/intelligence/syncs?state=empty",
+          "image": "intel-syncs/empty.jpg"
+        },
+        {
+          "state": "detail",
+          "title": "查看详情",
+          "url": "/detection/intelligence/syncs?state=detail",
+          "image": "intel-syncs/detail.jpg"
+        },
+        {
+          "state": "action",
+          "title": "操作表单",
+          "url": "/detection/intelligence/syncs?state=action",
+          "image": "intel-syncs/action.jpg"
+        },
+        {
+          "state": "loading",
+          "title": "加载中",
+          "url": "/detection/intelligence/syncs?state=loading",
+          "image": "intel-syncs/loading.jpg"
+        },
+        {
+          "state": "error",
+          "title": "加载失败",
+          "url": "/detection/intelligence/syncs?state=error",
+          "image": "intel-syncs/error.jpg"
         }
       ]
     },
@@ -7095,7 +7195,7 @@
       "title": "连接阻断",
       "group": "response",
       "kind": "bypass",
-      "description": "查阅受控网关和旁路 RST 注入的执行回执、独立流量观察与后续处理。",
+      "description": "查阅受控网关和受管设备阻断的执行回执、独立流量观察与后续处理。",
       "requirements": [
         "SB-RSP-004"
       ],
