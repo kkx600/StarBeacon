@@ -733,6 +733,7 @@
         "scripts/check_go_coverage.py",
         "scripts/package_linux.py",
         "deploy/production/production.md",
+        "docs/备份恢复与升级回退.md",
         "deploy/production/platform/starbeacon-platform.service",
         "deploy/production/collector/starbeacon-collector.service",
         "deploy/gateway/nftables.conf",
@@ -3592,13 +3593,19 @@
     {
       "id": "SB-OPS-007",
       "release_scope": "v1.0",
-      "state": "missing",
+      "state": "partial",
       "acceptance": "pending",
-      "capabilities": [],
-      "implemented": [],
+      "capabilities": [
+        "delivery"
+      ],
+      "implemented": [
+        "运维手册覆盖 PostgreSQL、ES 快照、版本化对象、加密配置和密钥、采集器 WAL 及队列恢复点",
+        "T65 在隔离 Ubuntu 虚拟机完成原版 v0.2.0-rc.1 双 ZIP 升级到候选、独立目标恢复和原版回退",
+        "逐项核对恢复点、保存查询、ES 文档、锁定对象版本、探针身份和历史签名诊断的投递次数"
+      ],
       "remaining": [
-        "PG/ES/对象/密钥备份与恢复",
-        "生产 HA、灾备演练与动作恢复"
+        "〔高可用〕跨故障域和生产数据量的灾备及队列缺口演练",
+        "〔实机〕恢复后设备实际处置状态、回读和未解除责任核对"
       ]
     },
     {
@@ -4123,7 +4130,7 @@
     "持续 PCAP 捕获、独立帧压缩及有界普通 TCP 完整会话导出已有实际工程流程和远程功能测试；历史同源码全量覆盖率达到 90%；仍需对后续源码重新验收。精确包索引、规则来源、自动灰度和在线检测质量矩阵未完成。",
     "置信度校准、具体防火墙／EDR 的实际封禁效果及插件式认证未验收；通用 HTTP 限时租约链路单独核验。",
     "统计对话、周期报告、告警模型研判、AI 规则生成、九个 MCP 只读工具及受限元数据资源、调查笔记和保护名单已有工程子流程；本批次定向测试不能代替同源码远程、原生与浏览器验收。真实模型领域效果、自动研判规模与恢复、多级审批和编排自动调度、自然语言检索、知识库、业务证据资源与下载、应用识别、事件调查完整协作／情报／风险及文件沙箱仍有缺口。",
-    "生产 TLS/R3 队列/HA/备份恢复、真实办公渠道/模型/对象存储/设备/沙箱验收、1–200+ 探针容量和七档 PC 全路由交互验收未完成。",
+    "跨故障域 HA 与生产数据量恢复、现场办公渠道／模型／设备和完整文件沙箱、其他规模档容量及七档 PC 全路由验收仍需核对。",
     "标签发布流水线 .github/workflows/release.yml 只核对工程检查与发行包结构，不再以 107 项全量通过作为自动门禁；正式版本前仍需按核心功能清单完成同源远程端到端与生产部署验收（TLS、最小权限、原生隔离、独立网络）。工程预览 v0.1.0-rc.3 之后的改动尚未发布。"
   ]
 }
