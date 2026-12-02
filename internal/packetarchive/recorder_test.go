@@ -18,6 +18,44 @@ func captureHeader() Capture {
 	return Capture{ID: "packet_one", TenantID: "tenant_one", SensorID: "sensor_one", RegistrationID: "registration_one", RunID: "capture_one", Interface: "eth0", InterfaceMAC: "02:00:00:00:00:01", SettingsSHA256: Digest([]byte("frozen-settings")), StartedAt: time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)}
 }
 
+func TestRecorderFlushWritesBatchedPackets(t *testing.T) {
+	var output bytes.Buffer
+	header := captureHeader()
+	r, err := NewRecorder(&output, header, 1024*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headerBytes := output.Len()
+	payload := bytes.Repeat([]byte{0xa5}, 1400)
+	const packets = 32
+	for i := range packets {
+		ci := gopacket.CaptureInfo{Timestamp: header.StartedAt.Add(time.Duration(i) * time.Millisecond),
+			CaptureLength: len(payload), Length: len(payload)}
+		if err := r.Write(ci, payload, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if output.Len() != headerBytes {
+		t.Fatal("原包在定期刷写前被拆成小块直接写入")
+	}
+	if err := r.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := pcapgo.NewNgReader(bytes.NewReader(output.Bytes()), pcapgo.DefaultNgReaderOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range packets {
+		got, ci, err := reader.ReadPacketData()
+		if err != nil || !bytes.Equal(got, payload) || !ci.Timestamp.Equal(header.StartedAt.Add(time.Duration(i)*time.Millisecond)) {
+			t.Fatalf("刷写后的原包 %d 不完整: %v", i, err)
+		}
+	}
+	if _, _, err := reader.ReadPacketData(); err != io.EOF {
+		t.Fatalf("刷写后出现额外数据: %v", err)
+	}
+}
+
 func TestRecorderRetainsHandshakeBytesTimesMACsAndInterface(t *testing.T) {
 	raw, err := testpcap.HTTP(false)
 	if err != nil {

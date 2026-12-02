@@ -175,7 +175,7 @@ func (p *PacketArchiveController) captureInterfaces(ctx context.Context, setting
 			if _, err := net.InterfaceByName(name); err != nil {
 				return err
 			}
-			source, mac, err := packetarchive.OpenSource(name, *settings.Promiscuous, instructions)
+			source, mac, err := packetarchive.OpenArchiveSource(name, *settings.Promiscuous, instructions)
 			if err != nil {
 				return err
 			}

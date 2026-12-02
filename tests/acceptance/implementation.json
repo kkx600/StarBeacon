@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "review_date": "2026-12-02",
+  "review_date": "2026-12-03",
   "scope": "完整产品 107 项复合需求，原型与协议测试不等同业务全项验收",
   "capabilities": [
     {
@@ -4023,13 +4023,21 @@
     {
       "id": "SB-NET-010",
       "release_scope": "v1.0",
-      "state": "missing",
+      "state": "partial",
       "acceptance": "pending",
-      "capabilities": [],
-      "implemented": [],
+      "capabilities": [
+        "pipeline",
+        "packet_archive",
+        "pipeline_latency",
+        "notifications"
+      ],
+      "implemented": [
+        "标准档用五个模拟探针测量持久接收、实际检索与通知时延、断网补传和存储占用",
+        "原包批量写入，使用原生 Linux 虚拟网口独立核对入口、出口、捕获丢包和实际封存吞吐"
+      ],
       "remaining": [
-        "1–200+ 探针全链路压力/小包/jumbo/大流/告警风暴/断网恢复",
-        "吞吐、尾延迟与压缩成本实测"
+        "物理镜像上的小包、巨帧、长流及多网卡验收",
+        "200+ 探针规模、长稳混合负荷及压缩、上传与随机读取成本"
       ]
     },
     {

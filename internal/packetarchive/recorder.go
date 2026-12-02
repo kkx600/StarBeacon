@@ -1,6 +1,7 @@
 package packetarchive
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ var ErrRotate = errors.New("原包切片已达到轮转阈值")
 type Recorder struct {
 	Capture Capture
 	writer  *pcapgo.NgWriter
+	buffer  *bufio.Writer
 	bytes   *countWriter
 	limit   int64
 	closed  bool
@@ -58,15 +60,18 @@ func newRecorder(target io.Writer, c Capture, limit int64, comment string) (*Rec
 	if err != nil || target == nil || limit < 1024*1024 || limit > MaxSegmentBytes {
 		return nil, ErrIntegrity
 	}
-	counter := &countWriter{target: target}
+	// 批量写入原包，减少 pcapng 小块数据直接写入文件的次数。
+	buffer := bufio.NewWriterSize(target, 256<<10)
+	counter := &countWriter{target: buffer}
 	writer, err := pcapgo.NewNgWriterInterface(counter, pcapgo.NgInterface{Name: c.Interface, Description: "StarBeacon 原包捕获", Comment: "MAC=" + c.InterfaceMAC, Filter: c.BPFFilter, OS: "linux", LinkType: layers.LinkTypeEthernet, SnapLength: SnapLength, TimestampResolution: 9}, pcapgo.NgWriterOptions{SectionInfo: pcapgo.NgSectionInfo{OS: "linux", Application: "StarBeacon", Comment: comment}})
 	if err != nil {
 		return nil, err
 	}
-	if err = writer.Flush(); err != nil {
+	recorder := &Recorder{Capture: c, writer: writer, buffer: buffer, bytes: counter, limit: limit}
+	if err = recorder.Flush(); err != nil {
 		return nil, err
 	}
-	return &Recorder{Capture: c, writer: writer, bytes: counter, limit: limit}, nil
+	return recorder, nil
 }
 
 func (r *Recorder) Write(ci gopacket.CaptureInfo, data []byte, vlanOffloadID *uint16) error {
@@ -88,7 +93,7 @@ func (r *Recorder) write(ci gopacket.CaptureInfo, data []byte, opts pcapgo.NgPac
 	if ci.Timestamp.IsZero() || ci.Timestamp.UnixNano() <= 0 || ci.Timestamp.Year() > 2261 || ci.CaptureLength != len(data) || ci.CaptureLength < 1 || ci.CaptureLength > SnapLength || ci.Length < ci.CaptureLength || ci.Length > 16*1024*1024 || ci.InterfaceIndex != 0 {
 		return ErrIntegrity
 	}
-	// 锁定的 pcapgo 使用 4 KiB 缓冲；额外留出 8 KiB 覆盖未刷写字节、选项和统计块。
+	// 批量写缓冲内的字节已计入大小。额外留出 8 KiB，覆盖 pcapgo 内部缓冲、选项和统计块。
 	// 捕获循环不为每个包强制刷新，不依赖压缩后的大小决定能否捕获。
 	if int64(len(data))+8192 > r.limit-r.bytes.size || r.Capture.Packets >= MaxCapturePackets {
 		return ErrRotate
@@ -118,7 +123,10 @@ func (r *Recorder) Flush() error {
 	if r.closed {
 		return io.ErrClosedPipe
 	}
-	return r.writer.Flush()
+	if err := r.writer.Flush(); err != nil {
+		return err
+	}
+	return r.buffer.Flush()
 }
 
 func (r *Recorder) Seal(ended time.Time, termination string, drops *uint64) (Capture, error) {
@@ -144,7 +152,7 @@ func (r *Recorder) Seal(ended time.Time, termination string, drops *uint64) (Cap
 	if err := r.writer.WriteInterfaceStats(0, pcapgo.NgInterfaceStatistics{StartTime: c.StartedAt, EndTime: c.EndedAt, LastUpdate: c.EndedAt, PacketsReceived: pcapgo.NgNoValue64, PacketsDropped: count}); err != nil {
 		return c, err
 	}
-	if err := r.writer.Flush(); err != nil {
+	if err := r.Flush(); err != nil {
 		return c, err
 	}
 	if r.bytes.size > r.limit {
