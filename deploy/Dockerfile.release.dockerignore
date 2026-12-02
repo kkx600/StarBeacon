@@ -14,9 +14,17 @@
 !deploy
 !deploy/nginx
 !deploy/nginx/**
+!deploy/production
+!deploy/production/**
+!deploy/gateway
+!deploy/gateway/nftables.conf
+!deploy/step-ca
+!deploy/step-ca/probe.tpl
+!deploy/compose.pki.yaml
 !scripts
 !scripts/package_linux.py
 !scripts/package_go_dependencies.py
+!scripts/init_step_ca.py
 !licenses
 !licenses/go
 !licenses/go/**

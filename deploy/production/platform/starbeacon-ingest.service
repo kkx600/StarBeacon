@@ -1,0 +1,26 @@
+[Unit]
+Description=星烽 StarBeacon 事件接入
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=starbeacon-ingest
+Group=starbeacon-ingest
+EnvironmentFile=/etc/starbeacon/ingest.env
+LoadCredential=database-url:/etc/starbeacon/credentials/database-url
+LoadCredential=nats-url:/etc/starbeacon/credentials/nats-url
+LoadCredential=transport-key:/etc/starbeacon/credentials/ingest.key
+Environment=SB_DATABASE_URL_FILE=%d/database-url SB_NATS_URL_FILE=%d/nats-url SB_TLS_KEY=%d/transport-key
+ExecStart=/opt/starbeacon/platform/current/bin/starbeacon-ingest
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

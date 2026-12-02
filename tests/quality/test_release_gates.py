@@ -260,6 +260,12 @@ class PackageGateTests(unittest.TestCase):
             metadata = {"schema_version": 1, "version": VERSION, "commit": COMMIT, "os": "linux", "arch": "amd64", "go": packager.GO_VERSION, "upx": packager.UPX_VERSION, "binaries": {}}
             metadata["project_license"] = {"path": "LICENSE", "sha256": packager.digest(source / "LICENSE")}
             metadata["frontend_licenses"] = {"path": "www/third-party-licenses.json", "sha256": packager.digest(source / "www/third-party-licenses.json"), "count": 1}
+            metadata["deployment"] = {}
+            for name in packager.DEPLOYMENT_FILES[bundle]:
+                deployment_file = source / name
+                deployment_file.parent.mkdir(parents=True, exist_ok=True)
+                deployment_file.write_text(f"生产部署文件的合成夹具 {name}\n")
+                metadata["deployment"][name] = packager.digest(deployment_file)
             for role in roles:
                 # 仅测试校验器的文件类型与摘要分支，不执行合成 ELF 或声称它是产品程序。
                 binary = bytearray(20)
@@ -318,6 +324,24 @@ class PackageGateTests(unittest.TestCase):
         path.write_bytes(path.read_bytes() + "被篡改的尾部".encode())
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_production_files_are_required_and_bound_to_each_role(self):
+        for index, bundle, name in ((0, "platform", "systemd/starbeacon-platform.service"),
+                                    (1, "collector", "config/nftables.conf")):
+            source = self.root / "sources" / ("starbeacon-" + bundle)
+            archive = self.root / self.checksums["archives"][index]["name"]
+            original = (source / name).read_bytes()
+            for observed in (None, b"changed template"):
+                (source / name).unlink()
+                if observed is not None:
+                    (source / name).write_bytes(observed)
+                packager.archive(source, archive, 1_700_000_000)
+                self.update_record(index)
+                with self.subTest(bundle=bundle, content=observed), self.assertRaisesRegex(ValueError, "生产部署文件"):
+                    self.verify()
+                (source / name).write_bytes(original)
+            packager.archive(source, archive, 1_700_000_000)
+            self.update_record(index)
 
     def test_frontend_license_identity_and_text_digest_are_required(self):
         text = "合成许可校验夹具"

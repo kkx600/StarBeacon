@@ -16,7 +16,12 @@ COPY internal ./internal
 COPY migrations ./migrations
 COPY api/sensor ./api/sensor
 COPY deploy/nginx ./deploy/nginx
+COPY deploy/production ./deploy/production
+COPY deploy/gateway/nftables.conf ./deploy/gateway/nftables.conf
+COPY deploy/step-ca/probe.tpl ./deploy/step-ca/probe.tpl
+COPY deploy/compose.pki.yaml ./deploy/compose.pki.yaml
 COPY scripts/package_linux.py ./scripts/package_linux.py
 COPY scripts/package_go_dependencies.py ./scripts/package_go_dependencies.py
+COPY scripts/init_step_ca.py ./scripts/init_step_ca.py
 COPY licenses/go ./licenses/go
 ENTRYPOINT ["python3", "/source/scripts/package_linux.py"]

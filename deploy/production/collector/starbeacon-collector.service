@@ -1,0 +1,31 @@
+[Unit]
+Description=星烽 StarBeacon 采集器
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+User=starbeacon-collector
+Group=starbeacon-collector
+EnvironmentFile=/etc/starbeacon/collector.env
+Environment=PATH=/etc/starbeacon/libexec:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+LoadCredential=registration-id:/etc/starbeacon/credentials/registration-id
+LoadCredential=local-password:/etc/starbeacon/credentials/local-password
+LoadCredential=http-key:/etc/starbeacon/credentials/collector-backend.key
+Environment=SB_REGISTRATION_ID_FILE=%d/registration-id SB_LOCAL_PASSWORD_FILE=%d/local-password SB_HTTP_TLS_KEY=%d/http-key
+ExecStart=/opt/starbeacon/collector/current/bin/starbeacon-agent
+StateDirectory=starbeacon-collector
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/starbeacon-collector
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_NET_RAW
+AmbientCapabilities=CAP_NET_RAW
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target

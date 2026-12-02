@@ -20,6 +20,30 @@ ROLES = {"platform": ("starbeacon", "starbeacon-ingest", "starbeacon-worker", "s
 ROLE_LABELS = {"starbeacon": "platform", "starbeacon-ingest": "ingest", "starbeacon-worker": "worker", "starbeacon-agent": "agent", "starbeaconctl": "starbeaconctl"}
 UPX_VERSION = "5.2.1"
 GO_VERSION = "1.27.4"
+DEPLOYMENT_FILE_LIMIT = 1024 * 1024
+DEPLOYMENT_FILES = {
+    "platform": {
+        "docs/production.md": "deploy/production/production.md",
+        "config/nginx-production.conf": "deploy/production/platform/nginx.conf",
+        "config/platform.env": "deploy/production/platform/platform.env",
+        "config/ingest.env": "deploy/production/platform/ingest.env",
+        "config/worker.env": "deploy/production/platform/worker.env",
+        "deploy/compose.pki.yaml": "deploy/compose.pki.yaml",
+        "deploy/step-ca/probe.tpl": "deploy/step-ca/probe.tpl",
+        "scripts/init_step_ca.py": "scripts/init_step_ca.py",
+        "systemd/starbeacon-platform.service": "deploy/production/platform/starbeacon-platform.service",
+        "systemd/starbeacon-ingest.service": "deploy/production/platform/starbeacon-ingest.service",
+        "systemd/starbeacon-worker.service": "deploy/production/platform/starbeacon-worker.service",
+    },
+    "collector": {
+        "docs/production.md": "deploy/production/production.md",
+        "config/nginx-production.conf": "deploy/production/collector/nginx.conf",
+        "config/collector.env": "deploy/production/collector/collector.env",
+        "config/bwrap": "deploy/production/collector/bwrap",
+        "config/nftables.conf": "deploy/gateway/nftables.conf",
+        "systemd/starbeacon-collector.service": "deploy/production/collector/starbeacon-collector.service",
+    },
+}
 
 def run(arguments, **kwargs):
     return subprocess.check_output(arguments, text=True, cwd=ROOT, **kwargs).strip()
@@ -146,8 +170,18 @@ def package(version, commit, arch, web_root, output, epoch, upx, commit_file, li
             proxy = ROOT / "deploy/nginx" / (bundle + ".conf")
             (source / "config").mkdir()
             shutil.copyfile(proxy, source / "config/nginx.conf")
+            deployment = {}
+            for name, relative in DEPLOYMENT_FILES[bundle].items():
+                origin = ROOT / relative
+                if origin.is_symlink() or not origin.is_file() or not 0 < origin.stat().st_size <= DEPLOYMENT_FILE_LIMIT:
+                    raise ValueError(f"生产部署文件缺失或无效：{relative}")
+                target = source / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(origin, target)
+                deployment[name] = digest(target)
+            metadata["deployment"] = deployment
             (source / "manifest.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
-            (source / "README.md").write_text(f"# 星烽 StarBeacon {'主控平台' if bundle == 'platform' else '采集器'}\n\n版本：{version}；Linux {arch}。\n\n`bin/` 为 UPX 压缩的可执行程序，`www/` 为对应前端生产文件，`manifest.json` 记录来源、摘要与压缩核验，`LICENSE` 为本项目许可文本，`www/third-party-licenses.json` 记录实际打包前端依赖的许可原文与摘要。`dependencies/go.json` 绑定各程序的实际 Go 依赖、许可与需交付的源码；同目录的 `*.cdx.json` 为对应程序的 CycloneDX SBOM，`notices/` 和 `go-runtime/` 保留原文与 Go 运行时许可。依赖服务、检测引擎、TLS、身份与凭据应依据同一提交的部署说明配置；发行包不包含运行凭据。\n\n`config/nginx.conf` 为同源代理示例，应配置实际入口、TLS 与静态文件路径。\n")
+            (source / "README.md").write_text(f"# 星烽 StarBeacon {'主控平台' if bundle == 'platform' else '采集器'}\n\n版本 {version}，Linux {arch}。\n\n[生产安装手册](docs/production.md)说明安装、网络、证书与凭据的配置顺序。`systemd/` 提供服务单元，`config/` 提供环境及同源代理模板。运行凭据由部署方在主机配发。\n\n`bin/` 存放 UPX 压缩程序，`www/` 存放前端文件，`manifest.json` 记录来源、摘要和程序核验。`LICENSE` 与 `www/third-party-licenses.json` 提供许可原文。`dependencies/go.json` 绑定实际 Go 依赖和许可，`*.cdx.json` 提供 CycloneDX SBOM。\n")
             name = f"starbeacon-{bundle}-{version}-linux-{arch}.zip"
             target = output / name
             archive(source, target, epoch)

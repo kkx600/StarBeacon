@@ -14,7 +14,10 @@ import subprocess
 import sys
 import zipfile
 
-from package_linux import ROLES, GO_VERSION, UPX_VERSION, stream_digest, frontend_licenses
+from package_linux import (
+    DEPLOYMENT_FILE_LIMIT, DEPLOYMENT_FILES, GO_VERSION, ROLES, UPX_VERSION,
+    frontend_licenses, stream_digest,
+)
 from package_go_dependencies import verify_bundle as verify_go_dependencies
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -112,7 +115,7 @@ def verify_archive(path, record, checksums, bundle, arch):
             raise ValueError("ZIP CRC 校验失败")
         required = {prefix + "/" + name for name in ("manifest.json", "LICENSE", "README.md", "www/index.html", "www/third-party-licenses.json", "config/nginx.conf")}
         if not required <= names:
-            raise ValueError("发行包缺少清单、许可文件、部署说明、前端或代理配置")
+            raise ValueError("发行包缺少清单、许可文件、说明、前端或代理配置")
         manifest_info = archive.getinfo(prefix + "/manifest.json")
         if manifest_info.file_size > 1024 * 1024:
             raise ValueError("发行清单体积无效")
@@ -121,6 +124,17 @@ def verify_archive(path, record, checksums, bundle, arch):
             or any(manifest.get(key) != value for key, value in {"version": checksums["version"], "commit": checksums["commit"], "os": "linux", "arch": arch, "go": GO_VERSION, "upx": UPX_VERSION}.items())
             or not isinstance(manifest.get("binaries"), dict) or set(manifest["binaries"]) != set(ROLES[bundle])):
             raise ValueError("发行清单版本、架构、工具链或程序集合不一致")
+        deployment = manifest.get("deployment")
+        expected_deployment = set(DEPLOYMENT_FILES[bundle])
+        if not isinstance(deployment, dict) or set(deployment) != expected_deployment:
+            raise ValueError("生产部署清单与发行角色不一致")
+        for name, checksum in deployment.items():
+            member = prefix + "/" + name
+            if member not in names or not isinstance(checksum, str) or re.fullmatch(r"[a-f0-9]{64}", checksum) is None:
+                raise ValueError("发行包缺少有效的生产部署文件：" + name)
+            info = archive.getinfo(member)
+            if not 0 < info.file_size <= DEPLOYMENT_FILE_LIMIT or hashlib.sha256(archive.read(info)).hexdigest() != checksum:
+                raise ValueError("生产部署文件与清单不一致：" + name)
         license_record = manifest.get("project_license")
         if (not isinstance(license_record, dict) or set(license_record) != {"path", "sha256"}
             or license_record.get("path") != "LICENSE"

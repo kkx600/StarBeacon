@@ -1,0 +1,3 @@
+#!/bin/sh
+# 采集进程保留抓包能力，隔离进程以普通用户权限启动。
+exec /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all -- /usr/bin/bwrap "$@"
