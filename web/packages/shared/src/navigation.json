@@ -488,6 +488,14 @@
       "view": "quality"
     },
     {
+      "id": "pipeline-latency",
+      "workspace": "pipeline-latency",
+      "path": "/traffic/pipeline-latency",
+      "title": "处理性能",
+      "module": "pipelineLatency",
+      "admin": true
+    },
+    {
       "id": "rules",
       "workspace": "rules",
       "path": "/detection/rules/packages",

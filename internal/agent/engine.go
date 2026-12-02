@@ -25,6 +25,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/response"
+	"github.com/kkx600/StarBeacon/internal/rulepolicy"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/shirou/gopsutil/v4/process"
 	"golang.org/x/sys/unix"
@@ -207,6 +208,10 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 		return nil, "invalid_package", err
 	}
 	if c.Kind == "rules.apply" {
+		_, policy, _ := rulepolicy.Split(p.Text)
+		if len(policy.Entries) > 0 && e.Capture == nil {
+			return nil, "rule_policy_requires_managed_capture", errors.New("规则例外发布要求本机托管的检测引擎")
+		}
 		if err := p.Authorization.Validate(); err != nil {
 			return nil, "release_validation_required", err
 		}
@@ -239,7 +244,7 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 	if err = durableFile(candidate, []byte(p.Text)); err != nil {
 		return nil, "local_storage_unavailable", err
 	}
-	configSHA, profile, err := offlineConfig(e.Config.SuricataConfig, input)
+	configSHA, profile, err := offlineConfig(e.Config.SuricataConfig, input, p.Text)
 	if err != nil {
 		return nil, "engine_not_configured", err
 	}
@@ -282,6 +287,13 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 	if err = durableFile(e.Config.SuricataRulesPath, []byte(p.Text)); err != nil {
 		return nil, "rule_install_failed", err
 	}
+	var activePolicy *activeRulePolicy
+	if e.Capture != nil {
+		activePolicy, err = e.Capture.replaceRuleThreshold(ctx, p.Text)
+		if err != nil {
+			return nil, "result_unknown", err
+		}
+	}
 	stats, err := e.reloadAndRead(ctx, ruleCount(p.Text))
 	if err != nil {
 		// 恢复独立于调用期限，失败时保留恢复 journal，不能报告已回滚。
@@ -290,17 +302,37 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 		if durableFile(e.Config.SuricataRulesPath, previous) != nil {
 			return nil, "result_unknown", err
 		}
+		var restoredPolicy *activeRulePolicy
+		if e.Capture != nil {
+			var restoreErr error
+			restoredPolicy, restoreErr = e.Capture.replaceRuleThreshold(rollback, string(previous))
+			if restoreErr != nil {
+				return nil, "result_unknown", restoreErr
+			}
+		}
 		if _, restoreErr := e.reloadAndRead(rollback, ruleCount(string(previous))); restoreErr != nil {
 			return nil, "result_unknown", restoreErr
 		}
 		if removeErr := removeDurable(journal); removeErr != nil {
 			return nil, "result_unknown", removeErr
 		}
+		if e.Capture != nil {
+			e.Capture.confirmRulePolicy(control.Digest(previous), restoredPolicy)
+		}
 		return nil, "rule_reload_failed_rolled_back", err
 	}
 	installed, err := readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
 	if err != nil || control.Digest(installed) != p.SHA256 {
 		return nil, "result_unknown", errors.New("规则安装回读不一致")
+	}
+	if e.Capture != nil {
+		if err := e.Capture.Check(ctx); err != nil {
+			return nil, "result_unknown", err
+		}
+		e.Capture.confirmRulePolicy(p.SHA256, activePolicy)
+		if activePolicy != nil {
+			validation["threshold_sha256"] = activePolicy.ThresholdSHA256
+		}
 	}
 	validation["active_sha256"] = p.SHA256
 	validation["previous_sha256"] = p.Authorization.ExpectedRulesSHA256
@@ -597,12 +629,25 @@ func (e *Engine) Recover(ctx context.Context) error {
 			return err
 		}
 	}
+	var restoredPolicy *activeRulePolicy
+	if e.Capture != nil {
+		restoredPolicy, err = e.Capture.replaceRuleThreshold(ctx, string(v.Previous))
+		if err != nil {
+			return err
+		}
+	}
 	if _, err = e.reloadAndRead(ctx, ruleCount(string(v.Previous))); err != nil {
 		return err
 	}
 	installed, err := readRegularBounded(v.Path, 900*1024, false)
 	if err != nil || control.Digest(installed) != previousSHA {
 		return errors.New("规则恢复回读不一致，恢复记录仍保留")
+	}
+	if e.Capture != nil {
+		if err := e.Capture.Check(ctx); err != nil {
+			return err
+		}
+		e.Capture.confirmRulePolicy(previousSHA, restoredPolicy)
 	}
 	return removeDurable(path)
 }

@@ -8,7 +8,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
-	"github.com/kkx600/StarBeacon/internal/clientip"
 	"io"
 	"net"
 	"net/http"
@@ -18,12 +17,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/admin"
 	"github.com/kkx600/StarBeacon/internal/agent"
+	"github.com/kkx600/StarBeacon/internal/clientip"
 	"github.com/kkx600/StarBeacon/internal/config"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
@@ -331,5 +332,48 @@ func TestRuleRolloutTwoNativeProbesMTLSAndRealObservation(t *testing.T) {
 	h.request("GET", "/rule-rollouts", "", nil, &page, 200)
 	if len(page.Items) != 2 {
 		t.Fatal("发布目录缺少独立运行")
+	}
+	updated, err := f.Runtime.SaveRulePackage(ctx, u, rule.ID, rule.Name, strings.Replace(rule.Text, "rev:1;", "rev:2;", 1), rule.Revision, "all_release")
+	require(t, err)
+	var release store.RuleRelease
+	h.request("POST", "/rule-releases", "all_collectors", store.RuleReleaseRequest{PackageID: updated.ID,
+		PackageRevision: updated.Revision, PositiveSampleID: samples[0], NegativeSampleID: samples[1]}, &release, 202)
+	if release.Targets != len(probes) {
+		t.Fatal("全量发布没有登记两台探针", release)
+	}
+	var deployments store.RuleReleaseDeployments
+	syncAll := func() {
+		t.Helper()
+		_, err := f.Owner.Pool.Exec(ctx, `UPDATE rule_sync_plans SET next_at=now() WHERE tenant_id=$1 AND release_id=$2`, tenant, release.ID)
+		require(t, err)
+		_, err = f.Runtime.SweepRuleSync(ctx, tenant, signer)
+		require(t, err)
+		h.request("GET", "/rule-releases/"+release.ID+"/deployments", "", nil, &deployments, 200)
+	}
+	bySensor := map[string]*nativeRolloutProbe{}
+	for _, probe := range probes {
+		bySensor[probe.id.SensorID] = probe
+		heartbeat(probe)
+	}
+	for stage := 0; stage < 4; stage++ {
+		syncAll()
+		if len(deployments.Items) != len(probes) {
+			t.Fatal("全量发布缺少某台探针状态")
+		}
+		for _, target := range deployments.Items {
+			probe := bySensor[target.SensorID]
+			if probe == nil || target.State != rulesync.State(stage) || target.Tasks[stage] == "" || target.SHA256 != updated.SHA256 {
+				t.Fatal("全量发布未按同一修订为各探针签发当前阶段", target)
+			}
+			execute(probe, target.Tasks[stage])
+		}
+	}
+	syncAll()
+	for _, target := range deployments.Items {
+		actual, err := os.ReadFile(bySensor[target.SensorID].engine.Config.SuricataRulesPath)
+		require(t, err)
+		if target.State != "succeeded" || control.Digest(actual) != updated.SHA256 {
+			t.Fatal("全量发布缺少真实规则切换与回执", target.State)
+		}
 	}
 }

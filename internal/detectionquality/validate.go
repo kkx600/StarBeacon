@@ -16,7 +16,7 @@ var ErrReport = errors.New("检测质量观测格式无效")
 
 // Validate 核对原生统计投影的结构与派生结论；它不证明上报设备或统计源可信。
 func (r Report) Validate() error {
-	if r.SchemaVersion != 1 || r.Scope != "sensor_interval" || r.Source != "suricata_eve_stats" || !slices.Contains([]string{"unavailable", "baseline", "observed", "sample_gap", "counter_reset", "stale", "stopped"}, r.State) || r.EvaluatedAt.Year() < 2000 || r.EvaluatedAt.Year() > 2100 || len(r.Counters) != len(definitions) || r.ResetCounters == nil {
+	if r.SchemaVersion != 1 || r.Scope != "sensor_interval" || r.Source != "suricata_eve_stats" || !slices.Contains([]string{"unavailable", "baseline", "observed", "sample_gap", "counter_reset", "stale", "stopped"}, r.State) || r.EvaluatedAt.Year() < 2000 || r.EvaluatedAt.Year() > 2100 || len(r.Counters) != len(definitions) && len(r.Counters) != legacyCounterCount || r.ResetCounters == nil {
 		return ErrReport
 	}
 	if (r.EngineRunID == "") != (r.ConfigSHA256 == "") || r.EngineRunID != "" && (!contract.ValidID(r.EngineRunID) || !strings.HasPrefix(r.EngineRunID, "engine_")) || r.ConfigSHA256 != "" && !validDigest(r.ConfigSHA256) {
@@ -45,7 +45,7 @@ func (r Report) Validate() error {
 	seen := map[string]bool{}
 	for _, key := range r.ResetCounters {
 		found := false
-		for _, d := range definitions {
+		for _, d := range definitions[:len(r.Counters)] {
 			if d.Key == key && d.Kind == "counter" {
 				found = true
 			}
@@ -77,6 +77,9 @@ func (r Report) Validate() error {
 		return ErrReport
 	}
 	if r.SampledAt != nil && r.State != "stale" && r.State != "stopped" && (r.EvaluatedAt.Before(r.SampledAt.Add(-5*time.Second)) || r.EvaluatedAt.Before(r.ReceivedAt.Add(-5*time.Second)) || r.EvaluatedAt.Sub(*r.SampledAt) > MaxSampleGap || r.EvaluatedAt.Sub(*r.ReceivedAt) > MaxSampleGap) {
+		return ErrReport
+	}
+	if r.Path != nil && (r.State != "observed" || r.ReceivedAt == nil || !r.Path.valid(*r.ReceivedAt, r.EvaluatedAt)) {
 		return ErrReport
 	}
 	for _, pair := range []struct {

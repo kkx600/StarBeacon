@@ -63,23 +63,29 @@ func (s *inspectionObjectBoundary) Range(ctx context.Context, key, version strin
 	return s.ObjectStorage.Range(ctx, key, version, offset, length)
 }
 
-func packetMaterial(t *testing.T, id transport.SensorIdentity, name string) (packetarchive.Manifest, []byte, []byte) {
+func packetMaterial(t *testing.T, id transport.SensorIdentity, name string, captureAt ...time.Time) (packetarchive.Manifest, []byte, []byte) {
 	t.Helper()
 	source, err := testpcap.HTTP(false)
 	require(t, err)
 	reader, err := pcapgo.NewReader(bytes.NewReader(source))
 	require(t, err)
 	start := time.Now().UTC().Add(-time.Minute)
+	if len(captureAt) != 0 {
+		start = captureAt[0]
+	}
 	capture := packetarchive.Capture{ID: name, TenantID: id.TenantID, SensorID: id.SensorID, RegistrationID: id.RegistrationID, RunID: "run_owned", Interface: "eth0", InterfaceMAC: "02:00:00:00:00:01", SettingsSHA256: packetarchive.Digest([]byte("frozen-settings")), StartedAt: start}
 	var raw bytes.Buffer
 	recorder, err := packetarchive.NewRecorder(&raw, capture, 1024*1024)
 	require(t, err)
-	for {
+	for number := 0; ; number++ {
 		data, ci, err := reader.ReadPacketData()
 		if err == io.EOF {
 			break
 		}
 		require(t, err)
+		if len(captureAt) != 0 {
+			ci.Timestamp = start.Add(time.Duration(number) * time.Millisecond)
+		}
 		require(t, recorder.Write(ci, data, nil))
 	}
 	drops := uint64(0)

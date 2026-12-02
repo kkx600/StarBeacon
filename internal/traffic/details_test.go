@@ -7,6 +7,22 @@ import (
 	"testing"
 )
 
+func TestHandshakeMetadataSeparatesTLSCandidatesAndQUICVisibleValues(t *testing.T) {
+	tls := Parse(`{"tls":{"sni":"outer.example","version":"TLS 1.3","client_alpns":["h2","http/1.1"],"server_alpns":["h2"],"client_handshake":{"exts":[16,65037]},"client_secret":"不应出现在投影"}}`)
+	if tls.TLS == nil || tls.TLS.SNI != "outer.example" || !tls.TLS.ECHObserved || len(tls.TLS.ClientALPN) != 2 ||
+		len(tls.TLS.ServerALPN) != 1 || tls.TLS.ServerALPN[0] != "h2" || tls.QUIC != nil {
+		t.Fatal("TLS 候选、服务端协商与可见 ECH 证据被合并", tls)
+	}
+	quic := Parse(`{"quic":{"version":"0x00000001","sni":"web.example","extensions":[{"type":16,"values":["h3","bad\nvalue"]},{"type":65037},{"type":32,"values":["不应出现在投影"]}]}}`)
+	if quic.TLS != nil || quic.QUIC == nil || !quic.QUIC.ECHObserved || !quic.Truncated || len(quic.QUIC.ALPN) != 1 || quic.QUIC.ALPN[0] != "h3" {
+		t.Fatal("QUIC 仅应使用可见 ALPN 和扩展类型", quic)
+	}
+	encoded, err := json.Marshal(quic)
+	if err != nil || strings.Contains(string(encoded), "不应出现在投影") {
+		t.Fatal("其他扩展值不应进入可见握手目录", err)
+	}
+}
+
 func TestFlowUsesActualTimesCountersAndMACCollections(t *testing.T) {
 	view := Parse(`{"flow":{"start":"2026-10-03T01:02:03.123456+0800","end":"2026-10-03T01:02:04.123456+0800","pkts_toserver":0,"pkts_toclient":4,"bytes_toserver":18446744073709551615,"state":"closed","reason":"shutdown"},"ether":{"src_macs":["AA-BB-CC-DD-EE-FF"],"dest_macs":["02:00:00:00:00:01"]},"community_id":"1:owned","pkt_src":"wire/pcap","direction":"to_client"}`)
 	if view.State != "available" || view.Truncated || view.Flow == nil || view.Flow.Start.Format("2006-01-02T15:04:05.999999Z07:00") != "2026-10-02T17:02:03.123456Z" || view.Flow.BytesToServer != "18446744073709551615" || view.Flow.BytesToClient != "" || view.Flow.PacketsToServer != "0" || len(view.SourceMACs) != 1 || view.SourceMACs[0] != "aa:bb:cc:dd:ee:ff" {

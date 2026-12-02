@@ -34,19 +34,37 @@ func launch(args []string) error {
 	if len(args) == 1 && args[0] == "--version" {
 		return syscall.Exec(tshark, []string{tshark, "--version"}, environment)
 	}
-	if len(args) != 2 || args[0] != "analyze" {
-		return errors.New("解析器需要单个离线分析请求")
-	}
-	command, err := packetanalysis.NativeArguments(args[1])
-	if err != nil {
-		return err
-	}
 	if err := verifyOfflineNetwork(); err != nil {
 		return err
 	}
-	info, err := os.Lstat(packetanalysis.EvidencePath)
-	if err != nil || !info.Mode().IsRegular() || info.Size() < 12 || info.Size() > packetanalysis.MaxInputBytes {
-		return errors.New("离线解析输入缺失或超过大小预算")
+	var command []string
+	var inputLimit int64
+	switch {
+	case len(args) == 1 && args[0] == "protocols":
+		command = []string{"-G", "protocols"}
+	case len(args) == 2 && args[0] == "analyze":
+		var err error
+		command, err = packetanalysis.NativeArguments(args[1])
+		if err != nil {
+			return err
+		}
+		inputLimit = packetanalysis.MaxInputBytes
+	case len(args) == 1 && args[0] == "decryption-baseline":
+		command, inputLimit = packetanalysis.NativeDecryptionArguments(false), packetanalysis.MaxTLSCaptureBytes
+	case len(args) == 1 && args[0] == "decryption-verify":
+		info, err := os.Lstat(packetanalysis.EvidenceKeyPath)
+		if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > packetanalysis.MaxTLSKeyBytes {
+			return errors.New("案件会话密钥挂载无效")
+		}
+		command, inputLimit = packetanalysis.NativeDecryptionArguments(true), packetanalysis.MaxTLSCaptureBytes
+	default:
+		return errors.New("解析器需要受限的离线分析请求")
+	}
+	if inputLimit > 0 {
+		info, err := os.Lstat(packetanalysis.EvidencePath)
+		if err != nil || !info.Mode().IsRegular() || info.Size() < 12 || info.Size() > inputLimit {
+			return errors.New("离线解析输入缺失或超过大小预算")
+		}
 	}
 	for _, limit := range []struct {
 		resource int

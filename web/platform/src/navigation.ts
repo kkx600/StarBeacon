@@ -29,6 +29,7 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   retention: () => import('./views/RetentionView.vue'),
   incidents: () => import('./views/IncidentsView.vue'),
   responseMetrics: () => import('./views/ResponseMetricsView.vue'),
+  pipelineLatency: () => import('./views/PipelineLatencyView.vue'),
   settings: () => import('./views/SettingsView.vue'),
   responseActions: () => import('./views/ResponseActionsView.vue'),
   gatewayBlocks: () => import('./views/GatewayBlocksView.vue'),

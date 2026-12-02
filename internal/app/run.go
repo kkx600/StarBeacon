@@ -328,6 +328,15 @@ func Run(ctx context.Context, role string, c config.Config) error {
 				}
 				worker = &jobs.PacketAnalysisWorker{DB: db, Parser: parser, Objects: packets, Cold: coldPackets, Samples: samples, Staging: packetStaging}
 				api.PacketAnalysisEnabled = true
+				api.PacketParser = parser
+				if c.PacketAnalysisKeyReferences != "" {
+					keys, err := packetanalysis.OpenKeyReferences(c.PacketAnalysisKeyReferences)
+					if err != nil {
+						return err
+					}
+					defer keys.Close()
+					api.PacketKeyReferences = keys
+				}
 			}
 			analysisQueue, err := jobs.NewAnalysisWithPackets(db, vault, policy, es, worker, api.Overview)
 			if err != nil {
@@ -355,6 +364,25 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			})
 		}
 		// 队列与就绪状态完成绑定后才启动读取 API 配置的持续轮询。
+		group.Go(func() error {
+			timer := time.NewTicker(10 * time.Second)
+			defer timer.Stop()
+			after := ""
+			for {
+				select {
+				case <-run.Done():
+					return nil
+				case <-timer.C:
+					call, cancel := context.WithTimeout(run, 28*time.Second)
+					next, err := api.SweepRuleSources(call, after)
+					cancel()
+					after = next
+					if err != nil && run.Err() == nil {
+						slog.Warn("规则来源订阅核验待重试")
+					}
+				}
+			}
+		})
 		group.Go(func() error {
 			timer := time.NewTicker(time.Second)
 			defer timer.Stop()

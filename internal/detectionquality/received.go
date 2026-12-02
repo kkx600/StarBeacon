@@ -23,6 +23,9 @@ func ReceivedInterval(previous *Report, current Report) (Report, bool, error) {
 	if !current.SampledAt.After(*previous.SampledAt) {
 		return current, false, nil
 	}
+	if len(current.Counters) != len(previous.Counters) {
+		return current, true, nil
+	}
 	// 旧报告缺少复位水位时只采用其原生区间，不能假定中间未发生复位。
 	for i, c := range current.Counters {
 		if c.Kind == "counter" && (c.ObservedResets == nil || previous.Counters[i].ObservedResets == nil) {
@@ -71,6 +74,9 @@ func ReceivedInterval(previous *Report, current Report) (Report, bool, error) {
 		for i := range out.Counters {
 			out.Counters[i].Delta = nil
 		}
+	}
+	if out.IntervalStartedAt == nil || current.IntervalStartedAt == nil || !out.IntervalStartedAt.Equal(*current.IntervalStartedAt) {
+		out.Path = nil
 	}
 	out.Capture, out.Inspection, out.Alerting, out.Policy = facet(out, "capture"), facet(out, "inspection"), facet(out, "alerting"), facet(out, "policy")
 	return out, true, out.Validate()

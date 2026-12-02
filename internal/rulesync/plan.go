@@ -51,6 +51,7 @@ func (c Change) Validate() error {
 
 type Plan struct {
 	ID                string    `json:"id"`
+	ReleaseID         string    `json:"release_id,omitempty"`
 	Revision          int64     `json:"revision"`
 	Spec              Spec      `json:"spec"`
 	CreatedBy         string    `json:"created_by"`

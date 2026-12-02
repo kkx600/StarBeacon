@@ -84,7 +84,23 @@ var definitions = []definition{
 }
 
 var protocolName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}$`)
-var sizeValue = regexp.MustCompile(`(?i)^[0-9]{1,16}(?:\.[0-9]{1,3})?\s*(?:[kmgt]i?b|b)?$`)
+var sizeValue = regexp.MustCompile(`(?i)^[0-9]{1,16}(?:\.[0-9]{1,3})? *(?:[kmgt]i?b|b)?$`)
+
+const legacyLimitCount = 7
+
+var limitKeys = []string{
+	"flow.memcap", "stream.memcap", "stream.reassembly.memcap", "stream.reassembly.depth", "defrag.memcap",
+	"app-layer.protocols.http.libhtp.default-config.request-body-limit",
+	"app-layer.protocols.http.libhtp.default-config.response-body-limit",
+	"default-packet-size", "pcap.snaplen", "defrag.trackers", "defrag.max-frags", "defrag.timeout",
+	"app-layer.protocols.http.libhtp.default-config.request-body-minimal-inspect-size",
+	"app-layer.protocols.http.libhtp.default-config.request-body-inspect-window",
+	"app-layer.protocols.http.libhtp.default-config.response-body-minimal-inspect-size",
+	"app-layer.protocols.http.libhtp.default-config.response-body-inspect-window",
+	"app-layer.protocols.http.libhtp.default-config.response-body-decompress-layer-limit",
+	"app-layer.protocols.http.libhtp.default-config.compression-bomb-limit",
+	"app-layer.protocols.http.libhtp.default-config.decompression-time-limit",
+}
 
 // ListProtocols 只接受原生命令的完整目录段；未列出不等于该引擎未编译该协议。
 func ListProtocols(raw []byte) ([]string, error) {
@@ -262,16 +278,16 @@ func Build(base Report, names []string, config map[string]any, packetCapture boo
 		}
 		base.Protocols = append(base.Protocols, row)
 	}
-	for _, path := range [][]string{{"flow", "memcap"}, {"stream", "memcap"}, {"stream", "reassembly", "memcap"}, {"stream", "reassembly", "depth"}, {"defrag", "memcap"}, {"app-layer", "protocols", "http", "libhtp", "default-config", "request-body-limit"}, {"app-layer", "protocols", "http", "libhtp", "default-config", "response-body-limit"}} {
-		value := at(config, path...)
+	for _, key := range limitKeys {
+		value := at(config, strings.Split(key, ".")...)
 		text := ""
 		if data, err := json.Marshal(value); err == nil {
 			text = strings.Trim(string(data), `"`)
 		}
-		if !sizeValue.MatchString(text) {
+		if len(text) > 32 || !sizeValue.MatchString(text) {
 			text = ""
 		}
-		base.Limits = append(base.Limits, Limit{Key: strings.Join(path, "."), Value: text})
+		base.Limits = append(base.Limits, Limit{Key: key, Value: text})
 	}
 	return base
 }

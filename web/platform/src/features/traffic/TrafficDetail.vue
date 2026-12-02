@@ -102,9 +102,37 @@ const emit = defineEmits<{ close: [] }>();
             {{ record.details.tls.issuer || '无数据' }}</a-descriptions-item
           ><a-descriptions-item label="源记录证书指纹"
             ><span class="technical">{{ record.details.tls.fingerprint || '未提供' }}</span></a-descriptions-item
+          ><a-descriptions-item label="客户端候选 ALPN">{{
+            record.details.tls.client_alpns?.join('、') || '未提供'
+          }}</a-descriptions-item
+          ><a-descriptions-item label="服务端可见 ALPN">{{
+            record.details.tls.server_alpns?.join('、') || '未提供'
+          }}</a-descriptions-item
+          ><a-descriptions-item v-if="record.details.tls.ja4" label="JA4 指纹"
+            ><span class="technical">{{ record.details.tls.ja4 }}</span></a-descriptions-item
+          ><a-descriptions-item v-if="record.details.tls.ech_observed" label="ECH 扩展"
+            >已观察到扩展，内层握手未核实</a-descriptions-item
           ></a-descriptions
         ></template
       >
+      <template v-if="record.details.quic">
+        <h2>QUIC 可见元数据</h2>
+        <a-descriptions bordered :column="1" size="small">
+          <a-descriptions-item label="可见名称 / QUIC 版本"
+            >{{ record.details.quic.sni || '未提供' }} /
+            {{ record.details.quic.version || '未提供' }}</a-descriptions-item
+          >
+          <a-descriptions-item label="可见 ALPN">{{
+            record.details.quic.visible_alpns?.join('、') || '未提供'
+          }}</a-descriptions-item>
+          <a-descriptions-item v-if="record.details.quic.ja4" label="JA4 指纹"
+            ><span class="technical">{{ record.details.quic.ja4 }}</span></a-descriptions-item
+          >
+          <a-descriptions-item v-if="record.details.quic.ech_observed" label="ECH 扩展"
+            >已观察到扩展，内层握手未核实</a-descriptions-item
+          >
+        </a-descriptions>
+      </template>
       <template v-if="record.details.dns"
         ><h2>DNS 可见元数据</h2>
         <p>

@@ -49,6 +49,7 @@ type CaptureState struct {
 	PID                int                      `json:"pid,omitempty"`
 	Counters           map[string]string        `json:"counters,omitempty"`
 	Quality            *detectionquality.Report `json:"quality,omitempty"`
+	RulePolicy         *activeRulePolicy        `json:"rule_policy,omitempty"`
 }
 
 func (s *CaptureSettings) normalize() error {
@@ -90,25 +91,28 @@ func validateCaptureInterfaces(names []string) error {
 }
 
 type captureProcess struct {
-	command *exec.Cmd
-	done    chan struct{}
-	sha     string
-	aux     map[string]string
+	command  *exec.Cmd
+	done     chan struct{}
+	sha      string
+	aux      map[string]string
+	rulesSHA string
 }
 
 // 只管理本设备专属目录和子进程，不配置管理地址、路由、防火墙或内核全局参数。
 type CaptureSupervisor struct {
-	Engine    *Engine
-	WAL       *WAL
-	root      string
-	base      map[string]any
-	op        sync.Mutex
-	mu        sync.RWMutex
-	state     CaptureState
-	active    *captureProcess
-	retry     time.Time
-	rotations uint64
-	quality   detectionquality.Tracker
+	Engine        *Engine
+	WAL           *WAL
+	root          string
+	base          map[string]any
+	op            sync.Mutex
+	mu            sync.RWMutex
+	state         CaptureState
+	active        *captureProcess
+	retry         time.Time
+	rotations     uint64
+	quality       detectionquality.Tracker
+	qualityPaths  capturePaths
+	thresholdBase []byte
 }
 
 func NewCaptureSupervisor(engine *Engine) (*CaptureSupervisor, error) {
@@ -138,6 +142,7 @@ func NewCaptureSupervisor(engine *Engine) (*CaptureSupervisor, error) {
 	if info, err := os.Lstat(root); err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
 		return nil, errors.New("采集工作目录必须为设备专属的私有目录")
 	}
+	var thresholdBase []byte
 	for name, setting := range map[string]string{"classification.config": "classification-file", "reference.config": "reference-config-file", "threshold.config": "threshold-file"} {
 		path := filepath.Join(filepath.Dir(source), name)
 		if configured, ok := base[setting].(string); ok && configured != "" {
@@ -148,14 +153,23 @@ func NewCaptureSupervisor(engine *Engine) (*CaptureSupervisor, error) {
 		}
 		data, err := readRegularBounded(path, 1024*1024, false)
 		if errors.Is(err, os.ErrNotExist) && base[setting] == nil {
-			delete(base, setting)
-			continue
+			if name != "threshold.config" {
+				delete(base, setting)
+				continue
+			}
+			data, err = nil, nil
 		}
 		if err != nil {
 			return nil, errors.New("采集模板辅助文件不可读取")
 		}
 		if err = durableFile(filepath.Join(root, name), data); err != nil {
 			return nil, err
+		}
+		if name == "threshold.config" {
+			if err = durableFile(filepath.Join(root, "threshold.base"), data); err != nil {
+				return nil, err
+			}
+			thresholdBase = data
 		}
 		base[setting] = filepath.Join(root, name)
 	}
@@ -174,7 +188,7 @@ func NewCaptureSupervisor(engine *Engine) (*CaptureSupervisor, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &CaptureSupervisor{Engine: engine, WAL: engine.WAL, root: root, base: base}
+	s := &CaptureSupervisor{Engine: engine, WAL: engine.WAL, root: root, base: base, thresholdBase: thresholdBase}
 	s.state = CaptureState{CaptureSettings: CaptureSettings{Interfaces: []string{}, Threads: 1}, Managed: true, Status: "stopped"}
 	saved, err := s.WAL.LocalConfig()
 	if err != nil || json.Unmarshal(saved, &s.state) != nil {
@@ -185,6 +199,7 @@ func NewCaptureSupervisor(engine *Engine) (*CaptureSupervisor, error) {
 	s.state.Status, s.state.ConfigSHA256, s.state.ErrorCode = "stopped", "", ""
 	s.state.ObservedAt, s.state.Counters, s.state.CountersObservedAt = time.Now().UTC(), nil, nil
 	s.state.Quality = nil
+	s.state.RulePolicy = nil
 	// 暂存与轮转状态须从本次磁盘和原生进程重新观测，不能沿用持久配置中的旧快照。
 	s.state.SpoolBytes, s.state.SpoolBudget, s.state.Rotations, s.state.RotationPending = "", "", "", false
 	engine.Capture = s
@@ -195,6 +210,18 @@ func (s *CaptureSupervisor) Snapshot() CaptureState {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	v := s.state
+	if v.RulePolicy != nil {
+		value := *v.RulePolicy
+		if value.NextExpiry != nil {
+			at := *value.NextExpiry
+			value.NextExpiry = &at
+		}
+		if value.Declarations != nil {
+			declarations := *value.Declarations
+			value.Declarations = &declarations
+		}
+		v.RulePolicy = &value
+	}
 	v.Interfaces = append([]string{}, v.Interfaces...)
 	if v.Promiscuous != nil {
 		value := *v.Promiscuous
@@ -219,6 +246,9 @@ func (s *CaptureSupervisor) Snapshot() CaptureState {
 	}
 	v.SettingsSHA256 = control.CaptureSettingsDigest(control.CaptureSettings(v.CaptureSettings))
 	quality := s.quality.Snapshot(time.Now().UTC(), s.active != nil && s.state.Status == "running")
+	if quality.State == "observed" && s.qualityPaths.run == s.active && quality.ReceivedAt.Equal(s.qualityPaths.received) {
+		quality.Path = detectionquality.ComparePaths(s.qualityPaths.previous, s.qualityPaths.current)
+	}
 	v.Quality = &quality
 	return v
 }
@@ -226,9 +256,22 @@ func (s *CaptureSupervisor) Snapshot() CaptureState {
 // 质量观测仅来自托管读取器已持久提交的原生 EVE；不采用控制接口中没有采样时间的缓存计数。
 func (s *CaptureSupervisor) ObserveStats(payload []byte, observed time.Time) {
 	s.mu.Lock()
+	if s.active == nil || s.state.Status != "running" || !s.quality.Observe(payload, observed) || s.WAL == nil || s.state.AppliedSettings == nil {
+		s.mu.Unlock()
+		return
+	}
+	run, settings := s.active, *s.state.AppliedSettings
+	if s.qualityPaths.run != run {
+		s.qualityPaths = capturePaths{run: run}
+	}
+	s.qualityPaths.pending = observed
+	s.mu.Unlock()
+	sample := s.WAL.sampleCapturePaths(settings, observed)
+	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.active != nil && s.state.Status == "running" {
-		s.quality.Observe(payload, observed)
+	if s.active == run && s.qualityPaths.pending.Equal(observed) {
+		s.qualityPaths.received = observed
+		s.qualityPaths.previous, s.qualityPaths.current = s.qualityPaths.current, sample
 	}
 }
 
@@ -392,10 +435,20 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 	}
 	old := s.Snapshot()
 	previous, _ := readRegularBounded(s.Engine.Config.SuricataConfig, 1024*1024, false)
+	thresholdPath := filepath.Join(s.root, "threshold.config")
+	previousThreshold, oldErr := readRegularBounded(thresholdPath, 1024*1024, true)
+	threshold, policy, policyErr := s.ruleThreshold(string(rules), time.Now().UTC())
+	if oldErr != nil || policyErr != nil {
+		s.failure("rule_policy_configuration_invalid")
+		return
+	}
 	hadProcess := s.active != nil
 	s.stop(ctx)
 	if ctx.Err() == nil {
-		err = durableFile(s.Engine.Config.SuricataConfig, raw)
+		err = durableFile(thresholdPath, threshold)
+		if err == nil {
+			err = durableFile(s.Engine.Config.SuricataConfig, raw)
+		}
 		if err == nil {
 			err = s.launch(ctx, raw, settings.Revision, settings.CaptureSettings)
 		}
@@ -403,13 +456,16 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 		err = ctx.Err()
 	}
 	if err == nil {
+		s.confirmRulePolicy(control.Digest(rules), policy)
 		return
 	}
 	s.stop(context.Background())
 	// 仅恢复本管理器刚刚运行过的配置，不启动未知的磁盘文件。
-	if hadProcess && old.AppliedSettings != nil && len(previous) > 0 && durableFile(s.Engine.Config.SuricataConfig, previous) == nil {
+	if hadProcess && old.AppliedSettings != nil && len(previous) > 0 && durableFile(thresholdPath, previousThreshold) == nil && durableFile(s.Engine.Config.SuricataConfig, previous) == nil {
 		restore, stop := context.WithTimeout(context.Background(), 10*time.Second)
-		_ = s.launch(restore, previous, old.AppliedRevision, *old.AppliedSettings)
+		if s.launch(restore, previous, old.AppliedRevision, *old.AppliedSettings) == nil {
+			s.confirmRulePolicy(control.Digest(rules), old.RulePolicy)
+		}
 		stop()
 	}
 	s.failure("capture_start_failed")
@@ -426,7 +482,7 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	base["default-rule-path"] = filepath.Dir(s.Engine.Config.SuricataRulesPath)
 	base["rule-files"] = []string{filepath.Base(s.Engine.Config.SuricataRulesPath)}
 	base["unix-command"] = map[string]any{"enabled": true, "filename": s.Engine.Config.SuricataSocket}
-	base["stats"] = map[string]any{"enabled": true, "interval": 5}
+	base["stats"] = map[string]any{"enabled": true, "interval": 5, "decoder-events": true, "decoder-events-prefix": "decoder.event"}
 	base["logging"] = map[string]any{"default-log-level": "notice", "outputs": []any{}}
 	// AF_PACKET 使用内核的校验和卸载标记；旁路管理器不修改网卡的卸载设置。
 	base["capture"] = map[string]any{"checksum-validation": "all", "disable-offloading": false}
@@ -442,7 +498,7 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	}
 	base["af-packet"] = interfaces
 	// HTTP 请求方法和 TLS 协商版本依赖扩展日志；不启用全量请求头或证书链。
-	base["outputs"] = []any{map[string]any{"eve-log": map[string]any{"enabled": true, "filetype": "regular", "filename": "eve.json", "append": true, "threaded": false, "ethernet": true, "community-id": true, "types": []any{map[string]any{"alert": map[string]any{"payload": true, "payload-buffer-size": "4kb", "packet": true}}, "flow", map[string]any{"http": map[string]any{"extended": true}}, "dns", map[string]any{"tls": map[string]any{"extended": true}}, "ssh", "smtp", "ftp", "smb", "nfs", "dhcp", map[string]any{"stats": map[string]any{"totals": true, "threads": false}}}}}}
+	base["outputs"] = []any{map[string]any{"eve-log": map[string]any{"enabled": true, "filetype": "regular", "filename": "eve.json", "append": true, "threaded": false, "ethernet": true, "community-id": true, "types": []any{map[string]any{"alert": map[string]any{"payload": true, "payload-buffer-size": "4kb", "packet": true}}, "flow", map[string]any{"http": map[string]any{"extended": true}}, "dns", map[string]any{"tls": map[string]any{"extended": true}}, "quic", "ssh", "smtp", "ftp", "smb", "nfs", "dhcp", map[string]any{"stats": map[string]any{"totals": true, "threads": false}}}}}}
 	raw, err := yaml.Marshal(base)
 	return append([]byte("%YAML 1.1\n---\n"), raw...), err
 }
@@ -551,8 +607,8 @@ func captureHasStarted(raw json.RawMessage) bool {
 
 func (s *CaptureSupervisor) Check(ctx context.Context) error {
 	s.mu.RLock()
+	defer s.mu.RUnlock()
 	process := s.active
-	s.mu.RUnlock()
 	if process == nil || ctx.Err() != nil {
 		return errors.New("托管检测引擎未运行")
 	}
@@ -583,6 +639,7 @@ func (s *CaptureSupervisor) stop(ctx context.Context) {
 	process := s.active
 	s.active = nil
 	s.state.PID, s.state.AppliedSettings = 0, nil
+	s.state.RulePolicy = nil
 	s.mu.Unlock()
 	if process == nil {
 		return
@@ -640,6 +697,8 @@ func (s *CaptureSupervisor) Run(ctx context.Context) error {
 				// 不能自动覆盖运维修改的配置或 PID，保留现场直到明确应用配置。
 			} else if s.Snapshot().Status == "pending" || (s.Snapshot().Status == "failed" && time.Now().After(s.retry)) {
 				s.apply(ctx)
+			} else {
+				s.refreshExpiredRulePolicy(ctx)
 			}
 			if s.Ready() {
 				call, cancel := context.WithTimeout(ctx, time.Second)

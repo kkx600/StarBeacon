@@ -169,7 +169,7 @@ func (p *Postgres) CreateRuleRollout(ctx context.Context, u model.Principal, c r
 		sort.Slice(ordered, func(i, j int) bool { return ordered[i].PlanID < ordered[j].PlanID })
 		plans := map[string]rulesync.Plan{}
 		for _, sel := range ordered {
-			plan, err := readRuleSyncPlan(tx.QueryRow(ctx, `SELECT `+ruleSyncPlanJSON+` FROM rule_sync_plans p WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, u.TenantID, sel.PlanID))
+			plan, err := readRuleSyncPlan(tx.QueryRow(ctx, `SELECT `+ruleSyncPlanJSON+` FROM rule_sync_plans p WHERE tenant_id=$1 AND id=$2 AND release_id IS NULL FOR UPDATE`, u.TenantID, sel.PlanID))
 			if err != nil {
 				return err
 			}

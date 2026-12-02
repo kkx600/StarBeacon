@@ -14,6 +14,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/rulegen"
+	"github.com/kkx600/StarBeacon/internal/rulepolicy"
 	"github.com/kkx600/StarBeacon/internal/rulerelease"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
@@ -28,6 +29,8 @@ func (a *API) registerTasks(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/tasks/{id}/cancel", a.Auth.Require(true, a.cancelTask))
 	m.HandleFunc("GET /api/v1/rule-packages", a.Auth.Require(true, a.rulePackages))
 	m.HandleFunc("POST /api/v1/rule-packages", a.Auth.Require(true, a.saveRulePackage))
+	m.HandleFunc("GET /api/v1/rule-packages/{id}/exceptions", a.Auth.Require(true, a.ruleExceptions))
+	m.HandleFunc("POST /api/v1/rule-packages/{id}/exceptions", a.Auth.Require(true, a.ruleExceptions))
 	m.HandleFunc("GET /api/v1/rule-packages/{id}/{revision}", a.Auth.Require(true, a.rulePackage))
 }
 func operationError(w http.ResponseWriter, r *http.Request, e error) {
@@ -172,12 +175,12 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		}
 		p := control.Replay{SampleID: sample.ID, SampleSHA256: sample.SHA256, SampleSize: sample.Size, RuleMode: input.RuleMode, Origin: sample.Origin}
 		if input.RuleMode == "package" {
-			rules, e := a.DB.RulePackage(r.Context(), u.TenantID, input.PackageID, input.Revision)
+			rules, e := a.DB.RulePackageForSensor(r.Context(), u.TenantID, input.PackageID, input.Revision, target.ID, target.RegistrationID)
 			if e != nil {
 				operationError(w, r, e)
 				return
 			}
-			p.Package = &control.RulePackage{PackageID: rules.ID, Revision: rules.Revision, EngineVersion: rules.EngineVersion, Text: rules.Text, SHA256: rules.SHA256}
+			p.Package = &rules
 		} else if input.RuleMode != "registered" || input.PackageID != "" || input.Revision != 0 {
 			httpapi.Fail(w, r, 400, "invalid_request", "请选择登记规则快照或指定规则包修订")
 			return
@@ -193,12 +196,11 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "rules.validate", "rules.apply":
-		p, e := a.DB.RulePackage(r.Context(), u.TenantID, input.PackageID, input.Revision)
+		value, e := a.DB.RulePackageForSensor(r.Context(), u.TenantID, input.PackageID, input.Revision, target.ID, target.RegistrationID)
 		if e != nil {
 			operationError(w, r, e)
 			return
 		}
-		value := control.RulePackage{PackageID: p.ID, Revision: p.Revision, EngineVersion: p.EngineVersion, Text: p.Text, SHA256: p.SHA256}
 		if input.Kind == "rules.apply" {
 			value.Authorization = &control.RuleAuthorization{ValidationTaskID: input.ValidationTaskID, PositiveReplayTaskID: input.PositiveReplayTaskID, NegativeReplayTaskID: input.NegativeReplayTaskID, ExpectedRulesSHA256: input.ExpectedRulesSHA256}
 		}
@@ -276,6 +278,10 @@ func (a *API) saveRulePackage(w http.ResponseWriter, r *http.Request) {
 	}
 	v, e := a.DB.SaveRulePackage(r.Context(), httpapi.Principal(r), input.ID, input.Name, input.Text, input.ExpectedRevision, httpapi.RequestID(r))
 	if e != nil {
+		if errors.Is(e, rulepolicy.ErrPolicy) {
+			httpapi.Fail(w, r, 400, "invalid_rule_exception", "现有规则例外需通过告警例外入口修改")
+			return
+		}
 		if errors.Is(e, store.ErrRuleSIDConflict) || errors.Is(e, rulegen.ErrOutput) {
 			generationFailure(w, r, e)
 			return

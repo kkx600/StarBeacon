@@ -66,6 +66,8 @@ export const syncStateTones = {
 export const syncCodes: Record<string, string> = {
   applied: '实际规则文件与引擎回读一致',
   sensor_offline: '探针离线，恢复后继续核对',
+  sensor_busy: '采集器正在执行其他任务，完成后继续同步',
+  rule_domain_changed: '采集器的发布网络域已变化',
   plan_disabled: '计划处于停用状态，后续步骤未提交',
   owner_unavailable: '批准账号处于停用状态或权限已变化',
   sensor_identity_changed: '探针处于停用状态或注册代次已变化',

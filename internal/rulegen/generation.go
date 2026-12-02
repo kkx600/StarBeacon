@@ -246,16 +246,84 @@ func RuleSIDs(text string) ([]uint32, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(options["sid"]) != 1 {
+		value, ok := ruleNumber(options["sid"])
+		if !ok || value == 0 {
 			return nil, ErrOutput
 		}
-		value, err := strconv.ParseUint(options["sid"][0], 10, 32)
-		if err != nil || value == 0 || strconv.FormatUint(value, 10) != options["sid"][0] {
-			return nil, ErrOutput
-		}
-		sids = append(sids, uint32(value))
+		sids = append(sids, value)
 	}
 	return sids, nil
+}
+
+type RulePolicyDeclarations struct {
+	Pass        int `json:"pass_rules"`
+	NoAlert     int `json:"noalert_rules"`
+	RateLimited int `json:"frequency_rules"`
+}
+
+// PolicyDeclarations 统计冻结正文中的策略声明。选项必须由规则解析器识别，消息文本不会进入计数。
+func PolicyDeclarations(text string) (count RulePolicyDeclarations, err error) {
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		action, _, _ := strings.Cut(strings.ReplaceAll(line, "\t", " "), " ")
+		options, err := ruleOptions(line)
+		if err != nil {
+			return RulePolicyDeclarations{}, err
+		}
+		if action == "pass" {
+			count.Pass++
+		}
+		if _, ok := options["noalert"]; ok {
+			count.NoAlert++
+		}
+		_, threshold := options["threshold"]
+		_, filter := options["detection_filter"]
+		if threshold || filter {
+			count.RateLimited++
+		}
+	}
+	return count, nil
+}
+
+func ruleNumber(values []string) (uint32, bool) {
+	if len(values) != 1 {
+		return 0, false
+	}
+	value, err := strconv.ParseUint(values[0], 10, 32)
+	return uint32(value), err == nil && strconv.FormatUint(value, 10) == values[0]
+}
+
+type SourceRuleVersion struct {
+	SID      uint32 `json:"sid"`
+	Revision uint32 `json:"revision"`
+	SHA256   string `json:"sha256"`
+}
+
+func SourceRuleVersions(text string) ([]SourceRuleVersion, error) {
+	versions := []SourceRuleVersion{}
+	seen := map[uint32]bool{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		options, err := ruleOptions(line)
+		if err != nil {
+			return nil, err
+		}
+		sid, hasSID := ruleNumber(options["sid"])
+		rev, hasRev := ruleNumber(options["rev"])
+		if sid == 0 || !hasSID || (len(options["rev"]) > 0 && !hasRev) || seen[sid] {
+			return nil, ErrOutput
+		}
+		seen[sid] = true
+		sum := sha256.Sum256([]byte(line))
+		versions = append(versions, SourceRuleVersion{SID: sid, Revision: rev, SHA256: hex.EncodeToString(sum[:])})
+	}
+	return versions, nil
 }
 
 func DecodeOutput(text string, e Evidence, sids []uint32) ([]Candidate, error) {

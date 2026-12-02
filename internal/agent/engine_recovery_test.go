@@ -256,9 +256,10 @@ func TestEngineRefusesUnknownTaskAndUntrustedPackageBeforeNativeExecution(t *tes
 }
 
 type nativeRuleControlOptions struct {
-	ruleFiles    []string
-	arguments    []string
-	joinedConfig bool
+	ruleFiles        []string
+	arguments        []string
+	joinedConfig     bool
+	managedThreshold bool
 }
 
 func nativeRuleControl(t *testing.T, ctx context.Context, options nativeRuleControlOptions) (*Engine, ruleTransaction) {
@@ -287,6 +288,13 @@ func nativeRuleControl(t *testing.T, ctx context.Context, options nativeRuleCont
 		"outputs":      []any{}, "logging": map[string]any{"default-log-level": "notice", "outputs": []any{map[string]any{"console": map[string]any{"enabled": true}}}},
 		"flow":   map[string]any{"memcap": "16mb", "hash-size": 1024, "prealloc": 1024},
 		"stream": map[string]any{"memcap": "32mb", "reassembly": map[string]any{"memcap": "64mb"}},
+	}
+	if options.managedThreshold {
+		path := filepath.Join(dir, "threshold.config")
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		settings["threshold-file"] = path
 	}
 	configuration, err := json.Marshal(settings)
 	if err != nil {
@@ -333,6 +341,16 @@ func nativeRuleControl(t *testing.T, ctx context.Context, options nativeRuleCont
 			end()
 			ready = err == nil
 		}
+	}
+	if options.managedThreshold {
+		hash, err := ruleFileDigest(e.Config.SuricataConfig, 1024*1024)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Capture = &CaptureSupervisor{Engine: e, root: dir, active: &captureProcess{
+			command: cmd, sha: hash, aux: map[string]string{"threshold.config": control.Digest(nil)},
+			rulesSHA: v.TargetSHA256,
+		}}
 	}
 	return e, v
 }

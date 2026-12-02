@@ -136,7 +136,7 @@ func New(tenant, sensor, registration string, r detectionquality.Report, signal 
 }
 
 func (e Event) Validate() error {
-	if e.SchemaVersion != 1 || !contract.ValidID(e.TenantID) || !contract.ValidID(e.SensorID) || !contract.ValidID(e.RegistrationID) || e.Report.Validate() != nil || e.Report.SampledAt == nil || e.CreatedAt.Year() < 2000 || e.CreatedAt.Year() > 2100 || !slices.Contains([]string{"limitation", "policy", "uncertain", "interval_clear", "observation_resumed"}, e.Signal.Kind) || len(e.Signal.Reasons) == 0 || len(e.Signal.Reasons) > 25 {
+	if e.SchemaVersion != 1 || !contract.ValidID(e.TenantID) || !contract.ValidID(e.SensorID) || !contract.ValidID(e.RegistrationID) || e.Report.Validate() != nil || e.Report.SampledAt == nil || e.CreatedAt.Year() < 2000 || e.CreatedAt.Year() > 2100 || !slices.Contains([]string{"limitation", "policy", "uncertain", "interval_clear", "observation_resumed"}, e.Signal.Kind) || len(e.Signal.Reasons) == 0 || len(e.Signal.Reasons) > len(e.Report.Counters) {
 		return ErrEvent
 	}
 	s := Classify(e.Report)

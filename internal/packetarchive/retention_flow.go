@@ -127,6 +127,13 @@ func retentionFlow(raw []byte, offload *uint16) (out retentionFrame) {
 	return out
 }
 
+// MatchesCapturedFlow 核对同一二层作用域的双向五元组。跨观测点的地址与截断帧不参与关联。
+func MatchesCapturedFlow(raw []byte, offload *uint16, a, b netip.AddrPort, transport string, vlans []uint16) bool {
+	want, _ := orderedFlow(a, b, transport, vlanScope(vlans))
+	observed := retentionFlow(raw, offload)
+	return want.valid() && !observed.uncertain && observed.key == want
+}
+
 func (f retentionFrame) mirrorDigest() [sha256.Size]byte {
 	hash := sha256.New()
 	if f.key.A.Addr().Is4() && f.ipHeader[0]>>4 == 4 {

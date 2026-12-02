@@ -13,6 +13,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/rulegen"
+	"github.com/kkx600/StarBeacon/internal/rulepolicy"
 )
 
 type RulePackage struct {
@@ -25,6 +26,8 @@ type RulePackage struct {
 	CreatedAt     time.Time `json:"created_at"`
 	GenerationID  *string   `json:"generation_id,omitempty"`
 	GenerationSID *uint32   `json:"generation_sid,omitempty"`
+	SourceID      *string   `json:"source_id,omitempty"`
+	SnapshotID    *string   `json:"source_snapshot_id,omitempty"`
 }
 
 var ErrRuleSIDConflict = errors.New("保留区 SID 已占用或生成候选不允许保存")
@@ -32,6 +35,9 @@ var ErrRuleSIDConflict = errors.New("保留区 SID 已占用或生成候选不�
 func ValidateRules(text string) error {
 	if len(text) == 0 || len(text) > 900*1024 || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return errors.New("规则文本必须是有效 UTF-8，最大 900 KiB")
+	}
+	if _, _, err := rulepolicy.Split(text); err != nil {
+		return err
 	}
 	count := 0
 	for _, line := range strings.Split(text, "\n") {
@@ -62,71 +68,126 @@ func (p *Postgres) SaveRulePackage(ctx context.Context, u model.Principal, id, n
 		return v, err
 	}
 	e := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		if _, e := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, u.TenantID+"/rules/"+id); e != nil {
-			return e
-		}
-		var latest int64
-		if e := tx.QueryRow(ctx, `SELECT COALESCE(max(revision),0) FROM rule_packages WHERE tenant_id=$1 AND id=$2`, u.TenantID, id).Scan(&latest); e != nil {
-			return e
-		}
-		if latest != expected {
-			return ErrConflict
-		}
-		if latest > 0 {
-			if err := tx.QueryRow(ctx, `SELECT generation_id,generation_sid FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`, u.TenantID, id, latest).Scan(&v.GenerationID, &v.GenerationSID); err != nil {
-				return err
-			}
-		}
-		seen := map[uint32]bool{}
-		for _, sid := range sids {
-			if seen[sid] {
-				return rulegen.ErrOutput
-			}
-			seen[sid] = true
-			if sid < rulegen.MinSID || sid > rulegen.MaxSID {
-				continue
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO rule_sid_registry(tenant_id,sid,package_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, u.TenantID, sid, id); err != nil {
-				return err
-			}
-			var owner string
-			var generation *string
-			if err := tx.QueryRow(ctx, `SELECT package_id,generation_id FROM rule_sid_registry WHERE tenant_id=$1 AND sid=$2`, u.TenantID, sid).Scan(&owner, &generation); err != nil {
-				return err
-			}
-			if owner != id {
-				return ErrRuleSIDConflict
-			}
-			if latest == 0 && generation != nil {
-				var valid bool
-				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM rule_generation_jobs g,LATERAL jsonb_array_elements(g.candidates) c WHERE g.tenant_id=$1 AND g.id=$2 AND g.created_by=$3 AND g.state='succeeded' AND g.expires_at>now() AND c->>'sid'=$4 AND c->>'sha256'=$5 AND c->>'package_id'=$6)`, u.TenantID, *generation, u.ID, strconv.FormatUint(uint64(sid), 10), v.SHA256, id).Scan(&valid); err != nil {
-					return err
-				}
-				if !valid {
-					return ErrRuleSIDConflict
-				}
-				v.GenerationID, v.GenerationSID = generation, &sid
-			}
-		}
-		v.Revision = latest + 1
-		if e := tx.QueryRow(ctx, `INSERT INTO rule_packages(tenant_id,id,name,revision,engine_version,rules_text,sha256,created_by,generation_id,generation_sid) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING created_at`, u.TenantID, id, name, v.Revision, v.EngineVersion, text, v.SHA256, u.ID, v.GenerationID, v.GenerationSID).Scan(&v.CreatedAt); e != nil {
-			return e
+		if err := saveRulePackageRevision(ctx, tx, u, &v, sids, expected, false); err != nil {
+			return err
 		}
 		return insertOperationAudit(ctx, tx, u, "rule.package.save", id, requestID)
 	})
 	return v, e
 }
+
+func saveRulePackageRevision(ctx context.Context, tx pgx.Tx, u model.Principal, v *RulePackage, sids []uint32, expected int64, updateExceptions bool) error {
+	id := v.ID
+	if _, e := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, u.TenantID+"/rules/"+id); e != nil {
+		return e
+	}
+	var latest int64
+	if e := tx.QueryRow(ctx, `SELECT COALESCE(max(revision),0) FROM rule_packages WHERE tenant_id=$1 AND id=$2`, u.TenantID, id).Scan(&latest); e != nil {
+		return e
+	}
+	if latest != expected {
+		return ErrConflict
+	}
+	var oldText string
+	if latest > 0 {
+		var oldSource, oldSnapshot *string
+		if err := tx.QueryRow(ctx, `SELECT generation_id,generation_sid,source_id,source_snapshot_id,rules_text FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`,
+			u.TenantID, id, latest).Scan(&v.GenerationID, &v.GenerationSID, &oldSource, &oldSnapshot, &oldText); err != nil {
+			return err
+		}
+		if v.SourceID == nil {
+			v.SourceID, v.SnapshotID = oldSource, oldSnapshot
+		} else if (oldSource != nil && *oldSource != *v.SourceID) || v.GenerationID != nil {
+			return ErrConflict
+		}
+	}
+	if !updateExceptions {
+		frozen, err := preserveRuleExceptions(v.Text, oldText)
+		if err != nil {
+			return err
+		}
+		v.Text, v.SHA256 = frozen, control.Digest([]byte(frozen))
+		if _, err := control.RulePayload(control.RulePackage{PackageID: id, Revision: latest + 1, EngineVersion: v.EngineVersion, Text: frozen, SHA256: v.SHA256}); err != nil {
+			return rulepolicy.ErrPolicy
+		}
+	}
+	seen := map[uint32]bool{}
+	for _, sid := range sids {
+		if seen[sid] {
+			return rulegen.ErrOutput
+		}
+		seen[sid] = true
+		if sid < rulegen.MinSID || sid > rulegen.MaxSID {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO rule_sid_registry(tenant_id,sid,package_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, u.TenantID, sid, id); err != nil {
+			return err
+		}
+		var owner string
+		var generation *string
+		if err := tx.QueryRow(ctx, `SELECT package_id,generation_id FROM rule_sid_registry WHERE tenant_id=$1 AND sid=$2`, u.TenantID, sid).Scan(&owner, &generation); err != nil {
+			return err
+		}
+		if owner != id {
+			return ErrRuleSIDConflict
+		}
+		if latest == 0 && generation != nil {
+			if v.SourceID != nil {
+				return ErrRuleSIDConflict
+			}
+			var valid bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM rule_generation_jobs g,LATERAL jsonb_array_elements(g.candidates) c WHERE g.tenant_id=$1 AND g.id=$2 AND g.created_by=$3 AND g.state='succeeded' AND g.expires_at>now() AND c->>'sid'=$4 AND c->>'sha256'=$5 AND c->>'package_id'=$6)`, u.TenantID, *generation, u.ID, strconv.FormatUint(uint64(sid), 10), v.SHA256, id).Scan(&valid); err != nil {
+				return err
+			}
+			if !valid {
+				return ErrRuleSIDConflict
+			}
+			v.GenerationID, v.GenerationSID = generation, &sid
+		}
+	}
+	v.Revision = latest + 1
+	if e := tx.QueryRow(ctx, `INSERT INTO rule_packages(tenant_id,id,name,revision,engine_version,rules_text,sha256,created_by,generation_id,generation_sid,source_id,source_snapshot_id)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING created_at`, u.TenantID, id, v.Name, v.Revision, v.EngineVersion,
+		v.Text, v.SHA256, u.ID, v.GenerationID, v.GenerationSID, v.SourceID, v.SnapshotID).Scan(&v.CreatedAt); e != nil {
+		return e
+	}
+	return nil
+}
+
+// 常规编辑和上游更新只能沿用当前例外；授权身份及范围只由专门的例外事务写入。
+func preserveRuleExceptions(current, previous string) (string, error) {
+	base, proposed, err := rulepolicy.Split(current)
+	if err != nil {
+		return "", err
+	}
+	_, wanted, err := rulepolicy.Split(previous)
+	if err != nil {
+		return "", err
+	}
+	if len(wanted.Entries) == 0 {
+		if len(proposed.Entries) != 0 {
+			return "", rulepolicy.ErrPolicy
+		}
+		return current, nil
+	}
+	frozen, err := rulepolicy.Encode(base, wanted)
+	if err != nil || len(proposed.Entries) != 0 && frozen != current || ValidateRules(frozen) != nil {
+		return "", rulepolicy.ErrPolicy
+	}
+	return frozen, nil
+}
+
 func (p *Postgres) RulePackages(ctx context.Context, tenant string) ([]RulePackage, error) {
 	out := []RulePackage{}
 	e := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		rows, e := tx.Query(ctx, `SELECT DISTINCT ON(id) id,name,revision,engine_version,sha256,created_at,generation_id,generation_sid FROM rule_packages WHERE tenant_id=$1 ORDER BY id,revision DESC LIMIT 200`, tenant)
+		rows, e := tx.Query(ctx, `SELECT DISTINCT ON(id) id,name,revision,engine_version,sha256,created_at,generation_id,generation_sid,source_id,source_snapshot_id FROM rule_packages WHERE tenant_id=$1 ORDER BY id,revision DESC LIMIT 200`, tenant)
 		if e != nil {
 			return e
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var v RulePackage
-			if e = rows.Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID); e != nil {
+			if e = rows.Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID, &v.SourceID, &v.SnapshotID); e != nil {
 				return e
 			}
 			out = append(out, v)
@@ -138,7 +199,7 @@ func (p *Postgres) RulePackages(ctx context.Context, tenant string) ([]RulePacka
 func (p *Postgres) RulePackage(ctx context.Context, tenant, id string, revision int64) (RulePackage, error) {
 	var v RulePackage
 	e := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT id,name,revision,engine_version,rules_text,sha256,created_at,generation_id,generation_sid FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`, tenant, id, revision).Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.Text, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID)
+		return tx.QueryRow(ctx, `SELECT id,name,revision,engine_version,rules_text,sha256,created_at,generation_id,generation_sid,source_id,source_snapshot_id FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`, tenant, id, revision).Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.Text, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID, &v.SourceID, &v.SnapshotID)
 	})
 	return v, e
 }

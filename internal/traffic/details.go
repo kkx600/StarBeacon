@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,17 +37,29 @@ type DNS struct {
 	Queries []Query `json:"queries"`
 }
 type TLS struct {
-	SNI         string `json:"sni"`
-	Version     string `json:"version"`
-	Subject     string `json:"subject"`
-	Issuer      string `json:"issuer"`
-	Fingerprint string `json:"fingerprint"`
+	SNI         string   `json:"sni"`
+	Version     string   `json:"version"`
+	Subject     string   `json:"subject"`
+	Issuer      string   `json:"issuer"`
+	Fingerprint string   `json:"fingerprint"`
+	ClientALPN  []string `json:"client_alpns,omitempty"`
+	ServerALPN  []string `json:"server_alpns,omitempty"`
+	JA4         string   `json:"ja4,omitempty"`
+	ECHObserved bool     `json:"ech_observed,omitempty"`
+}
+type QUIC struct {
+	SNI         string   `json:"sni"`
+	Version     string   `json:"version"`
+	ALPN        []string `json:"visible_alpns,omitempty"`
+	JA4         string   `json:"ja4,omitempty"`
+	ECHObserved bool     `json:"ech_observed,omitempty"`
 }
 type Details struct {
 	State           string                `json:"state"`
 	Truncated       bool                  `json:"truncated"`
 	Flow            *Flow                 `json:"flow"`
 	TLS             *TLS                  `json:"tls"`
+	QUIC            *QUIC                 `json:"quic,omitempty"`
 	DNS             *DNS                  `json:"dns"`
 	SourceMACs      []string              `json:"source_macs"`
 	DestinationMACs []string              `json:"destination_macs"`
@@ -89,12 +102,27 @@ func Parse(original string) Details {
 			BytesToClient   json.Number `json:"bytes_toclient"`
 		} `json:"flow"`
 		TLS *struct {
-			SNI         string `json:"sni"`
-			Version     string `json:"version"`
-			Subject     string `json:"subject"`
-			Issuer      string `json:"issuerdn"`
-			Fingerprint string `json:"fingerprint"`
+			SNI         string   `json:"sni"`
+			Version     string   `json:"version"`
+			Subject     string   `json:"subject"`
+			Issuer      string   `json:"issuerdn"`
+			Fingerprint string   `json:"fingerprint"`
+			ClientALPN  []string `json:"client_alpns"`
+			ServerALPN  []string `json:"server_alpns"`
+			JA4         string   `json:"ja4"`
+			ClientHello struct {
+				Extensions []uint16 `json:"exts"`
+			} `json:"client_handshake"`
 		} `json:"tls"`
+		QUIC *struct {
+			SNI        string `json:"sni"`
+			Version    string `json:"version"`
+			JA4        string `json:"ja4"`
+			Extensions []struct {
+				Type   uint16   `json:"type"`
+				Values []string `json:"values"`
+			} `json:"extensions"`
+		} `json:"quic"`
 		DNS *struct {
 			Version json.Number `json:"version"`
 			Type    string      `json:"type"`
@@ -123,6 +151,18 @@ func Parse(original string) Details {
 			return string(runes[:limit])
 		}
 		return value
+	}
+	alpns := func(values []string) []string {
+		if len(values) > 16 {
+			out.Truncated = true
+		}
+		var clean []string
+		for _, raw := range values[:min(16, len(values))] {
+			if value := text(raw, 64); value != "" {
+				clean = append(clean, value)
+			}
+		}
+		return clean
 	}
 	out.CommunityID, out.PacketSource, out.Direction = text(raw.CommunityID, 128), text(raw.PacketSource, 128), text(raw.Direction, 32)
 	if raw.Flow != nil {
@@ -158,7 +198,22 @@ func Parse(original string) Details {
 	}
 	if raw.TLS != nil {
 		v := raw.TLS
-		out.TLS = &TLS{SNI: text(v.SNI, 1024), Version: text(v.Version, 64), Subject: text(v.Subject, 2048), Issuer: text(v.Issuer, 2048), Fingerprint: text(v.Fingerprint, 256)}
+		out.TLS = &TLS{SNI: text(v.SNI, 1024), Version: text(v.Version, 64), Subject: text(v.Subject, 2048), Issuer: text(v.Issuer, 2048), Fingerprint: text(v.Fingerprint, 256),
+			ClientALPN: alpns(v.ClientALPN), ServerALPN: alpns(v.ServerALPN), JA4: text(v.JA4, 128), ECHObserved: slices.Contains(v.ClientHello.Extensions, 0xfe0d)}
+	}
+	if v := raw.QUIC; v != nil {
+		view := &QUIC{SNI: text(v.SNI, 1024), Version: text(v.Version, 64), JA4: text(v.JA4, 128)}
+		for _, extension := range v.Extensions {
+			switch extension.Type {
+			case 16:
+				if len(view.ALPN) == 0 {
+					view.ALPN = alpns(extension.Values)
+				}
+			case 0xfe0d:
+				view.ECHObserved = true
+			}
+		}
+		out.QUIC = view
 	}
 	if raw.DNS != nil {
 		v := raw.DNS

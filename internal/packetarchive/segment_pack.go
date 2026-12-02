@@ -89,7 +89,7 @@ func walkSegmentBlocks(ctx context.Context, file *os.File, c Capture, take func(
 			if err != nil {
 				return out, err
 			}
-			flow := retentionFlow(raw, captureVLAN(options))
+			flow := retentionFlow(raw, CaptureVLAN(options))
 			block.flow, block.bytes, block.uncertain = flow.key, uint64(len(raw)), flow.uncertain
 			if err = take(block); err != nil {
 				return out, err

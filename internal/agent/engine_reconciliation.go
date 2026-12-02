@@ -86,6 +86,13 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 	if err = e.ensureManagedPath(ctx); err != nil {
 		return nil, "managed_rules_mismatch", err
 	}
+	var activePolicy *activeRulePolicy
+	if e.Capture != nil {
+		activePolicy, err = e.Capture.replaceRuleThreshold(ctx, string(current))
+		if err != nil {
+			return nil, "result_unknown", err
+		}
+	}
 	stats, err := e.reloadAndRead(ctx, ruleCount(string(current)))
 	if err != nil {
 		return nil, "result_unknown", err
@@ -93,6 +100,12 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 	verified, err = readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
 	if err != nil || control.Digest(verified) != p.ExpectedSHA256 {
 		return nil, "result_unknown", errors.New("核实回读发现规则文件发生变化")
+	}
+	if e.Capture != nil {
+		if err := e.Capture.Check(ctx); err != nil {
+			return nil, "result_unknown", err
+		}
+		e.Capture.confirmRulePolicy(p.ExpectedSHA256, activePolicy)
 	}
 	result, err := json.Marshal(control.RuleReconcileResult{Verified: true, UnknownTaskID: p.UnknownTaskID, UnknownCommandSHA256: p.UnknownCommandSHA256, ActiveSHA256: p.ExpectedSHA256, ConfigSHA256: p.ConfigSHA256, ProfileSHA256: p.ProfileSHA256, Stats: stats})
 	return result, "", err

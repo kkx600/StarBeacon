@@ -38,18 +38,35 @@ func TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort(t *testing.T)
 	e := &Engine{Config: config.Config{Mode: "development", StatePath: w.DB.Path(), SuricataBinary: binary, SuricataConfig: cfg}, WAL: w}
 	e.LocalReplay = &ReplayService{WAL: w, Storage: storage, Engine: e, RetentionDays: 180}
 	const rule = `alert http any any -> any any (msg:"StarBeacon HTTP reassembly validation"; flow:established,to_server; http.uri; content:"/starbeacon/validation"; sid:1000042; rev:1;)`
+	const bodyRule = `alert http any any -> any any (msg:"StarBeacon HTTP fixture body"; flow:established,to_client; http.response_body; content:"健康数据"; sid:1000043; rev:1;)`
 	for _, variant := range []struct {
 		name              string
 		segment, fragment int
 		reverse           bool
-	}{{"tcp_split", 7, 0, false}, {"tcp_out_of_order", 7, 0, true}, {"ipv4_fragments", 0, 32, false}, {"ipv4_fragments_out_of_order", 0, 32, true}} {
+	}{{"tcp_split", 7, 0, false}, {"tcp_out_of_order", 7, 0, true}, {"ipv4_fragments", 0, 32, false},
+		{"ipv4_fragments_out_of_order", 0, 32, true}, {"jumbo_http", 0, 0, false}, {"gzip_body", 0, 0, false}} {
 		for _, positive := range []bool{true, false} {
 			t.Run(variant.name+map[bool]string{true: "/positive", false: "/negative"}[positive], func(t *testing.T) {
 				path := "/starbeacon/validation"
 				if !positive {
 					path = "/health"
 				}
-				data, err := testpcap.HTTPQuality(path, 18088, variant.segment, variant.fragment, variant.reverse)
+				if variant.name == "jumbo_http" {
+					path += "?fixture=" + strings.Repeat("j", 6800)
+				}
+				text := rule
+				var data []byte
+				var err error
+				if variant.name == "gzip_body" {
+					body := "status ok"
+					if positive {
+						body = "健康数据"
+					}
+					data, err = testpcap.HTTPGzip(body)
+					text = bodyRule
+				} else {
+					data, err = testpcap.HTTPQuality(path, 18088, variant.segment, variant.fragment, variant.reverse)
+				}
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -72,7 +89,7 @@ func TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort(t *testing.T)
 				}); err != nil {
 					t.Fatal(err)
 				}
-				payload, err := control.ReplayPayload(control.Replay{SampleID: id, SampleSHA256: sha, SampleSize: int64(len(data)), RuleMode: "package", Package: &control.RulePackage{PackageID: "rules_quality", Revision: 1, EngineVersion: "8.0.7", Text: rule, SHA256: control.Digest([]byte(rule))}})
+				payload, err := control.ReplayPayload(control.Replay{SampleID: id, SampleSHA256: sha, SampleSize: int64(len(data)), RuleMode: "package", Package: &control.RulePackage{PackageID: "rules_quality", Revision: 1, EngineVersion: "8.0.7", Text: text, SHA256: control.Digest([]byte(text))}})
 				if err != nil {
 					t.Fatal(err)
 				}

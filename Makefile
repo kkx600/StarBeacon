@@ -12,7 +12,7 @@ export GOTOOLCHAIN := local
 .PHONY: acceptance-cleanup-plan acceptance-cleanup acceptance-cleanup-docker
 .PHONY: remote-check
 check-toolchain:
-	@$(GO) version | awk '$$3 == "go1.26.8" {ok=1} END {if(!ok){print "需要 Go 1.26.8；通过 GO=/绝对路径/go 指定已安装工具链";exit 1}}'
+	@$(GO) version | awk '$$3 == "go1.27.4" {ok=1} END {if(!ok){print "需要 Go 1.27.4。可通过 GO=/绝对路径/go 指定已安装工具链";exit 1}}'
 build: check-toolchain
 	@mkdir -p bin
 	@for name in starbeacon starbeacon-ingest starbeacon-worker starbeacon-agent starbeaconctl; do $(GO) build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o bin/$$name ./cmd/$$name || exit 1; done

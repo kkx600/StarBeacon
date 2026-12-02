@@ -3,6 +3,7 @@ package protocolcap
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -12,7 +13,7 @@ var digest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 // Validate 保持上报为有界观测；探针不能把效果资格、文件提取或外部连接器自行上报为已验收。
 func (r Report) Validate() error {
 	bad := errors.New("协议能力观测格式无效")
-	if r.SchemaVersion != SchemaVersion || r.ObservedAt.IsZero() || len(r.Protocols) > 160 || len(r.Limits) > 7 {
+	if r.SchemaVersion != SchemaVersion || r.ObservedAt.IsZero() || len(r.Protocols) > 160 || len(r.Limits) > len(limitKeys) {
 		return bad
 	}
 	if r.State == "pending" || r.State == "unavailable" {
@@ -25,7 +26,7 @@ func (r Report) Validate() error {
 		}
 		return bad
 	}
-	if r.State != "observed" || r.EngineVersion != "8.0.7" || !digest.MatchString(r.EngineSHA256) || !digest.MatchString(r.ConfigSHA256) || r.ErrorCode != "" || len(r.Protocols) == 0 || len(r.Limits) != 7 {
+	if r.State != "observed" || r.EngineVersion != "8.0.7" || !digest.MatchString(r.EngineSHA256) || !digest.MatchString(r.ConfigSHA256) || r.ErrorCode != "" || len(r.Protocols) == 0 || len(r.Limits) != legacyLimitCount && len(r.Limits) != len(limitKeys) {
 		return bad
 	}
 	if r.Source != "managed_configuration" && r.Source != "offline_template" || r.CaptureActive && r.Source != "managed_configuration" {
@@ -50,7 +51,8 @@ func (r Report) Validate() error {
 	}
 	limits := map[string]bool{}
 	for _, limit := range r.Limits {
-		if limits[limit.Key] || !oneOf(limit.Key, "flow.memcap", "stream.memcap", "stream.reassembly.memcap", "stream.reassembly.depth", "defrag.memcap", "app-layer.protocols.http.libhtp.default-config.request-body-limit", "app-layer.protocols.http.libhtp.default-config.response-body-limit") || limit.Value != "" && !sizeValue.MatchString(limit.Value) {
+		if limits[limit.Key] || !slices.Contains(limitKeys[:len(r.Limits)], limit.Key) ||
+			limit.Value != "" && (len(limit.Value) > 32 || !sizeValue.MatchString(limit.Value)) {
 			return bad
 		}
 		limits[limit.Key] = true

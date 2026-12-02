@@ -38,6 +38,12 @@ func (a *API) registerPacketAnalysis(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/packet-analysis/jobs/{id}/download", guard(a.downloadPacketAnalysis))
 	m.HandleFunc("POST /api/v1/packet-analysis/jobs/{id}/hold", guard(a.holdPacketAnalysis))
 	m.HandleFunc("POST /api/v1/packet-analysis/observations/compare", guard(a.comparePacketAnalysisObservations))
+	m.HandleFunc("POST /api/v1/packet-analysis/decryption/verify", guard(a.verifyPacketDecryption))
+	m.HandleFunc("POST /api/v1/packet-analysis/mirror/compare", guard(a.compareMirrorArchives))
+	m.HandleFunc("GET /api/v1/packet-analysis/protocols", a.Auth.Require(false, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		httpapi.JSON(w, 200, a.PacketParser.Catalog())
+	}))
 }
 
 func (a *API) packetAnalysisReady() bool {
@@ -58,7 +64,8 @@ func (a *API) packetAnalysisJobs(w http.ResponseWriter, r *http.Request) {
 		packetAnalysisFailure(w, r, err)
 		return
 	}
-	httpapi.JSON(w, 200, map[string]any{"items": rows, "next": next, "available": a.packetAnalysisReady(), "profile": packetanalysis.Profile})
+	httpapi.JSON(w, 200, map[string]any{"items": rows, "next": next, "available": a.packetAnalysisReady(), "profile": packetanalysis.Profile,
+		"decryption_available": a.PacketParser != nil && a.PacketKeyReferences != nil})
 }
 
 func (a *API) createPacketAnalysis(w http.ResponseWriter, r *http.Request) {

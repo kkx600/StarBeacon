@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/mcpserver"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/outbound"
+	"github.com/kkx600/StarBeacon/internal/packetanalysis"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/probepki"
 	"github.com/kkx600/StarBeacon/internal/replay"
@@ -39,6 +41,8 @@ type API struct {
 	ColdPackets           packetarchive.ObjectStorage
 	PacketStaging         string
 	PacketAnalysisEnabled bool
+	PacketParser          *packetanalysis.Runner
+	PacketKeyReferences   *packetanalysis.KeyReferences
 	PacketBackend         string
 	PacketPool            packetarchive.Pool
 	SampleQuota           int64
@@ -52,6 +56,7 @@ type API struct {
 	overviewFlight        singleflight.Group
 	exportMu              sync.Mutex
 	exportActive          map[string]bool
+	decryptionBusy        atomic.Bool
 }
 
 func (a *API) Handler() http.Handler {
@@ -60,6 +65,8 @@ func (a *API) Handler() http.Handler {
 	httpapi.Health(m, a.Ready)
 	m.HandleFunc("GET /api/v1/sensors", a.Auth.Require(false, a.sensors))
 	m.HandleFunc("PATCH /api/v1/sensors/{id}", a.Auth.Require(true, a.setSensor))
+	m.HandleFunc("GET /api/v1/sensors/{id}/protocol-qualifications", a.Auth.Require(false, a.protocolQualifications))
+	m.HandleFunc("POST /api/v1/sensors/{id}/protocol-qualifications", a.Auth.Require(true, a.recordProtocolQualification))
 	m.HandleFunc("GET /api/v1/response-connectors", a.Auth.Require(true, a.responseConnectors))
 	a.registerResponseDeviceScopes(m)
 	a.registerResponsePlugins(m)
@@ -79,6 +86,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/v1/audits/logins", a.Auth.Require(true, a.loginAudits))
 	a.registerTasks(m)
 	a.registerRuleSync(m)
+	a.registerRuleReleases(m)
+	a.registerRuleSources(m)
 	a.registerRuleRollouts(m)
 	a.registerAlertAssessments(m)
 	a.registerAlertTriage(m)
@@ -101,6 +110,9 @@ func (a *API) Handler() http.Handler {
 	a.registerInventory(m)
 	a.registerDiscovery(m)
 	a.registerNotifications(m)
+	m.HandleFunc("POST /api/v1/pipeline-latency", a.Auth.Require(true, a.pipelineLatency))
+	m.HandleFunc("GET /api/v1/pipeline-latency/{id}", a.Auth.Require(true, a.pipelineTrace))
+	m.HandleFunc("POST /api/v1/pipeline-latency/{id}", a.Auth.Require(true, a.annotatePipelineTrace))
 	a.registerModels(m)
 	a.registerAnalysis(m)
 	a.registerRuleGeneration(m)

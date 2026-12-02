@@ -1543,6 +1543,105 @@
         }
       }
     },
+    "/api/v1/rule-packages/{id}/exceptions": {
+      "get": {
+        "summary": "读取最新规则修订的告警例外",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RuleExceptionDraft"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "需要登录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "当前账号无权操作",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "证据或规则不存在",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "修订或运行状态冲突",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "413": {
+            "description": "超过处理预算",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "post": {
+        "summary": "保存不可变告警例外候选",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          },
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RuleExceptionWrite"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RuleExceptionDraft"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "需要登录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "当前账号无权操作",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "证据或规则不存在",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "修订或运行状态冲突",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "413": {
+            "description": "超过处理预算",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/rule-packages/{id}/{revision}": {
       "get": {
         "summary": "读取指定规则包修订",
@@ -1639,6 +1738,482 @@
             }
           }
         ]
+      }
+    },
+    "/api/v1/rule-sources": {
+      "get": {
+        "summary": "读取规则来源",
+        "description": "返回本租户登记的规则渠道、订阅和最新核验状态。",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/RuleSource"}}},
+                  "required": ["items"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "post": {
+        "summary": "登记规则来源",
+        "description": "保存初始受信根和固定渠道。初次登记为停用。",
+        "x-required-role": "admin",
+        "parameters": [
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "minLength": 8}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "channel": {"$ref": "#/components/schemas/RuleSourceChannel"},
+                  "root_metadata": {"type": "object"}
+                },
+                "required": ["channel", "root_metadata"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RuleSource"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "422": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/rule-sources/{source}": {
+      "patch": {
+        "summary": "设置规则来源状态",
+        "description": "绑定当前管理员修订并启用或停用该渠道。停用撤销在途核验租约。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          },
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {"expected_revision": {"type": "integer", "minimum": 1}, "enabled": {"type": "boolean"}},
+                "required": ["expected_revision", "enabled"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RuleSource"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/rule-sources/{source}/sync": {
+      "post": {
+        "summary": "核验在线规则渠道",
+        "description": "从登记目录获取签名元数据并冻结验证通过的制品。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          },
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RuleSourceSnapshot"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "422": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/rule-sources/{source}/import": {
+      "post": {
+        "summary": "导入离线签名规则包",
+        "description": "接受最大 16 MiB 的 ZIP。元数据与目标文件分别放在 metadata 和 targets 目录。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          },
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+            "application/zip": {"schema": {"type": "string", "format": "binary"}}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RuleSourceSnapshot"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "413": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "422": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/rule-sources/{source}/snapshots": {
+      "get": {
+        "summary": "读取规则来源快照",
+        "description": "按最近验证时间列出本来源的快照，最多 100 条。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {"type": "array", "items": {"$ref": "#/components/schemas/RuleSourceSnapshot"}}
+                  },
+                  "required": ["items"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/rule-sources/{source}/snapshots/{snapshot}": {
+      "get": {
+        "summary": "查看规则快照",
+        "description": "读取经核验的上游规则正文、摘要和信任元数据版本。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          },
+          {
+            "name": "snapshot",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RuleSourceSnapshot"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/rule-sources/{source}/snapshots/{snapshot}/adopt": {
+      "post": {
+        "summary": "从规则来源建立规则包修订",
+        "description": "从当前有效快照建立可审查修订，并绑定来源和快照编号。发布仍走现有的原生验证、资格和签名流程。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          },
+          {
+            "name": "snapshot",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
+          },
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "package_id": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+                  "name": {"type": "string", "maxLength": 160},
+                  "expected_revision": {"type": "integer", "minimum": 0}
+                },
+                "required": ["package_id", "name", "expected_revision"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RulePackage"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "422": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
       }
     },
     "/api/v1/audits/logins": {
@@ -5620,6 +6195,135 @@
                 "$ref": "#/components/schemas/TrafficSearchRequest"
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/pipeline-latency/{id}": {
+      "get": {
+        "summary": "读取告警样本的时间线",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PipelineTrace"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "角色不足",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "样本或原包不存在",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "post": {
+        "summary": "标注并核对首包及证据齐备时间",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PipelineTrace"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "角色不足",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "样本或原包不存在",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "当前样本已有不同标注",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "413": {
+            "description": "原包或处理范围超过预算",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "422": {
+            "description": "归档无法证明样本所标注帧",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "description": "冻结同探针登记身份、双向五元组、VLAN 及原包帧的位置和时间。需要独立确认首包与产生规则判断所需的证据帧。",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PipelineAnnotation"}}}
+        }
+      }
+    },
+    "/api/v1/pipeline-latency": {
+      "post": {
+        "summary": "查询处理性能",
+        "description": "分别汇总告警采样链路与离线重放的观测，持续进行实际索引查询以记录可检索时间。最多查询最近七天。",
+        "x-required-role": "admin",
+        "parameters": [{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PipelineQuery"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "处理性能样本分组",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PipelineReport"}}}
+          },
+          "400": {
+            "description": "时间窗口无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "需要登录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "当前账号无权查询",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "观测存储暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
       }
@@ -9851,6 +10555,115 @@
         }
       }
     },
+    "/api/v1/sensors/{id}/protocol-qualifications": {
+      "get": {
+        "summary": "读取探针的协议样本资格",
+        "description": "默认读取同探针登记、检测引擎和配置下的离线重放记录。三个摘要同时提供时查询指定历史剖面。外部补充独立显示已登记的接收观测。",
+        "x-required-role": "viewer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64}
+          },
+          {
+            "name": "engine_sha256",
+            "in": "query",
+            "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          },
+          {
+            "name": "config_sha256",
+            "in": "query",
+            "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          },
+          {
+            "name": "profile_sha256",
+            "in": "query",
+            "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProtocolQualificationPage"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "当前账号无权操作",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "探针或回执不存在",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "同一场景已有不同冻结记录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "post": {
+        "summary": "登记协议重放样本",
+        "description": "记录与同探针认证回执关联的冻结样本、引擎、配置、规则和剖面摘要。需要真实离线观测，登记不授权变更或发布。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ProtocolQualificationRecord"}}
+            }
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "当前账号无权操作",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "探针或回执不存在",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "同一场景已有不同冻结记录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProtocolQualificationCheck"}}}
+        }
+      }
+    },
     "/api/v1/saved-searches": {
       "get": {
         "summary": "列出保存查询",
@@ -14049,6 +14862,147 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/rule-releases": {
+      "get": {
+        "summary": "分页读取规则发布记录",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RulePublicationPage"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "尚未登录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "无权执行",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "请求冲突",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+          },
+          {"$ref": "#/components/parameters/ListPageLimit"}
+        ]
+      },
+      "post": {
+        "summary": "发布指定规则修订到全部启用的采集器",
+        "x-required-role": "admin",
+        "responses": {
+          "202": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RulePublication"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "尚未登录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "无权执行",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "请求冲突",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+          },
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RulePublicationRequest"}}}
+        }
+      }
+    },
+    "/api/v1/rule-releases/{id}/deployments": {
+      "get": {
+        "summary": "读取发布的逐台采集器状态和制品摘要",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RulePublicationDeployments"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "尚未登录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "无权执行",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "对象不存在或不可访问",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "请求冲突",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+          },
+          {"$ref": "#/components/parameters/ListPageLimit"}
+        ]
       }
     },
     "/api/v1/sensor-enrollments": {
@@ -23211,7 +24165,8 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "additionalProperties": true
+                  "additionalProperties": true,
+                  "properties": {"decryption_available": {"type": "boolean"}}
                 }
               }
             }
@@ -24574,6 +25529,119 @@
           }
         }
       }
+    },
+    "/api/v1/packet-analysis/mirror/compare": {
+      "post": {
+        "summary": "对比原包归档的镜像覆盖",
+        "x-required-role": "admin",
+        "parameters": [{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MirrorPair"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MirrorComparison"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "需要登录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "当前账号无权操作",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "证据或规则不存在",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "修订或运行状态冲突",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "413": {
+            "description": "超过处理预算",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "422": {
+            "description": "上游计数与对比窗口不一致",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/packet-analysis/protocols": {
+      "get": {
+        "summary": "读取离线解析器实际协议目录",
+        "x-required-role": "viewer",
+        "responses": {
+          "200": {
+            "description": "已观测或不可用的离线目录",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/PacketAnalysisProtocolCatalog"}}
+            }
+          },
+          "401": {
+            "description": "需要登录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/packet-analysis/decryption/verify": {
+      "post": {
+        "summary": "核验案件授权会话解密",
+        "x-required-role": "admin",
+        "description": "针对授权绑定的最多 16 MiB 原包生成新增应用协议的观测。仅接受运营方登记的私有引用。",
+        "parameters": [{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PacketDecryptionRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "授权解密核验完成",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PacketDecryptionResult"}}}
+          },
+          "400": {
+            "description": "请求参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "需要登录",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "需要管理员权限",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "授权不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "413": {
+            "description": "已超预算",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "核验正在执行",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "核验暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
     }
   },
   "components": {
@@ -25528,7 +26596,9 @@
             "type": "integer",
             "minimum": 1000000,
             "maximum": 1999999
-          }
+          },
+          "source_id": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+          "source_snapshot_id": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"}
         },
         "required": [
           "id",
@@ -25540,6 +26610,147 @@
         ],
         "additionalProperties": false,
         "description": "不可变规则修订。generation_id 与 generation_sid 成对出现，描述规则包的初始候选来源；人工后续修订保留创建来源，但不能据此推断正文仍与模型候选相同。"
+      },
+      "RuleSourceChannel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "maxLength": 160},
+          "license": {"type": "string", "maxLength": 256},
+          "mode": {"type": "string", "enum": ["online", "offline"]},
+          "metadata_url": {"type": "string", "maxLength": 4096},
+          "targets_url": {"type": "string", "maxLength": 4096},
+          "target": {"type": "string", "maxLength": 256},
+          "refresh_minutes": {"type": "integer", "minimum": 0, "maximum": 10080}
+        },
+        "required": ["name", "license", "mode", "target"]
+      },
+      "RuleSourceProof": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "root_version": {"type": "integer", "minimum": 1},
+          "timestamp_version": {"type": "integer", "minimum": 1},
+          "snapshot_version": {"type": "integer", "minimum": 1},
+          "targets_version": {"type": "integer", "minimum": 1},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        },
+        "required": [
+          "root_version",
+          "timestamp_version",
+          "snapshot_version",
+          "targets_version",
+          "expires_at",
+          "sha256"
+        ]
+      },
+      "RuleSource": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+          "revision": {"type": "integer", "minimum": 1},
+          "channel": {"$ref": "#/components/schemas/RuleSourceChannel"},
+          "root_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "enabled": {"type": "boolean"},
+          "last_state": {"type": "string", "enum": ["idle", "verified", "failed"]},
+          "last_code": {"type": "string"},
+          "last_checked_at": {"type": "string", "format": "date-time"},
+          "next_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["id", "revision", "channel", "root_sha256", "enabled", "last_state", "last_code"]
+      },
+      "RuleSourceSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+          "source_id": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+          "proof": {"$ref": "#/components/schemas/RuleSourceProof"},
+          "rules_text": {"type": "string", "maxLength": 921600},
+          "rules_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "created_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["id", "source_id", "proof", "rules_sha256", "created_at"]
+      },
+      "RuleExceptionEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sid": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "kind": {"type": "string", "enum": ["suppress", "threshold"]},
+          "track": {"type": "string", "enum": ["by_src", "by_dst", "by_rule", "by_both", "by_flow"]},
+          "ranges": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 64}},
+          "mode": {"type": "string", "enum": ["limit", "threshold", "both"]},
+          "count": {"type": "integer", "minimum": 1, "maximum": 1000000},
+          "seconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 480},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "scope": {"$ref": "#/components/schemas/RuleExceptionScope"}
+        },
+        "required": ["sid", "kind", "track", "reason", "expires_at"]
+      },
+      "RuleExceptionWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "entries": {"type": "array", "maxItems": 64, "items": {"$ref": "#/components/schemas/RuleExceptionEntry"}}
+        },
+        "required": ["expected_revision", "entries"]
+      },
+      "RuleExceptionDraft": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "policy": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "author": {"type": "string", "maxLength": 64},
+              "registered_at": {"type": "string", "format": "date-time"},
+              "entries": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {"$ref": "#/components/schemas/RuleExceptionEntry"}
+              }
+            },
+            "required": ["author", "registered_at", "entries"]
+          },
+          "compiled": {"type": "string", "maxLength": 1048576},
+          "next_expiry": {"type": "string", "format": "date-time"},
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "network_domain": {"type": "string", "maxLength": 512},
+                "range_count": {"type": "integer", "minimum": 1},
+                "compiled": {"type": "string"}
+              },
+              "required": ["network_domain", "range_count", "compiled"]
+            }
+          }
+        },
+        "required": ["revision", "policy", "compiled"]
+      },
+      "RuleExceptionScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {"type": "string", "enum": ["network_domain", "organization", "asset_group"]},
+          "id": {"type": "string", "minLength": 1, "maxLength": 512},
+          "networks": {
+            "type": "object",
+            "readOnly": true,
+            "description": "服务端按网络域冻结的地址。写请求仅提交范围类型和标识。",
+            "additionalProperties": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 64}}
+          }
+        },
+        "required": ["kind", "id"]
       },
       "AuditRecord": {
         "type": "object",
@@ -28085,7 +29296,8 @@
           },
           "quality": {
             "$ref": "#/components/schemas/DetectionQuality"
-          }
+          },
+          "rule_policy": {"$ref": "#/components/schemas/CaptureRulePolicy"}
         },
         "required": [
           "interfaces",
@@ -28859,7 +30071,11 @@
           "fingerprint": {
             "type": "string",
             "maxLength": 256
-          }
+          },
+          "client_alpns": {"type": "array", "maxItems": 16, "items": {"type": "string", "maxLength": 64}},
+          "server_alpns": {"type": "array", "maxItems": 16, "items": {"type": "string", "maxLength": 64}},
+          "ja4": {"type": "string", "maxLength": 128},
+          "ech_observed": {"type": "boolean", "description": "只表示在可见握手观察到扩展。"}
         },
         "required": [
           "sni",
@@ -28869,6 +30085,18 @@
           "fingerprint"
         ],
         "additionalProperties": false
+      },
+      "TrafficQUIC": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sni": {"type": "string", "maxLength": 1024},
+          "version": {"type": "string", "maxLength": 64},
+          "visible_alpns": {"type": "array", "maxItems": 16, "items": {"type": "string", "maxLength": 64}},
+          "ja4": {"type": "string", "maxLength": 128},
+          "ech_observed": {"type": "boolean", "description": "只表示在可见握手观察到扩展。"}
+        },
+        "required": ["sni", "version"]
       },
       "TrafficDNS": {
         "type": "object",
@@ -29103,7 +30331,8 @@
           },
           "segment": {
             "$ref": "#/components/schemas/TrafficSessionSegment"
-          }
+          },
+          "quic": {"$ref": "#/components/schemas/TrafficQUIC"}
         },
         "required": [
           "state",
@@ -29341,6 +30570,155 @@
           "details"
         ],
         "additionalProperties": false
+      },
+      "PipelineQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "start": {"type": "string", "format": "date-time"},
+          "end": {"type": "string", "format": "date-time"},
+          "sensor_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64}
+        },
+        "required": ["start", "end"]
+      },
+      "PipelineReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "start": {"type": "string", "format": "date-time"},
+          "end": {"type": "string", "format": "date-time"},
+          "observed_at": {"type": "string", "format": "date-time"},
+          "stages": {"type": "array", "maxItems": 7, "items": {"$ref": "#/components/schemas/PipelineStage"}},
+          "recent_samples": {"type": "array", "items": {"$ref": "#/components/schemas/PipelineSample"}, "maxItems": 30}
+        },
+        "required": ["start", "end", "observed_at", "stages", "recent_samples"]
+      },
+      "PipelineSample": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "sensor_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "sampled_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["event_id", "sensor_id", "sampled_at"]
+      },
+      "PipelineAnnotation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "archive_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "first_frame": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "ready_frame": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "scope": {"type": "string", "enum": ["session", "transaction"]}
+        },
+        "required": ["archive_id", "first_frame", "ready_frame", "scope"]
+      },
+      "PipelineMarkedFrame": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "number": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "original_ordinal": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "captured_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["number", "original_ordinal", "sha256", "captured_at"]
+      },
+      "PipelineEvidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "archive_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "first_frame": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "ready_frame": {"type": "integer", "minimum": 1, "maximum": 10000000},
+          "scope": {"type": "string", "enum": ["session", "transaction"]},
+          "archive_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "first": {"$ref": "#/components/schemas/PipelineMarkedFrame"},
+          "ready": {"$ref": "#/components/schemas/PipelineMarkedFrame"}
+        },
+        "required": ["archive_id", "first_frame", "ready_frame", "scope", "archive_sha256", "first", "ready"]
+      },
+      "PipelineTrace": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sensor_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "event_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "can_annotate": {"type": "boolean"},
+          "evidence": {"anyOf": [{"$ref": "#/components/schemas/PipelineEvidence"}, {"type": "null"}]},
+          "source_observed_at": {"type": "string", "format": "date-time"},
+          "ingress_at": {"type": "string", "format": "date-time"},
+          "sampled_at": {"type": "string", "format": "date-time"},
+          "written_at": {"type": ["string", "null"], "format": "date-time"},
+          "searchable_at": {"type": ["string", "null"], "format": "date-time"},
+          "provider_accepted_at": {"type": ["string", "null"], "format": "date-time"},
+          "first_failure_at": {"type": ["string", "null"], "format": "date-time"}
+        },
+        "required": [
+          "sensor_id",
+          "event_id",
+          "can_annotate",
+          "evidence",
+          "source_observed_at",
+          "ingress_at",
+          "sampled_at",
+          "written_at",
+          "searchable_at",
+          "provider_accepted_at",
+          "first_failure_at"
+        ]
+      },
+      "PipelineStage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "searchable",
+              "refresh",
+              "provider_accepted",
+              "replay_execution",
+              "session_first_to_observed",
+              "transaction_first_to_observed",
+              "evidence_to_observed"
+            ]
+          },
+          "mode": {"type": "string", "enum": ["capture", "replay"]},
+          "deadline_seconds": {"type": "integer", "minimum": 0},
+          "eligible": {"type": "integer", "minimum": 0},
+          "completed": {"type": "integer", "minimum": 0},
+          "within": {"type": "integer", "minimum": 0},
+          "failed": {"type": "integer", "minimum": 0},
+          "pending": {"type": "integer", "minimum": 0},
+          "unknown": {"type": "integer", "minimum": 0},
+          "suppressed": {"type": "integer", "minimum": 0},
+          "timed_out": {"type": "integer", "minimum": 0},
+          "oldest_pending_seconds": {"type": ["number", "null"], "minimum": 0},
+          "oldest_failure_seconds": {"type": ["number", "null"], "minimum": 0},
+          "p50": {"type": ["number", "null"], "minimum": 0},
+          "p95": {"type": ["number", "null"], "minimum": 0},
+          "p99": {"type": ["number", "null"], "minimum": 0}
+        },
+        "required": [
+          "name",
+          "mode",
+          "deadline_seconds",
+          "eligible",
+          "completed",
+          "within",
+          "failed",
+          "pending",
+          "unknown",
+          "suppressed",
+          "timed_out",
+          "oldest_pending_seconds",
+          "oldest_failure_seconds",
+          "p50",
+          "p95",
+          "p99"
+        ]
       },
       "TrafficResult": {
         "type": "object",
@@ -32688,6 +34066,176 @@
           }
         }
       },
+      "PacketAnalysisProtocolCatalog": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {"type": "string", "enum": ["observed", "unconfigured", "unavailable"]},
+          "engine_version": {"const": "4.6.9"},
+          "observed_at": {"type": "string", "format": "date-time"},
+          "catalog_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "protocols": {
+            "type": "object",
+            "maxProperties": 6000,
+            "propertyNames": {"pattern": "^[a-zA-Z0-9_.-]{1,96}$"},
+            "additionalProperties": {"type": "string", "enum": ["enabled", "registered", "disabled"]}
+          }
+        },
+        "required": ["state"]
+      },
+      "PacketDecryptionRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "key_reference": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64, "minLength": 16},
+          "archive_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "sample_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64}
+        },
+        "required": ["case_id", "key_reference"],
+        "oneOf": [{"required": ["archive_id"]}, {"required": ["sample_id"]}]
+      },
+      "PacketDecryptionResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "case_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "source_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "source_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "engine_version": {"const": "4.6.9"},
+          "observed_at": {"type": "string", "format": "date-time"},
+          "findings": {
+            "type": "array",
+            "maxItems": 1024,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ordinal": {"type": "integer", "minimum": 1, "maximum": 10000000},
+                "protocol": {"type": "string", "enum": ["http", "http2", "http3"]}
+              },
+              "required": ["ordinal", "protocol"]
+            }
+          }
+        },
+        "required": ["case_id", "source_id", "source_sha256", "engine_version", "observed_at", "findings"]
+      },
+      "MirrorPair": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reference_archive_id": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+          "observed_archive_id": {"type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$"},
+          "upstream": {"$ref": "#/components/schemas/MirrorPortCounters"}
+        },
+        "required": ["reference_archive_id", "observed_archive_id"]
+      },
+      "MirrorComparison": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reference": {"$ref": "#/components/schemas/PacketAnalysisSource"},
+          "observed": {"$ref": "#/components/schemas/PacketAnalysisSource"},
+          "comparison": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "start": {"type": "string", "format": "date-time"},
+              "end": {"type": "string", "format": "date-time"},
+              "reference": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "packets": {"type": "integer", "minimum": 0},
+                  "bytes": {"type": "integer", "minimum": 0},
+                  "truncated": {"type": "integer", "minimum": 0},
+                  "wire_bytes": {"type": "integer", "minimum": 0},
+                  "average_bps": {"type": "number", "minimum": 0}
+                },
+                "required": ["packets", "bytes", "truncated", "wire_bytes"]
+              },
+              "observed": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "packets": {"type": "integer", "minimum": 0},
+                  "bytes": {"type": "integer", "minimum": 0},
+                  "truncated": {"type": "integer", "minimum": 0},
+                  "wire_bytes": {"type": "integer", "minimum": 0},
+                  "average_bps": {"type": "number", "minimum": 0}
+                },
+                "required": ["packets", "bytes", "truncated", "wire_bytes"]
+              },
+              "matched": {"type": "integer", "minimum": 0},
+              "reference_only": {"type": "integer", "minimum": 0},
+              "observed_only": {"type": "integer", "minimum": 0},
+              "upstream": {"$ref": "#/components/schemas/MirrorUpstreamQuality"}
+            },
+            "required": ["start", "end", "reference", "observed", "matched", "reference_only", "observed_only"]
+          }
+        },
+        "required": ["reference", "observed", "comparison"]
+      },
+      "PacketAnalysisSource": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "kind": {"type": "string", "enum": ["archive", "sample"]},
+          "format": {"type": "string", "maxLength": 32},
+          "version": {"type": "string", "maxLength": 256},
+          "manifest_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "raw_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "raw_bytes": {"type": "integer", "minimum": 0},
+          "packets": {"type": "integer", "minimum": 0},
+          "available_until": {"type": "string", "format": "date-time"},
+          "capture_start": {"type": "string", "format": "date-time"},
+          "capture_end": {"type": "string", "format": "date-time"},
+          "retention": {"type": "string", "maxLength": 64}
+        },
+        "required": ["id", "kind", "format", "raw_sha256", "raw_bytes", "available_until"]
+      },
+      "MirrorPortCounters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {"type": "string", "minLength": 1, "maxLength": 192},
+          "start": {"type": "string", "format": "date-time"},
+          "end": {"type": "string", "format": "date-time"},
+          "input_frames": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "output_frames": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "output_octets": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "target_bps": {"type": "string", "pattern": "^[0-9]{1,20}$"}
+        },
+        "required": ["source", "start", "end", "input_frames", "output_frames", "output_octets", "target_bps"]
+      },
+      "MirrorUpstreamQuality": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "source": {"type": "string", "minLength": 1, "maxLength": 192},
+          "start": {"type": "string", "format": "date-time"},
+          "end": {"type": "string", "format": "date-time"},
+          "input_frames": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "output_frames": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "output_octets": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "target_bps": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "input_only": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "output_only": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "average_bps": {"type": "number", "minimum": 0}
+        },
+        "required": [
+          "source",
+          "start",
+          "end",
+          "input_frames",
+          "output_frames",
+          "output_octets",
+          "target_bps",
+          "input_only",
+          "output_only"
+        ]
+      },
       "ApplicationCondition": {
         "oneOf": [
           {
@@ -35681,7 +37229,7 @@
           },
           "limits": {
             "type": "array",
-            "maxItems": 7,
+            "maxItems": 19,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -35696,7 +37244,19 @@
                     "stream.reassembly.depth",
                     "defrag.memcap",
                     "app-layer.protocols.http.libhtp.default-config.request-body-limit",
-                    "app-layer.protocols.http.libhtp.default-config.response-body-limit"
+                    "app-layer.protocols.http.libhtp.default-config.response-body-limit",
+                    "default-packet-size",
+                    "pcap.snaplen",
+                    "defrag.trackers",
+                    "defrag.max-frags",
+                    "defrag.timeout",
+                    "app-layer.protocols.http.libhtp.default-config.request-body-minimal-inspect-size",
+                    "app-layer.protocols.http.libhtp.default-config.request-body-inspect-window",
+                    "app-layer.protocols.http.libhtp.default-config.response-body-minimal-inspect-size",
+                    "app-layer.protocols.http.libhtp.default-config.response-body-inspect-window",
+                    "app-layer.protocols.http.libhtp.default-config.response-body-decompress-layer-limit",
+                    "app-layer.protocols.http.libhtp.default-config.compression-bomb-limit",
+                    "app-layer.protocols.http.libhtp.default-config.decompression-time-limit"
                   ]
                 },
                 "value": {
@@ -35721,6 +37281,122 @@
           "protocols",
           "limits"
         ]
+      },
+      "ProtocolQualificationCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "protocol": {"type": "string", "maxLength": 48, "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+          "scenario": {"type": "string", "enum": ["normal", "anomaly", "nonstandard_port", "version", "encrypted"]},
+          "task_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "expected_port": {"type": "integer", "minimum": 1024, "maximum": 65535},
+          "expected_version": {"type": "string", "maxLength": 64},
+          "expectation": {"type": "string", "enum": ["observed", "not_observed"], "description": "预期观测结果。缺省时应观察到目标证据。"}
+        },
+        "required": ["protocol", "scenario", "task_id"]
+      },
+      "ProtocolQualificationRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "engine_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "config_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "profile_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        },
+        "required": ["engine_sha256", "config_sha256", "profile_sha256"]
+      },
+      "ProtocolQualificationRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "protocol": {"type": "string", "maxLength": 48, "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+          "scenario": {"type": "string", "enum": ["normal", "anomaly", "nonstandard_port", "version", "encrypted"]},
+          "task_id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+          "expected_port": {"type": "integer", "minimum": 1024, "maximum": 65535},
+          "expected_version": {"type": "string", "maxLength": 64},
+          "engine_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "config_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "profile_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "engine_version": {"type": "string", "const": "8.0.7"},
+          "sample_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "rules_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "receipt_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "state": {"type": "string", "enum": ["observed", "not_observed"]},
+          "observation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "packets": {"type": "integer", "minimum": 0},
+              "flows": {"type": "integer", "minimum": 0},
+              "transactions": {"type": "integer", "minimum": 0},
+              "alerts": {"type": "integer", "minimum": 0},
+              "anomalies": {"type": "integer", "minimum": 0},
+              "server_ports": {
+                "type": "array",
+                "items": {"type": "integer", "minimum": 1, "maximum": 65535},
+                "maxItems": 16
+              },
+              "versions": {"type": "array", "items": {"type": "string", "maxLength": 64}, "maxItems": 8}
+            },
+            "required": ["packets", "flows", "transactions", "alerts", "anomalies"]
+          },
+          "recorded_at": {"type": "string", "format": "date-time"},
+          "expectation": {"type": "string", "enum": ["observed", "not_observed"], "description": "预期观测结果。缺省时应观察到目标证据。"}
+        },
+        "required": [
+          "protocol",
+          "scenario",
+          "task_id",
+          "engine_sha256",
+          "config_sha256",
+          "profile_sha256",
+          "engine_version",
+          "sample_sha256",
+          "rules_sha256",
+          "receipt_sha256",
+          "state",
+          "observation",
+          "recorded_at"
+        ]
+      },
+      "ProtocolQualificationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ProtocolQualificationRecord"},
+            "maxItems": 250
+          },
+          "revisions": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ProtocolQualificationRevision"},
+            "maxItems": 20
+          },
+          "selected": {"$ref": "#/components/schemas/ProtocolQualificationRevision"},
+          "current_config": {"type": "boolean"},
+          "supplement": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$", "maxLength": 64},
+                "name": {"type": "string", "maxLength": 128},
+                "state": {
+                  "type": "string",
+                  "enum": ["starting", "listening", "unavailable", "degraded", "stopped", "stale"]
+                },
+                "transport": {"type": "string", "enum": ["tcp", "udp", "tls"]},
+                "persisted": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+                "observed_at": {"type": "string", "format": "date-time"}
+              },
+              "required": ["id", "name", "state", "transport", "persisted", "observed_at"]
+            },
+            "maxItems": 16
+          }
+        },
+        "required": ["items", "revisions", "current_config", "supplement"]
       },
       "ProtocolCapabilityEntry": {
         "type": "object",
@@ -36335,7 +38011,11 @@
               "detect.alert_queue_overflow",
               "detect.alerts_suppressed",
               "flow_bypassed.local_pkts",
-              "flow_bypassed.local_capture_pkts"
+              "flow_bypassed.local_capture_pkts",
+              "decoder.event.afpacket.trunc_pkt",
+              "decoder.invalid",
+              "decoder.event.ipv4.trunc_pkt",
+              "decoder.event.ipv6.trunc_pkt"
             ]
           },
           "layer": {
@@ -36392,7 +38072,7 @@
           },
           "reasons": {
             "type": "array",
-            "maxItems": 25,
+            "maxItems": 29,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -36421,7 +38101,11 @@
                 "detect.alert_queue_overflow",
                 "detect.alerts_suppressed",
                 "flow_bypassed.local_pkts",
-                "flow_bypassed.local_capture_pkts"
+                "flow_bypassed.local_capture_pkts",
+                "decoder.event.afpacket.trunc_pkt",
+                "decoder.invalid",
+                "decoder.event.ipv4.trunc_pkt",
+                "decoder.event.ipv6.trunc_pkt"
               ]
             }
           }
@@ -36497,7 +38181,7 @@
           },
           "reset_counters": {
             "type": "array",
-            "maxItems": 25,
+            "maxItems": 29,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -36526,14 +38210,18 @@
                 "detect.alert_queue_overflow",
                 "detect.alerts_suppressed",
                 "flow_bypassed.local_pkts",
-                "flow_bypassed.local_capture_pkts"
+                "flow_bypassed.local_capture_pkts",
+                "decoder.event.afpacket.trunc_pkt",
+                "decoder.invalid",
+                "decoder.event.ipv4.trunc_pkt",
+                "decoder.event.ipv6.trunc_pkt"
               ]
             }
           },
           "counters": {
             "type": "array",
             "minItems": 25,
-            "maxItems": 25,
+            "maxItems": 29,
             "items": {
               "$ref": "#/components/schemas/QualityCounter"
             }
@@ -36549,9 +38237,92 @@
           },
           "policy": {
             "$ref": "#/components/schemas/QualityFacet"
-          }
+          },
+          "path": {"$ref": "#/components/schemas/DetectionQualityPath"}
         },
         "description": "托管进程中已持久化原生 EVE 统计的投影，保留实际采样与读取时间。实时快照五秒采样、二十秒连续性与过期检查；质量事件内的历史 report 按记录时刻冻结。首次、复位和采样断档不提供可比较增量；缺测不补零。不能证明逐流覆盖、流量安全或生产吞吐。"
+      },
+      "CaptureRulePolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "threshold_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "next_expiry": {"type": "string", "format": "date-time"},
+          "applied_at": {"type": "string", "format": "date-time"},
+          "active": {"type": "integer", "minimum": 0, "maximum": 64},
+          "declarations": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "pass_rules": {"type": "integer", "minimum": 0},
+              "noalert_rules": {"type": "integer", "minimum": 0},
+              "frequency_rules": {"type": "integer", "minimum": 0},
+              "native_suppressions": {"type": "integer", "minimum": 0},
+              "native_thresholds": {"type": "integer", "minimum": 0},
+              "native_rate_filters": {"type": "integer", "minimum": 0}
+            },
+            "required": [
+              "pass_rules",
+              "noalert_rules",
+              "frequency_rules",
+              "native_suppressions",
+              "native_thresholds",
+              "native_rate_filters"
+            ]
+          }
+        },
+        "required": ["threshold_sha256", "applied_at", "active"]
+      },
+      "DetectionQualityPath": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "started_at": {"type": "string", "format": "date-time"},
+          "ended_at": {"type": "string", "format": "date-time"},
+          "interfaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {"type": "string", "minLength": 1, "maxLength": 15},
+                "mtu": {"type": "integer", "minimum": 1, "maximum": 1048576},
+                "rx_packets": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+                "rx_bytes": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+                "rx_dropped": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+                "rx_missed_errors": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+                "rx_errors": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+                "recorder": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "started_at": {"type": "string", "format": "date-time"},
+                    "ended_at": {"type": "string", "format": "date-time"},
+                    "durable_packets": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+                    "durable_truncated": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+                    "socket_drops": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"}
+                  },
+                  "required": ["started_at", "ended_at"]
+                }
+              },
+              "required": ["name", "mtu"]
+            }
+          },
+          "delivery": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "alerts_written": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+              "alerts_accepted": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+              "context_written": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+              "context_accepted": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"}
+            },
+            "required": []
+          }
+        },
+        "required": ["started_at", "ended_at", "interfaces"]
       },
       "IncidentTaskSpec": {
         "type": "object",
@@ -37434,6 +39205,94 @@
             }
           }
         }
+      },
+      "RulePublicationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "package_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "package_revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "positive_sample_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "negative_sample_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+        },
+        "required": ["package_id", "package_revision", "positive_sample_id", "negative_sample_id"]
+      },
+      "RulePublication": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "package_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "package_revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "positive_sample_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "negative_sample_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "created_by": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "next_expiry": {"type": "string", "format": "date-time"},
+          "previous_release_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "superseded_at": {"type": "string", "format": "date-time"},
+          "targets": {"type": "integer", "minimum": 0}
+        },
+        "required": [
+          "id",
+          "package_id",
+          "package_revision",
+          "positive_sample_id",
+          "negative_sample_id",
+          "created_by",
+          "created_at",
+          "targets"
+        ]
+      },
+      "RulePublicationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/RulePublication"}},
+          "next_cursor": {"type": "string", "maxLength": 64}
+        },
+        "required": ["items", "next_cursor"]
+      },
+      "RulePublicationDeployment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sensor_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "name": {"type": "string"},
+          "registration_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "network_domain": {"type": "string"},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "validating",
+              "positive_replay",
+              "negative_replay",
+              "applying",
+              "succeeded",
+              "blocked",
+              "paused"
+            ]
+          },
+          "code": {"type": "string"},
+          "tasks": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "string", "maxLength": 64}}
+        },
+        "required": ["sensor_id", "name", "registration_id", "network_domain", "sha256", "state", "code", "tasks"]
+      },
+      "RulePublicationDeployments": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "release": {"$ref": "#/components/schemas/RulePublication"},
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {"$ref": "#/components/schemas/RulePublicationDeployment"}
+          },
+          "next_cursor": {"type": "string", "maxLength": 64}
+        },
+        "required": ["release", "items", "next_cursor"]
       },
       "RuleRolloutStop": {
         "type": "object",

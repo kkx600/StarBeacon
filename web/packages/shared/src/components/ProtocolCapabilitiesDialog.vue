@@ -2,12 +2,13 @@
 import { Modal as AModal } from 'ant-design-vue';
 import { computed } from 'vue';
 import type { CaptureConfig } from '../types';
-import { isProtocolReport } from '../protocols';
+import { isProtocolReport, type OfflineProtocolCatalog } from '../protocols';
 import ProtocolCapabilities from './ProtocolCapabilities.vue';
 const props = defineProps<{
   open: boolean;
   report?: unknown;
   capture?: CaptureConfig;
+  offline?: OfflineProtocolCatalog;
   name?: string;
   refreshable?: boolean;
   loading?: boolean;
@@ -43,6 +44,10 @@ const emit = defineEmits<{ close: []; refresh: [] }>();
     <div v-if="loading && !hasObservation" role="status" class="page-description">
       <a-spin size="small" /> 正在读取协议能力观测…
     </div>
-    <ProtocolCapabilities v-else-if="!error || hasObservation" :report="report" :capture="capture" />
+    <ProtocolCapabilities v-else-if="!error || hasObservation" :report="report" :capture="capture" :offline="offline">
+      <template v-if="$slots.qualification" #qualification="context">
+        <slot name="qualification" v-bind="context" />
+      </template>
+    </ProtocolCapabilities>
   </a-modal>
 </template>

@@ -36,13 +36,33 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-async function open(archive = '', available = true) {
+async function open(archive = '', available = true, decryption = false) {
   const api = new ApiClient('/api/v1');
-  const request = vi.spyOn(api, 'request').mockImplementation(async path => {
+  const request = vi.spyOn(api, 'request').mockImplementation(async (path, options) => {
     if (path === '/packet-analysis/jobs') return job;
     if (path.endsWith('/packets/2')) return { ...frame, layers: [{ name: 'dns', display: 'DNS 查询' }] };
     if (path.includes('/packets?')) return { items: [frame], hits: 1 };
-    return { items: [job], available };
+    if (path === '/packet-analysis/decryption/verify') {
+      return { engine_version: '4.6.9', observed_at: job.created_at, findings: [{ ordinal: 9, protocol: 'http2' }] };
+    }
+    if (path === '/packet-analysis/mirror/compare') {
+      const upstream = (options?.body as { upstream?: object })?.upstream;
+      return {
+        comparison: {
+          start: job.created_at,
+          end: job.expires_at,
+          matched: 2,
+          reference_only: 1,
+          observed_only: 0,
+          reference: { packets: 3, bytes: 310, truncated: 0, average_bps: 48_000_000 },
+          observed: { packets: 3, bytes: 230, truncated: 1, average_bps: 42_000_000 },
+          ...(upstream
+            ? { upstream: { ...upstream, input_only: '4', output_only: '0', average_bps: 45_000_000 } }
+            : {}),
+        },
+      };
+    }
+    return { items: [job], available, decryption_available: decryption };
   });
   const router = createRouter({
     history: createMemoryHistory(),
@@ -90,4 +110,84 @@ it('锁版解析服务未就绪时禁止提交且仍呈现已有任务', async (
   expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined();
   await wrapper.get('form').trigger('submit');
   expect(request).not.toHaveBeenCalledWith('/packet-analysis/jobs', expect.anything());
+});
+
+it('短期解密核验及镜像对比通过表单提交冻结来源', async () => {
+  const { wrapper, request } = await open('packet_demo', true, true);
+  async function begin(text: string) {
+    const button = wrapper.findAll('button').find(item => item.text() === text);
+    expect(button).toBeDefined();
+    await button!.trigger('click');
+    await flushPromises();
+  }
+  function enter(label: string, value: string) {
+    const input = document.body.querySelector<HTMLInputElement>(`[role="dialog"] input[aria-label="${label}"]`)!;
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  async function submit() {
+    document.body.querySelector<HTMLFormElement>('[role="dialog"] form')!.dispatchEvent(
+      new Event('submit', {
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await flushPromises();
+  }
+  await begin('授权解密核验');
+  enter('案件编号', 'fixture_case');
+  enter('密钥引用', 'fixture_reference');
+  await submit();
+  expect(request).toHaveBeenCalledWith(
+    '/packet-analysis/decryption/verify',
+    expect.objectContaining({
+      method: 'POST',
+      body: { archive_id: 'packet_demo', case_id: 'fixture_case', key_reference: 'fixture_reference' },
+    }),
+  );
+  expect(document.body.textContent).toContain('HTTP/2');
+  document.body.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')!.click();
+  await flushPromises();
+  await begin('镜像对比');
+  enter('参照归档编号', 'reference_demo');
+  await submit();
+  expect(request).toHaveBeenCalledWith(
+    '/packet-analysis/mirror/compare',
+    expect.objectContaining({
+      method: 'POST',
+      body: { reference_archive_id: 'reference_demo', observed_archive_id: 'packet_demo' },
+    }),
+  );
+  expect(document.body.textContent).toContain('匹配 2 包');
+  expect(document.body.textContent).toContain('48 Mbit/s');
+  document.body.querySelector<HTMLDetailsElement>('[role="dialog"] details')!.open = true;
+  enter('上游端口计数来源', '参照交换端口');
+  enter('入口帧数差值', '104');
+  enter('出口帧数差值', '100');
+  enter('出口字节数差值', '45000');
+  enter('测试带宽（bit/s）', '50000000');
+  document.body
+    .querySelectorAll<HTMLFormElement>('[role="dialog"] form')[1]!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await flushPromises();
+  expect(request).toHaveBeenLastCalledWith(
+    '/packet-analysis/mirror/compare',
+    expect.objectContaining({
+      body: {
+        reference_archive_id: 'reference_demo',
+        observed_archive_id: 'packet_demo',
+        upstream: {
+          source: '参照交换端口',
+          start: job.created_at,
+          end: job.expires_at,
+          input_frames: '104',
+          output_frames: '100',
+          output_octets: '45000',
+          target_bps: '50000000',
+        },
+      },
+    }),
+  );
+  expect(document.body.textContent).toContain('45 Mbit/s');
+  expect(document.body.textContent).toContain('出口平均速率');
 });

@@ -5,8 +5,15 @@ import { Descriptions as ADescriptions, Modal as AModal } from 'ant-design-vue';
 import type { CaptureConfig } from '../types';
 import ProtocolCapabilityDetails from './ProtocolCapabilityDetails.vue';
 import { formatTime } from '../types';
-import type { ProtocolEntry, ProtocolStatus } from '../protocols';
-import { isProtocolReport, protocolErrors, protocolLimitNames, protocolStatus } from '../protocols';
+import type { OfflineProtocolCatalog, ProtocolEntry, ProtocolStatus } from '../protocols';
+import {
+  inspectionBoundaries,
+  isProtocolReport,
+  offlineProtocol,
+  protocolErrors,
+  protocolLimitNames,
+  protocolStatus,
+} from '../protocols';
 import { defaultPageSize, pageOf } from '../pagination';
 import { statusTone, type StatusToneMap } from '../statusTones';
 import PageHelp from './PageHelp.vue';
@@ -15,7 +22,7 @@ import ListPager from './ListPager.vue';
 import ListTable from './ListTable.vue';
 import StatusTag from './StatusTag.vue';
 const ADescriptionsItem = ADescriptions.Item;
-const props = defineProps<{ report?: unknown; capture?: CaptureConfig }>();
+const props = defineProps<{ report?: unknown; capture?: CaptureConfig; offline?: OfflineProtocolCatalog }>();
 const query = shallowRef(''),
   page = shallowRef(1),
   pageSize = shallowRef(defaultPageSize),
@@ -27,6 +34,7 @@ const rows = computed(() => {
   return report.value?.protocols.filter(row => `${row.protocol} ${row.name}`.toLowerCase().includes(term)) ?? [];
 });
 const detail = computed(() => report.value?.protocols.find(row => row.protocol === selected.value));
+const configuredLimits = computed(() => new Map(report.value?.limits.map(limit => [limit.key, limit.value])));
 const changed = computed(
   () =>
     report.value?.source === 'managed_configuration' &&
@@ -34,6 +42,11 @@ const changed = computed(
     report.value.config_sha256 !== props.capture.config_sha256,
 );
 const statusText = (value: unknown) => protocolStatus[value as ProtocolStatus] ?? '尚未核实';
+const offlineLabel = { enabled: '离线解析已启用', registered: '离线解析已登记', disabled: '离线解析已禁用' };
+function forensics(row: ProtocolEntry) {
+  const native = offlineProtocol(props.offline, row.protocol);
+  return native ? offlineLabel[native] : statusText(row.packet_forensics);
+}
 const tones: StatusToneMap = {
   configured: 'success',
   not_implemented: statusTerms.未提供,
@@ -57,6 +70,11 @@ const columns = [
   { title: '协议名称', dataIndex: 'name' as const, width: 130, ellipsis: true },
   ...capabilities,
   { title: '操作', key: 'actions', width: 68, fixed: 'right' as const },
+];
+const boundaryColumns = [
+  { title: '检测边界', dataIndex: 'name', width: 126 },
+  { title: '显式配置', key: 'limits' },
+  { title: '样本核对', dataIndex: 'observation', width: 252 },
 ];
 watch(
   () => props.report,
@@ -112,7 +130,13 @@ watch([query, report], () => (page.value = 1));
     <ListFilters :columns="1" label="协议能力筛选">
       <a-input v-model:value="query" aria-label="筛选协议" placeholder="协议名称或标识" allow-clear :maxlength="128" />
     </ListFilters>
-    <ListTable row-key="protocol" :columns="columns" :data-source="pageOf(rows, page, pageSize)" :scroll="{ x: 1275 }">
+    <ListTable
+      aria-label="协议能力目录"
+      row-key="protocol"
+      :columns="columns"
+      :data-source="pageOf(rows, page, pageSize)"
+      :scroll="{ x: 1275 }"
+    >
       <template #bodyCell="{ column, record }">
         <a-button
           v-if="'key' in column && column.key === 'actions'"
@@ -124,7 +148,11 @@ watch([query, report], () => (page.value = 1));
         >
         <StatusTag
           v-else-if="column.dataIndex && column.dataIndex !== 'protocol' && column.dataIndex !== 'name'"
-          :value="statusText(record[column.dataIndex])"
+          :value="
+            column.dataIndex === 'packet_forensics'
+              ? forensics(record as ProtocolEntry)
+              : statusText(record[column.dataIndex])
+          "
           :tone="statusTone(tones, record[column.dataIndex])"
         />
       </template>
@@ -133,11 +161,18 @@ watch([query, report], () => (page.value = 1));
     <ListPager v-model:page="page" v-model:page-size="pageSize" :total="rows.length" class="section-gap" />
     <details class="protocol-limits section-gap">
       <summary>检测限额与配置边界</summary>
-      <a-descriptions bordered size="small" :column="1" class="section-gap"
-        ><a-descriptions-item v-for="limit in report.limits" :key="limit.key" :label="protocolLimitNames[limit.key]">{{
-          limit.value || '未在此配置中显式设置，实际默认值需核查'
-        }}</a-descriptions-item></a-descriptions
-      >
+      <ListTable :columns="boundaryColumns" :data-source="inspectionBoundaries" :pagination="false" class="section-gap">
+        <template #bodyCell="{ column, record }">
+          <dl v-if="column.key === 'limits'" class="inspection-limits">
+            <template v-for="key in record.limits" :key="key">
+              <dt>{{ protocolLimitNames[key] }}</dt>
+              <dd :class="configuredLimits.get(key) ? 'technical' : 'page-description'">
+                {{ configuredLimits.get(key) || (configuredLimits.has(key) ? '未在此配置中显式设置' : '探针未上报') }}
+              </dd>
+            </template>
+          </dl>
+        </template>
+      </ListTable>
       <p class="page-description">
         仅展示白名单中的显式值，不包含 include、插件或规则效果推断。0
         的含义依配置项而定，不代表没有内存、解压或事务限制。HTTP
@@ -145,7 +180,13 @@ watch([query, report], () => (page.value = 1));
       </p>
     </details>
     <a-modal title="协议能力详情" :open="!!detail" :footer="null" :width="680" @cancel="selected = ''">
-      <ProtocolCapabilityDetails v-if="detail" :entry="detail" />
+      <ProtocolCapabilityDetails
+        v-if="detail"
+        :entry="detail"
+        :offline="offlineProtocol(offline, detail.protocol)"
+        :qualification-available="!!$slots.qualification"
+      />
+      <slot v-if="detail" name="qualification" :entry="detail" />
     </a-modal>
     <a-modal
       v-if="sourceOpen"
@@ -165,6 +206,10 @@ watch([query, report], () => (page.value = 1));
           ><span class="technical protocol-digest">{{ report.config_sha256 }}</span></a-descriptions-item
         ></a-descriptions
       >
+      <p v-if="offline?.state === 'observed'" class="page-description section-gap">
+        TShark {{ offline.engine_version }} · {{ formatTime(offline.observed_at) }} ·
+        <span class="protocol-digest technical">{{ offline.catalog_sha256 }}</span>
+      </p>
       <p class="page-description section-gap">
         摘要绑定核对时的文件字节，不是运行进程、协议效果或发布资格的证明。请结合探针在线状态和当前采集配置核查。
       </p></a-modal
@@ -184,6 +229,16 @@ watch([query, report], () => (page.value = 1));
 }
 .protocol-limits {
   min-width: 0;
+}
+.inspection-limits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, auto);
+  gap: 4px 12px;
+  margin: 0;
+}
+.inspection-limits dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .protocol-limits summary {
   cursor: pointer;

@@ -29,8 +29,9 @@ type Parser interface {
 
 // Runner 使用由专用镜像导出的只读根文件系统，同一任务只映射一份冻结输入。
 type Runner struct {
-	root  string
-	bwrap string
+	root    string
+	bwrap   string
+	catalog ProtocolCatalog
 }
 
 func NewRunner(ctx context.Context, root string) (*Runner, error) {
@@ -52,7 +53,7 @@ func NewRunner(ctx context.Context, root string) (*Runner, error) {
 	r := &Runner{root: canonical, bwrap: bwrap}
 	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	command, filter, err := r.command(probe, "", "--version")
+	command, filter, err := r.command(probe, "", nil, "--version")
 	if err != nil {
 		return nil, err
 	}
@@ -66,10 +67,18 @@ func NewRunner(ctx context.Context, root string) (*Runner, error) {
 	if line != want && !strings.HasPrefix(line, want+" ") {
 		return nil, fmt.Errorf("%w：TShark 版本不符", ErrIsolation)
 	}
+	r.catalog = r.nativeCatalog(ctx)
 	return r, nil
 }
 
-func (r *Runner) command(ctx context.Context, input string, args ...string) (*exec.Cmd, *os.File, error) {
+func (r *Runner) Catalog() ProtocolCatalog {
+	if r == nil {
+		return ProtocolCatalog{State: "unconfigured"}
+	}
+	return r.catalog.clone()
+}
+
+func (r *Runner) command(ctx context.Context, input string, keylog *os.File, args ...string) (*exec.Cmd, *os.File, error) {
 	filter, err := nativeSeccompFilter()
 	if err != nil {
 		return nil, nil, ErrIsolation
@@ -82,11 +91,17 @@ func (r *Runner) command(ctx context.Context, input string, args ...string) (*ex
 	if input != "" {
 		options = append(options, "--ro-bind", input, EvidencePath)
 	}
+	if keylog != nil {
+		options = append(options, "--ro-bind-data", "4", EvidenceKeyPath)
+	}
 	options = append(options, "--chdir", "/evidence", "--", nativeLauncher)
 	cmd := exec.CommandContext(ctx, r.bwrap, append(options, args...)...)
 	cmd.Env, cmd.Dir = []string{"LANG=C.UTF-8"}, "/"
 	cmd.Stderr, cmd.WaitDelay = io.Discard, 2*time.Second
 	cmd.ExtraFiles = []*os.File{filter}
+	if keylog != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, keylog)
+	}
 	return cmd, filter, nil
 }
 
@@ -94,6 +109,10 @@ func (r *Runner) Parse(ctx context.Context, input, filter string, emit func(Pack
 	if _, err := NativeArguments(filter); err != nil {
 		return 0, err
 	}
+	return r.parse(ctx, input, nil, MaxPDMLBytes, emit, "analyze", filter)
+}
+
+func (r *Runner) parse(ctx context.Context, input string, keys *os.File, outputLimit int64, emit func(Packet) error, args ...string) (int, error) {
 	if r == nil || !filepath.IsAbs(input) || emit == nil {
 		return 0, ErrIsolation
 	}
@@ -103,7 +122,7 @@ func (r *Runner) Parse(ctx context.Context, input, filter string, emit func(Pack
 	}
 	ctx, cancel := context.WithTimeout(ctx, MaxRunTime)
 	defer cancel()
-	cmd, rules, err := r.command(ctx, input, "analyze", filter)
+	cmd, rules, err := r.command(ctx, input, keys, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -115,7 +134,7 @@ func (r *Runner) Parse(ctx context.Context, input, filter string, emit func(Pack
 	if err := cmd.Start(); err != nil {
 		return 0, ErrIsolation
 	}
-	count, readErr := ReadPDML(stdout, MaxPDMLBytes, emit)
+	count, readErr := ReadPDML(stdout, outputLimit, emit)
 	interrupted := ctx.Err()
 	if readErr != nil {
 		cancel()

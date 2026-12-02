@@ -35,11 +35,26 @@ interface TrafficFlow {
   bytes_to_server: string;
   bytes_to_client: string;
 }
+interface HandshakeDetails {
+  sni: string;
+  version: string;
+  ja4?: string;
+  ech_observed?: boolean;
+}
 export interface TrafficDetails {
   state: 'available' | 'unavailable';
   truncated: boolean;
   flow: TrafficFlow | null;
-  tls: { sni: string; version: string; subject: string; issuer: string; fingerprint: string } | null;
+  tls:
+    | (HandshakeDetails & {
+        subject: string;
+        issuer: string;
+        fingerprint: string;
+        client_alpns?: string[];
+        server_alpns?: string[];
+      })
+    | null;
+  quic?: HandshakeDetails & { visible_alpns?: string[] };
   dns: { version: string; type: string; rcode: string; queries: { name: string; type: string }[] } | null;
   source_macs: string[];
   destination_macs: string[];
@@ -89,6 +104,17 @@ const count = (value: unknown): value is string =>
 const date = (value: unknown) => value === null || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
 const strings = (value: unknown, limit: number) =>
   Array.isArray(value) && value.length <= limit && value.every(v => typeof v === 'string');
+const alpns = (value: unknown) =>
+  value === undefined ||
+  (Array.isArray(value) && value.length <= 16 && value.every(v => typeof v === 'string' && [...v].length <= 64));
+function validHandshake(value: Record<string, unknown>) {
+  return (
+    typeof value.sni === 'string' &&
+    typeof value.version === 'string' &&
+    (value.ja4 === undefined || typeof value.ja4 === 'string') &&
+    (value.ech_observed === undefined || typeof value.ech_observed === 'boolean')
+  );
+}
 function validDetails(value: unknown): value is TrafficDetails {
   if (
     !object(value) ||
@@ -99,7 +125,8 @@ function validDetails(value: unknown): value is TrafficDetails {
   )
     return false;
   // 不可用视图仍保留原事件身份，不要求伪造协议字段。
-  if (value.state === 'unavailable') return value.flow === null && value.tls === null && value.dns === null;
+  if (value.state === 'unavailable')
+    return value.flow === null && value.tls === null && value.quic === undefined && value.dns === null;
   if (!['community_id', 'packet_source', 'direction'].every(k => typeof value[k] === 'string')) return false;
   const flow = value.flow,
     tls = value.tls,
@@ -118,7 +145,16 @@ function validDetails(value: unknown): value is TrafficDetails {
   }
   if (
     tls !== null &&
-    (!object(tls) || !['sni', 'version', 'subject', 'issuer', 'fingerprint'].every(k => typeof tls[k] === 'string'))
+    (!object(tls) ||
+      !validHandshake(tls) ||
+      !['subject', 'issuer', 'fingerprint'].every(k => typeof tls[k] === 'string') ||
+      !alpns(tls.client_alpns) ||
+      !alpns(tls.server_alpns))
+  )
+    return false;
+  if (
+    value.quic !== undefined &&
+    (!object(value.quic) || !validHandshake(value.quic) || !alpns(value.quic.visible_alpns))
   )
     return false;
   if (

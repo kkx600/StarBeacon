@@ -3,11 +3,13 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/rulepolicy"
 	"github.com/shirou/gopsutil/v4/process"
 )
 
@@ -68,18 +70,50 @@ type inspectionFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-func offlineConfig(source, input string) (string, string, error) {
-	configSHA, err := copyBounded(source, filepath.Join(input, "suricata.yaml"), 2*1024*1024)
+func offlineConfig(source, input string, candidates ...string) (string, string, error) {
+	configPath := filepath.Join(input, "suricata.yaml")
+	configSHA, err := copyBounded(source, configPath, 2*1024*1024)
 	if err != nil {
 		return "", "", err
 	}
-	profile := replayProfile
+	config, err := readRegularBounded(configPath, 2*1024*1024, true)
+	if err != nil || control.Digest(config) != configSHA {
+		return "", "", errors.New("隔离检测配置的固定快照无法核验")
+	}
+	baseProfile := replayProfileFor(config)
+	profile := baseProfile
+	var policy rulepolicy.Policy
+	if len(candidates) == 1 {
+		_, policy, err = rulepolicy.Split(candidates[0])
+		if err != nil {
+			return "", "", err
+		}
+	}
 	var files []inspectionFile
 	for _, item := range []struct{ name, key string }{{"classification.config", "classification-file"}, {"reference.config", "reference-config-file"}, {"threshold.config", "threshold-file"}} {
 		destination := filepath.Join(input, item.name)
 		origin := filepath.Join(filepath.Dir(source), item.name)
 		digest := control.Digest(nil)
-		if _, err := os.Stat(origin); os.IsNotExist(err) {
+		if item.name == "threshold.config" && len(candidates) == 1 {
+			immutable := filepath.Join(filepath.Dir(source), "threshold.base")
+			if _, observed := os.Lstat(immutable); observed == nil {
+				origin = immutable
+			} else if !errors.Is(observed, os.ErrNotExist) {
+				return "", "", observed
+			}
+			baseline, err := readRegularBounded(origin, 1024*1024, false)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return "", "", err
+			}
+			effective, _, err := rulepolicy.Render(policy, baseline, time.Now().UTC())
+			if err != nil || len(effective) > 1024*1024 {
+				return "", "", rulepolicy.ErrPolicy
+			}
+			if err := durableFile(destination, effective); err != nil {
+				return "", "", err
+			}
+			digest = control.Digest(effective)
+		} else if _, err := os.Stat(origin); os.IsNotExist(err) {
 			if err = durableFile(destination, nil); err != nil {
 				return "", "", err
 			}
@@ -96,7 +130,7 @@ func offlineConfig(source, input string) (string, string, error) {
 	canonical, err := json.Marshal(struct {
 		Profile string           `json:"profile"`
 		Files   []inspectionFile `json:"files"`
-	}{Profile: replayProfile, Files: files})
+	}{Profile: baseProfile, Files: files})
 	if err != nil {
 		return "", "", err
 	}

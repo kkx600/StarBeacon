@@ -3,12 +3,15 @@ package testpcap
 
 import (
 	"bytes"
+	"compress/gzip"
 	"errors"
+	"fmt"
+	"net"
+	"time"
+
 	"github.com/gopacket/gopacket"
 	"github.com/gopacket/gopacket/layers"
 	"github.com/gopacket/gopacket/pcapgo"
-	"net"
-	"time"
 )
 
 func HTTP(ng bool) ([]byte, error) {
@@ -22,6 +25,24 @@ func HTTPPath(ng bool, path string) ([]byte, error) {
 
 // HTTPPathFrom 为独立处置试验生成不同来源的离线 HTTP 会话。
 func HTTPPathFrom(ng bool, path, source string) ([]byte, error) {
+	return httpExchange(ng, path, source, []byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"))
+}
+
+// HTTPGzip 生成带正常 gzip 响应的离线 HTTP 会话，供原生正文解析回归。
+func HTTPGzip(body string) ([]byte, error) {
+	var data bytes.Buffer
+	writer := gzip.NewWriter(&data)
+	if _, err := writer.Write([]byte(body)); err != nil {
+		return nil, err
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	headers := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", data.Len())
+	return httpExchange(false, "/health", "192.0.2.10", append([]byte(headers), data.Bytes()...))
+}
+
+func httpExchange(ng bool, path, source string, response []byte) ([]byte, error) {
 	sourceIP := net.ParseIP(source).To4()
 	if sourceIP == nil {
 		return nil, errors.New("离线 HTTP 样本需要 IPv4 来源")
@@ -45,7 +66,6 @@ func HTTPPathFrom(ng bool, path, source string) ([]byte, error) {
 		flush = func() error { return nil }
 	}
 	request := []byte("GET " + path + " HTTP/1.1\r\nHost: replay.example\r\nConnection: close\r\n\r\n")
-	response := []byte("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")
 	type frame struct {
 		server                 bool
 		seq, ack               uint32

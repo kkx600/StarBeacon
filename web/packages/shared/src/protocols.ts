@@ -40,6 +40,25 @@ export interface ProtocolReport {
   protocols: ProtocolEntry[];
   limits: { key: string; value: string }[];
 }
+export interface OfflineProtocolCatalog {
+  state: 'observed' | 'unconfigured' | 'unavailable';
+  engine_version?: string;
+  observed_at?: string;
+  catalog_sha256?: string;
+  protocols?: Record<string, 'enabled' | 'registered' | 'disabled'>;
+}
+const offlineNames: Record<string, string> = {
+  ethernet: 'eth',
+  ipv4: 'ip',
+  'ftp-data': 'ftp-data',
+  smb: 'smb2',
+  modbus: 'modbus',
+};
+export function offlineProtocol(catalog: OfflineProtocolCatalog | undefined, protocol: string) {
+  if (catalog?.state !== 'observed' || catalog.engine_version !== '4.6.9' || !catalog.protocols) return;
+  const key = offlineNames[protocol] ?? protocol;
+  return Object.hasOwn(catalog.protocols, key) ? catalog.protocols[key] : undefined;
+}
 export const protocolStatus: Record<ProtocolStatus, string> = {
   unknown: '尚未核实',
   partial: '传输配置有差异',
@@ -72,7 +91,72 @@ export const protocolLimitNames: Record<string, string> = {
   'defrag.memcap': 'IP 分片重组内存上限',
   'app-layer.protocols.http.libhtp.default-config.request-body-limit': 'HTTP 默认请求正文深度',
   'app-layer.protocols.http.libhtp.default-config.response-body-limit': 'HTTP 默认响应正文深度',
+  'default-packet-size': '默认捕获帧配置长度',
+  'pcap.snaplen': 'PCAP 后端捕获长度',
+  'defrag.trackers': 'IP 分片跟踪项数',
+  'defrag.max-frags': 'IP 分片保留上限',
+  'defrag.timeout': 'IP 分片超时（秒）',
+  'app-layer.protocols.http.libhtp.default-config.request-body-minimal-inspect-size': 'HTTP 请求正文最小检查量',
+  'app-layer.protocols.http.libhtp.default-config.request-body-inspect-window': 'HTTP 请求正文检查窗口',
+  'app-layer.protocols.http.libhtp.default-config.response-body-minimal-inspect-size': 'HTTP 响应正文最小检查量',
+  'app-layer.protocols.http.libhtp.default-config.response-body-inspect-window': 'HTTP 响应正文检查窗口',
+  'app-layer.protocols.http.libhtp.default-config.response-body-decompress-layer-limit': 'HTTP 响应正文解压层数',
+  'app-layer.protocols.http.libhtp.default-config.compression-bomb-limit': 'HTTP 高压缩比正文限额',
+  'app-layer.protocols.http.libhtp.default-config.decompression-time-limit': 'HTTP 单事务解压时限（微秒）',
 };
+const limitKeys = Object.keys(protocolLimitNames);
+const legacyLimitCount = 7;
+const httpDefaults = 'app-layer.protocols.http.libhtp.default-config.';
+export const inspectionBoundaries = [
+  {
+    id: 'frame',
+    name: '大帧捕获',
+    limits: ['default-packet-size', 'pcap.snaplen'],
+    observation: '按后端核对实际捕获长度和原始帧长。',
+  },
+  {
+    id: 'fragment',
+    name: 'IP 分片',
+    limits: ['defrag.memcap', 'defrag.trackers', 'defrag.max-frags', 'defrag.timeout'],
+    observation: '核对分片完整性、超时和重组内存。',
+  },
+  {
+    id: 'cross-packet',
+    name: '跨包检测',
+    limits: ['stream.reassembly.memcap', 'stream.reassembly.depth'],
+    observation: '用样本核对跨多个数据段的匹配及流缺口。',
+  },
+  {
+    id: 'long-stream',
+    name: '长流重组',
+    limits: ['flow.memcap', 'stream.memcap', 'stream.reassembly.memcap', 'stream.reassembly.depth'],
+    observation: '核对达到深度或内存上限后的检测覆盖。',
+  },
+  {
+    id: 'request-body',
+    name: 'HTTP 请求正文',
+    limits: ['request-body-limit', 'request-body-minimal-inspect-size', 'request-body-inspect-window'].map(
+      key => httpDefaults + key,
+    ),
+    observation: '按目标站点实际配置核对正文及分块边界。',
+  },
+  {
+    id: 'response-body',
+    name: 'HTTP 响应正文',
+    limits: ['response-body-limit', 'response-body-minimal-inspect-size', 'response-body-inspect-window'].map(
+      key => httpDefaults + key,
+    ),
+    observation: '核对响应正文、分块及目标站点覆盖配置。',
+  },
+  {
+    id: 'compressed-body',
+    name: '压缩正文',
+    limits: ['response-body-decompress-layer-limit', 'compression-bomb-limit', 'decompression-time-limit'].map(
+      key => httpDefaults + key,
+    ),
+    observation: '以解压结果核对覆盖、层数和处理时限。',
+  },
+];
 const digest = /^[a-f0-9]{64}$/;
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 export function isProtocolReport(value: unknown): value is ProtocolReport {
@@ -85,7 +169,7 @@ export function isProtocolReport(value: unknown): value is ProtocolReport {
     !Array.isArray(value.protocols) ||
     value.protocols.length > 160 ||
     !Array.isArray(value.limits) ||
-    value.limits.length > 7
+    value.limits.length > limitKeys.length
   )
     return false;
   if (value.state === 'pending' || value.state === 'unavailable')
@@ -111,7 +195,7 @@ export function isProtocolReport(value: unknown): value is ProtocolReport {
     !['managed_configuration', 'offline_template'].includes(String(value.source)) ||
     (value.capture_active && value.source !== 'managed_configuration') ||
     !value.protocols.length ||
-    value.limits.length !== 7
+    ![legacyLimitCount, limitKeys.length].includes(value.limits.length)
   )
     return false;
   const seen = new Set<string>();
@@ -157,14 +241,16 @@ export function isProtocolReport(value: unknown): value is ProtocolReport {
     }
   }
   const keys = new Set<string>();
+  const validLimits = limitKeys.slice(0, value.limits.length);
   for (const limit of value.limits) {
     if (
       !object(limit) ||
       typeof limit.key !== 'string' ||
-      !Object.hasOwn(protocolLimitNames, limit.key) ||
+      !validLimits.includes(limit.key) ||
       keys.has(limit.key) ||
       typeof limit.value !== 'string' ||
-      (limit.value !== '' && !/^[0-9]{1,16}(?:\.[0-9]{1,3})?\s*(?:[kmgt]i?b|b)?$/i.test(limit.value))
+      (limit.value !== '' &&
+        (limit.value.length > 32 || !/^[0-9]{1,16}(?:\.[0-9]{1,3})? *(?:[kmgt]i?b|b)?$/i.test(limit.value)))
     )
       return false;
     keys.add(limit.key);

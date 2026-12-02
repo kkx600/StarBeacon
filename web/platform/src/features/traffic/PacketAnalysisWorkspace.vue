@@ -19,6 +19,8 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { useCursorPageSize } from '@starbeacon/shared/composables/useCursorPageSize.ts';
 import { statusTerms, type StatusTerm } from '@starbeacon/shared/terms.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
+import PacketDecryptionDialog from './PacketDecryptionDialog.vue';
+import PacketMirrorDialog from './PacketMirrorDialog.vue';
 
 type Job = {
   id: string;
@@ -78,7 +80,7 @@ type Frame = {
   }[];
   layers?: Node[];
 };
-type JobsPage = { items: Job[]; next?: string; available: boolean };
+type JobsPage = { items: Job[]; next?: string; available: boolean; decryption_available?: boolean };
 type FramesPage = { items: Frame[]; next?: number; hits: number };
 type Tree = { key: string; title: string; children?: Tree[] };
 
@@ -89,6 +91,8 @@ const sourceKind = ref<'archive' | 'sample'>('archive');
 const sourceID = ref(typeof route.query.archive === 'string' ? route.query.archive : '');
 const expression = ref('');
 const includeDependencies = ref(false);
+const decryptionOpen = ref(false);
+const mirrorOpen = ref(false);
 const sourceKinds = [
   { value: 'archive', label: '原包归档' },
   { value: 'sample', label: '已上传的 PCAP 样本' },
@@ -421,7 +425,25 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <PageHeader title="PCAP 取证" description="在获准读取的原包中按显示过滤器检索逐包证据，核对后下载匹配包和协议树。" />
+  <PageHeader title="PCAP 取证" description="在获准读取的原包中按显示过滤器检索逐包证据，核对后下载匹配包和协议树。">
+    <a-button v-if="jobs.decryption_available" :disabled="!sourceID.trim()" @click="decryptionOpen = true"
+      >授权解密核验</a-button
+    >
+    <a-button @click="mirrorOpen = true">镜像对比</a-button>
+  </PageHeader>
+  <PacketDecryptionDialog
+    v-if="decryptionOpen"
+    :api="api"
+    :source-kind="sourceKind"
+    :source-id="sourceID.trim()"
+    @close="decryptionOpen = false"
+  />
+  <PacketMirrorDialog
+    v-if="mirrorOpen"
+    :api="api"
+    :archive="sourceKind === 'archive' ? sourceID.trim() : ''"
+    @close="mirrorOpen = false"
+  />
   <a-alert
     v-if="!jobPending && !jobError && !jobs.available"
     type="info"

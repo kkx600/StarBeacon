@@ -75,7 +75,7 @@ func ReadSegmentFlow(ctx context.Context, request SegmentFlowRequest, input Sess
 	var matchedBytes uint64
 	seen := make(map[uint64]struct{})
 	visit := func(raw []byte, ci gopacket.CaptureInfo, opts pcapgo.NgPacketOptions) error {
-		if retentionFlow(raw, captureVLAN(opts)).key != key {
+		if retentionFlow(raw, CaptureVLAN(opts)).key != key {
 			return nil
 		}
 		if opts.PacketID == nil || *opts.PacketID == 0 {
@@ -154,7 +154,7 @@ func (f SegmentFlow) Inspect(number int) (SegmentFlowInspection, error) {
 	out := inspectFrame(packet.raw, packet.info)
 	out.ArchiveID, out.ManifestSHA256, out.RawSHA256 = f.Capture.ID, f.Request.ManifestSHA256, f.Request.RawSHA256
 	out.Number, out.Total, out.Interface = number, uint64(len(f.packets)), f.Capture.Interface
-	out.VLANOffload = captureVLAN(packet.options) != nil
+	out.VLANOffload = CaptureVLAN(packet.options) != nil
 	return SegmentFlowInspection{PacketInspection: out, Flow: f.Request, Retention: f.Retention}, nil
 }
 

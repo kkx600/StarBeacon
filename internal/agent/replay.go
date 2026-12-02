@@ -19,6 +19,7 @@ import (
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/protocolcap"
 	"github.com/kkx600/StarBeacon/internal/replay"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/shirou/gopsutil/v4/process"
@@ -125,6 +126,7 @@ stats:
   enabled: yes
   interval: 1
   decoder-events: true
+  decoder-events-prefix: "decoder.event"
   stream-events: true
 outputs:
   - eve-log:
@@ -138,7 +140,11 @@ outputs:
             packet: no
             metadata: no
         - flow
-        - anomaly
+        - anomaly:
+            types:
+              decode: yes
+              stream: yes
+              applayer: yes
         - stats:
             totals: yes
             threads: no
@@ -162,6 +168,19 @@ defrag:
 file-store:
   enabled: no
 `
+
+func replayProfileFor(raw []byte) string {
+	var outputs strings.Builder
+	for _, logger := range protocolcap.ReplayLoggers(raw) {
+		outputs.WriteString("        - ")
+		outputs.WriteString(logger)
+		if logger == "tls" {
+			outputs.WriteString(":\n            extended: yes")
+		}
+		outputs.WriteByte('\n')
+	}
+	return strings.Replace(replayProfile, "        - stats:", outputs.String()+"        - stats:", 1)
+}
 
 func copyBounded(path, output string, max int64) (string, error) {
 	// 非阻塞打开先于类型检查，FIFO 和设备路径不能阻塞重放任务。
@@ -241,12 +260,14 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 	}
 	rulesPath := filepath.Join(input, "snapshot.rules")
 	var ruleSHA string
+	var candidates []string
 	if p.RuleMode == "package" {
 		if err = store.ValidateRules(p.Package.Text); err != nil {
 			return nil, "invalid_package", err
 		}
 		err = durableFile(rulesPath, []byte(p.Package.Text))
 		ruleSHA = p.Package.SHA256
+		candidates = []string{p.Package.Text}
 	} else {
 		if e.Config.SuricataRulesPath == "" {
 			return nil, "registered_rules_unavailable", errors.New("未登记规则文件")
@@ -256,13 +277,22 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 	if err != nil {
 		return nil, "registered_rules_unavailable", err
 	}
-	configSHA, profile, err := offlineConfig(e.Config.SuricataConfig, input)
+	configSHA, profile, err := offlineConfig(e.Config.SuricataConfig, input, candidates...)
 	if err != nil {
 		return nil, "engine_not_configured", err
 	}
 	args := []string{"-c", filepath.Join(input, "suricata.yaml"), "--include", filepath.Join(input, "replay.yaml"), "-S", rulesPath, "-r", samplePath, "--runmode", "single", "--init-errors-fatal", "--strict-rule-keywords=all", "-l", output}
+	var nativePath, nativeSHA string
+	if found, err := exec.LookPath(e.Config.SuricataBinary); err == nil {
+		if nativePath, err = filepath.EvalSymlinks(found); err == nil {
+			nativeSHA, _ = ruleFileDigest(nativePath, 256*1024*1024)
+		}
+	}
 	log, duration, limit, err := executeBounded(ctx, e.Config.SuricataBinary, dir, input, output, args)
 	result := map[string]any{"engine_version": "8.0.7", "sample_id": p.SampleID, "sample_sha256": p.SampleSHA256, "sample_bytes": p.SampleSize, "rule_mode": p.RuleMode, "rules_sha256": ruleSHA, "config_sha256": configSHA, "profile": "offline-bounded-v1", "profile_sha256": control.Digest([]byte(profile)), "duration_ms": duration, "log": boundedReplayText(string(log.data), 8192), "log_truncated": log.truncated || len(log.data) > 8192, "replay": "failed", "handshake_status": "not_verified", "checksum_validation": true, "reassembly_depth_bytes": 1048576, "isolation": runtime.GOOS}
+	if after, err := ruleFileDigest(nativePath, 256*1024*1024); err == nil && after == nativeSHA && nativeSHA != "" {
+		result["engine_sha256"] = nativeSHA
+	}
 	if p.Origin != nil {
 		result["sample_origin"] = p.Origin
 	}
@@ -403,6 +433,7 @@ func readReplayEvents(path string) (map[string]any, error) {
 	total, anomalies := 0, 0
 	hitsTruncated := false
 	var stats map[string]any
+	protocols := protocolcap.ReplayObservations{}
 	for scanner.Scan() {
 		var v map[string]any
 		decoder := json.NewDecoder(strings.NewReader(scanner.Text()))
@@ -410,6 +441,7 @@ func readReplayEvents(path string) (map[string]any, error) {
 		if e := decoder.Decode(&v); e != nil {
 			return nil, e
 		}
+		protocols.Add(v)
 		switch v["event_type"] {
 		case "alert":
 			total++
@@ -460,12 +492,13 @@ func readReplayEvents(path string) (map[string]any, error) {
 		return nil, errors.New("缺少引擎完成统计")
 	}
 	decoder, _ := stats["decoder"].(map[string]any)
+	protocols.AddDecoder(decoder)
 	packets, _ := decoder["pkts"].(json.Number)
 	count, e := strconv.ParseUint(string(packets), 10, 64)
 	if e != nil || count == 0 {
 		return nil, errors.New("引擎未处理有效数据包")
 	}
-	return map[string]any{"alert_count": total, "alerts": alerts, "alerts_truncated": total > len(alerts), "rule_hits": hits, "rule_hits_truncated": hitsTruncated, "anomaly_count": anomalies, "flow_samples": flows, "stats": stats, "packets_processed": strconv.FormatUint(count, 10), "match_status": map[bool]string{true: "matched", false: "no_match"}[total > 0]}, nil
+	return map[string]any{"alert_count": total, "alerts": alerts, "alerts_truncated": total > len(alerts), "rule_hits": hits, "rule_hits_truncated": hitsTruncated, "anomaly_count": anomalies, "flow_samples": flows, "stats": stats, "protocol_observations": protocols, "packets_processed": strconv.FormatUint(count, 10), "match_status": map[bool]string{true: "matched", false: "no_match"}[total > 0]}, nil
 }
 
 func boundedReplayText(text string, limit int) string {

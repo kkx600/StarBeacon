@@ -81,10 +81,10 @@ describe('协议能力的来源、边界和交互', () => {
     expect(document.body.textContent).toContain('a'.repeat(64));
     document.querySelector<HTMLButtonElement>('.ant-modal-close')!.click();
     await flushPromises();
-    expect(wrapper.findAll('.ant-table-wrapper')).toHaveLength(1);
+    expect(wrapper.findAll('[aria-label="协议能力目录"]')).toHaveLength(1);
     await wrapper.get('input[aria-label="筛选协议"]').setValue('IMAP');
     expect(wrapper.text()).toContain('共 1 条');
-    expect(wrapper.findAll('tbody tr[data-row-key]')).toHaveLength(1);
+    expect(wrapper.get('[aria-label="协议能力目录"]').findAll('tbody tr[data-row-key]')).toHaveLength(1);
     await wrapper.get('button[aria-label="查看 IMAP 协议能力"]').trigger('click');
     await flushPromises();
     expect(document.body.textContent).toContain('未完成独立正反例及非标准端口验收');
@@ -137,6 +137,7 @@ describe('协议能力的来源、边界和交互', () => {
     await wrapper.get('summary').trigger('click');
     expect(wrapper.text()).toContain('未在此配置中显式设置');
     expect(wrapper.text()).toContain('HTTP 站点专用配置可能覆盖');
+    expect(wrapper.get('details').text()).toContain('HTTP 响应正文解压层数');
   });
   it('共享弹窗提供关闭事件与明确目标名称', async () => {
     const wrapper = mount(ProtocolCapabilitiesDialog, {

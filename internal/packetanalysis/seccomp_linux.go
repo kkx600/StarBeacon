@@ -8,6 +8,27 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func privateKeyFile(material []byte) (*os.File, error) {
+	fd, err := unix.MemfdCreate("starbeacon-session", unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING)
+	if err != nil {
+		return nil, ErrIsolation
+	}
+	file := os.NewFile(uintptr(fd), "starbeacon-session")
+	if n, err := file.Write(material); err != nil || n != len(material) {
+		file.Close()
+		return nil, ErrIsolation
+	}
+	if _, err := file.Seek(0, 0); err != nil {
+		file.Close()
+		return nil, ErrIsolation
+	}
+	if _, err := unix.FcntlInt(file.Fd(), unix.F_ADD_SEALS, unix.F_SEAL_SEAL|unix.F_SEAL_SHRINK|unix.F_SEAL_GROW|unix.F_SEAL_WRITE); err != nil {
+		file.Close()
+		return nil, ErrIsolation
+	}
+	return file, nil
+}
+
 // 过滤在 Bubblewrap 完成初始隔离后加载。解析器可以运行普通线程，创建或加入其他命名空间被拒绝。
 func nativeSeccompFilter() (*os.File, error) {
 	var arch uint32

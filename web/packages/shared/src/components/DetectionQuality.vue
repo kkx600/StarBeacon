@@ -4,6 +4,7 @@ import { Descriptions as ADescriptions, Table as ATable } from 'ant-design-vue';
 import type { CaptureConfig } from '../types';
 import { formatTime } from '../types';
 import { formatBytes } from '../utils/format';
+import ListTable from './ListTable.vue';
 import {
   qualityCounters,
   qualityDisplayState,
@@ -42,6 +43,7 @@ const state = computed(() =>
     : 'unavailable',
 );
 const interval = computed(() => state.value === 'observed');
+const path = computed(() => (interval.value ? report.value?.path : undefined));
 const rows = computed(() => report.value?.counters ?? []);
 const facets = computed(() =>
   Object.entries(qualityFacetNames).map(([key, label]) => ({
@@ -55,8 +57,19 @@ const columns = [
   { title: '本次进程累计 / 当前值', key: 'total', width: 205 },
   { title: '区间增量', key: 'delta', width: 180 },
 ];
+const interfaceColumns = [
+  { title: '采集网卡', dataIndex: 'name', width: 108, className: 'technical' },
+  { title: '驱动接收', key: 'volume', width: 166 },
+  { title: '驱动差错', key: 'driver', width: 166 },
+  { title: '原包记录', key: 'recorder', width: 166 },
+];
 const number = (value?: string) =>
   value === undefined ? '未提供' : new Intl.NumberFormat('zh-CN').format(BigInt(value));
+function rate(value?: string) {
+  if (value === undefined || !path.value) return '未提供';
+  const milliseconds = Date.parse(path.value.ended_at) - Date.parse(path.value.started_at);
+  return ((Number(value) * 8) / (milliseconds * 1000)).toFixed(2) + ' Mbit/s';
+}
 </script>
 <template>
   <a-alert
@@ -134,9 +147,47 @@ const number = (value?: string) =>
       >
     </div>
   </template>
+  <template v-if="path">
+    <h3 class="section-gap">采集与交付区间</h3>
+    <p class="page-description">
+      {{ formatTime(path.started_at) }} 至 {{ formatTime(path.ended_at) }}。上游镜像覆盖待独立核验。
+    </p>
+    <ListTable :columns="interfaceColumns" :data-source="path.interfaces" row-key="name" :pagination="false">
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'volume'">
+          <div>{{ number(record.rx_packets) }} 包</div>
+          <div>{{ rate(record.rx_bytes) }}</div>
+          <small>MTU {{ record.mtu }}</small>
+        </template>
+        <template v-else-if="column.key === 'driver'">
+          <div>丢弃 {{ number(record.rx_dropped) }}</div>
+          <div>未接收 {{ number(record.rx_missed_errors) }}</div>
+          <div>错误 {{ number(record.rx_errors) }}</div>
+        </template>
+        <template v-else-if="column.key === 'recorder'">
+          <template v-if="record.recorder">
+            <div>已落盘 {{ number(record.recorder.durable_packets) }}</div>
+            <div>截断 {{ number(record.recorder.durable_truncated) }}</div>
+            <div>套接字丢包 {{ number(record.recorder.socket_drops) }}</div>
+            <small>{{ formatTime(record.recorder.started_at) }} 至 {{ formatTime(record.recorder.ended_at) }}</small>
+          </template>
+          <span v-else>未取得同配置区间</span>
+        </template>
+      </template>
+    </ListTable>
+    <a-descriptions v-if="path.delivery" size="small" bordered :column="1" class="section-gap">
+      <a-descriptions-item label="告警事件"
+        >本地落盘 {{ number(path.delivery.alerts_written) }} · 平台接收回执
+        {{ number(path.delivery.alerts_accepted) }}</a-descriptions-item
+      >
+      <a-descriptions-item label="上下文事件"
+        >本地落盘 {{ number(path.delivery.context_written) }} · 平台接收回执
+        {{ number(path.delivery.context_accepted) }}</a-descriptions-item
+      >
+    </a-descriptions>
+  </template>
   <p class="page-description section-gap">
-    范围为探针采样区间，不能定位到每条会话。策略抑制与旁路单独展示；未覆盖全部
-    pass、阈值策略和驱动计数。此处不代表事件上报、索引或通知送达质量。
+    计数按检测引擎、网卡、原包记录器和事件回执各自的观测范围解释。平台接收回执可能包含前序区间积压的事件。策略影响采用引擎上报的累计值。
   </p>
 </template>
 <style scoped>

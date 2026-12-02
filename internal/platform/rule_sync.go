@@ -95,6 +95,7 @@ func (a *API) SweepRuleSync(ctx context.Context, after string) (string, int, err
 		n, err := a.DB.SweepRuleRollouts(ctx, tenant)
 		count += n
 		failures = errors.Join(failures, err)
+		failures = errors.Join(failures, a.DB.SweepRuleReleaseExpiry(ctx, tenant))
 		n, err = a.DB.SweepRuleSync(ctx, tenant, a.Signer)
 		count += n
 		failures = errors.Join(failures, err)

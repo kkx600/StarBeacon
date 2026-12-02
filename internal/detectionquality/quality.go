@@ -15,6 +15,8 @@ const MaxSampleGap = 20 * time.Second
 
 type Definition struct{ Key, Layer, Kind string }
 
+const legacyCounterCount = 25
+
 // 只采用 Suricata 8.0.7 实际注册的总计数，不合并线程计数或推定未输出的零值。
 var definitions = []Definition{
 	{"capture.kernel_packets", "capture", "counter"}, {"capture.kernel_drops", "capture", "counter"}, {"capture.errors", "capture", "counter"},
@@ -27,6 +29,8 @@ var definitions = []Definition{
 	{"flow.memcap", "inspection", "counter"}, {"flow.emerg_mode_entered", "inspection", "counter"},
 	{"detect.alert", "volume", "counter"}, {"detect.alert_queue_overflow", "alerting", "counter"},
 	{"detect.alerts_suppressed", "policy", "counter"}, {"flow_bypassed.local_pkts", "policy", "counter"}, {"flow_bypassed.local_capture_pkts", "policy", "counter"},
+	{"decoder.event.afpacket.trunc_pkt", "capture", "counter"}, {"decoder.invalid", "inspection", "counter"},
+	{"decoder.event.ipv4.trunc_pkt", "inspection", "counter"}, {"decoder.event.ipv6.trunc_pkt", "inspection", "counter"},
 }
 
 type Counter struct {
@@ -45,22 +49,23 @@ type Facet struct {
 }
 
 type Report struct {
-	SchemaVersion     int        `json:"schema_version"`
-	Scope             string     `json:"scope"`
-	Source            string     `json:"source"`
-	State             string     `json:"state"`
-	EngineRunID       string     `json:"engine_run_id"`
-	ConfigSHA256      string     `json:"config_sha256"`
-	EvaluatedAt       time.Time  `json:"evaluated_at"`
-	SampledAt         *time.Time `json:"sampled_at,omitempty"`
-	ReceivedAt        *time.Time `json:"received_at,omitempty"`
-	IntervalStartedAt *time.Time `json:"interval_started_at,omitempty"`
-	ResetCounters     []string   `json:"reset_counters"`
-	Counters          []Counter  `json:"counters"`
-	Capture           Facet      `json:"capture"`
-	Inspection        Facet      `json:"inspection"`
-	Alerting          Facet      `json:"alerting"`
-	Policy            Facet      `json:"policy"`
+	SchemaVersion     int           `json:"schema_version"`
+	Scope             string        `json:"scope"`
+	Source            string        `json:"source"`
+	State             string        `json:"state"`
+	EngineRunID       string        `json:"engine_run_id"`
+	ConfigSHA256      string        `json:"config_sha256"`
+	EvaluatedAt       time.Time     `json:"evaluated_at"`
+	SampledAt         *time.Time    `json:"sampled_at,omitempty"`
+	ReceivedAt        *time.Time    `json:"received_at,omitempty"`
+	IntervalStartedAt *time.Time    `json:"interval_started_at,omitempty"`
+	ResetCounters     []string      `json:"reset_counters"`
+	Counters          []Counter     `json:"counters"`
+	Capture           Facet         `json:"capture"`
+	Inspection        Facet         `json:"inspection"`
+	Alerting          Facet         `json:"alerting"`
+	Policy            Facet         `json:"policy"`
+	Path              *PathInterval `json:"path,omitempty"`
 }
 
 // Extract 不采用浮点解码，uint64 总量以十进制字符串保留精度；无效字段保持缺测。
@@ -104,9 +109,9 @@ func (t *Tracker) Start(runID, configSHA string, started time.Time) {
 }
 
 // Observe 仅接收当前托管进程 EVE 的持久记录；回放、旧进程、重复、未来或乱序样本不能刷新健康状态。
-func (t *Tracker) Observe(payload []byte, received time.Time) {
+func (t *Tracker) Observe(payload []byte, received time.Time) bool {
 	if t.runID == "" || len(payload) > 1024*1024 {
-		return
+		return false
 	}
 	var event struct {
 		Type      string          `json:"event_type"`
@@ -114,15 +119,15 @@ func (t *Tracker) Observe(payload []byte, received time.Time) {
 		Stats     json.RawMessage `json:"stats"`
 	}
 	if json.Unmarshal(payload, &event) != nil || event.Type != "stats" {
-		return
+		return false
 	}
 	sampled, err := normalize.ParseTimestamp(event.Timestamp)
 	if err != nil || sampled.Before(t.started) || sampled.After(received.Add(5*time.Second)) || t.sampled != nil && !sampled.After(*t.sampled) {
-		return
+		return false
 	}
 	values, valid := Extract(event.Stats)
 	if !valid || len(values) == 0 {
-		return
+		return false
 	}
 	t.deltas, t.reset, t.interval = map[string]string{}, []string{}, nil
 	t.state = "baseline"
@@ -157,6 +162,7 @@ func (t *Tracker) Observe(payload []byte, received time.Time) {
 		}
 	}
 	t.values, t.sampled, t.received = values, &sampled, &received
+	return true
 }
 
 func (t *Tracker) Snapshot(now time.Time, running bool) Report {

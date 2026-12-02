@@ -19,12 +19,16 @@ type PacketSource interface {
 }
 
 type CaptureProgress struct {
-	ID         string    `json:"id"`
-	Interface  string    `json:"interface"`
-	State      string    `json:"state"`
-	Code       string    `json:"code,omitempty"`
-	Packets    string    `json:"packets"`
-	ObservedAt time.Time `json:"observed_at"`
+	ID                               string    `json:"id"`
+	Interface                        string    `json:"interface"`
+	State                            string    `json:"state"`
+	Code                             string    `json:"code,omitempty"`
+	Packets                          string    `json:"packets"`
+	ObservedAt                       time.Time `json:"observed_at"`
+	RunID, SettingsSHA256            string    `json:"-"`
+	CountersAt                       time.Time `json:"-"`
+	DurablePackets, DurableTruncated uint64    `json:"-"`
+	SocketDrops                      *uint64   `json:"-"`
 }
 
 // CapturePackets 独立保存接收字节，不依赖 Suricata 告警、流重组深度或 bypass 状态。
@@ -42,16 +46,29 @@ func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.D
 	}
 	baseline, baseErr := source.Drops()
 	syncAt := header.StartedAt.Add(time.Second)
-	reportAt := time.Time{}
+	var sealedPackets, sealedTruncated uint64
+	var countersAt time.Time
+	var durablePackets, durableTruncated uint64
+	var socketDrops *uint64
+	recordCounters := func(current *uint64) {
+		countersAt, socketDrops = now().UTC(), current
+		durablePackets = sealedPackets + pending.Recorder.Capture.Packets
+		durableTruncated = sealedTruncated + pending.Recorder.Capture.TruncatedPackets
+	}
 	progress := func(state, code string) {
 		if report != nil {
-			report(CaptureProgress{ID: pending.ID, Interface: header.Interface, State: state, Code: code, Packets: decimal(pending.Recorder.Capture.Packets), ObservedAt: now().UTC()})
+			report(CaptureProgress{ID: pending.ID, Interface: header.Interface, State: state, Code: code, Packets: decimal(pending.Recorder.Capture.Packets), ObservedAt: now().UTC(),
+				RunID: header.RunID, SettingsSHA256: header.SettingsSHA256, CountersAt: countersAt,
+				DurablePackets: durablePackets, DurableTruncated: durableTruncated, SocketDrops: socketDrops})
 		}
 	}
 	progress("capturing", "")
 	seal := func(termination string) error {
 		current, e := source.Drops()
 		counterErr := e
+		if counterErr != nil {
+			current = nil
+		}
 		var drops *uint64
 		if baseErr == nil && e == nil && baseline != nil && current != nil && *current >= *baseline {
 			value := *current - *baseline
@@ -64,6 +81,8 @@ func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.D
 		if e = pending.Seal(end, termination, drops); e != nil {
 			return e
 		}
+		recordCounters(current)
+		sealedPackets, sealedTruncated = durablePackets, durableTruncated
 		progress("sealed", "")
 		baseline, baseErr = current, counterErr
 		// 当前读取失败不能被 Seal 的成功状态覆盖为已观测计数。
@@ -112,6 +131,12 @@ func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.D
 				return err
 			}
 			syncAt = observed.Add(time.Second)
+			current, counterErr := source.Drops()
+			if counterErr != nil {
+				current = nil
+			}
+			recordCounters(current)
+			progress("capturing", "")
 		}
 		if readErr != nil {
 			continue
@@ -141,10 +166,6 @@ func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.D
 			_ = pending.Abort("capture_write_unconfirmed")
 			progress("quarantined", "capture_write_unconfirmed")
 			return err
-		}
-		if now().Sub(reportAt) >= time.Second {
-			progress("capturing", "")
-			reportAt = now()
 		}
 	}
 }

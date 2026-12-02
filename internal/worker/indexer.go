@@ -141,11 +141,20 @@ func (w *Indexer) Process(ctx context.Context, data []byte) error {
 		}
 		docs = append(docs, v)
 	}
+	probe := w.sampleAlertPipeline(ctx, batch.StreamId, index, batch.BatchId, docs)
 	indexed := make([]model.Alert, 0, len(docs))
 	for i, err := range w.ES.Bulk(ctx, index, docs) {
+		var failure *store.IndexItemError
+		rejected := errors.As(err, &failure) && failure.Status == 400
+		if probe.EventID != "" && probe.EventID == docs[i].EventID {
+			call, cancel := context.WithTimeout(ctx, time.Second)
+			if update := w.DB.ObservePipelineWrite(call, probe, err == nil, rejected); update != nil && ctx.Err() == nil {
+				slog.Warn("告警写入样本状态未记录")
+			}
+			cancel()
+		}
 		if err != nil {
-			var failure *store.IndexItemError
-			if errors.As(err, &failure) && failure.Status == 400 {
+			if rejected {
 				if e := w.Bus.Publish(ctx, "sb.quarantine", docs[i].EventID, map[string]any{"tenant_id": envelope.TenantID, "event_id": docs[i].EventID, "reason": "index_mapping_rejected", "document": docs[i]}); e != nil {
 					return e
 				}
@@ -207,6 +216,7 @@ func (w *Indexer) Run(ctx context.Context) error {
 	if w.DB != nil {
 		group.Go(func() error { return w.qualityLoop(ctx) })
 		group.Go(func() error { return w.packetSessionsLoop(ctx) })
+		group.Go(func() error { return w.pipelineSearchLoop(ctx) })
 	}
 	for i, name := range []string{bus.Alerts, bus.Context, bus.Logs} {
 		consumer := consumers[i]

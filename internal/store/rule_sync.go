@@ -16,7 +16,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/rulesync"
 )
 
-const ruleSyncPlanJSON = `jsonb_build_object('id',p.id,'revision',p.revision,'spec',p.spec,'created_by',p.created_by,'updated_at',p.updated_at,'next_at',p.next_at,'processed_revision',p.processed_revision)`
+const ruleSyncPlanJSON = `jsonb_build_object('id',p.id,'release_id',COALESCE(p.release_id,''),'revision',p.revision,'spec',p.spec,'created_by',p.created_by,'updated_at',p.updated_at,'next_at',p.next_at,'processed_revision',p.processed_revision)`
 const ruleSyncRunJSON = `jsonb_build_object('id',r.id,'plan_revision',r.plan_revision,'spec',r.spec,'created_by',r.created_by,'state',r.state,'code',r.code,'stage',r.stage,'tasks',r.tasks,'expected_sha256',r.expected_sha256,'created_at',r.created_at,'finished_at',r.finished_at,'expires_at',r.expires_at)`
 
 func readRuleSyncPlan(row pgx.Row) (rulesync.Plan, error) {
@@ -66,7 +66,7 @@ func (p *Postgres) RuleSyncPlans(ctx context.Context, u model.Principal, cursor 
 		if err := sensorManager(ctx, tx, u); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+ruleSyncPlanJSON+` FROM rule_sync_plans p WHERE tenant_id=$1 AND id>$2 ORDER BY id LIMIT $3`, u.TenantID, cursor, limit+1)
+		rows, err := tx.Query(ctx, `SELECT `+ruleSyncPlanJSON+` FROM rule_sync_plans p WHERE tenant_id=$1 AND release_id IS NULL AND id>$2 ORDER BY id LIMIT $3`, u.TenantID, cursor, limit+1)
 		if err != nil {
 			return err
 		}
@@ -115,6 +115,9 @@ func (p *Postgres) SaveRuleSyncPlan(ctx context.Context, u model.Principal, c ru
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		if prior.ReleaseID != "" {
+			return pgx.ErrNoRows
+		}
 		if prior.ID != "" && prior.CreatedBy != u.ID {
 			return pgx.ErrNoRows
 		}
@@ -143,7 +146,7 @@ func (p *Postgres) SaveRuleSyncPlan(ctx context.Context, u model.Principal, c ru
 			return rulesync.ErrQuota
 		}
 		if prior.ID == "" {
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM rule_sync_plans WHERE tenant_id=$1`, u.TenantID).Scan(&count); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM rule_sync_plans WHERE tenant_id=$1 AND release_id IS NULL`, u.TenantID).Scan(&count); err != nil {
 				return err
 			}
 			if count >= 10000 {
@@ -177,12 +180,8 @@ func (p *Postgres) SaveRuleSyncPlan(ctx context.Context, u model.Principal, c ru
 			if !exists {
 				return pgx.ErrNoRows
 			}
-			var positive, negative string
-			if err := tx.QueryRow(ctx, `SELECT a.sha256,b.sha256 FROM replay_samples a JOIN replay_samples b ON b.tenant_id=a.tenant_id WHERE a.tenant_id=$1 AND a.id=$2 AND b.id=$3 AND a.state='ready' AND b.state='ready' AND a.expires_at>now()+interval '31 minutes' AND b.expires_at>now()+interval '31 minutes' FOR SHARE OF a,b`, u.TenantID, c.Spec.PositiveSampleID, c.Spec.NegativeSampleID).Scan(&positive, &negative); err != nil {
+			if err := verifyRuleSyncSamples(ctx, tx, u.TenantID, c.Spec.PositiveSampleID, c.Spec.NegativeSampleID); err != nil {
 				return err
-			}
-			if positive == negative {
-				return rulesync.ErrInput
 			}
 		}
 		raw, _ := json.Marshal(c.Spec)
@@ -204,7 +203,7 @@ func finishRuleSync(ctx context.Context, tx pgx.Tx, tenant string, plan rulesync
 	if _, err := tx.Exec(ctx, `UPDATE rule_sync_runs SET state=$3,code=$4,stage=$5,finished_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND finished_at IS NULL`, tenant, run.ID, state, code, run.Stage); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE rule_sync_plans SET processed_revision=greatest(processed_revision,$3) WHERE tenant_id=$1 AND id=$2`, tenant, plan.ID, run.PlanRevision)
+	_, err := tx.Exec(ctx, `UPDATE rule_sync_plans SET processed_revision=greatest(processed_revision,$3),enabled=CASE WHEN release_id IS NOT NULL THEN false ELSE enabled END WHERE tenant_id=$1 AND id=$2`, tenant, plan.ID, run.PlanRevision)
 	return err
 }
 
@@ -302,11 +301,11 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			case "succeeded":
 				if run.Stage == 3 {
 					var r control.Receipt
-					var expected string
-					if err := tx.QueryRow(ctx, `SELECT sha256 FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`, tenant, plan.Spec.PackageID, plan.Spec.PackageRevision).Scan(&expected); err != nil {
+					rules, err := readRuleTaskPackage(ctx, tx, tenant, plan.Spec.PackageID, plan.Spec.PackageRevision, plan.Spec.SensorID, plan.Spec.RegistrationID, plan.ReleaseID, false)
+					if err != nil {
 						return err
 					}
-					if json.Unmarshal(receipt, &r) != nil || !rulesync.Applied(r.Result, expected) {
+					if json.Unmarshal(receipt, &r) != nil || !rulesync.Applied(r.Result, rules.SHA256) {
 						return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "apply_receipt_unverified")
 					}
 					return finishRuleSync(ctx, tx, tenant, plan, run, "succeeded", "applied")
@@ -361,11 +360,27 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 		if run.ExpectedSHA256 != health.RegisteredRulesSHA256 {
 			return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "rules_digest_changed")
 		}
-		var text, sha, engine string
-		if err := tx.QueryRow(ctx, `SELECT rules_text,sha256,engine_version FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`, tenant, plan.Spec.PackageID, plan.Spec.PackageRevision).Scan(&text, &sha, &engine); err != nil {
+		if plan.ReleaseID != "" {
+			var busy bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sensor_tasks WHERE tenant_id=$1 AND sensor_id=$2
+			 AND state IN('queued','delivered','running') AND (state<>'queued' OR delivery_count>0 OR expires_at>now()))`, tenant, plan.Spec.SensorID).Scan(&busy); err != nil {
+				return err
+			}
+			if busy {
+				_, err := tx.Exec(ctx, `UPDATE rule_sync_runs SET stage=$3,state='pending',code='sensor_busy' WHERE tenant_id=$1 AND id=$2`, tenant, run.ID, run.Stage)
+				return err
+			}
+		}
+		rules, err := readRuleTaskPackage(ctx, tx, tenant, plan.Spec.PackageID, plan.Spec.PackageRevision, plan.Spec.SensorID, registration, plan.ReleaseID, true)
+		if errors.Is(err, errRuleReleaseDomain) {
+			return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "rule_domain_changed")
+		}
+		if errors.Is(err, errRuleReleaseSuperseded) {
+			return finishRuleSync(ctx, tx, tenant, plan, run, "paused", "rules_digest_changed")
+		}
+		if err != nil {
 			return err
 		}
-		rules := control.RulePackage{PackageID: plan.Spec.PackageID, Revision: plan.Spec.PackageRevision, Text: text, SHA256: sha, EngineVersion: engine}
 		var payload json.RawMessage
 		if run.Stage == 1 || run.Stage == 2 {
 			sample := plan.Spec.PositiveSampleID
@@ -394,7 +409,7 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 		if err != nil {
 			return err
 		}
-		taskID, taskErr := createTaskTx(ctx, nested, u, plan.Spec.SensorID, rulesync.Kind(run.Stage), "rulesync_"+id+"_"+strconv.FormatInt(plan.Revision, 10)+"_"+strconv.Itoa(run.Stage), payload, signer, false)
+		taskID, taskErr := createAuthorizedTaskTx(ctx, nested, u, plan.Spec.SensorID, rulesync.Kind(run.Stage), "rulesync_"+id+"_"+strconv.FormatInt(plan.Revision, 10)+"_"+strconv.Itoa(run.Stage), payload, signer, false, false, plan.ReleaseID)
 		if taskErr != nil {
 			if err := nested.Rollback(ctx); err != nil {
 				return err

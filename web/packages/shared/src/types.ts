@@ -150,6 +150,20 @@ export interface CaptureConfig extends CaptureSettings {
   rotations?: string;
   rotation_pending?: boolean;
   quality?: import('./detectionQuality').QualityReport;
+  rule_policy?: {
+    threshold_sha256: string;
+    next_expiry?: string;
+    applied_at: string;
+    active: number;
+    declarations?: {
+      pass_rules: number;
+      noalert_rules: number;
+      frequency_rules: number;
+      native_suppressions: number;
+      native_thresholds: number;
+      native_rate_filters: number;
+    };
+  };
 }
 export const captureStates: Record<CaptureConfig['status'], string> = {
   not_applied: '待应用',
@@ -161,6 +175,8 @@ export const captureStates: Record<CaptureConfig['status'], string> = {
   failed: '启动失败',
 };
 export const captureErrors: Record<string, string> = {
+  rule_policy_configuration_invalid: '规则例外无法按当前辅助配置编译',
+  rule_policy_expiry_pending: '到期例外等待检测引擎回读',
   capture_filter_compiler_unavailable: 'BPF 编译器异常，请核对系统依赖及隔离权限',
   capture_filter_resource_limit: 'BPF 编译达到资源上限，请简化过滤条件后重试',
   capture_filter_invalid: 'BPF 捕获过滤器未通过原生编译检查，目标配置未生效；请核对实际采集状态',
@@ -313,6 +329,8 @@ export interface RulePackage {
   created_at: string;
   generation_id?: string;
   generation_sid?: number;
+  source_id?: string;
+  source_snapshot_id?: string;
 }
 export const taskNames: Record<string, string> = {
   diagnostics: '运行诊断',

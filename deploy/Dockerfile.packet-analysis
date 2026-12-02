@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/golang:1.26.8-bookworm@sha256:a688600ca24f8a4d3ca77f95b0dd40704a9fc787c826660eb7ba0b641b8b175d AS build
+FROM public.ecr.aws/docker/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
 
 # 由上游签名清单核验的源码包是此制品唯一的解析器源码输入。
 COPY wireshark-4.6.9.tar.xz /tmp/wireshark-4.6.9.tar.xz
@@ -42,7 +42,7 @@ COPY internal/packetanalysis/pdml.go ./internal/packetanalysis/pdml.go
 COPY deploy/packet-analysis ./deploy/packet-analysis
 RUN CGO_ENABLED=0 GOPROXY=off go build -trimpath -o /rootfs/opt/tshark/bin/packet-analysis ./deploy/packet-analysis \
     && mkdir -p /rootfs/evidence /rootfs/dev /rootfs/proc \
-    && touch /rootfs/evidence/input.pcapng
+	    && touch /rootfs/evidence/input.pcapng /rootfs/evidence/session.keys
 
 FROM scratch
 COPY --from=build /rootfs /

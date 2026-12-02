@@ -309,6 +309,7 @@ func (w *WAL) Confirm(b *sensorv1.EventBatch, ack *sensorv1.IngestAck) error {
 		}
 		m := tx.Bucket([]byte("meta"))
 		n := uintValue(m.Get([]byte("pending_bytes")))
+		var confirmed uint64
 		for _, r := range b.Records {
 			raw := bucket.Get(key(r.Sequence))
 			if raw == nil {
@@ -348,6 +349,13 @@ func (w *WAL) Confirm(b *sensorv1.EventBatch, ack *sensorv1.IngestAck) error {
 			}
 			if e = bucket.Delete(key(r.Sequence)); e != nil {
 				return e
+			}
+			confirmed++
+		}
+		if confirmed > 0 && (b.StreamId == "alerts" || b.StreamId == "context") {
+			metric := []byte(b.StreamId + "_confirmed")
+			if err := m.Put(metric, key(uintValue(m.Get(metric))+confirmed)); err != nil {
+				return err
 			}
 		}
 		return m.Put([]byte("pending_bytes"), key(n))

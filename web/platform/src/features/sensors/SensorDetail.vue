@@ -5,7 +5,9 @@ import { session } from '../../session';
 import { Modal as AModal, Descriptions as ADescriptions } from 'ant-design-vue';
 const ADescriptionsItem = ADescriptions.Item;
 import type { Sensor } from '@starbeacon/shared/types.ts';
+import type { OfflineProtocolCatalog } from '@starbeacon/shared/protocols.ts';
 import ProtocolCapabilitiesDialog from '@starbeacon/shared/components/ProtocolCapabilitiesDialog.vue';
+import ProtocolQualificationPanel from './ProtocolQualificationPanel.vue';
 import DetectionQualityDialog from '@starbeacon/shared/components/DetectionQualityDialog.vue';
 import EngineHealthSummary from '@starbeacon/shared/components/EngineHealthSummary.vue';
 import SensorHealthTag from './SensorHealthTag.vue';
@@ -24,6 +26,7 @@ const emit = defineEmits<{
 }>();
 const pending = shallowRef(false);
 const protocolsOpen = shallowRef(false);
+const offlineProtocols = shallowRef<OfflineProtocolCatalog>();
 const qualityOpen = shallowRef(false);
 const applicationState = computed(() =>
   basicApplicationState(props.sensor?.health.application_rules) ? props.sensor!.health.application_rules : null,
@@ -78,6 +81,20 @@ watch(
     keySensor = '';
   },
 );
+watch(protocolsOpen, async (open, _, onCleanup) => {
+  offlineProtocols.value = undefined;
+  if (!open) return;
+  const request = new AbortController();
+  onCleanup(() => request.abort());
+  try {
+    const result = await session.api.request<OfflineProtocolCatalog>('/packet-analysis/protocols', {
+      signal: request.signal,
+    });
+    if (!request.signal.aborted) offlineProtocols.value = result;
+  } catch {
+    if (!request.signal.aborted) offlineProtocols.value = { state: 'unavailable' };
+  }
+});
 onScopeDispose(() => {
   stopped = true;
   controller?.abort();
@@ -232,6 +249,29 @@ onScopeDispose(() => {
             sensor.health.registered_rules_sha256 || '无数据'
           }}</span></a-descriptions-item
         >
+        <a-descriptions-item v-if="capture?.rule_policy" label="规则告警例外">
+          <div>
+            {{
+              capture.rule_policy.next_expiry && Date.parse(capture.rule_policy.next_expiry) <= Date.now()
+                ? '到期待同步'
+                : `已回读 ${capture.rule_policy.active} 条`
+            }}
+            · {{ formatTime(capture.rule_policy.applied_at) }}
+          </div>
+          <span class="capture-digest">{{ capture.rule_policy.threshold_sha256 }}</span>
+        </a-descriptions-item>
+        <a-descriptions-item v-if="capture?.rule_policy?.declarations" label="原生策略声明">
+          <div>
+            pass {{ capture.rule_policy.declarations.pass_rules }} · noalert
+            {{ capture.rule_policy.declarations.noalert_rules }} · 规则内阈值
+            {{ capture.rule_policy.declarations.frequency_rules }}
+          </div>
+          <div>
+            全局抑制 {{ capture.rule_policy.declarations.native_suppressions }} · 全局阈值
+            {{ capture.rule_policy.declarations.native_thresholds }} · 速率过滤
+            {{ capture.rule_policy.declarations.native_rate_filters }}
+          </div>
+        </a-descriptions-item>
         <a-descriptions-item label="任务能力">{{
           sensor.health.task_capabilities?.map(value => taskNames[value] ?? value).join('、') || '尚未上报'
         }}</a-descriptions-item>
@@ -245,8 +285,18 @@ onScopeDispose(() => {
     :name="sensor?.name"
     :report="sensor?.health.protocol_capabilities"
     :capture="capture"
+    :offline="offlineProtocols"
     @close="protocolsOpen = false"
-  />
+  >
+    <template #qualification="{ entry }">
+      <ProtocolQualificationPanel
+        v-if="sensor"
+        :key="`${sensor.id}/${sensor.registration_id}/${entry.protocol}`"
+        :sensor-id="sensor.id"
+        :protocol="entry.protocol"
+      />
+    </template>
+  </ProtocolCapabilitiesDialog>
   <DetectionQualityDialog
     :open="qualityOpen && sensor !== null"
     :capture="capture"

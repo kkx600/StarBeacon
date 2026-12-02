@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ROLES = {"platform": ("starbeacon", "starbeacon-ingest", "starbeacon-worker", "starbeaconctl"), "collector": ("starbeacon-agent",)}
 ROLE_LABELS = {"starbeacon": "platform", "starbeacon-ingest": "ingest", "starbeacon-worker": "worker", "starbeacon-agent": "agent", "starbeaconctl": "starbeaconctl"}
 UPX_VERSION = "5.2.1"
-GO_VERSION = "1.26.8"
+GO_VERSION = "1.27.4"
 
 def run(arguments, **kwargs):
     return subprocess.check_output(arguments, text=True, cwd=ROOT, **kwargs).strip()

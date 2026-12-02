@@ -25,6 +25,9 @@ import ApplicationRulesWorkspace from '../applications/ApplicationRulesWorkspace
 import RuleSyncWorkspace from './RuleSyncWorkspace.vue';
 import RuleRolloutsWorkspace from './RuleRolloutsWorkspace.vue';
 import RuleWorkspaceNavigation from './RuleWorkspaceNavigation.vue';
+import RuleSourcesDialog from './RuleSourcesDialog.vue';
+import RuleExceptionsDialog from './RuleExceptionsDialog.vue';
+import RulePublicationsDialog from './RulePublicationsDialog.vue';
 import { useRoute, useRouter } from 'vue-router';
 const message = useFeedback();
 const release = useRuleRelease();
@@ -53,6 +56,9 @@ const items = shallowRef<RulePackage[]>([]),
   pending = shallowRef(true),
   error = shallowRef(''),
   saving = shallowRef(false),
+  sourcesOpen = shallowRef(false),
+  exceptionPackage = shallowRef<RulePackage>(),
+  publishing = shallowRef<RulePackage | true>(),
   editor = shallowRef(false),
   editing = shallowRef(false),
   formError = shallowRef('');
@@ -78,6 +84,7 @@ async function refresh() {
   }
 }
 function publish(id: string) {
+  publishing.value = undefined;
   const value = items.value.find(item => item.id === id);
   if (value) void release.open(value);
 }
@@ -223,7 +230,7 @@ const columns = [
   { title: '检测引擎', dataIndex: 'engine_version', width: 110 },
   { title: '包摘要', key: 'hash', width: 210 },
   { title: '保存时间', key: 'time', width: 190 },
-  { title: '操作', key: 'action', width: 270, fixed: 'right' as const },
+  { title: '操作', key: 'action', width: 325, fixed: 'right' as const },
 ];
 onMounted(refresh);
 onScopeDispose(() => {
@@ -245,6 +252,8 @@ onScopeDispose(() => {
   >
     <a-space v-if="view === 'packages'"
       ><a-button :loading="pending" @click="refresh">刷新</a-button
+      ><a-button v-if="canEdit" @click="sourcesOpen = true">规则来源</a-button
+      ><a-button v-if="canEdit" @click="publishing = true">发布记录</a-button
       ><a-button v-if="session.current.value?.role === 'admin'" type="primary" :disabled="saving" @click="edit()"
         >创建规则包</a-button
       ></a-space
@@ -300,7 +309,12 @@ onScopeDispose(() => {
                 canEdit ? '编辑规则' : '查看规则'
               }}</a-button><a-button v-if="canEdit" type="link" size="small" @click="inspect(record.id)"
                 >装载检查</a-button
-              ><a-button v-if="canEdit" type="link" size="small" @click="publish(record.id)">发布与回滚</a-button>
+              ><a-button v-if="canEdit" type="link" size="small" @click="publishing = record as RulePackage"
+                >发布规则</a-button
+              >
+              <a-button v-if="canEdit" type="link" size="small" @click="exceptionPackage = record as RulePackage"
+                >告警例外</a-button
+              >
             </div>
           </template></ListTable
         >
@@ -405,4 +419,21 @@ onScopeDispose(() => {
     </template>
   </a-modal>
   <RuleReleaseDialog v-if="view === 'packages'" :release="release" />
+  <RulePublicationsDialog
+    v-if="publishing && canEdit && view === 'packages'"
+    :rule-package="publishing === true ? undefined : publishing"
+    @single="publish"
+    @close="publishing = undefined"
+  />
+  <RuleSourcesDialog
+    v-if="sourcesOpen && canEdit && view === 'packages'"
+    @close="sourcesOpen = false"
+    @adopted="refresh"
+  />
+  <RuleExceptionsDialog
+    v-if="exceptionPackage && canEdit && view === 'packages'"
+    :rule-package="exceptionPackage"
+    @close="exceptionPackage = undefined"
+    @saved="refresh"
+  />
 </template>

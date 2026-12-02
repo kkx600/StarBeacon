@@ -15,6 +15,7 @@ import (
 	"github.com/gopacket/gopacket"
 	"github.com/gopacket/gopacket/pcapgo"
 
+	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/replay"
 )
 
@@ -42,6 +43,7 @@ type Frame struct {
 	Direction     string     `json:"observed_direction"`
 	RXAt          *time.Time `json:"rx_at"`
 	TXAt          *time.Time `json:"tx_at"`
+	vlanOffload   *uint16
 }
 
 type CaptureReader struct {
@@ -176,6 +178,7 @@ func (r *CaptureReader) next() (frame Frame, data []byte, err error) {
 				return Frame{}, nil, ErrCapture
 			}
 			frame.Original = strconv.FormatUint(*options.PacketID, 10)
+			frame.vlanOffload = packetarchive.CaptureVLAN(options)
 		}
 		if options.Flags != nil {
 			switch options.Flags.Direction {

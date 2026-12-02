@@ -408,7 +408,19 @@
         "web/platform/src/features/rules/useRuleRollouts.ts",
         "internal/enginehealth/health.go",
         "internal/agent/engine_health.go",
-        "web/packages/shared/src/components/EngineHealthSummary.vue"
+        "web/packages/shared/src/components/EngineHealthSummary.vue",
+        "internal/rulesource/verify.go",
+        "internal/store/rule_source_sync.go",
+        "internal/rulepolicy/exceptions.go",
+        "internal/store/rule_exceptions.go",
+        "internal/agent/rule_exceptions.go",
+        "migrations/00084_rule_sources.sql",
+        "web/platform/src/features/rules/RuleSourcesDialog.vue",
+        "web/platform/src/features/rules/RuleExceptionsDialog.vue",
+        "internal/store/rule_releases.go",
+        "internal/platform/rule_releases.go",
+        "migrations/00087_rule_releases.sql",
+        "web/platform/src/features/rules/RulePublicationsDialog.vue"
       ],
       "pages": [
         "platform:/detection/rules/packages",
@@ -443,9 +455,15 @@
         "web/tests/rule-rollouts.test.ts",
         "internal/enginehealth/health_test.go",
         "internal/agent/engine_health_test.go",
-        "web/tests/engine-health.test.ts"
+        "web/tests/engine-health.test.ts",
+        "internal/rulesource/verify_test.go",
+        "internal/rulepolicy/exceptions_test.go",
+        "internal/agent/rule_exceptions_test.go",
+        "tests/integration/rule_sources_test.go",
+        "tests/integration/rule_releases_test.go",
+        "web/tests/rule-publications.test.ts"
       ],
-      "boundary": "不可变修订、CodeMirror 高亮与基础结构诊断、Suricata 8.0.7 -T；原生发布核对同设备、注册代次、完整包、检测配置及独立正反样本回执，失败恢复保留 journal。单探针固定批准修订自动同步；分批发布明确选择 2–200 个同规则与样本的停用计划修订，目标预留、逐台验证、每批 30–3600 秒观察及窗口后新心跳核对，失败或未知结果停止后续批次，保留已签名任务与已生效事实；不自动回滚。规则源订阅、TUF、生产规模及完整灰度效果验收仍未完成；AI 生成见独立能力。 原生进程与单一完整规则集每五秒只读观测，缺报和过期不放行；分批观察须取得发布后及窗口后的原生时间水位，明确失败停止后续提交。装载数量与登记文件摘要不证明引擎内存规则内容相同；质量、效果和自动回退门禁仍待完成。"
+      "boundary": "不可变修订、CodeMirror 高亮与基础结构诊断、Suricata 8.0.7 -T；原生发布核对同设备、注册代次、完整包、检测配置及独立正反样本回执，失败恢复保留 journal。单探针固定批准修订自动同步；分批发布明确选择 2–200 个同规则与样本的停用计划修订，目标预留、逐台验证、每批 30–3600 秒观察及窗口后新心跳核对，失败或未知结果停止后续批次，保留已签名任务与已生效事实；不自动回滚。生产规模及完整灰度效果验收仍未完成；AI 生成见独立能力。 原生进程与单一完整规则集每五秒只读观测，缺报和过期不放行；分批观察须取得发布后及窗口后的原生时间水位，明确失败停止后续提交。装载数量与登记文件摘要不证明引擎内存规则内容相同；质量、效果和自动回退门禁仍待完成。 规则渠道固定可信 TUF 根、版本和到期，签名内容写入不可变快照并由管理员采纳为草稿。常规发布一次登记本租户全部启用采集器。按域冻结组织与资产组地址，生成独立规则制品和签名任务。离线恢复后继续，例外到期生成后继发布，逐台展示原生回执。"
     },
     {
       "id": "replay",
@@ -1001,7 +1019,10 @@
         "internal/store/packet_analysis_access.go",
         "internal/store/packet_analysis_execution.go",
         "internal/packetanalysis/seccomp_linux.go",
-        "internal/packetanalysis/seccomp_other.go"
+        "internal/packetanalysis/seccomp_other.go",
+        "internal/packetanalysis/mirror.go",
+        "internal/platform/packet_mirror.go",
+        "web/platform/src/features/traffic/PacketMirrorDialog.vue"
       ],
       "pages": [
         "platform:/traffic/archives",
@@ -1054,9 +1075,10 @@
         "tests/integration/packet_analysis_test.go",
         "web/tests/packet-analysis.test.ts",
         "internal/packetanalysis/tcp_test.go",
-        "internal/packetanalysis/command_test.go"
+        "internal/packetanalysis/command_test.go",
+        "internal/packetanalysis/mirror_test.go"
       ],
-      "boundary": "独立 AF_PACKET 原包捕获、无损 Zstandard 独立帧、精确摘要与 mTLS、不可变对象版本、私有暂存、全部租户共享的平台原包存储（不设租户额度，剩余空间低于阈值或总量超过可选上限时按全局最早归档回收，传输或导出中的原包跳过）、默认 180 天或自定义最长期限、确认后回收。本机与平台原包目录、详情、核验下载和访问审计。 试行采集器原样写入热段，封段冻结三种留存策略、名单快照及已持久化的告警范围。目录保留会话的原始和保留字节、修订及裁剪标记。已裁剪的会话拒绝完整导出，压力降级写入目录与采集器质量区。两端按实际捕获序号查看单个 Ethernet 帧：每次先完整核验归档，再由维护中的 gopacket 有界解码最多 16 层；显示实际 MAC/IP/端口/TCP 标志与序号、VLAN/ARP/ICMP/IPv6 分片字段、纳秒捕获时间、原始 HEX／UTF-8 与截断／卸载边界。发送前复核会话与管理员资格，审计失败不返回原字节。平台与采集器有界多切片会话导出：固定双方 IP/端口/MAC/VLAN，同注册/进程/配置，原始帧、纳秒时间和逐包来源映射；普通 TCP 握手、双向序号/冲突重传/FIN 核对，严格不足返回原因，快照须明确选择。定稿段按流聚簇并自适应选择帧编码，流表、帧位图和地址过滤器只读取并核验候选帧。采集器查询待确认制品，平台使用指定对象版本，损坏索引可重建。UDP 可生成快照。不含完整协议索引、随机包索引、应用流重组、TLS 解密、校验和确认、分卷、TFO/同时打开/RST 接受资格、保全、生产对象存储、HA 和海量吞吐资格。官方 S3 SDK 的受控协议测试不代替真实存储验收，不授予发布资格。 持久确认与会话窗口待办同事务登记。索引按归档和观察位置确定稳定标识，未知提交可安全重试。 全流量回溯按实际固定双向端点、时间和留存结果检索。定稿归档只读取并核验所选分段的候选帧。截断快照在文件与回执带有留存标记，仅元数据分段无原包操作。全流量存储设置读取采集器实际修订、热层暂存预留和温层租户用量。试行采集器通过本地设置或平台签名任务按修订和摘要比较更新，平台通过心跳同步实际策略。封段时持久冻结该窗口的配置。采集器支持配置 256 MiB–4 GiB 和 1–30 分钟的封段，既有小段仍可读取。明文 SMB、FTP 数据通道和 NFS 按方向留存，镜像去重按窗口内包速增长。已配置冷层时，平台领取满三十天的段，用 Zstandard 二次压缩，核对每帧原始摘要与新对象版本后切换，温层回收与到期操作使用确定的对象版本。系统设置按租户显示冷层目录用量。真实生产 S3 和规模仍待验收。"
+      "boundary": "独立 AF_PACKET 原包捕获、无损 Zstandard 独立帧、精确摘要与 mTLS、不可变对象版本、私有暂存、全部租户共享的平台原包存储（不设租户额度，剩余空间低于阈值或总量超过可选上限时按全局最早归档回收，传输或导出中的原包跳过）、默认 180 天或自定义最长期限、确认后回收。本机与平台原包目录、详情、核验下载和访问审计。 试行采集器原样写入热段，封段冻结三种留存策略、名单快照及已持久化的告警范围。目录保留会话的原始和保留字节、修订及裁剪标记。已裁剪的会话拒绝完整导出，压力降级写入目录与采集器质量区。两端按实际捕获序号查看单个 Ethernet 帧：每次先完整核验归档，再由维护中的 gopacket 有界解码最多 16 层；显示实际 MAC/IP/端口/TCP 标志与序号、VLAN/ARP/ICMP/IPv6 分片字段、纳秒捕获时间、原始 HEX／UTF-8 与截断／卸载边界。发送前复核会话与管理员资格，审计失败不返回原字节。平台与采集器有界多切片会话导出：固定双方 IP/端口/MAC/VLAN，同注册/进程/配置，原始帧、纳秒时间和逐包来源映射；普通 TCP 握手、双向序号/冲突重传/FIN 核对，严格不足返回原因，快照须明确选择。定稿段按流聚簇并自适应选择帧编码，流表、帧位图和地址过滤器只读取并核验候选帧。采集器查询待确认制品，平台使用指定对象版本，损坏索引可重建。UDP 可生成快照。该归档和会话导出能力不含完整协议索引、随机包索引、应用流重组、校验和确认、分卷、TFO/同时打开/RST 接受资格、保全、生产对象存储、HA 和海量吞吐资格。官方 S3 SDK 的受控协议测试不代替真实存储验收，不授予发布资格。 持久确认与会话窗口待办同事务登记。索引按归档和观察位置确定稳定标识，未知提交可安全重试。 全流量回溯按实际固定双向端点、时间和留存结果检索。定稿归档只读取并核验所选分段的候选帧。截断快照在文件与回执带有留存标记，仅元数据分段无原包操作。全流量存储设置读取采集器实际修订、热层暂存预留和温层租户用量。试行采集器通过本地设置或平台签名任务按修订和摘要比较更新，平台通过心跳同步实际策略。封段时持久冻结该窗口的配置。采集器支持配置 256 MiB–4 GiB 和 1–30 分钟的封段，既有小段仍可读取。明文 SMB、FTP 数据通道和 NFS 按方向留存，镜像去重按窗口内包速增长。已配置冷层时，平台领取满三十天的段，用 Zstandard 二次压缩，核对每帧原始摘要与新对象版本后切换，温层回收与到期操作使用确定的对象版本。系统设置按租户显示冷层目录用量。真实生产 S3 和规模仍待验收。 镜像对比读取两个独立探针已冻结的原包窗口，按原始帧匹配完整包并分别显示截断和差异。结果保留来源和重叠时间，链路归因需独立证据。"
     },
     {
       "id": "incidents",
@@ -1424,7 +1446,12 @@
         "internal/ingest/server.go",
         "web/packages/shared/src/protocols.ts",
         "web/packages/shared/src/components/ProtocolCapabilities.vue",
-        "web/packages/shared/src/components/ProtocolCapabilitiesDialog.vue"
+        "web/packages/shared/src/components/ProtocolCapabilitiesDialog.vue",
+        "internal/protocolcap/qualification.go",
+        "internal/store/protocol_qualifications.go",
+        "internal/packetanalysis/catalog.go",
+        "migrations/00086_protocol_qualifications.sql",
+        "web/platform/src/features/sensors/ProtocolQualificationPanel.vue"
       ],
       "pages": [
         "platform:/sensors",
@@ -1437,9 +1464,13 @@
         "internal/agent/detection_quality_test.go",
         "tests/integration/control_failures_test.go",
         "tests/integration/processes_test.go",
-        "web/tests/protocol-capabilities.test.ts"
+        "web/tests/protocol-capabilities.test.ts",
+        "internal/protocolcap/qualification_test.go",
+        "internal/packetanalysis/catalog_test.go",
+        "tests/integration/protocol_qualifications_test.go",
+        "web/tests/protocol-qualification.test.ts"
       ],
-      "boundary": "固定 Suricata 8.0.7 的隔离原生命令、冻结引擎文件和配置摘要；按探针、注册代次和站点显示识别、事务日志、在线规则、文件提取、报文取证与外部补充。显式区分禁用、仅识别、配置差异、原生目录和未核实状态；只展示七项白名单限额，不展示配置正文。缓存按文件字节与运行状态失效，失败不授予能力。离线模板不证明外部 EVE 进程实际配置，目录不等同真实效果或完整协议资格；当前源码的远程原生与页面结果单独记录。"
+      "boundary": "固定 Suricata 8.0.7 的隔离原生命令、冻结引擎文件和配置摘要；按探针、注册代次和站点显示识别、事务日志、在线规则、文件提取、报文取证与外部补充。显式区分禁用、仅识别、配置差异、原生目录和未核实状态；展示白名单限额，不展示配置正文。缓存按文件字节与运行状态失效，失败不授予能力。离线模板不证明外部 EVE 进程实际配置，目录不等同真实效果或完整协议资格；当前源码的远程原生与页面结果单独记录。 检测限额展示大帧、分片、长流和压缩正文的显式配置。五类协议场景按认证重放回执留存，冻结引擎、配置、规则、剖面和样本摘要。TShark 展示实际原生目录，外部 Syslog 仅显示已登记连接器的接收观测。"
     },
     {
       "id": "probe_pki",
@@ -1503,7 +1534,11 @@
         "web/packages/shared/src/components/QualityEventsFilters.vue",
         "web/platform/src/features/sensors/QualityEventsWorkspace.vue",
         "internal/detectionquality/received.go",
-        "migrations/00046_quality_observation_watermark.sql"
+        "migrations/00046_quality_observation_watermark.sql",
+        "internal/agent/capture_paths.go",
+        "internal/detectionquality/paths.go",
+        "internal/packetarchive/capture.go",
+        "internal/agent/wal.go"
       ],
       "pages": [
         "platform:/sensors",
@@ -1524,9 +1559,10 @@
         "internal/notify/quality_test.go",
         "tests/integration/quality_events_test.go",
         "web/tests/quality-events.test.ts",
-        "internal/detectionquality/received_test.go"
+        "internal/detectionquality/received_test.go",
+        "internal/detectionquality/paths_test.go"
       ],
-      "boundary": "托管进程运行标识及配置摘要绑定，只有原生 EVE 统计持久进入 WAL 后更新；25 项固定总计数以 uint64 字符串保留，累计、瞬时值和连续区间分别呈现。首次样本、计数下降、采样／接收超过 20 秒及时间回退不建立连续增量；停止和旧观测不保留活动质量。捕获损失、检查限制、告警溢出及策略影响分开显示，缺测不补零。原生 noalert 与队列溢出、实时捕获到心跳的实际资格以同源码独立记录为准。平台用同一引擎与配置的相邻原生累计快照计算接收区间，避免心跳跳过五秒增量；缺测不补零，超过二十秒、时钟回退与计数复位保持未知，重复快照不清除前一限制。每项计数保留原生观测复位水位，跨快照变化保持复位未知，缺少水位的旧报告不授予跨心跳连续性；PG 只维护最后快照水位。质量信号与心跳同事务暂存，经有界租约、指数退避和不可变 ES 写入后受理持久通知流；ES 网络事件日分区为历史主存储，默认保留 180 天。历史窗口检索按租户、探针、注册代次和信号过滤；原生区间详情冻结，限制消失与恢复可观测分别表达。相同原因合并，持续状态至少间隔 15 分钟提醒。办公渠道与 Syslog 须显式订阅质量摘要，旧渠道保持原外发范围；投递沿用修订、静默、抑制及回执。实际协议、原生捕获和页面资格以同源码独立记录为准。不提供每流归因、全部 pass／threshold／驱动映射、完整链路质量关联或生产压力资格。"
+      "boundary": "托管进程运行标识及配置摘要绑定，只有原生 EVE 统计持久进入 WAL 后更新；以 uint64 字符串保留版本化的原生总计数，累计、瞬时值和连续区间分别呈现。首次样本、计数下降、采样／接收超过 20 秒及时间回退不建立连续增量；停止和旧观测不保留活动质量。捕获损失、检查限制、告警溢出及策略影响分开显示，缺测不补零。原生 noalert 与队列溢出、实时捕获到心跳的实际资格以同源码独立记录为准。平台用同一引擎与配置的相邻原生累计快照计算接收区间，避免心跳跳过五秒增量；缺测不补零，超过二十秒、时钟回退与计数复位保持未知，重复快照不清除前一限制。每项计数保留原生观测复位水位，跨快照变化保持复位未知，缺少水位的旧报告不授予跨心跳连续性；PG 只维护最后快照水位。质量信号与心跳同事务暂存，经有界租约、指数退避和不可变 ES 写入后受理持久通知流；ES 网络事件日分区为历史主存储，默认保留 180 天。历史窗口检索按租户、探针、注册代次和信号过滤；原生区间详情冻结，限制消失与恢复可观测分别表达。相同原因合并，持续状态至少间隔 15 分钟提醒。办公渠道与 Syslog 须显式订阅质量摘要，旧渠道保持原外发范围；投递沿用修订、静默、抑制及回执。实际协议、原生捕获和页面资格以同源码独立记录为准。逐流策略归因和生产压力资格仍待验证。 同一检测区间关联硬件网卡身份和驱动计数、原包独立持久计数及平台持久确认。各通道分别显示缺测、重置和截断。"
     },
     {
       "id": "navigation",
@@ -1962,6 +1998,50 @@
         "web/tests/data-sources.test.ts"
       ],
       "boundary": "登记探针 EVE、已配置 Syslog 或已分配插件的设备事件，确认同租户身份、当前运行证据和观测域；责任人移交与审计同事务。启用后按源限制持续 EPS 和载荷字节，最小突发容量可容纳合法 WAL 批次。候选批次通过 mTLS 和原有入队验证；限流来源留在各自队列，其他来源可独立上传。同一封签批次在回执有效期内重试共用一次扣额。按实际持久接收统计缺失、迟到、乱序和时差依据，分别展示来源健康及最近镜像采集间隔。"
+    },
+    {
+      "id": "packet_encryption_evidence",
+      "name": "加密流量与离线案件取证",
+      "code": [
+        "internal/traffic/details.go",
+        "internal/packetanalysis/decryption.go",
+        "internal/packetanalysis/key_reference.go",
+        "internal/platform/packet_decryption.go",
+        "web/platform/src/features/traffic/PacketDecryptionDialog.vue",
+        "deploy/packet-analysis/launcher_linux.go"
+      ],
+      "pages": [
+        "platform:/traffic/events",
+        "platform:/traffic/packet-analysis"
+      ],
+      "tests": [
+        "internal/traffic/details_test.go",
+        "internal/packetanalysis/key_reference_test.go"
+      ],
+      "boundary": "TLS 与 QUIC 仅投影实际可见的协议、ALPN、指纹、外层名称与证书。案件所有者可核对与单个不可变原包绑定的短期授权，本地隔离容器只返回原始帧位置及新增协议观测。"
+    },
+    {
+      "id": "pipeline_latency",
+      "name": "处理性能与告警样本追踪",
+      "code": [
+        "internal/store/pipeline_latency.go",
+        "internal/store/pipeline_trace.go",
+        "internal/store/pipeline_report.go",
+        "internal/worker/pipeline_latency.go",
+        "internal/packetanalysis/latency.go",
+        "migrations/00085_pipeline_latency.sql",
+        "web/platform/src/views/PipelineLatencyView.vue",
+        "web/platform/src/features/traffic/PipelineTraceDialog.vue"
+      ],
+      "pages": [
+        "platform:/traffic/pipeline-latency"
+      ],
+      "tests": [
+        "internal/packetanalysis/latency_test.go",
+        "tests/integration/pipeline_latency_test.go",
+        "tests/integration/processes_test.go"
+      ],
+      "boundary": "按租户采样告警，独立记录索引写入、真实搜索可见性和实际渠道受理。沿同一探针原包的帧位置标注首包与证据齐备。P50/P95/P99、失败与等待情况、同探针阶段和离线重放分开统计。跨主机起止时间不直接相减。"
     }
   ],
   "requirements": [
@@ -2349,13 +2429,13 @@
         "同设备完整包正反样本资格、签名发布、固定历史修订回滚与中断核实代码",
         "AI 候选生成、材料来源引用、SID 防冲突和人工采纳；正式发布保留独立验证资格",
         "固定批准规则修订的单探针自动同步计划；绑定管理员、注册代次及正反样本，顺序调度装载检查、两次重放和资格核验发布；持久阶段、幂等、在途停用与原请求核对；运行档案默认 180 天及引用任务保护。",
-        "固定计划修订的多探针分批发布、逐目标独立验证、发布后心跳与观察水位、停止和任务证据"
+        "固定计划修订的多探针分批发布、逐目标独立验证、发布后心跳与观察水位、停止和任务证据",
+        "TUF 渠道订阅与可信快照采纳，按 CIDR 签名发布告警抑制和阈值并原生读回到期状态",
+        "按组织、网络域和资产组冻结告警例外，一次发布同步本租户全部启用采集器。逐域生成制品，逐台记录签名任务和回执，例外到期生成后继发布"
       ],
       "remaining": [
-        "来源管理、TUF 和规则渠道订阅",
         "生产规模、全场景灰度效果与自动故障回退编排",
-        "发布与回滚的同版本完整远程验收",
-        "例外/阈值/到期"
+        "发布与回滚的同版本完整远程验收"
       ]
     },
     {
@@ -3642,17 +3722,18 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "sensors"
+        "sensors",
+        "packet_archive",
+        "detection_quality"
       ],
       "implemented": [
         "实际 Ethernet 网卡/MAC/IP/MTU 和捕获选择；线程/BPF/混杂设置",
         "Linux 托管 Suricata AF_PACKET 实际进程、私有配置、启动轮询确认；配置失败保留与停止回读",
-        "实际计数及观察时间；EVE 轮转与持久排空保护"
+        "实际计数及观察时间；EVE 轮转与持久排空保护",
+        "连续 PCAP 归档及完整 TCP 会话导出，独立探针重叠窗口原包对比并分别统计截断、差异和平均速率。可导入同一窗口的上游镜像计数及测试带宽"
       ],
       "remaining": [
-        "多网卡双向镜像/fanout/观测域矩阵验收",
-        "上游镜像缺失、丢包与多带宽质量证明",
-        "连续 PCAP 归档和完整会话导出"
+        "多网卡双向镜像、fanout、观测域及多带宽实机验收"
       ]
     },
     {
@@ -3712,11 +3793,11 @@
       ],
       "implemented": [
         "原生 Suricata 装载检查和有界离线重放",
-        "实际配置中显式 TCP/分片内存、重组深度和 HTTP 默认正文深度的白名单观测；跨包、乱序及分片正反样本入口"
+        "实际配置中显式 TCP/分片内存、重组深度和 HTTP 默认正文深度的白名单观测；跨包、乱序及分片正反样本入口",
+        "展示实际配置的大帧、分片、跨包、重组、长流、HTTP 正文与压缩边界。锁版引擎核对 TCP 分段、IPv4 分片、大帧和 gzip 正反样本"
       ],
       "remaining": [
-        "大帧/分片/跨包/重组/长流/压缩正文限额矩阵",
-        "边界与内存压力检测质量验收"
+        "长会话、重组边界与内存压力的生产容量验证"
       ]
     },
     {
@@ -3733,12 +3814,11 @@
         "原始 EVE 持久接入/索引",
         "异常隔离/积压计数/缺测分态",
         "托管 EVE 统计的进程／配置绑定与持久后观察；捕获、检查、告警、策略四类区间及累计，缺测、复位、采样断档、停止和过期分态；双端检测质量弹窗",
-        "心跳同事务持久质量事件、租约重试与 ES 主存储；租户隔离的历史窗口检索及冻结详情；显式订阅的质量摘要通知与投递回执"
+        "心跳同事务持久质量事件、租约重试与 ES 主存储；租户隔离的历史窗口检索及冻结详情；显式订阅的质量摘要通知与投递回执",
+        "驱动、AF_PACKET 截断及解析错误与规则抑制分开观测。按生效配置读取 pass、noalert、阈值、抑制与速率策略声明，同窗口关联原包持久记录、WAL 写入及平台确认"
       ],
       "remaining": [
-        "全部 pass／threshold 策略、驱动截断与解析错误映射",
-        "多网卡和生产负载下的覆盖归因与恢复验收",
-        "原包记录器、事件交付与检测区间的统一质量关联及生产资格"
+        "多网卡和生产负载下逐流策略归因、覆盖恢复及生产资格"
       ]
     },
     {
@@ -3747,15 +3827,15 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "pipeline"
+        "pipeline",
+        "packet_encryption_evidence"
       ],
       "implemented": [
         "只保留 EVE 实际原文与字段",
-        "不生成明文、出站或攻击成功结论"
+        "不生成明文、出站或攻击成功结论",
+        "TLS/QUIC 实际可见元数据、案件所有者独立短期授权与 TShark 离线协议核验"
       ],
       "remaining": [
-        "TLS/QUIC 可见元数据目录",
-        "授权密钥和离线解密",
         "ECH/HTTP3 正反样本与版本验收"
       ]
     },
@@ -3770,11 +3850,11 @@
       "implemented": [
         "采集器原生协议目录与显式配置观测，通过认证心跳汇入指定探针",
         "两端共享六层能力列表、筛选、详情和显式限额",
-        "配置、版本、摘要、未知及未验收效果分别显示"
+        "配置、版本、摘要、未知及未验收效果分别显示",
+        "正常、异常、版本差异、加密与非标准服务端口都能登记原生重放证据，按预期观察结果核对正反样本。可查看当前及历史版本，提供实际 TShark 和已登记 Syslog 能力"
       ],
       "remaining": [
-        "全部目标协议的正常、异常、版本差异、加密与非标准端口资格矩阵",
-        "TShark 与外部补充连接器的实际能力、按配置修订留存的资格记录",
+        "目标设备与协议各场景的实机样本回执",
         "多站点统一聚合筛选及海量环境验收"
       ]
     },
@@ -3786,16 +3866,16 @@
       "capabilities": [
         "pipeline",
         "notifications",
-        "operations"
+        "operations",
+        "pipeline_latency"
       ],
       "implemented": [
         "观察到 ES 提交年龄直方图",
-        "离线真实链路至 HTTPS 渠道受理测试"
+        "离线真实链路至 HTTPS 渠道受理测试",
+        "统一追踪标注首包、证据帧及采集器告警观察、实际索引可见与渠道受理。提供 P50/P95/P99、等待与失败年龄及独立的离线重放统计"
       ],
       "remaining": [
-        "首包/证据齐备/refresh 可检索/渠道实测统一追踪",
-        "P50/P95/P99 与失败年龄",
-        "实时与重放分开统计"
+        "受信任跨主机时钟校准及真实通知、负载的分组资格验证"
       ]
     },
     {

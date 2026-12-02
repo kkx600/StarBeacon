@@ -122,6 +122,60 @@ func TestProtocolCatalogRequiresExplicitParserAndLoggerConfiguration(t *testing.
 	}
 }
 
+func TestExpandedDetectionLimitsPreserveLegacyAndUnknownConfigurations(t *testing.T) {
+	config, err := Configuration([]byte(`default-packet-size: 9216
+pcap:
+  snaplen: 4096
+defrag:
+  max-frags: 60000
+  timeout: 30
+stream:
+  reassembly:
+    depth: 2 MiB
+app-layer:
+  protocols:
+    http:
+      libhtp:
+        default-config:
+          response-body-limit: 100 KiB
+          response-body-decompress-layer-limit: 0
+          decompression-time-limit: 80000
+        server-config:
+          - local:
+              compression-bomb-limit: 16 MiB
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Build(base(), []string{"http"}, config, true)
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{}
+	for _, limit := range r.Limits {
+		values[limit.Key] = limit.Value
+	}
+	for key, expected := range map[string]string{
+		"default-packet-size": "9216", "pcap.snaplen": "4096", "defrag.max-frags": "60000", "defrag.timeout": "30",
+		"stream.reassembly.depth": "2 MiB", "app-layer.protocols.http.libhtp.default-config.response-body-limit": "100 KiB",
+		"app-layer.protocols.http.libhtp.default-config.response-body-decompress-layer-limit": "0",
+		"app-layer.protocols.http.libhtp.default-config.decompression-time-limit":             "80000",
+		"app-layer.protocols.http.libhtp.default-config.compression-bomb-limit":               "",
+	} {
+		if actual, ok := values[key]; !ok || actual != expected {
+			t.Errorf("限额 %s 为 %q，应为 %q", key, actual, expected)
+		}
+	}
+	r.Limits = append([]Limit(nil), r.Limits[:legacyLimitCount]...)
+	if err := r.Validate(); err != nil {
+		t.Fatal("旧版探针的七项观测应可读取", err)
+	}
+	r.Limits[0].Key = "pcap.snaplen"
+	if r.Validate() == nil {
+		t.Fatal("旧版列表没有保留全部必需限额")
+	}
+}
+
 func TestNativeProtocolListRejectsPartialOrMalformedOutput(t *testing.T) {
 	const head = "=========Supported App Layer Protocols=========\n"
 	names, err := ListProtocols([]byte("Warning: log file unavailable\n" + head + "http\r\ndns\n\n"))

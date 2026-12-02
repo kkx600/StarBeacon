@@ -134,7 +134,7 @@ export function readQualityPage(value: unknown, q: QualityQuery, tenant: string)
       !digest(row.signal.fingerprint) ||
       !Array.isArray(row.signal.reasons) ||
       row.signal.reasons.length < 1 ||
-      row.signal.reasons.length > 25 ||
+      row.signal.reasons.length > Object.keys(qualityCounters).length ||
       (row.signal.reminder !== undefined && typeof row.signal.reminder !== 'boolean')
     )
       return fail();

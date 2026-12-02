@@ -24,9 +24,15 @@ export const qualityCounters = {
   'detect.alerts_suppressed': ['规则告警抑制', 'policy', 'counter'],
   'flow_bypassed.local_pkts': ['本地旁路包数', 'policy', 'counter'],
   'flow_bypassed.local_capture_pkts': ['本地与捕获旁路包数', 'policy', 'counter'],
+  'decoder.event.afpacket.trunc_pkt': ['AF_PACKET 捕获截断', 'capture', 'counter'],
+  'decoder.invalid': ['解码无效包', 'inspection', 'counter'],
+  'decoder.event.ipv4.trunc_pkt': ['IPv4 解码截断', 'inspection', 'counter'],
+  'decoder.event.ipv6.trunc_pkt': ['IPv6 解码截断', 'inspection', 'counter'],
 } as const;
 
 export type QualityCounterKey = keyof typeof qualityCounters;
+const counterKeys = Object.keys(qualityCounters);
+const legacyCounterCount = 25;
 export interface QualityCounter {
   key: QualityCounterKey;
   layer: string;
@@ -56,6 +62,28 @@ export interface QualityReport {
   inspection: QualityFacet;
   alerting: QualityFacet;
   policy: QualityFacet;
+  path?: QualityPath;
+}
+export interface QualityPath {
+  started_at: string;
+  ended_at: string;
+  interfaces: {
+    name: string;
+    mtu: number;
+    rx_packets?: string;
+    rx_bytes?: string;
+    rx_dropped?: string;
+    rx_missed_errors?: string;
+    rx_errors?: string;
+    recorder?: {
+      started_at: string;
+      ended_at: string;
+      durable_packets?: string;
+      durable_truncated?: string;
+      socket_drops?: string;
+    };
+  }[];
+  delivery?: { alerts_written?: string; alerts_accepted?: string; context_written?: string; context_accepted?: string };
 }
 export const qualityStates = {
   unavailable: '无数据',
@@ -95,6 +123,66 @@ const key = (v: unknown): v is QualityCounterKey => typeof v === 'string' && Obj
 const counter = (v: unknown) =>
   v === undefined || (typeof v === 'string' && /^(0|[1-9]\d{0,19})$/.test(v) && BigInt(v) <= 18446744073709551615n);
 
+function validPath(value: unknown, received: string, evaluated: string): value is QualityPath {
+  if (
+    !object(value) ||
+    !date(value.started_at) ||
+    !date(value.ended_at) ||
+    !Array.isArray(value.interfaces) ||
+    value.interfaces.length < 1 ||
+    value.interfaces.length > 16
+  )
+    return false;
+  const start = Date.parse(value.started_at),
+    end = Date.parse(value.ended_at);
+  if (
+    end <= start ||
+    end - start > 20000 ||
+    Math.abs(end - Date.parse(received)) > 2000 ||
+    end > Date.parse(evaluated) + 2000
+  )
+    return false;
+  const seen = new Set<string>();
+  for (const row of value.interfaces) {
+    if (
+      !object(row) ||
+      typeof row.name !== 'string' ||
+      !/^[^/\\\p{Cc}\s]{1,15}$/u.test(row.name) ||
+      seen.has(row.name) ||
+      typeof row.mtu !== 'number' ||
+      !Number.isInteger(row.mtu) ||
+      row.mtu < 1 ||
+      row.mtu > 1048576 ||
+      ![row.rx_packets, row.rx_bytes, row.rx_dropped, row.rx_missed_errors, row.rx_errors].every(counter)
+    )
+      return false;
+    seen.add(row.name);
+    const r = row.recorder;
+    if (
+      r !== undefined &&
+      (!object(r) ||
+        !date(r.started_at) ||
+        !date(r.ended_at) ||
+        Date.parse(r.ended_at) <= Date.parse(r.started_at) ||
+        Math.abs(Date.parse(r.started_at) - start) > 2000 ||
+        Math.abs(Date.parse(r.ended_at) - end) > 2000 ||
+        ![r.durable_packets, r.durable_truncated, r.socket_drops].every(counter) ||
+        (typeof r.durable_packets === 'string' &&
+          typeof r.durable_truncated === 'string' &&
+          BigInt(r.durable_truncated) > BigInt(r.durable_packets)))
+    )
+      return false;
+  }
+  const delivery = value.delivery;
+  return (
+    delivery === undefined ||
+    (object(delivery) &&
+      [delivery.alerts_written, delivery.alerts_accepted, delivery.context_written, delivery.context_accepted].every(
+        counter,
+      ))
+  );
+}
+
 // 回执需要同时绑定本次采集配置；损坏或旧端不完整的数据不能显示为正常覆盖。
 export function readQuality(value: unknown, configSHA?: string): QualityReport | null {
   if (
@@ -109,7 +197,7 @@ export function readQuality(value: unknown, configSHA?: string): QualityReport |
     typeof value.config_sha256 !== 'string' ||
     !date(value.evaluated_at) ||
     !Array.isArray(value.counters) ||
-    value.counters.length !== Object.keys(qualityCounters).length ||
+    ![legacyCounterCount, counterKeys.length].includes(value.counters.length) ||
     !Array.isArray(value.reset_counters) ||
     !value.reset_counters.every(key) ||
     new Set(value.reset_counters).size !== value.reset_counters.length
@@ -133,10 +221,13 @@ export function readQuality(value: unknown, configSHA?: string): QualityReport |
   )
     return null;
   const seen = new Set<string>();
+  const validKeys = new Set(counterKeys.slice(0, value.counters.length));
+  if (!value.reset_counters.every(item => validKeys.has(item))) return null;
   for (const row of value.counters) {
     if (
       !object(row) ||
       !key(row.key) ||
+      !validKeys.has(row.key) ||
       seen.has(row.key) ||
       row.layer !== qualityCounters[row.key][1] ||
       row.kind !== qualityCounters[row.key][2] ||
@@ -160,12 +251,20 @@ export function readQuality(value: unknown, configSHA?: string): QualityReport |
       typeof facet.state !== 'string' ||
       !Object.hasOwn(qualityFacetStates, facet.state) ||
       !Array.isArray(facet.reasons) ||
-      facet.reasons.length > 25 ||
-      !facet.reasons.every(item => key(item) && qualityCounters[item][1] === layer) ||
+      facet.reasons.length > validKeys.size ||
+      new Set(facet.reasons).size !== facet.reasons.length ||
+      !facet.reasons.every(item => key(item) && validKeys.has(item) && qualityCounters[item][1] === layer) ||
       (value.state !== 'observed' && facet.state !== 'unknown')
     )
       return null;
   }
+  if (
+    value.path !== undefined &&
+    (value.state !== 'observed' ||
+      !date(value.received_at) ||
+      !validPath(value.path, value.received_at, value.evaluated_at))
+  )
+    return null;
   return value as unknown as QualityReport;
 }
 

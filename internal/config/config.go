@@ -72,6 +72,7 @@ type Config struct {
 	PacketCapture                                                             bool
 	PacketDir, PacketBackend, PacketCodec                                     string
 	PacketAnalysisRootFS                                                      string
+	PacketAnalysisKeyReferences                                               string
 	PacketRetentionFile                                                       string
 	PacketColdDir, PacketColdBucket, PacketColdClass                          string
 	PacketSpoolBytes, PacketSegmentBytes, PacketPoolBytes, PacketFreeBytes    int64
@@ -317,8 +318,12 @@ func Load(role string) (Config, error) {
 		}
 		if role == "platform" {
 			c.PacketAnalysisRootFS = env("PACKET_ANALYSIS_ROOTFS", "")
+			c.PacketAnalysisKeyReferences = env("PACKET_ANALYSIS_KEY_REFERENCES", "")
 			if c.PacketAnalysisRootFS != "" && (!filepath.IsAbs(c.PacketAnalysisRootFS) || c.PacketBackend == "") {
 				return c, fmt.Errorf("启用离线取证须指定解析器根文件系统绝对路径和原包对象存储")
+			}
+			if c.PacketAnalysisKeyReferences != "" && (c.PacketAnalysisRootFS == "" || !filepath.IsAbs(c.PacketAnalysisKeyReferences)) {
+				return c, fmt.Errorf("案件密钥引用要求启用离线取证并配置私有目录绝对路径")
 			}
 		}
 		c.PacketColdDir = env("PACKET_COLD_DIR", "")

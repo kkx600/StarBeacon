@@ -19,7 +19,7 @@
 
 ## 工具与识别范围
 
-构建使用 Go 1.26.8、[go-licenses v2.0.1](https://github.com/google/go-licenses/tree/v2.0.1) 和 [cyclonedx-gomod v1.12.0](https://github.com/CycloneDX/cyclonedx-gomod/tree/v1.12.0)。工具模块版本与 Go 校验和在执行前核对。`go-licenses` 负责识别、原文和需要附带的源码导出；CycloneDX 使用 `app` 模式和实际编译条件，包含 Go 标准运行时，保留自动识别的许可证据，不把自动检测改写成法律批准。
+构建使用 Go 1.27.4、[go-licenses v2.0.1](https://github.com/google/go-licenses/tree/v2.0.1) 和 [cyclonedx-gomod v1.12.0](https://github.com/CycloneDX/cyclonedx-gomod/tree/v1.12.0)。工具模块版本与 Go 校验和在执行前核对。`go-licenses` 负责识别、原文和需要附带的源码导出；CycloneDX 使用 `app` 模式和实际编译条件，包含 Go 标准运行时，保留自动识别的许可证据，不把自动检测改写成法律批准。
 
 构建工具的 `GOROOT` 取自本次 `go env`，并与实际程序的工具链版本核对，避免跨编译工具携带的默认路径误判标准库。应用 SBOM 的上游工具要求能够识别 Git 提交；`--source-commit-file` 接收 `git cat-file commit <提交>` 的原始对象，先按 Git 对象规则核对提交摘要，再在独立临时源码副本中提供该真实对象。该副本不包含完整 Git 工作树，仅对 SBOM 分析子进程设置 `-buildvcs=false`，实际编译参数不变；版本、提交和程序摘要由交付校验器显式绑定。不会创建合成提交、修改工作区或用基础提交证明未提交内容。候选源码、实际构建输入和业务测试仍使用独立摘要绑定；正式发布须满足干净候选提交门禁。
 

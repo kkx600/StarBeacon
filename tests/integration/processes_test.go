@@ -303,8 +303,8 @@ func testLiveRolesCaptureToSearchNotificationAndReplay(t *testing.T, managed boo
 			if _, err := tx.Exec(clean, `DELETE FROM starbeacon_jobs.river_job WHERE args->>'tenant_id'=$1`, tenant); err != nil {
 				return err
 			}
-			// 隔离测试租户按外键依赖先清理任务授权证明，再清理任务本身。
-			for _, table := range []string{"sensor_quality_outbox", "sensor_quality_cursors", "packet_archives", "notification_deliveries", "notification_batches", "notification_channel_versions", "notification_channels", "response_notification_outbox", "response_watchlist_checks", "response_emergencies", "sensor_tasks", "correlation_rule_revisions", "correlation_rules", "application_rule_revisions", "application_rules", "replay_samples", "rule_packages", "rule_generation_jobs", "rule_sid_registry", "rule_sid_state", "decision_plan_reviews", "decision_automation_settings", "decision_continuous_runs", "decision_responses", "decision_evaluations", "decision_policies", "decision_policy_revisions", "alert_triage_jobs", "model_capability_checks", "model_provider_versions", "model_providers", "operation_audits", "login_audits", "routes", "sensors", "retention_policies"} {
+			// 按外键顺序清理本次验证写入的样本、任务证明和业务记录。
+			for _, table := range []string{"alert_pipeline_samples", "sensor_quality_outbox", "sensor_quality_cursors", "packet_archives", "notification_deliveries", "notification_batches", "notification_channel_versions", "notification_channels", "response_notification_outbox", "response_watchlist_checks", "response_emergencies", "sensor_tasks", "correlation_rule_revisions", "correlation_rules", "application_rule_revisions", "application_rules", "replay_samples", "rule_packages", "rule_generation_jobs", "rule_sid_registry", "rule_sid_state", "decision_plan_reviews", "decision_automation_settings", "decision_continuous_runs", "decision_responses", "decision_evaluations", "decision_policies", "decision_policy_revisions", "alert_triage_jobs", "model_capability_checks", "model_provider_versions", "model_providers", "operation_audits", "login_audits", "routes", "sensors", "retention_policies"} {
 				if _, err := tx.Exec(clean, "DELETE FROM "+table+" WHERE tenant_id=$1", tenant); err != nil {
 					return err
 				}
@@ -705,6 +705,15 @@ func testLiveRolesCaptureToSearchNotificationAndReplay(t *testing.T, managed boo
 		platformHTTP.request("GET", "/notifications/deliveries?state=accepted", "", nil, &deliveries, 200)
 		return len(deliveries.Items) == 1 && deliveries.Items[0].ID == received.ID && deliveries.Items[0].Attempts == 1
 	})
+	var trace store.PipelineTrace
+	eventually(t, ctx, "链路样本核对真实索引可见和渠道受理", func() bool {
+		platformHTTP.request("GET", "/pipeline-latency/"+received.Alerts[0].ID, "", nil, &trace, 200)
+		return trace.WrittenAt != nil && trace.SearchableAt != nil && trace.ProviderAcceptedAt != nil
+	})
+	if trace.EventID != received.Alerts[0].ID || trace.SensorID != identity.SensorID ||
+		trace.WrittenAt.Before(trace.SampledAt) || trace.SearchableAt.Before(*trace.WrittenAt) || trace.ProviderAcceptedAt.Before(trace.SampledAt) {
+		t.Fatalf("链路样本缺少同一告警的真实阶段时间：%+v", trace)
+	}
 	if managed {
 		verifyNativeQualityEvent(t, ctx, platformHTTP, es, identity, accepted, sink.URL)
 	}

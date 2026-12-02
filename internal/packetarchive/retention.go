@@ -57,7 +57,8 @@ type retentionMark struct {
 	uncertain      bool
 }
 
-func captureVLAN(options pcapgo.NgPacketOptions) *uint16 {
+// CaptureVLAN 读取采集内核交付的独立 VLAN 标签。
+func CaptureVLAN(options pcapgo.NgPacketOptions) *uint16 {
 	for _, comment := range options.Comments {
 		value, ok := strings.CutPrefix(comment, "StarBeacon: vlan_offload_id=")
 		if !ok {
@@ -93,7 +94,7 @@ func walkRetention(ctx context.Context, source *os.File, c Capture, policy Reten
 		if e != nil {
 			return nil, e
 		}
-		frame := retentionFlow(data, captureVLAN(options))
+		frame := retentionFlow(data, CaptureVLAN(options))
 		stamp := info.Timestamp.UTC()
 		mark := retentionMark{flow: -1, size: uint64(len(data)), stamp: stamp.UnixNano(), uncertain: frame.uncertain}
 		if frame.key.A.IsValid() {
@@ -333,7 +334,7 @@ func rewriteRetained(ctx context.Context, in, out *os.File, c Capture, flows []r
 			flow.RetainedBytes += mark.size
 		}
 		summary.RetainedBytes += mark.size
-		return recorder.write(info, data, options, captureVLAN(options) != nil)
+		return recorder.write(info, data, options, CaptureVLAN(options) != nil)
 	})
 	if err != nil {
 		return c, err

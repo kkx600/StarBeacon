@@ -37,7 +37,7 @@ func ObserveSegmentFlows(ctx context.Context, file *os.File, m Manifest, record 
 		if err != nil {
 			return nil, false, err
 		}
-		key := retentionFlow(raw, captureVLAN(options)).key
+		key := retentionFlow(raw, CaptureVLAN(options)).key
 		if !key.A.IsValid() {
 			continue
 		}
