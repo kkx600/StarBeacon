@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from 'vue';
 import { Modal, Select, Switch, Checkbox } from 'ant-design-vue';
-import type { ModelProvider } from '../models/models';
+import { generativeProvider, type ModelProvider } from '../models/models';
 import { validPlanSpec, type ReportPlan, type ReportPlanSpec, type ReportPlanChange } from './plans';
 const props = defineProps<{
   record: ReportPlan | null;
@@ -29,7 +29,7 @@ const draft = reactive<ReportPlanSpec>(
         allow_context: false,
       },
 );
-const providers = computed(() => props.providers.filter(p => p.enabled)),
+const providers = computed(() => props.providers.filter(generativeProvider)),
   current = computed(() => providers.value.find(p => p.id === draft.provider_id));
 watch(
   () => draft.provider_id,

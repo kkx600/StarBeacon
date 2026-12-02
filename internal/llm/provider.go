@@ -35,6 +35,9 @@ type Config struct {
 	MaxOutputTokens int64  `json:"max_output_tokens"`
 	TimeoutSeconds  int    `json:"timeout_seconds"`
 	DailyRequests   int    `json:"daily_requests"`
+	Price           *Price `json:"price,omitempty"`
+	TriageJobMicros int64  `json:"triage_job_micros,omitempty"`
+	TriageDayMicros int64  `json:"triage_day_micros,omitempty"`
 }
 
 func clean(value string, limit int) bool {
@@ -49,7 +52,13 @@ func (c Config) Validate(policy outbound.Policy) error {
 	if u.RawQuery != "" || u.RawPath != "" || strings.Contains(u.Path, "..") || !clean(c.Name, 128) || c.Name == "" || !clean(c.Model, 128) || c.Model == "" || !clean(c.APIKey, 4096) || c.MaxOutputTokens < 64 || c.MaxOutputTokens > 8192 || c.TimeoutSeconds < 5 || c.TimeoutSeconds > 120 || c.DailyRequests < 1 || c.DailyRequests > 10000 {
 		return ErrConfig
 	}
-	if c.Kind != "openai_responses" && c.Kind != "openai_chat" {
+	if !c.IsDecision() && c.Kind != "openai_responses" && c.Kind != "openai_chat" {
+		return ErrConfig
+	}
+	if c.Price != nil && !c.Price.Valid() || c.TriageJobMicros < 0 || c.TriageDayMicros < 0 ||
+		c.TriageDayMicros > maximumBudget || c.TriageJobMicros > maximumBudget ||
+		c.Price == nil && (c.TriageJobMicros != 0 || c.TriageDayMicros != 0) ||
+		c.TriageDayMicros != 0 && c.TriageJobMicros > c.TriageDayMicros {
 		return ErrConfig
 	}
 	return nil
@@ -67,13 +76,19 @@ type Provider struct {
 	MaxOutputTokens int64     `json:"max_output_tokens"`
 	TimeoutSeconds  int       `json:"timeout_seconds"`
 	DailyRequests   int       `json:"daily_requests"`
+	Price           *Price    `json:"price,omitempty"`
+	TriageJobMicros int64     `json:"triage_job_micros,omitempty"`
+	TriageDayMicros int64     `json:"triage_day_micros,omitempty"`
 	HasKey          bool      `json:"has_key"`
 	UpdatedAt       time.Time `json:"updated_at"`
 	Check           *Check    `json:"check"`
+	Probes          []Check   `json:"probes,omitempty"`
 }
 
 func (c Config) Public() Provider {
-	return Provider{Name: c.Name, Kind: c.Kind, BaseURL: c.BaseURL, Model: c.Model, Enabled: c.Enabled, AllowExternal: c.AllowExternal, MaxOutputTokens: c.MaxOutputTokens, TimeoutSeconds: c.TimeoutSeconds, DailyRequests: c.DailyRequests, HasKey: c.APIKey != ""}
+	return Provider{Name: c.Name, Kind: c.Kind, BaseURL: c.BaseURL, Model: c.Model, Enabled: c.Enabled,
+		AllowExternal: c.AllowExternal, MaxOutputTokens: c.MaxOutputTokens, TimeoutSeconds: c.TimeoutSeconds,
+		DailyRequests: c.DailyRequests, Price: c.Price, TriageJobMicros: c.TriageJobMicros, TriageDayMicros: c.TriageDayMicros, HasKey: c.APIKey != ""}
 }
 
 type Usage struct {
@@ -83,22 +98,34 @@ type Usage struct {
 }
 
 type Result struct {
-	State         string `json:"state"`
-	Code          string `json:"code"`
-	ReturnedModel string `json:"returned_model,omitempty"`
-	Text          string `json:"text,omitempty"`
-	Usage         *Usage `json:"usage"`
-	HTTPStatus    int    `json:"http_status,omitempty"`
-	DurationMS    *int64 `json:"duration_ms"`
+	State         string      `json:"state"`
+	Code          string      `json:"code"`
+	ReturnedModel string      `json:"returned_model,omitempty"`
+	Text          string      `json:"text,omitempty"`
+	Usage         *Usage      `json:"usage"`
+	Cost          *Cost       `json:"cost,omitempty"`
+	Decision      *Decision   `json:"decision,omitempty"`
+	Evaluation    *Evaluation `json:"evaluation,omitempty"`
+	HTTPStatus    int         `json:"http_status,omitempty"`
+	DurationMS    *int64      `json:"duration_ms"`
 }
 
 type Check struct {
 	ID               string     `json:"id"`
 	ProviderRevision int64      `json:"provider_revision"`
+	Purpose          string     `json:"purpose,omitempty"`
 	State            string     `json:"state"`
 	Result           Result     `json:"result"`
 	CreatedAt        time.Time  `json:"created_at"`
 	FinishedAt       *time.Time `json:"finished_at"`
+}
+
+type Evaluation struct {
+	SampleID string `json:"sample_id"`
+	SHA256   string `json:"sha256"`
+	Expected string `json:"expected"`
+	Observed string `json:"observed"`
+	Matched  bool   `json:"matched"`
 }
 
 type boundedBody struct {
@@ -167,8 +194,9 @@ func (c Client) generate(ctx context.Context, config Config, instructions, promp
 	defer func() {
 		duration := time.Since(started).Milliseconds()
 		out.DurationMS = &duration
+		out.Cost = config.Price.Cost(out.Usage)
 	}()
-	if config.Validate(c.Policy) != nil || !config.Enabled || !utf8.ValidString(prompt) || !utf8.ValidString(instructions) || len(prompt)+len(instructions) > 24576 || strings.ContainsAny(prompt+instructions, "\x00") || maxTokens < 1 || maxTokens > config.MaxOutputTokens {
+	if config.IsDecision() || config.Validate(c.Policy) != nil || !config.Enabled || !utf8.ValidString(prompt) || !utf8.ValidString(instructions) || len(prompt)+len(instructions) > 24576 || strings.ContainsAny(prompt+instructions, "\x00") || maxTokens < 1 || maxTokens > config.MaxOutputTokens {
 		return out
 	}
 	if schema != nil || name != "" {
@@ -287,7 +315,7 @@ func (c Client) generate(ctx context.Context, config Config, instructions, promp
 	if !clean(out.ReturnedModel, 128) || out.ReturnedModel == "" || len(out.Text) > 65536 || !utf8.ValidString(out.Text) || strings.ContainsRune(out.Text, 0) || (config.APIKey != "" && (strings.Contains(out.Text, config.APIKey) || strings.Contains(out.ReturnedModel, config.APIKey))) {
 		out.State, out.Code, out.Text, out.ReturnedModel = "failed", "invalid_response", "", ""
 	}
-	if out.Usage != nil && (out.Usage.InputTokens < 0 || out.Usage.OutputTokens < 0 || out.Usage.InputTokens > 10_000_000 || out.Usage.OutputTokens > 10_000_000 || out.Usage.TotalTokens != out.Usage.InputTokens+out.Usage.OutputTokens) {
+	if out.Usage != nil && !out.Usage.Valid() {
 		out.State, out.Code, out.Usage = "failed", "invalid_usage", nil
 	}
 	if out.State == "succeeded" && strings.TrimSpace(out.Text) == "" {

@@ -6,7 +6,9 @@ const props = defineProps<{ record: ModelProvider | null; pending: boolean; erro
 const emit = defineEmits<{ save: [change: ModelChange]; close: [] }>();
 const id = props.record?.id ?? 'model_' + crypto.randomUUID().replaceAll('-', '');
 const credential = shallowRef<'keep' | 'replace' | 'clear'>(props.record ? 'keep' : 'replace'),
-  formError = shallowRef('');
+  formError = shallowRef(''),
+  priced = shallowRef(!!props.record?.price);
+const money = 1_000_000;
 const model = reactive({
   name: props.record?.name ?? '',
   kind: props.record?.kind ?? ('openai_responses' as ProviderKind),
@@ -18,6 +20,11 @@ const model = reactive({
   tokens: props.record?.max_output_tokens ?? 2048,
   timeout: props.record?.timeout_seconds ?? 30,
   daily: props.record?.daily_requests ?? 100,
+  currency: props.record?.price?.currency ?? 'CNY',
+  inputPrice: (props.record?.price?.input_micros_per_million ?? 0) / money,
+  outputPrice: (props.record?.price?.output_micros_per_million ?? 0) / money,
+  triageJob: (props.record?.triage_job_micros ?? 0) / money,
+  triageDay: (props.record?.triage_day_micros ?? 0) / money,
 });
 function save() {
   if (props.pending) return;
@@ -56,6 +63,15 @@ function save() {
     formError.value = '请填写输出、超时和每日请求上限。';
     return;
   }
+  if (
+    priced.value &&
+    (!/^[A-Z]{3}$/.test(model.currency) ||
+      [model.inputPrice, model.outputPrice, model.triageJob, model.triageDay].some(value => value == null) ||
+      (model.triageDay !== 0 && model.triageJob > model.triageDay))
+  ) {
+    formError.value = '请填写币种和价格，单次研判上限须在每日预算内。';
+    return;
+  }
   emit('save', {
     id,
     expected_revision: props.record?.revision ?? 0,
@@ -71,6 +87,17 @@ function save() {
       max_output_tokens: model.tokens,
       timeout_seconds: model.timeout,
       daily_requests: model.daily,
+      ...(priced.value
+        ? {
+            price: {
+              currency: model.currency,
+              input_micros_per_million: Math.round(model.inputPrice * money),
+              output_micros_per_million: Math.round(model.outputPrice * money),
+            },
+            triage_job_micros: Math.round(model.triageJob * money),
+            triage_day_micros: Math.round(model.triageDay * money),
+          }
+        : {}),
     },
   });
 }
@@ -91,10 +118,10 @@ function save() {
       <div class="provider-fields">
         <a-form-item label="提供方名称" name="name" :rules="[{ required: true, message: '请输入提供方名称' }]"
           ><a-input v-model:value="model.name" :maxlength="128" /></a-form-item
-        ><a-form-item label="生成协议" html-for="provider-protocol"
+        ><a-form-item label="模型协议" html-for="provider-protocol"
           ><Select
             id="provider-protocol"
-            aria-label="生成协议"
+            aria-label="模型协议"
             v-model:value="model.kind"
             :options="Object.entries(providerNames).map(([value, label]) => ({ value, label }))"
         /></a-form-item>
@@ -180,6 +207,59 @@ function save() {
             style="width: 100%"
         /></a-form-item>
       </div>
+      <a-form-item label="费用计量" html-for="provider-price">
+        <Switch id="provider-price" aria-label="费用计量" v-model:checked="priced" />
+      </a-form-item>
+      <template v-if="priced">
+        <div class="provider-budgets">
+          <a-form-item label="币种" html-for="provider-currency">
+            <a-input id="provider-currency" v-model:value="model.currency" :maxlength="3" />
+          </a-form-item>
+          <a-form-item label="每百万输入 Token" html-for="provider-input-price">
+            <InputNumber
+              id="provider-input-price"
+              v-model:value="model.inputPrice"
+              :min="0"
+              :max="1000"
+              :precision="6"
+              style="width: 100%"
+            />
+          </a-form-item>
+          <a-form-item label="每百万输出 Token" html-for="provider-output-price">
+            <InputNumber
+              id="provider-output-price"
+              v-model:value="model.outputPrice"
+              :min="0"
+              :max="1000"
+              :precision="6"
+              style="width: 100%"
+            />
+          </a-form-item>
+        </div>
+        <div class="provider-fields">
+          <a-form-item label="单次研判费用上限" html-for="provider-triage-job">
+            <InputNumber
+              id="provider-triage-job"
+              v-model:value="model.triageJob"
+              :min="0"
+              :max="1000000"
+              :precision="6"
+              style="width: 100%"
+            />
+          </a-form-item>
+          <a-form-item label="每日研判费用上限" html-for="provider-triage-day">
+            <InputNumber
+              id="provider-triage-day"
+              v-model:value="model.triageDay"
+              :min="0"
+              :max="1000000"
+              :precision="6"
+              style="width: 100%"
+            />
+          </a-form-item>
+        </div>
+        <p class="page-description">费用按配置币种填写，预算填 0 表示不限额。</p>
+      </template>
       <div class="filter-actions provider-actions">
         <a-button :disabled="pending" @click="emit('close')">取消</a-button
         ><a-button type="primary" html-type="submit" :loading="pending">保存配置</a-button>

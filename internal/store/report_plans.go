@@ -141,7 +141,7 @@ func (p *Postgres) SaveReportPlan(ctx context.Context, user model.Principal, cha
 				if err != nil {
 					return err
 				}
-				if !config.Enabled {
+				if !config.Enabled || config.IsDecision() {
 					return ErrConflict
 				}
 			}

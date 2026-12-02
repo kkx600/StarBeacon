@@ -129,9 +129,23 @@ func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, inp
 		if count >= 1000 {
 			return ErrModelQuota
 		}
+		var currency string
+		var reserved int64
+		if config.Price != nil {
+			reservation, err := reserveTriageCost(ctx, tx, u.TenantID, input.ProviderID, config, prompt)
+			if err != nil {
+				return err
+			}
+			currency, reserved = reservation.Currency, reservation.Micros
+		}
 		job = triage.Job{ID: RandomID("triage_"), Request: input, State: "queued", Template: triage.TemplateVersion, Evidence: evidence, Result: llm.Result{State: "queued", Code: "awaiting_execution"}, ConfidenceKind: "self_reported"}
 		rawResult, _ := json.Marshal(job.Result)
-		if err := tx.QueryRow(ctx, `INSERT INTO alert_triage_jobs(tenant_id,id,created_by,event_id,raw_sha256,provider_id,provider_revision,request,request_hash,idempotency_key_hash,template,evidence,prompt,prompt_hash,state,result,deadline,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'queued',$15,now()+interval '15 minutes',now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='models'),180))) RETURNING created_at,expires_at`, u.TenantID, job.ID, u.ID, input.EventID, input.RawSHA256, input.ProviderID, revision, rawInput, triage.InputHash(input), Hash(key), job.Template, rawEvidence, prompt, Hash(prompt), rawResult).Scan(&job.CreatedAt, &job.ExpiresAt); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO alert_triage_jobs(tenant_id,id,created_by,event_id,raw_sha256,provider_id,provider_revision,
+		 request,request_hash,idempotency_key_hash,template,evidence,prompt,prompt_hash,state,result,deadline,expires_at,cost_currency,reserved_cost_micros)
+		 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'queued',$15,now()+interval '15 minutes',
+		 now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='models'),180)),NULLIF($16,''),$17)
+		 RETURNING created_at,expires_at`, u.TenantID, job.ID, u.ID, input.EventID, input.RawSHA256, input.ProviderID, revision,
+			rawInput, triage.InputHash(input), Hash(key), job.Template, rawEvidence, prompt, Hash(prompt), rawResult, currency, reserved).Scan(&job.CreatedAt, &job.ExpiresAt); err != nil {
 			return err
 		}
 		queued, err := queue.InsertTx(ctx, tx, triage.Args{TenantID: u.TenantID, JobID: job.ID}, &river.InsertOpts{Queue: "alert_triage", MaxAttempts: 1})
@@ -154,6 +168,32 @@ func (p *Postgres) createAlertTriage(ctx context.Context, u model.Principal, inp
 		return insertOperationAudit(ctx, tx, u, "alerts.triage.create", job.ID, requestID)
 	})
 	return job, err
+}
+
+// 调用消耗按提交日归账，同一提供方的预算判定在模型额度事务锁内执行。
+func reserveTriageCost(ctx context.Context, tx pgx.Tx, tenant, provider string, config llm.Config, prompt string) (llm.Cost, error) {
+	input := int64(len(prompt) + len(triage.Instructions) + 4096)
+	reservation := config.Price.Cost(&llm.Usage{InputTokens: input, OutputTokens: config.MaxOutputTokens, TotalTokens: input + config.MaxOutputTokens})
+	if reservation == nil {
+		return llm.Cost{}, llm.ErrConfig
+	}
+	if config.TriageJobMicros != 0 && reservation.Micros > config.TriageJobMicros {
+		return llm.Cost{}, ErrModelQuota
+	}
+	if config.TriageDayMicros != 0 {
+		var booked int64
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(CASE
+		 WHEN result->'cost'->>'currency'=$3 THEN (result->'cost'->>'micros')::bigint
+		 WHEN started_at IS NOT NULL OR state='queued' THEN reserved_cost_micros ELSE 0 END),0)
+		 FROM alert_triage_jobs WHERE tenant_id=$1 AND provider_id=$2 AND cost_currency=$3
+		 AND created_at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`, tenant, provider, reservation.Currency).Scan(&booked); err != nil {
+			return llm.Cost{}, err
+		}
+		if booked > config.TriageDayMicros-reservation.Micros {
+			return llm.Cost{}, ErrModelQuota
+		}
+	}
+	return *reservation, nil
 }
 
 func (p *Postgres) AlertTriage(ctx context.Context, u model.Principal, id string) (triage.Job, error) {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
-import { Select, InputNumber, Switch, message } from 'ant-design-vue';
+import { Checkbox, Select, InputNumber, Switch, message } from 'ant-design-vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import { useModels } from '../platform/src/features/models/useModels';
 import {
@@ -12,6 +12,7 @@ import {
 } from '../platform/src/features/models/models';
 import ProviderForm from '../platform/src/features/models/ProviderForm.vue';
 import CheckDetail from '../platform/src/features/models/CheckDetail.vue';
+import ModelRoutesDialog from '../platform/src/features/models/ModelRoutesDialog.vue';
 import ModelsWorkspace from '../platform/src/features/models/ModelsWorkspace.vue';
 import { button, click, closedMessage, deferred } from './fixtures';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
@@ -253,6 +254,58 @@ describe('模型配置表单', () => {
 });
 
 describe('模型验证详情与工作区', () => {
+  it('用当前路由修订保存默认模型，确认材料后提交领域样本', async () => {
+    const decision: ModelProvider = { ...provider, id: 'model_decision', kind: 'jev' };
+    request.mockResolvedValueOnce({
+      items: [provider, decision],
+      available: true,
+      routes: [{ purpose: 'triage', provider_id: decision.id, provider_revision: 2, revision: 4 }],
+    });
+    const wrapper = mount(ModelsWorkspace, { global, attachTo: document.body });
+    await flushPromises();
+    await click('任务路由');
+    const selects = wrapper.findComponent(ModelRoutesDialog).findAllComponents(Select);
+    expect(selects[1]!.props('value')).toBe(decision.id);
+    await selects[1]!.setValue(provider.id, 'value');
+    await click('保存路由');
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        '/models/routes',
+        expect.objectContaining({
+          method: 'POST',
+          body: { purpose: 'triage', provider_id: provider.id, expected_revision: 4 },
+        }),
+      ),
+    );
+    await click('取消');
+    await click('结果');
+    await click('领域评测');
+    await field('#model-probe-sample', 'sample_owned');
+    await field('#model-probe-content', '登记设备的正常巡检。');
+    const detail = wrapper.findComponent(CheckDetail);
+    await detail.findComponent(Select).setValue('routine', 'value');
+    expect(button('提交评测').disabled).toBe(true);
+    await detail.findComponent(Checkbox).setValue(true, 'checked');
+    await click('提交评测');
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        `/models/providers/${provider.id}/test`,
+        expect.objectContaining({
+          method: 'POST',
+          body: {
+            expected_revision: 2,
+            purpose: 'domain',
+            evaluation: {
+              sample_id: 'sample_owned',
+              observation: '登记设备的正常巡检。',
+              expected: 'routine',
+              allow_context: true,
+            },
+          },
+        }),
+      ),
+    );
+  });
   it('缺失用量保持未知，历史验证不代表当前配置通过', async () => {
     const wrapper = mount(CheckDetail, { props: { record: { ...provider, check } }, global, attachTo: document.body });
     await flushPromises();

@@ -175,7 +175,7 @@ func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, inp
 			if err != nil {
 				return err
 			}
-			if !config.Enabled {
+			if !config.Enabled || config.IsDecision() {
 				return ErrConflict
 			}
 			if err := checkModelBudget(ctx, tx, user.TenantID, input.ProviderID, config.DailyRequests); err != nil {

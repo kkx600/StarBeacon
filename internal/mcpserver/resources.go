@@ -108,8 +108,11 @@ func (s *Server) resourceDiscovery(next mcp.MethodHandler) mcp.MethodHandler {
 			case *mcp.ListResourceTemplatesResult:
 				filtered := *original
 				filtered.ResourceTemplates = []*mcp.ResourceTemplate{}
-				if slices.Contains(identity.GrantedScopes, "alerts:read") || slices.Contains(identity.GrantedScopes, "traffic:read") {
-					filtered.ResourceTemplates = original.ResourceTemplates
+				for _, template := range original.ResourceTemplates {
+					if template.URITemplate == FieldsResourceTemplate && (slices.Contains(identity.GrantedScopes, "alerts:read") || slices.Contains(identity.GrantedScopes, "traffic:read")) ||
+						slices.Contains(identity.GrantedScopes, "evidence:read") && slices.Contains(evidenceResourceTemplates, template.URITemplate) {
+						filtered.ResourceTemplates = append(filtered.ResourceTemplates, template)
+					}
 				}
 				return &filtered, false, nil
 			default:
@@ -160,7 +163,7 @@ func (s *Server) readResource(ctx context.Context, request *mcp.ReadResourceRequ
 
 func (s *Server) metadataCapabilities(scopes []string) MetadataCapabilities {
 	result := MetadataCapabilities{SchemaVersion: "mcp-metadata.v1", Scopes: slices.Clone(scopes), ProtocolVersions: slices.Clone(s.Info.ProtocolVersions), Tools: []ToolInfo{}, Datasets: []MetadataDataset{}, Resources: []string{}, Templates: []string{}, MaxRequestBytes: 65536, MaxContentBytes: 256 * 1024, ReadTimeoutSeconds: 10}
-	for _, tool := range catalog {
+	for _, tool := range s.Info.Tools {
 		if slices.Contains(scopes, tool.Scope) {
 			result.Tools = append(result.Tools, tool)
 		}
@@ -175,6 +178,9 @@ func (s *Server) metadataCapabilities(scopes []string) MetadataCapabilities {
 	}
 	if len(result.Datasets) > 0 {
 		result.Templates = append(result.Templates, FieldsResourceTemplate)
+	}
+	if _, ok := s.backend.(EvidenceBackend); ok && slices.Contains(scopes, "evidence:read") {
+		result.Templates = append(result.Templates, evidenceResourceTemplates...)
 	}
 	return result
 }

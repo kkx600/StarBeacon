@@ -10,7 +10,7 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import { resultNames } from '../models/models';
+import { formatModelCost, resultNames } from '../models/models';
 import { countText } from '../overview/overview';
 import {
   analysisCodes,
@@ -185,6 +185,10 @@ async function download() {
           </dd>
           <dt>模型处理耗时</dt>
           <dd>{{ job.result.duration_ms == null ? '无数据' : `${job.result.duration_ms} ms` }}</dd>
+          <template v-if="job.result.cost">
+            <dt>计量费用</dt>
+            <dd>{{ formatModelCost(job.result.cost) }}</dd>
+          </template>
           <dt>模型标识</dt>
           <dd>{{ job.result.returned_model ?? (job.request.provider_id || '未调用模型') }}</dd>
           <dt>快照 SHA-256</dt>

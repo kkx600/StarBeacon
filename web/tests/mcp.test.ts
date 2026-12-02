@@ -272,7 +272,7 @@ describe('MCP 身份表单', () => {
     await flushPromises();
     await wrapper.findComponent(Select).setValue([], 'value');
     await submit(wrapper);
-    expect(document.body.textContent).toContain('至少选择一个');
+    expect(document.body.textContent).toContain('请至少选择一项权限');
     await wrapper.findComponent(Select).setValue(['assets:read'], 'value');
     await wrapper.findComponent(InputNumber).setValue(null, 'value');
     await submit(wrapper);

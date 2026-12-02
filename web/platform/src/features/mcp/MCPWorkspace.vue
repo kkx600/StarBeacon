@@ -30,7 +30,7 @@ const columns = [
   { title: '修订', dataIndex: 'revision', width: 62 },
   { title: '授权主体', dataIndex: 'subject', width: 155, className: 'technical', ellipsis: true },
   { title: 'OAuth 客户端', dataIndex: 'oauth_client_id', width: 158, className: 'technical', ellipsis: true },
-  { title: '只读权限', key: 'scopes', width: 160, ellipsis: true },
+  { title: '权限范围', key: 'scopes', width: 160, ellipsis: true },
   { title: '状态', key: 'state', width: 90 },
   { title: '到期时间', key: 'expiry', width: 172 },
   { title: '调用上限', key: 'budget', width: 110 },
@@ -61,7 +61,7 @@ function openDirectory() {
 <template>
   <PageHeader
     :title="pageTitle"
-    description="管理其他 Agent 的只读数据分析接入、租户授权及调用预算。最多可登记 100 个服务身份。"
+    description="管理外部 Agent 的租户授权、证据访问及调用预算。最多可登记 100 个服务身份。"
     :notice="
       info?.enabled
         ? 'HTTP POST · Bearer 认证 · 无持久协议会话。支持协议：' + info.protocol_versions.join('、') + '。'
@@ -106,7 +106,7 @@ function openDirectory() {
       :loading="pending"
       :error="error"
       :empty="items.length === 0"
-      description="暂无服务身份。启用 MCP 后，可登记调用方的主体与客户端，并授予只读权限。"
+      description="暂无服务身份。启用 MCP 后，可登记调用方的主体和客户端，选择权限范围。"
       @retry="state.refresh"
     >
       <ListTable :columns="columns" :data-source="[...items]" :pagination="tablePagination()" :scroll="{ x: 1306 }">
@@ -154,7 +154,7 @@ function openDirectory() {
         <div class="heading-with-help section-gap">
           <h2>工具目录</h2>
           <PageHelp title="工具目录">
-            <p>实际可调用的范围以当前令牌发现结果为准。工具只执行有界只读查询，调用结果与错误写入操作日志。</p>
+            <p>实际可调用的范围以当前令牌发现结果为准。查询及下载授权均受租户范围和调用预算限制，并写入操作日志。</p>
           </PageHelp>
         </div>
         <StatePanel
@@ -172,7 +172,7 @@ function openDirectory() {
           </ul></StatePanel
         >
       </TabPane>
-      <TabPane key="resources" tab="元数据资源"><MCPResourceGuide /></TabPane>
+      <TabPane key="resources" tab="元数据资源"><MCPResourceGuide evidence /></TabPane>
     </Tabs>
   </Modal>
 </template>

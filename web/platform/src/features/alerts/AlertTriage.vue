@@ -8,7 +8,7 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { session } from '../../session';
 import { router } from '../../router';
-import { resultNames } from '../models/models';
+import { formatModelCost, resultNames, routedProvider, type ModelRoute } from '../models/models';
 import {
   triageCodes,
   triageVerdicts,
@@ -70,6 +70,9 @@ async function loadProviders() {
     providers.value = page.items;
     providerAvailable.value = page.available;
     if (!providers.value.some(row => row.id === form.provider_id)) form.provider_id = '';
+    if (!form.provider_id && 'routes' in page && Array.isArray(page.routes)) {
+      form.provider_id = routedProvider(page.routes as ModelRoute[], 'triage', providers.value)?.id ?? '';
+    }
   } catch (e) {
     if (!controller.signal.aborted) providerError.value = e instanceof Error ? e.message : '模型配置读取失败';
   } finally {
@@ -276,6 +279,9 @@ onScopeDispose(() => {
               selected.result.usage
                 ? `输入 ${selected.result.usage.input_tokens} / 输出 ${selected.result.usage.output_tokens} Token`
                 : '无数据'
+            }}</a-descriptions-item>
+            <a-descriptions-item v-if="selected.result.cost" label="计量费用">{{
+              formatModelCost(selected.result.cost)
             }}</a-descriptions-item>
           </a-descriptions>
           <a-alert

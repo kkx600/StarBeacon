@@ -109,7 +109,7 @@ export function useAnalysis(group: 'chat' | 'reports') {
         signal: control.signal,
       });
       if (epoch !== detailEpoch || stopped) return;
-      if (!validJob(job)) throw new Error('分析结果未能完整返回');
+      if (!validJob(job) || job.id !== id) throw new Error('分析结果未能完整返回');
       selected.value = job;
       items.value = items.value.map(row =>
         row.id === job.id ? { ...row, state: job.state, cancel_requested: job.cancel_requested } : row,
@@ -243,12 +243,57 @@ export function useAnalysis(group: 'chat' | 'reports') {
     detailError.value = '';
     actionError.value = '';
   }
+  let events: EventSource | undefined;
+  let watching = '';
+  let polling = '';
+  function stopEvents() {
+    events?.close();
+    events = undefined;
+    watching = '';
+  }
+  function follow() {
+    const job = selected.value;
+    if (!job || !working(job.state) || document.visibilityState !== 'visible') {
+      stopEvents();
+      if (!job || !working(job.state)) polling = '';
+      return;
+    }
+    if (typeof EventSource === 'undefined' || polling === job.id) {
+      if (!loading.value) void loadJob(job.id);
+      return;
+    }
+    if (watching === job.id) return;
+    stopEvents();
+    watching = job.id;
+    const source = new EventSource('/api/v1/analysis/jobs/' + encodeURIComponent(job.id) + '/events');
+    events = source;
+    source.addEventListener('job', (event: MessageEvent<string>) => {
+      if (events !== source || selected.value?.id !== job.id) return;
+      try {
+        const update = JSON.parse(event.data);
+        if (update.id !== job.id || typeof update.state !== 'string' || typeof update.cancel_requested !== 'boolean')
+          return;
+        if (update.state !== selected.value.state || update.cancel_requested !== selected.value.cancel_requested) {
+          if (!loading.value) void loadJob(job.id);
+        }
+        if (!working(update.state)) {
+          stopEvents();
+          polling = job.id;
+        }
+      } catch {
+        stopEvents();
+        polling = job.id;
+      }
+    });
+    source.onerror = () => {
+      if (events !== source) return;
+      stopEvents();
+      polling = job.id;
+    };
+  }
   onMounted(() => {
     void refresh();
-    timer = setInterval(() => {
-      if (selected.value && working(selected.value.state) && !loading.value && document.visibilityState === 'visible')
-        void loadJob(selected.value.id);
-    }, 1000);
+    timer = setInterval(follow, 1000);
   });
   onScopeDispose(() => {
     stopped = true;
@@ -257,6 +302,7 @@ export function useAnalysis(group: 'chat' | 'reports') {
     listController?.abort();
     detailController?.abort();
     mutation?.abort();
+    stopEvents();
     if (timer) clearInterval(timer);
   });
   return {

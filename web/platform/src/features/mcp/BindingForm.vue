@@ -24,7 +24,7 @@ function save() {
     return;
   }
   if (!model.scopes.length) {
-    validation.value = '请至少选择一个只读权限范围。';
+    validation.value = '请至少选择一项权限。';
     return;
   }
   const expires = new Date(model.expires);
@@ -67,7 +67,7 @@ function save() {
   >
     <a-alert v-if="error || validation" type="error" :message="error || validation" show-icon class="section-gap" />
     <p class="page-description section-gap">
-      授权方：{{ issuer }}。身份仅能查询当前租户；访问令牌由该授权方签发，平台不会生成 OAuth 令牌。
+      授权方：{{ issuer }}。访问令牌由此授权方签发，服务身份的权限限于当前租户。
     </p>
     <a-form :model="model" layout="vertical" :disabled="pending" @finish="save">
       <a-form-item label="服务身份名称" name="name" :rules="[{ required: true, message: '请输入服务身份名称' }]"
@@ -86,10 +86,10 @@ function save() {
         ><a-input v-model:value="model.client" :disabled="!!record" :maxlength="512" autocomplete="off"
       /></a-form-item>
       <p class="page-description section-gap">主体和客户端登记后不能改绑。同一主体的其他客户端不会继承此权限。</p>
-      <a-form-item label="只读权限范围" html-for="mcp-scopes"
+      <a-form-item label="权限范围" html-for="mcp-scopes"
         ><Select
           id="mcp-scopes"
-          aria-label="只读权限范围"
+          aria-label="权限范围"
           v-model:value="model.scopes"
           mode="multiple"
           :options="Object.entries(scopeNames).map(([value, label]) => ({ value, label }))"
@@ -120,7 +120,7 @@ function save() {
         /></a-form-item>
       </div>
       <p class="page-description section-gap">
-        默认有效期为 180 天。权限变更、停用及所属账号停用会使后续调用失效；当前只读工具不返回原始通信载荷。
+        默认有效期为 180 天。权限变更与停用会影响后续调用，取证下载授权由当前绑定账号兑换。
       </p>
       <div class="filter-actions binding-actions">
         <a-button :disabled="pending" @click="emit('close')">取消</a-button

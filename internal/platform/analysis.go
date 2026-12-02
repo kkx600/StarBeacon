@@ -20,6 +20,7 @@ func (a *API) registerAnalysis(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/analysis/jobs", a.Auth.Require(true, a.createAnalysis))
 	m.HandleFunc("GET /api/v1/analysis/jobs", a.Auth.Require(true, a.analysisJobs))
 	m.HandleFunc("GET /api/v1/analysis/jobs/{id}", a.Auth.Require(true, a.analysisJob))
+	m.HandleFunc("GET /api/v1/analysis/jobs/{id}/events", a.Auth.Require(true, a.analysisJobEvents))
 	m.HandleFunc("POST /api/v1/analysis/jobs/{id}/cancel", a.Auth.Require(true, a.cancelAnalysis))
 	m.HandleFunc("GET /api/v1/analysis/jobs/{id}/report", a.Auth.Require(true, a.exportAnalysisReport))
 	m.HandleFunc("GET /api/v1/analysis/threads", a.Auth.Require(true, a.analysisThreads))

@@ -2,7 +2,7 @@
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('智能对话');
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Select, Checkbox, Modal, Input } from 'ant-design-vue';
 import { useRouter } from 'vue-router';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -13,6 +13,7 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { useModels } from '../models/useModels';
+import { generativeProvider, routedProvider } from '../models/models';
 import { blankRequest, stateNames, working, type AnalysisJob } from './analysis';
 import { useAnalysis } from './useAnalysis';
 import AnalysisDetail from './AnalysisDetail.vue';
@@ -49,7 +50,7 @@ const question = ref(''),
   historyOpen = ref(false),
   detail = ref<AnalysisJob | null>(null),
   selectedConversation = ref('');
-const providers = computed(() => models.items.value.filter(p => p.enabled)),
+const providers = computed(() => models.items.value.filter(generativeProvider)),
   latest = computed(() => conversation.value?.jobs.at(-1)),
   blocked = computed(
     () =>
@@ -57,6 +58,12 @@ const providers = computed(() => models.items.value.filter(p => p.enabled)),
       (!!latest.value && working(latest.value.state)) ||
       (!!state.selected.value && working(state.selected.value.state)),
   );
+watch(
+  () => routedProvider(models.routes.value, 'chat', providers.value)?.id,
+  id => {
+    if (id && !provider.value) provider.value = id;
+  },
+);
 const canSend = computed(
   () =>
     !busy.value &&

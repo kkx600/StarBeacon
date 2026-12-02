@@ -181,6 +181,19 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	if cancelled.State != "cancelled" || calls.Load() != 0 {
 		t.Fatal("未执行取消发生了模型调用", cancelled, calls.Load())
 	}
+	eventsPath := "/analysis/jobs/" + cancelled.ID + "/events"
+	eventResponse, err := a.client.Get(server.URL + "/api/v1" + eventsPath)
+	require(t, err)
+	stream, err := io.ReadAll(io.LimitReader(eventResponse.Body, 4096))
+	require(t, err)
+	require(t, eventResponse.Body.Close())
+	if eventResponse.StatusCode != 200 || !strings.HasPrefix(eventResponse.Header.Get("Content-Type"), "text/event-stream") ||
+		!strings.Contains(string(stream), "event: job\ndata: ") || !strings.Contains(string(stream), `"state":"cancelled"`) || !strings.Contains(string(stream), cancelled.ID) {
+		t.Fatal("SSE 未返回同一作业的持久终态", eventResponse.StatusCode, string(stream))
+	}
+	b.request("GET", eventsPath, "", nil, nil, 404)
+	other.request("GET", eventsPath, "", nil, nil, 404)
+	viewer.request("GET", eventsPath, "", nil, nil, 403)
 	var preleased assistant.Job
 	a.request("POST", "/analysis/jobs", "lease_lost_owned", input, &preleased, 202)
 	var riverID int64

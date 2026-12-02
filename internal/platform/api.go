@@ -77,6 +77,7 @@ func (a *API) Handler() http.Handler {
 	a.registerQualityEvents(m)
 	a.registerProbeCertificates(m)
 	m.HandleFunc("POST /api/v1/alerts/search", a.Auth.Require(false, a.alerts))
+	m.HandleFunc("GET /api/v1/alerts/{id}/explanation", a.Auth.Require(false, a.alertExplanation))
 	a.registerSearchExports(m)
 	m.HandleFunc("POST /api/v1/overview", a.Auth.Require(false, a.overview))
 	m.HandleFunc("GET /api/v1/search/fields", a.Auth.Require(false, a.searchFields))

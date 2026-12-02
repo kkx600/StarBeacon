@@ -61,6 +61,11 @@ describe('MCP 元数据资源接入', () => {
     expect(document.querySelector('[aria-label="复制协议检索字段地址"]')?.textContent).toContain('已复制');
     await copyButton('复制字段资源模板');
     expect(writeText).toHaveBeenLastCalledWith('starbeacon://catalog/{dataset}/fields');
+    await copyButton('复制取证制品资源模板');
+    expect(writeText).toHaveBeenLastCalledWith('starbeacon://packet-analysis/{id}');
+    expect(dialog.textContent).toContain('evidence:read');
+    expect(dialog.textContent).toContain('evidence:download');
+    expect(dialog.textContent).toContain('当前绑定账号使用平台会话兑换');
     expect(request.mock.calls.map(call => call[0])).toEqual(['/mcp', '/mcp/bindings']);
     expect(info).not.toHaveProperty('resources');
   });
@@ -92,7 +97,7 @@ describe('MCP 元数据资源接入', () => {
     expect(document.body.textContent).toContain('尚未取得工具目录');
     await click('元数据资源');
     expect(document.body.textContent).toContain('不是当前身份的发现结果');
-    expect(document.body.textContent).toContain('不提供原始载荷、PCAP、任意文件下载或设备执行权限');
+    expect(document.body.textContent).toContain('当前绑定账号使用平台会话兑换');
     expect(
       [...document.querySelectorAll('button')].find(
         button => button.textContent?.replaceAll(' ', '') === '登记服务身份',

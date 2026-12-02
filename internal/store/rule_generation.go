@@ -144,7 +144,7 @@ func (p *Postgres) CreateRuleGeneration(ctx context.Context, u model.Principal, 
 		if err != nil {
 			return err
 		}
-		if !config.Enabled {
+		if !config.Enabled || config.IsDecision() {
 			return ErrConflict
 		}
 		if err := checkModelBudget(ctx, tx, u.TenantID, input.ProviderID, config.DailyRequests); err != nil {

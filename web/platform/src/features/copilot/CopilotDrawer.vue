@@ -32,6 +32,20 @@ const input = shallowRef('');
 const rows = shallowRef<AlertRecord[]>([]);
 const result = shallowRef<{ query: SearchRequest; total: number }>();
 const stats = shallowRef<PlanMetrics>();
+interface Explanation {
+  event_id: string;
+  raw_sha256: string;
+  observed_at: string;
+  facts: { domain: string; label: string; value: string }[];
+  unavailable: string[];
+}
+const explanation = shallowRef<Explanation>();
+const evidenceDomains: Record<string, string> = {
+  rule: '检测规则',
+  traffic: '通信观测',
+  intel: '名单情报',
+  packet: '原包取证',
+};
 const plugin = shallowRef(false);
 const busy = shallowRef(false);
 const error = shallowRef('');
@@ -51,7 +65,7 @@ function pick(value: Mode) {
   busy.value = false;
   error.value = '';
   mode.value = value;
-  if (value === 'explain' && isOps.value) void explain();
+  if (value === 'explain' && (isOps.value || props.alert)) void explain();
 }
 async function search() {
   if (!input.value.trim() || busy.value) return;
@@ -87,7 +101,26 @@ async function explain() {
   busy.value = true;
   error.value = '';
   stats.value = undefined;
+  explanation.value = undefined;
   try {
+    if (props.alert) {
+      const { eventID, digest } = props.alert;
+      const data = await session.api.request<Explanation>(
+        `/alerts/${encodeURIComponent(eventID)}/explanation?sha256=${encodeURIComponent(digest)}`,
+        { signal: request.signal },
+      );
+      if (request.signal.aborted) return;
+      if (
+        data.event_id !== eventID ||
+        data.raw_sha256 !== digest ||
+        !Array.isArray(data.facts) ||
+        !Array.isArray(data.unavailable)
+      ) {
+        throw new Error('告警证据未能完整返回。');
+      }
+      explanation.value = data;
+      return;
+    }
     const data = await readMetrics(request.signal);
     if (!request.signal.aborted) stats.value = data;
   } catch (cause) {
@@ -153,6 +186,9 @@ onScopeDispose(() => controller?.abort());
           <p v-if="result.query.severity || result.query.keyword" class="muted">
             {{ [searchLabels[result.query.severity], result.query.keyword].filter(Boolean).join(' · ') }}
           </p>
+          <p v-if="result.query.filter" class="muted" style="overflow-wrap: anywhere">
+            <code>{{ result.query.filter }}</code>
+          </p>
           <ul v-if="rows.length">
             <li v-for="row in rows" :key="row.event_id">
               <strong>{{ row.rule.name || '未命名规则' }}</strong>
@@ -186,7 +222,25 @@ onScopeDispose(() => controller?.abort());
         <p v-else-if="isOverview">当前页面的统计尚未加载。</p>
         <template v-else-if="alert">
           <h3>告警研判依据</h3>
-          <p>当前告警由检测规则命中。查看详情可核对通信元数据、规则修订和证据范围。</p>
+          <template v-if="explanation">
+            <p>{{ formatTime(explanation.observed_at) }} 观察到当前告警。</p>
+            <dl class="copilot-evidence">
+              <template v-for="(fact, index) in explanation.facts" :key="`${fact.domain}/${index}`">
+                <dt>{{ fact.label }}</dt>
+                <dd>{{ fact.value }}</dd>
+              </template>
+            </dl>
+            <p v-if="explanation.unavailable.length" class="muted">
+              {{
+                explanation.unavailable
+                  .map(domain => evidenceDomains[domain])
+                  .filter(Boolean)
+                  .join('、')
+              }}
+              暂无法读取。
+            </p>
+            <p class="muted">当前证据适用于告警复核，处置结果需结合独立回执。</p>
+          </template>
         </template>
         <CopilotAnalysis
           v-else-if="chatPath && !error"
@@ -195,7 +249,7 @@ onScopeDispose(() => controller?.abort());
           :question="'解释与「' + context + '」相关的告警统计口径和当前可核对的数据。'"
         />
         <p v-else-if="!error">通过本页列表和当前筛选条件核对数据。告警指标可在态势总览查看。</p>
-        <Button v-if="error && isOps" size="small" @click="explain">重试</Button>
+        <Button v-if="error && (isOps || alert)" size="small" @click="explain">重试</Button>
       </div>
       <CopilotAnalysis v-else-if="chatPath" :key="mode" :draft="mode === 'draft'" :context="context" />
     </div>
@@ -204,6 +258,15 @@ onScopeDispose(() => controller?.abort());
 </template>
 
 <style scoped>
+.copilot-evidence {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--field-gap);
+  overflow-wrap: anywhere;
+}
+.copilot-evidence dd {
+  margin: 0;
+}
 .copilot {
   display: grid;
   align-content: start;

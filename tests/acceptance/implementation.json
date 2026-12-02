@@ -609,14 +609,20 @@
     },
     {
       "id": "models",
-      "name": "模型配置与连接验证",
+      "name": "模型配置与能力验证",
       "code": [
         "internal/llm/provider.go",
         "internal/store/models.go",
         "internal/platform/models.go",
         "internal/outbound/client.go",
         "internal/secrets/vault.go",
-        "migrations/00008_models.sql"
+        "migrations/00008_models.sql",
+        "internal/llm/decision.go",
+        "internal/llm/capabilities.go",
+        "internal/llm/pricing.go",
+        "internal/store/model_routes.go",
+        "migrations/00089_model_task_routes.sql",
+        "migrations/00090_model_probes.sql"
       ],
       "pages": [
         "platform:/ai/models"
@@ -628,9 +634,11 @@
         "tests/integration/models_test.go",
         "web/tests/models.test.ts",
         "tests/integration/storage_failures_test.go",
-        "tests/integration/startup_failures_test.go"
+        "tests/integration/startup_failures_test.go",
+        "internal/llm/decision_test.go",
+        "internal/llm/capabilities_test.go"
       ],
-      "boundary": "官方 OpenAI Go SDK 的 Responses/Chat 兼容接口、加密配置、有限连接验证、幂等、共享 UTC 日提交预算与跨实例并发。统计型助手及手动报告由独立分析业务模块调用；真实模型服务、领域决策、规则生成及 Jev/Laya 尚未验收。MCP 接入由独立协议与服务身份模块实现。"
+      "boundary": "固定提供方修订和加密凭据。OpenAI Responses／Chat 兼容生成，Jev／Laya System One 有限分类。按任务选择默认模型，保存结构化输出、工具调用、流式取消和已标注样本的实际评测。费用按提供方实际用量和固定价格修订计量；真实供应商准确率、校准、账单与漂移留给实机。"
     },
     {
       "id": "retention",
@@ -787,7 +795,9 @@
         "migrations/00017_report_plans.sql",
         "web/platform/src/features/analysis/ReportPlansWorkspace.vue",
         "web/platform/src/features/analysis/ReportPlanForm.vue",
-        "migrations/00018_report_plan_owner.sql"
+        "migrations/00018_report_plan_owner.sql",
+        "internal/platform/analysis_events.go",
+        "internal/platform/alert_explanation.go"
       ],
       "pages": [
         "platform:/ai/assistant",
@@ -808,11 +818,11 @@
         "web/tests/report-plans.test.ts",
         "tests/integration/report_plan_failures_test.go"
       ],
-      "boundary": "实际统计驱动的私有对话、自然日/完整周/月报告、冻结快照、校验引用、统计降级与 HTML 导出；River 社区核心持久作业、共享额度、幂等、取消与未知结果。全局抽屉保留页面上下文，按权限检索告警、解释所选总览统计与值守指标；管理员可确认材料后发起仅观察的研判，或生成私有编排、联动插件草稿。编排草稿模型只读取本次描述。报告计划按固定时区、时间与模型修订持久调度，停止及权限变化阻止未提交周期，停机恢复只生成最近完整周期并记录错过范围。复杂自然语言筛选、真实模型领域效果、SSE、发布/PDF、知识库及统计报告的完整验收仍待完成。"
+      "boundary": "告警统计和跨域证据驱动的私有对话，支持时间和多字段自然语言筛选，通过已有字段及权限校验。SSE 提供持久作业状态。报告支持自然日／完整周／月、时区、冻结快照、引用校验、统计降级与 HTML 导出。持久计划按固定时间、时区及模型修订调度。管理员可确认材料后发起仅观察的研判，或生成私有编排、联动插件草稿。真实模型效果、发布／PDF、知识库、完整撤回及生产验收留待对应条目。"
     },
     {
       "id": "mcp",
-      "name": "MCP 有界只读数据分析",
+      "name": "MCP 数据分析与取证授权",
       "code": [
         "internal/mcpaccess/access.go",
         "internal/mcpserver/server.go",
@@ -825,7 +835,11 @@
         "internal/searchfilter/filter.go",
         "internal/platform/traffic.go",
         "internal/traffic/details.go",
-        "internal/mcpserver/resources.go"
+        "internal/mcpserver/resources.go",
+        "internal/mcpserver/evidence.go",
+        "internal/platform/mcp_evidence.go",
+        "internal/store/mcp_evidence.go",
+        "web/platform/src/features/mcp/MCPResourceGuide.vue"
       ],
       "pages": [
         "platform:/ai/mcp"
@@ -841,9 +855,12 @@
         "internal/searchfilter/datasets_test.go",
         "internal/store/traffic_test.go",
         "internal/mcpserver/resources_test.go",
-        "tests/integration/mcp_resources_test.go"
+        "internal/mcpserver/evidence_test.go",
+        "tests/integration/mcp_resources_test.go",
+        "tests/integration/packet_analysis_test.go",
+        "web/tests/mcp-resources-ui.test.ts"
       ],
-      "boundary": "官方 Go SDK 1.8.0 的无会话 HTTP POST、TLS/OAuth 资源发现和可信内省；身份三元组绑定、强制 RLS、修订、停用/删除/到期、所属账号停用、调用预算、审计及 256 KiB 结构化输出上限。发布九个有界只读工具：告警检索/统计、告警字段/表达式校验、资产、探针，以及独立 traffic:read 的协议检索/字段/表达式校验。浏览器和 MCP 共用数据集目录及编译器，返回可见 TLS/DNS、MAC 和会话计数，保留累计计数和方向限制，不返回原始载荷或注册标识；收费分析/报告/规则和响应动作工具、资源下载、真实企业授权方及客户兼容矩阵尚未验收。 协议查询和数据集表达式的本地官方客户端回归已通过；工程远程资格以对应源码的独立原始报告为准。 提供 resources/list、resources/templates/list 与 resources/read：按 alerts:read／traffic:read 裁剪的告警及协议字段资源、当前授权能力说明和限定字段模板；与工具共用跨实例调用预算、审计、取消和响应前权限复核。资源仅说明软件元数据，不证明实际采集覆盖，不开放文件、PCAP、原始载荷或设备动作；九个工具的数量及原有权限不变。"
+      "boundary": "官方 Go SDK 的无会话 HTTP POST、TLS／OAuth 身份三元绑定、租户隔离、预算、审计与响应前权限复核。原有九项查询工具和字段资源继续工作。显式授权可读取事件及取证制品元数据，保留归档摘要、保全和到期信息。专用 scope 可申请本账号取证 ZIP 的限时一次性下载授权，实际下载沿用关联账号权限。收费工具、企业授权方及客户 Agent 兼容留待验收。"
     },
     {
       "id": "assessment",
@@ -914,7 +931,9 @@
         "migrations/00023_alert_triage.sql",
         "web/platform/src/features/alerts/AlertTriage.vue",
         "web/platform/src/features/alerts/useAlertTriage.ts",
-        "web/platform/src/features/alerts/triage.ts"
+        "web/platform/src/features/alerts/triage.ts",
+        "internal/triage/decision.go",
+        "migrations/00088_triage_cost.sql"
       ],
       "pages": [
         "platform:/alerts"
@@ -929,7 +948,7 @@
         "web/tests/triage.test.ts",
         "tests/integration/alert_triage_guards_test.go"
       ],
-      "boundary": "管理员所有者隔离，冻结模型修订和告警白名单字段；实际来源回读、严格引用与结构校验、共享额度、持久队列、取消及未知结果。详情页历史、输入许可、自报分数、材料限制与有限轮询；仅保存待复核建议，不改写人工研判或授权封禁。受控 HTTPS 模型协议测试不代表真实模型领域效果；同源码远程和页面验收仍需完成。"
+      "boundary": "管理员所有者隔离，冻结模型修订和告警白名单字段；实际来源回读、严格引用与结构校验、共享额度、持久队列、取消及未知结果。详情页历史、输入许可、自报分数、材料限制与有限轮询；仅保存待复核建议，不改写人工研判或授权封禁。受控 HTTPS 模型协议测试不代表真实模型领域效果；同源码远程和页面验收仍需完成。 决策提供方返回有限分类供人工复核，按模型价格修订冻结研判预算并记录实际使用费用。"
     },
     {
       "id": "packet_archive",
@@ -3087,12 +3106,12 @@
       "implemented": [
         "提供方配置/不可变修订/加密凭据",
         "固定连接验证/幂等/UTC 日请求预算/并发限制",
-        "连接验证与统计业务作业共享提交额度和跨实例并发门控"
+        "连接验证与统计业务作业共享提交额度和跨实例并发门控",
+        "固定样本核对结构化输出、工具调用、流式取消和已标注领域样本",
+        "任务默认模型、Jev/Laya 有限分类、实际 Token 费用与单次及每日研判预算"
       ],
       "remaining": [
-        "真实模型服务验收",
-        "能力目录与领域评测",
-        "模型路由/价格计量/研判预算和决策适配器"
+        "真实模型服务、供应商账单与领域质量验收"
       ]
     },
     {
@@ -3128,10 +3147,10 @@
       "implemented": [
         "管理员私有对话、完整统计窗口、冻结来源与最近成功问答上下文",
         "持久作业、幂等确认、取消和来源引用校验",
-        "全局助手带入页面，支持当前账号的有界告警检索、页面数据解释和私有草稿"
+        "全局助手带入页面，支持当前账号的有界告警检索、页面数据解释和私有草稿",
+        "多字段与布尔组合自然语言筛选复用高级检索，按原始摘要解释规则、通信、名单与取证信息，作业 SSE 更新状态"
       ],
       "remaining": [
-        "复杂自然语言筛选、跨域证据解释、SSE",
         "完整授权版本撤回、真实模型质量、工具审批与评测"
       ]
     },
@@ -3189,10 +3208,10 @@
         "有界查询与受控异步探针任务",
         "官方 MCP 协议、TLS/OAuth 资源发现、服务身份三元绑定、修订与撤销",
         "九个只读工具：告警/协议检索、字段目录、表达式校验、统计、资产和探针；独立协议权限、共享业务授权、预算、输出上限与查询审计",
-        "按当前协议范围裁剪的元数据资源与字段模板发现／读取，复用预算、审计、取消和响应前权限复核；不读取原始文件或 PCAP。"
+        "按当前协议范围裁剪的元数据资源与字段模板发现／读取，复用预算、审计、取消和响应前权限复核；不读取原始文件或 PCAP。",
+        "业务事件与取证制品资源、保全及到期元数据；绑定账号范围内的文件与 PCAP ZIP 一次性下载授权"
       ],
       "remaining": [
-        "业务证据资源、文件／PCAP 下载授权与保全范围",
         "收费分析/规则/报告工具及费用越权验收",
         "真实企业授权方与实际客户 Agent 兼容矩阵"
       ]

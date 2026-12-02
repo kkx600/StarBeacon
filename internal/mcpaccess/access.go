@@ -20,7 +20,7 @@ var ErrDenied = errors.New("MCP 服务身份未获授权或已失效")
 var ErrConflict = errors.New("MCP 身份绑定已存在或修订发生变化")
 var ErrQuota = errors.New("MCP 调用超出当前窗口预算")
 
-var Scopes = []string{"alerts:read", "assets:read", "sensors:read", "traffic:read"}
+var Scopes = []string{"alerts:read", "assets:read", "sensors:read", "traffic:read", "evidence:read", "evidence:download"}
 
 type Binding struct {
 	ID                string    `json:"id"`

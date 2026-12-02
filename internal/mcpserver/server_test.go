@@ -96,7 +96,7 @@ func (r bearerTransport) RoundTrip(q *http.Request) (*http.Response, error) {
 	return r.base.RoundTrip(copy)
 }
 
-func fixture(t *testing.T) (*Server, *mockBackend, *httptest.Server, *map[string]any) {
+func fixture(t *testing.T, wrap ...func(*mockBackend) Backend) (*Server, *mockBackend, *httptest.Server, *map[string]any) {
 	t.Helper()
 	data := map[string]any{}
 	issuer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +117,11 @@ func fixture(t *testing.T) (*Server, *mockBackend, *httptest.Server, *map[string
 	t.Cleanup(endpoint.Close)
 	backend := &mockBackend{identity: mcpaccess.Identity{Principal: model.Principal{ID: "owner", TenantID: "tenant_owned", Role: "admin"}, Binding: mcpaccess.Binding{ID: "mcp_owned", Issuer: issuer.URL, Subject: "subject_owned", OAuthClientID: "agent_owned", Scopes: []string{"alerts:read", "assets:read", "sensors:read", "traffic:read"}, Enabled: true, ExpiresAt: time.Now().Add(time.Hour), RequestsPerMinute: 60, Revision: 1}}}
 	data = map[string]any{"active": true, "iss": issuer.URL, "sub": "subject_owned", "client_id": "agent_owned", "aud": endpoint.URL + "/mcp", "scope": "alerts:read assets:read sensors:read traffic:read", "exp": time.Now().Add(time.Hour).Unix()}
-	s, err := New(Config{Origin: endpoint.URL, Issuer: issuer.URL, IntrospectionURL: issuer.URL + "/introspect", ClientID: "resource:reader", ClientSecret: "test:secret+value"}, backend, outbound.Policy{Roots: roots, PrivateNetworks: networks})
+	var handler Backend = backend
+	if len(wrap) > 0 {
+		handler = wrap[0](backend)
+	}
+	s, err := New(Config{Origin: endpoint.URL, Issuer: issuer.URL, IntrospectionURL: issuer.URL + "/introspect", ClientID: "resource:reader", ClientSecret: "test:secret+value"}, handler, outbound.Policy{Roots: roots, PrivateNetworks: networks})
 	if err != nil {
 		t.Fatal(err)
 	}

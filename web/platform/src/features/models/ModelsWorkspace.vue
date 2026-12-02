@@ -13,21 +13,32 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { statusTone } from '@starbeacon/shared/statusTones.ts';
 import { useModels } from './useModels';
-import { providerNames, checkNames, checkTones, type ModelProvider, type ModelChange } from './models';
+import {
+  providerNames,
+  checkNames,
+  checkTones,
+  type ModelProvider,
+  type ModelChange,
+  type ModelRouteChange,
+  type ModelProbe,
+  type ModelEvaluationInput,
+} from './models';
 import ProviderForm from './ProviderForm.vue';
 import CheckDetail from './CheckDetail.vue';
+import ModelRoutesDialog from './ModelRoutesDialog.vue';
 const message = useFeedback();
 const state = useModels();
 const { items, available, pending, error, busy, actionError } = state;
 const editing = shallowRef<ModelProvider | null>(null),
   editorOpen = shallowRef(false),
+  routeOpen = shallowRef(false),
   selectedID = shallowRef('');
 const selected = computed(() => items.value.find(item => item.id === selectedID.value) ?? null);
 const columns = [
   { title: '提供方编号', dataIndex: 'id', width: 148, className: 'technical', ellipsis: true },
   { title: '提供方', dataIndex: 'name', width: 150, ellipsis: true },
   { title: '修订', dataIndex: 'revision', width: 65 },
-  { title: '生成协议', key: 'kind', width: 166, ellipsis: true },
+  { title: '模型协议', key: 'kind', width: 166, ellipsis: true },
   { title: '模型标识', dataIndex: 'model', width: 188, className: 'technical', ellipsis: true },
   { title: '状态', key: 'enabled', width: 82 },
   { title: '公网连接', key: 'external', width: 82 },
@@ -45,25 +56,39 @@ async function save(change: ModelChange) {
     message.success('模型配置已保存');
   }
 }
-async function test(record: ModelProvider) {
-  const result = await state.test(record);
+async function saveRoute(change: ModelRouteChange) {
+  if (await state.saveRoute(change)) message.success('模型路由已保存');
+}
+async function test(record: ModelProvider, purpose: ModelProbe = 'connection', evaluation?: ModelEvaluationInput) {
+  const result = await state.test(record, purpose, evaluation);
   if (result) {
     selectedID.value = record.id;
-    if (result.state === 'succeeded') message.success('模型连接已验证');
+    if (result.state === 'succeeded') message.success(purpose === 'connection' ? '模型连接已验证' : '模型验证已通过');
   }
 }
 </script>
 <template>
-  <PageHeader
-    :title="pageTitle"
-    description="管理生成接口、连接范围和调用预算，核对模型连接验证结果。最多可配置 50 个提供方。"
-  >
+  <PageHeader :title="pageTitle" description="管理模型连接、任务路由和调用预算，查看实际能力与费用。">
     <a-button :loading="pending" @click="state.refresh">刷新</a-button>
+    <a-button
+      :disabled="pending || busy"
+      @click="
+        state.clearActionError();
+        routeOpen = true;
+      "
+      >任务路由</a-button
+    >
     <a-button type="primary" :disabled="pending || !available || busy || items.length >= 50" @click="edit(null)"
       >创建提供方</a-button
     >
   </PageHeader>
-  <a-alert v-if="actionError && !editorOpen" type="error" :message="actionError" show-icon class="section-gap" />
+  <a-alert
+    v-if="actionError && !editorOpen && !routeOpen && !selected"
+    type="error"
+    :message="actionError"
+    show-icon
+    class="section-gap"
+  />
   <a-alert
     v-if="!pending && !available && !error"
     type="info"
@@ -107,7 +132,7 @@ async function test(record: ModelProvider) {
           <div v-else-if="column.key === 'actions'" class="table-row-actions">
             <a-button type="link" size="small" :disabled="busy || !available" @click="edit(record)">配置</a-button>
             <Popconfirm
-              title="验证该模型的生成接口连接？"
+              title="验证该模型的接口连接？"
               description="将发送固定短文本，提供方可能按调用计费。"
               ok-text="开始验证"
               cancel-text="取消"
@@ -131,5 +156,14 @@ async function test(record: ModelProvider) {
     @save="save"
     @close="editorOpen = false"
   />
-  <CheckDetail :record="selected" @close="selectedID = ''" />
+  <CheckDetail :record="selected" :pending="busy" :error="actionError" @probe="test" @close="selectedID = ''" />
+  <ModelRoutesDialog
+    v-if="routeOpen"
+    :providers="items"
+    :routes="state.routes.value"
+    :pending="busy"
+    :error="actionError"
+    @save="saveRoute"
+    @close="routeOpen = false"
+  />
 </template>

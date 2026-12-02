@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -219,7 +220,9 @@ func TestMCPRealDataTLSAuthorizationBudgetsRevocationAndIsolation(t *testing.T) 
 		Scopes   []string `json:"scopes_supported"`
 	}
 	require(t, json.Unmarshal(metadataBytes, &metadata))
-	if metadataResponse.StatusCode != http.StatusOK || metadata.Resource != endpoint.URL+"/mcp" || len(metadata.Issuers) != 1 || metadata.Issuers[0] != issuer.URL || len(metadata.Scopes) != 4 || strings.Contains(string(metadataBytes), configuration.MCPClientSecret) {
+	if metadataResponse.StatusCode != http.StatusOK || metadata.Resource != endpoint.URL+"/mcp" ||
+		len(metadata.Issuers) != 1 || metadata.Issuers[0] != issuer.URL || !slices.Equal(metadata.Scopes, mcpaccess.Scopes) ||
+		strings.Contains(string(metadataBytes), configuration.MCPClientSecret) {
 		t.Fatal("原生入口的公开资源发现不符合接入契约")
 	}
 	unauthenticated, err := http.NewRequestWithContext(ctx, "POST", endpoint.URL+"/mcp", strings.NewReader(`{}`))
@@ -251,7 +254,7 @@ func TestMCPRealDataTLSAuthorizationBudgetsRevocationAndIsolation(t *testing.T) 
 	viewer.request("GET", "/mcp/bindings", "", nil, nil, 403)
 	var info mcpserver.Info
 	a.request("GET", "/mcp", "", nil, &info, 200)
-	if !info.Enabled || len(info.Tools) != 9 {
+	if !info.Enabled || len(info.Tools) != 10 || info.Tools[9].Scope != "evidence:download" {
 		t.Fatal("公开接入信息不正确", info)
 	}
 	change := mcpaccess.Change{ID: "mcp_owned", Name: "调查助手", Subject: "owned-subject", OAuthClientID: "owned-agent", Scopes: []string{"alerts:read", "assets:read", "sensors:read", "traffic:read"}, Enabled: true, ExpiresAt: time.Now().Add(180 * 24 * time.Hour).UTC(), RequestsPerMinute: 2}

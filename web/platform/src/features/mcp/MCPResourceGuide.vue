@@ -2,6 +2,7 @@
 import { onScopeDispose, shallowRef } from 'vue';
 import { Alert, Button } from 'ant-design-vue';
 
+defineProps<{ evidence?: boolean }>();
 const resources = [
   {
     name: '告警检索字段',
@@ -23,6 +24,14 @@ const resources = [
   },
 ] as const;
 const template = 'starbeacon://catalog/{dataset}/fields';
+const evidenceTemplates = [
+  { name: '事件资源模板', uri: 'starbeacon://incidents/{id}', description: '事件摘要与关联的告警编号。' },
+  {
+    name: '取证制品资源模板',
+    uri: 'starbeacon://packet-analysis/{id}',
+    description: '取证 ZIP 的摘要、字节数及证据保全到期时间。',
+  },
+] as const;
 const copying = shallowRef(''),
   copied = shallowRef(''),
   copyError = shallowRef('');
@@ -92,6 +101,32 @@ async function copy(value: string) {
         <code>alerts</code>、<code>context</code>。需要相应数据集的只读权限；字段目录不表示字段已被采集或索引。
       </p>
     </div>
+    <div v-if="evidence" class="mcp-resource-template">
+      <h3 class="mcp-guide-title">证据资源模板</h3>
+      <dl class="mcp-resource-list">
+        <div v-for="item in evidenceTemplates" :key="item.uri" class="mcp-resource-entry">
+          <dt>{{ item.name }}</dt>
+          <dd class="mcp-resource-content">
+            <div class="mcp-template-address">
+              <code class="mcp-resource-uri">{{ item.uri }}</code>
+              <Button
+                size="small"
+                :aria-label="'复制' + item.name"
+                :loading="copying === item.uri"
+                :disabled="!!copying && copying !== item.uri"
+                @click="copy(item.uri)"
+                >{{ copied === item.uri ? '已复制' : '复制模板' }}</Button
+              >
+            </div>
+            <p class="mcp-resource-description">{{ item.description }}</p>
+          </dd>
+        </div>
+      </dl>
+      <p class="mcp-resource-description">
+        读取证据资源需要 <code>evidence:read</code>。使用 <code>evidence.authorize_download</code> 需要
+        <code>evidence:download</code>。当前绑定账号使用平台会话兑换限时一次性下载授权。
+      </p>
+    </div>
     <div>
       <h3 class="mcp-guide-title">调用方式与边界</h3>
       <ol class="mcp-resource-steps">
@@ -107,7 +142,7 @@ async function copy(value: string) {
         <code>mcp-metadata.v1</code>。发现与读取和工具共用身份、租户预算及操作审计，单次请求最多 64 KiB、内容最多 256
         KiB、执行上限 10 秒。
       </p>
-      <p class="mcp-resource-description">
+      <p v-if="!evidence" class="mcp-resource-description">
         资源只描述授权范围内的软件能力，不提供原始载荷、PCAP、任意文件下载或设备执行权限。使用字段目录后仍需独立检索，不能据此认定已有数据、攻击成功或生产兼容性已验收。
       </p>
     </div>

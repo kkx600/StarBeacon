@@ -3572,13 +3572,14 @@
                     },
                     "limit": {
                       "const": 50
+                    },
+                    "routes": {
+                      "type": "array",
+                      "items": {"$ref": "#/components/schemas/ModelRoute"},
+                      "maxItems": 4
                     }
                   },
-                  "required": [
-                    "items",
-                    "available",
-                    "limit"
-                  ]
+                  "required": ["items", "available", "limit", "routes"]
                 }
               }
             }
@@ -3712,6 +3713,57 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/models/routes": {
+      "post": {
+        "summary": "设置任务默认模型",
+        "description": "按路由修订保存默认模型，作业提交仍固定实际模型修订。",
+        "operationId": "saveModelRoute",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ModelRoute"}}}
+          },
+          "400": {
+            "description": "参数、目标配置或重复风险确认无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "权限、来源或 CSRF 校验未通过",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "配置修订、幂等键或执行状态冲突",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "验证预算或并发容量不足",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "存储、凭据或服务不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string"},
+            "description": "当前会话的 CSRF Token。"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ModelRouteChange"}}}
         }
       }
     },
@@ -4317,6 +4369,53 @@
             }
           }
         ]
+      }
+    },
+    "/api/v1/analysis/jobs/{id}/events": {
+      "get": {
+        "summary": "订阅分析作业进度",
+        "operationId": "analysisJobEvents",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {"description": "作业状态事件流", "content": {"text/event-stream": {"schema": {"type": "string"}}}},
+          "400": {
+            "description": "输入或范围无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "权限、来源或 CSRF 校验失败",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "对象不存在、已过期或不可访问",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "输入、修订或执行状态冲突",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "共享模型或统计预算不足",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "统计、队列、凭据或存储服务不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "maxLength": 64}
+          }
+        ],
+        "description": "服务端事件传输作业编号、状态与取消信息。终态详情通过同一作业读取接口获取。"
       }
     },
     "/api/v1/analysis/jobs/{id}/cancel": {
@@ -19127,6 +19226,51 @@
         ]
       }
     },
+    "/api/v1/alerts/{id}/explanation": {
+      "get": {
+        "operationId": "alertExplanation",
+        "summary": "解释告警证据",
+        "description": "按当前租户和原始摘要核对规则、通信、登记名单及可用的原包证据。",
+        "tags": ["保护与观察名单"],
+        "security": [{"SessionCookie": []}],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AlertExplanation"}}}
+          },
+          "400": {
+            "description": "invalid_watchlist：事件标识或 sha256 非法，sha256 缺失、非 64 位小写 hex，以及重复／未知查询参数和非法百分号编码。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "unauthenticated 或 session_expired：缺少有效会话或账号／权限已撤销。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "forbidden、csrf_failed 或 watchlist_forbidden：角色、CSRF／同源检查或事务内当前权限不允许。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "watchlist_quota：单条告警的命中数超过每租户 256 份名单的读取上限；不交付部分结果。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "watchlist_unavailable 或 auth_unavailable：认证／数据库不可用，或命中记录来源不完整；不交付部分结果。",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        },
+        "x-required-roles": ["admin", "viewer"],
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "maxLength": 64}},
+          {
+            "name": "sha256",
+            "in": "query",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        ]
+      }
+    },
     "/api/v1/incidents/{id}/notes": {
       "get": {
         "summary": "读取调查笔记列表",
@@ -27715,10 +27859,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": [
-              "openai_responses",
-              "openai_chat"
-            ]
+            "enum": ["openai_responses", "openai_chat", "jev", "laya"]
           },
           "base_url": {
             "type": "string",
@@ -27756,7 +27897,10 @@
             "type": "string",
             "maxLength": 4096,
             "writeOnly": true
-          }
+          },
+          "price": {"$ref": "#/components/schemas/ModelPrice"},
+          "triage_job_micros": {"type": "integer", "minimum": 0, "maximum": 1000000000000},
+          "triage_day_micros": {"type": "integer", "minimum": 0, "maximum": 1000000000000}
         },
         "required": [
           "name",
@@ -27853,7 +27997,10 @@
               "null"
             ],
             "minimum": 0
-          }
+          },
+          "cost": {"$ref": "#/components/schemas/ModelCost"},
+          "decision": {"$ref": "#/components/schemas/ModelDecision"},
+          "evaluation": {"$ref": "#/components/schemas/ModelEvaluationResult"}
         },
         "description": "调用记录只保存状态、响应模型标识、使用量及耗时，生成正文通过业务引用契约后另存于 answer，不在 result 中回显。usage=null 或缺失表示服务没有提供完整有效用量，不能补为零；明确的 0 为实际返回值。运行中 result 可为空。 duration_ms=null 表示没有完成耗时测量，实际测得的 0 ms 保留数值零。"
       },
@@ -27894,7 +28041,8 @@
               "null"
             ],
             "format": "date-time"
-          }
+          },
+          "purpose": {"type": "string", "enum": ["connection", "structured", "tool", "stream", "domain"]}
         },
         "required": [
           "id",
@@ -27925,10 +28073,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": [
-              "openai_responses",
-              "openai_chat"
-            ]
+            "enum": ["openai_responses", "openai_chat", "jev", "laya"]
           },
           "base_url": {
             "type": "string",
@@ -27978,7 +28123,11 @@
                 "type": "null"
               }
             ]
-          }
+          },
+          "price": {"$ref": "#/components/schemas/ModelPrice"},
+          "triage_job_micros": {"type": "integer", "minimum": 0, "maximum": 1000000000000},
+          "triage_day_micros": {"type": "integer", "minimum": 0, "maximum": 1000000000000},
+          "probes": {"type": "array", "items": {"$ref": "#/components/schemas/ModelCheck"}, "maxItems": 4}
         },
         "required": [
           "id",
@@ -28004,11 +28153,109 @@
           "expected_revision": {
             "type": "integer",
             "minimum": 1
-          }
+          },
+          "purpose": {"type": "string", "enum": ["connection", "structured", "tool", "stream", "domain"]},
+          "evaluation": {"$ref": "#/components/schemas/ModelEvaluationInput"}
         },
         "required": [
           "expected_revision"
         ]
+      },
+      "ModelPrice": {
+        "type": "object",
+        "properties": {
+          "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+          "input_micros_per_million": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+          "output_micros_per_million": {"type": "integer", "minimum": 0, "maximum": 1000000000}
+        },
+        "required": ["currency", "input_micros_per_million", "output_micros_per_million"],
+        "additionalProperties": false
+      },
+      "ModelCost": {
+        "type": "object",
+        "properties": {
+          "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+          "micros": {"type": "integer", "minimum": 0, "maximum": 1000000000000}
+        },
+        "required": ["currency", "micros"],
+        "additionalProperties": false
+      },
+      "ModelDecision": {
+        "type": "object",
+        "properties": {
+          "choice": {"type": "string", "maxLength": 64},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1}
+        },
+        "required": ["choice", "confidence"],
+        "additionalProperties": false
+      },
+      "ModelEvaluationInput": {
+        "type": "object",
+        "properties": {
+          "sample_id": {"type": "string", "maxLength": 64},
+          "observation": {"type": "string", "minLength": 1, "maxLength": 4000},
+          "expected": {"type": "string", "enum": ["investigate", "routine", "insufficient"]},
+          "allow_context": {"const": true}
+        },
+        "required": ["sample_id", "observation", "expected", "allow_context"],
+        "additionalProperties": false
+      },
+      "ModelEvaluationResult": {
+        "type": "object",
+        "properties": {
+          "sample_id": {"type": "string", "maxLength": 64},
+          "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "expected": {"type": "string", "enum": ["investigate", "routine", "insufficient"]},
+          "observed": {"type": "string", "enum": ["", "investigate", "routine", "insufficient"]},
+          "matched": {"type": "boolean"}
+        },
+        "required": ["sample_id", "sha256", "expected", "observed", "matched"],
+        "additionalProperties": false
+      },
+      "ModelRoute": {
+        "type": "object",
+        "properties": {
+          "purpose": {"type": "string", "enum": ["triage", "chat", "report", "rule_generation"]},
+          "provider_id": {"type": "string", "maxLength": 64},
+          "provider_revision": {"type": "integer", "minimum": 0},
+          "revision": {"type": "integer", "minimum": 1}
+        },
+        "required": ["purpose", "provider_id", "provider_revision", "revision"],
+        "additionalProperties": false
+      },
+      "ModelRouteChange": {
+        "type": "object",
+        "properties": {
+          "purpose": {"type": "string", "enum": ["triage", "chat", "report", "rule_generation"]},
+          "provider_id": {"type": "string", "maxLength": 64},
+          "expected_revision": {"type": "integer", "minimum": 0}
+        },
+        "required": ["purpose", "provider_id", "expected_revision"],
+        "additionalProperties": false
+      },
+      "AlertExplanation": {
+        "type": "object",
+        "properties": {
+          "event_id": {"type": "string", "maxLength": 64},
+          "raw_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "observed_at": {"type": "string", "format": "date-time"},
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "domain": {"type": "string", "enum": ["rule", "traffic", "intel", "packet"]},
+                "label": {"type": "string"},
+                "value": {"type": "string"}
+              },
+              "required": ["domain", "label", "value"],
+              "additionalProperties": false
+            }
+          },
+          "unavailable": {"type": "array", "items": {"type": "string", "enum": ["intel", "packet"]}}
+        },
+        "required": ["event_id", "raw_sha256", "observed_at", "facts", "unavailable"],
+        "additionalProperties": false
       },
       "OverviewBucket": {
         "type": "object",
@@ -28900,7 +29147,7 @@
           "scopes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 6,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -28908,7 +29155,9 @@
                 "alerts:read",
                 "assets:read",
                 "sensors:read",
-                "traffic:read"
+                "traffic:read",
+                "evidence:read",
+                "evidence:download"
               ]
             }
           },
@@ -28984,7 +29233,7 @@
           "scopes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
+            "maxItems": 6,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -28992,7 +29241,9 @@
                 "alerts:read",
                 "assets:read",
                 "sensors:read",
-                "traffic:read"
+                "traffic:read",
+                "evidence:read",
+                "evidence:download"
               ]
             }
           },

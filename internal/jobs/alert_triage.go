@@ -46,9 +46,18 @@ func (w *AlertTriageWorker) Work(ctx context.Context, job *river.Job[triage.Args
 		current, freezeErr := triage.Freeze(alert)
 		// 排队期间原始告警过期、摘要或白名单事实变化时，不能继续发送冻结材料。
 		if err == nil && freezeErr == nil && current.SHA256 == lease.Job.Evidence.SHA256 {
-			result = w.Client.GenerateJSON(ctx, lease.Config, triage.Instructions, lease.Prompt, lease.Config.MaxOutputTokens, "starbeacon_alert_triage", triage.OutputSchema())
+			if lease.Config.IsDecision() {
+				result = w.Client.Decide(ctx, lease.Config, lease.Prompt, triage.DecisionQuestion())
+			} else {
+				result = w.Client.GenerateJSON(ctx, lease.Config, triage.Instructions, lease.Prompt, lease.Config.MaxOutputTokens, "starbeacon_alert_triage", triage.OutputSchema())
+			}
 			if result.State == "succeeded" {
-				decoded, err := triage.DecodeAnswer(result.Text, lease.Job.Evidence)
+				var decoded triage.Answer
+				if lease.Config.IsDecision() {
+					decoded, err = triage.FromDecision(result.Decision, lease.Job.Evidence)
+				} else {
+					decoded, err = triage.DecodeAnswer(result.Text, lease.Job.Evidence)
+				}
 				if err != nil {
 					result.State, result.Code = "failed", "invalid_triage_output"
 				} else {

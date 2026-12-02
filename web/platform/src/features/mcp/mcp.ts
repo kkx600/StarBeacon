@@ -1,5 +1,7 @@
 export const scopeNames = {
   'alerts:read': '告警与态势统计',
+  'evidence:read': '事件与取证制品',
+  'evidence:download': '取证制品下载授权',
   'assets:read': '资产详情',
   'sensors:read': '探针状态',
   'traffic:read': '协议流量检索',

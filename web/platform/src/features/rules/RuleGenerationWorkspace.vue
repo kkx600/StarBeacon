@@ -9,7 +9,6 @@ import {
   Select as ASelect,
 } from 'ant-design-vue';
 import type { ReplaySample, RulePackage } from '@starbeacon/shared/types.ts';
-import type { ModelProvider } from '../models/models';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { formatBytes } from '@starbeacon/shared/utils/format.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -20,7 +19,7 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
 import RuleEditor from '@starbeacon/shared/components/RuleEditor.vue';
 import { session } from '../../session';
-import { resultNames } from '../models/models';
+import { generativeProvider, resultNames, routedProvider, type ModelProvider, type ModelRoute } from '../models/models';
 import {
   generationCodes,
   generationStates,
@@ -114,7 +113,7 @@ async function readOptions() {
   optionsError.value = '';
   try {
     const [models, evidence] = await Promise.all([
-      session.api.request<{ items: ModelProvider[]; available: boolean }>('/models/providers', {
+      session.api.request<{ items: ModelProvider[]; available: boolean; routes?: ModelRoute[] }>('/models/providers', {
         signal: control.signal,
       }),
       session.api.request<{ items: ReplaySample[]; available: boolean }>('/replay/samples', { signal: control.signal }),
@@ -141,7 +140,9 @@ async function readOptions() {
       )
     )
       throw new Error('模型或样本选项未能完整返回');
-    providers.value = models.available ? models.items : [];
+    providers.value = models.available ? models.items.filter(generativeProvider) : [];
+    if (!form.provider_id)
+      form.provider_id = routedProvider(models.routes ?? [], 'rule_generation', providers.value)?.id;
     samples.value = evidence.items;
   } catch (e) {
     if (!control.signal.aborted) optionsError.value = e instanceof Error ? e.message : '生成选项读取失败';

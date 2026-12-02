@@ -21,6 +21,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/admin"
 	"github.com/kkx600/StarBeacon/internal/jobs"
+	"github.com/kkx600/StarBeacon/internal/mcpaccess"
 	"github.com/kkx600/StarBeacon/internal/outbound"
 	"github.com/kkx600/StarBeacon/internal/packetanalysis"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
@@ -148,6 +149,43 @@ func TestPacketAnalysisFrozenJobGrantAndTenantBoundary(t *testing.T) {
 	owner.request("POST", resultPath+"/hold", "", map[string]any{"days": 20, "reason": "归档复核夹具"}, &created, 200)
 	if created.HoldUntil.IsZero() {
 		t.Fatal("制品保全未持久化")
+	}
+	const issuer = "https://owned.example.org"
+	delegation := mcpaccess.Change{ID: "evidence_fixture", Name: "取证夹具", Subject: "owned", OAuthClientID: "evidence_client",
+		Scopes: []string{"evidence:read", "evidence:download"}, Enabled: true, ExpiresAt: time.Now().Add(time.Hour), RequestsPerMinute: 10}
+	binding, err := db.Runtime.SaveMCPBinding(ctx, user, issuer, delegation, "mcp_evidence_fixture")
+	require(t, err)
+	identity, err := db.Runtime.MCPIdentity(ctx, issuer, delegation.Subject, delegation.OAuthClientID)
+	require(t, err)
+	identity.GrantedScopes = []string{"evidence:read"}
+	service := newAPI()
+	evidence, err := service.MCPEvidence(ctx, identity, "packet-analysis", created.ID)
+	require(t, err)
+	encoded, err := json.Marshal(evidence)
+	require(t, err)
+	if !bytes.Contains(encoded, []byte(created.Artifact.SHA256)) || !bytes.Contains(encoded, []byte("hold_until")) || bytes.Contains(encoded, []byte("artifact_version")) {
+		t.Fatal("证据资源未返回保全信息或泄露存储版本", string(encoded))
+	}
+	if _, err := service.MCPAuthorizeEvidenceDownload(ctx, identity, created.ID); !errors.Is(err, mcpaccess.ErrDenied) {
+		t.Fatal("只读证据范围可签发下载授权", err)
+	}
+	identity.GrantedScopes = append(identity.GrantedScopes, "evidence:download")
+	issued, err := service.MCPAuthorizeEvidenceDownload(ctx, identity, created.ID)
+	require(t, err)
+	encoded, err = json.Marshal(issued)
+	require(t, err)
+	var delegated store.PacketAnalysisDownloadGrant
+	require(t, json.Unmarshal(encoded, &delegated))
+	if delegated.Token == "" || delegated.ExpiresAt.After(time.Now().Add(3*time.Minute)) {
+		t.Fatal("服务身份下载授权未限定生效期限")
+	}
+	_, err = db.Runtime.ConsumePacketAnalysisDownload(ctx, user, created.ID, delegated.Token, "mcp_consume_fixture")
+	require(t, err)
+	delegation.Enabled, delegation.ExpectedRevision = false, binding.Revision
+	_, err = db.Runtime.SaveMCPBinding(ctx, user, issuer, delegation, "mcp_revoke_fixture")
+	require(t, err)
+	if _, err := service.MCPEvidence(ctx, identity, "packet-analysis", created.ID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("服务身份撤回后的证据仍可访问", err)
 	}
 	var grant store.PacketAnalysisDownloadGrant
 	owner.request("POST", resultPath+"/exports", "", nil, &grant, 201)

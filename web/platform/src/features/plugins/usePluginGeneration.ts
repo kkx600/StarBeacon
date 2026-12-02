@@ -2,7 +2,7 @@ import { computed, onScopeDispose, shallowRef } from 'vue';
 import { ApiError } from '@starbeacon/shared/api.ts';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import type { PluginDraft } from '@starbeacon/shared/responsePlugins.ts';
-import type { ModelProvider, ModelResult } from '../models/models';
+import { generativeProvider, type ModelProvider, type ModelResult } from '../models/models';
 import { session } from '../../session';
 
 const endpoint = '/response-plugin-generation/jobs';
@@ -81,7 +81,7 @@ export function usePluginGeneration() {
       const result = await session.api.request<{ items: ModelProvider[]; available: boolean }>('/models/providers', {
         signal: call.signal,
       });
-      if (!call.signal.aborted) providers.value = result.available ? result.items.filter(p => p.enabled) : [];
+      if (!call.signal.aborted) providers.value = result.available ? result.items.filter(generativeProvider) : [];
     } catch (err) {
       if (!call.signal.aborted) optionsError.value = errorMessage(err, '模型选项读取失败');
     } finally {

@@ -11,6 +11,7 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { useModels } from '../models/useModels';
+import { generativeProvider, routedProvider } from '../models/models';
 import { blankRequest, kindNames, stateNames } from './analysis';
 import { useAnalysis } from './useAnalysis';
 import AnalysisDetail from './AnalysisDetail.vue';
@@ -26,7 +27,13 @@ const open = ref(false),
   provider = ref(''),
   allowed = ref(false),
   viewing = ref('');
-const providers = computed(() => models.items.value.filter(p => p.enabled));
+const providers = computed(() => models.items.value.filter(generativeProvider));
+watch(
+  () => routedProvider(models.routes.value, 'report', providers.value)?.id,
+  id => {
+    if (id && !provider.value) provider.value = id;
+  },
+);
 watch(
   () => [
     kind.value,

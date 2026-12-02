@@ -276,7 +276,14 @@ describe('AI 值守和全局助手', () => {
     const query = naturalAlertQuery('检索近 2 天的中危告警 “高危扫描检测”', now);
     expect(query).toMatchObject({ start: '2026-11-24T12:00:00.000Z', severity: 'medium', keyword: '高危扫描检测' });
     expect(() => naturalAlertQuery('最近 32 天的告警', now)).toThrow('31 天');
-    expect(() => naturalAlertQuery('查询高危或低危告警', now)).toThrow('一个告警级别');
+    expect(naturalAlertQuery('查询高危或低危告警', now).filter).toBe('severity == "high" || severity == "low"');
+    expect(naturalAlertQuery('过去 6 小时的告警，源 IP 192.0.2.0/24 且 目的端口 443', now)).toMatchObject({
+      start: '2026-11-26T06:00:00.000Z',
+      severity: '',
+      keyword: '',
+      filter: 'source.ip in {"192.0.2.0/24"} && destination.port == 443',
+    });
+    expect(() => naturalAlertQuery('源 IP 192.0.2.1 或 范围随便扩大', now)).toThrow('无法识别');
   });
 
   it('管理员核对模型许可、原提交与真正的编排草稿', async () => {

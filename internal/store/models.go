@@ -17,6 +17,9 @@ import (
 
 var ErrModelQuota = errors.New("模型验证请求额度不足")
 
+const modelCheckJSON = `jsonb_build_object('id',c.id,'provider_revision',c.provider_revision,'purpose',c.purpose,
+ 'state',c.state,'result',c.result,'created_at',c.created_at,'finished_at',c.finished_at)`
+
 type ModelChange struct {
 	ID               string     `json:"id"`
 	ExpectedRevision int64      `json:"expected_revision"`
@@ -47,18 +50,24 @@ func (p *Postgres) ModelProviders(ctx context.Context, tenant string) ([]llm.Pro
 		if _, err := tx.Exec(ctx, `UPDATE model_capability_checks SET state='uncertain',result='{"state":"uncertain","code":"provider_result_unknown"}',finished_at=clock_timestamp() WHERE tenant_id=$1 AND state='running' AND deadline<now()`, tenant); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT p.id,p.revision,p.public,p.updated_at,(SELECT jsonb_build_object('id',c.id,'provider_revision',c.provider_revision,'state',c.state,'result',c.result,'created_at',c.created_at,'finished_at',c.finished_at) FROM model_capability_checks c WHERE c.tenant_id=p.tenant_id AND c.provider_id=p.id AND c.expires_at>now() ORDER BY c.created_at DESC,c.id DESC LIMIT 1) FROM model_providers p WHERE p.tenant_id=$1 ORDER BY p.id LIMIT 50`, tenant)
+		rows, err := tx.Query(ctx, `SELECT p.id,p.revision,p.public,p.updated_at,
+		 (SELECT `+modelCheckJSON+` FROM model_capability_checks c WHERE c.tenant_id=p.tenant_id AND c.provider_id=p.id
+		  AND c.purpose='connection' AND c.expires_at>now() ORDER BY c.created_at DESC,c.id DESC LIMIT 1),
+		 (SELECT jsonb_agg(latest.body ORDER BY latest.purpose) FROM (SELECT DISTINCT ON(c.purpose) c.purpose,`+modelCheckJSON+` AS body
+		  FROM model_capability_checks c WHERE c.tenant_id=p.tenant_id AND c.provider_id=p.id AND c.provider_revision=p.revision
+		  AND c.purpose<>'connection' AND c.expires_at>now() ORDER BY c.purpose,c.created_at DESC,c.id DESC) latest)
+		 FROM model_providers p WHERE p.tenant_id=$1 ORDER BY p.id LIMIT 50`, tenant)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var provider llm.Provider
-			var public, check []byte
+			var public, check, probes []byte
 			var id string
 			var revision int64
 			var updated time.Time
-			if err := rows.Scan(&id, &revision, &public, &updated, &check); err != nil {
+			if err := rows.Scan(&id, &revision, &public, &updated, &check, &probes); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(public, &provider); err != nil {
@@ -67,6 +76,11 @@ func (p *Postgres) ModelProviders(ctx context.Context, tenant string) ([]llm.Pro
 			provider.ID, provider.Revision, provider.UpdatedAt = id, revision, updated
 			if len(check) > 0 {
 				if err := json.Unmarshal(check, &provider.Check); err != nil {
+					return err
+				}
+			}
+			if len(probes) > 0 {
+				if err := json.Unmarshal(probes, &provider.Probes); err != nil {
 					return err
 				}
 			}
@@ -152,8 +166,12 @@ type ModelCheckLease struct {
 }
 
 func (p *Postgres) StartModelCheck(ctx context.Context, user model.Principal, id, key string, revision int64, vault *secrets.Vault, request string) (ModelCheckLease, error) {
+	return p.StartModelProbe(ctx, user, id, key, revision, "connection", "", vault, request)
+}
+
+func (p *Postgres) StartModelProbe(ctx context.Context, user model.Principal, id, key string, revision int64, purpose, inputSHA256 string, vault *secrets.Vault, request string) (ModelCheckLease, error) {
 	var lease ModelCheckLease
-	if !contract.ValidID(id) || !contract.ValidID(key) || revision < 1 {
+	if !contract.ValidID(id) || !contract.ValidID(key) || revision < 1 || !slices.Contains([]string{"connection", "structured", "tool", "stream", "domain"}, purpose) {
 		return lease, ErrConflict
 	}
 	err := p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
@@ -173,12 +191,15 @@ func (p *Postgres) StartModelCheck(ctx context.Context, user model.Principal, id
 			return err
 		}
 		var existing []byte
-		err := tx.QueryRow(ctx, `SELECT jsonb_build_object('id',id,'provider_revision',provider_revision,'state',state,'result',result,'created_at',created_at,'finished_at',finished_at) FROM model_capability_checks WHERE tenant_id=$1 AND provider_id=$2 AND created_by=$3 AND idempotency_key_hash=$4 AND expires_at>now()`, user.TenantID, id, user.ID, Hash(key)).Scan(&existing)
+		var priorInputSHA256 string
+		err := tx.QueryRow(ctx, `SELECT `+modelCheckJSON+`,c.input_sha256 FROM model_capability_checks c
+		 WHERE c.tenant_id=$1 AND c.provider_id=$2 AND c.created_by=$3 AND c.idempotency_key_hash=$4 AND c.expires_at>now()`,
+			user.TenantID, id, user.ID, Hash(key)).Scan(&existing, &priorInputSHA256)
 		if err == nil {
 			if err := json.Unmarshal(existing, &lease.Check); err != nil {
 				return err
 			}
-			if lease.ProviderRevision != revision {
+			if lease.ProviderRevision != revision || purpose != lease.Purpose || inputSHA256 != priorInputSHA256 {
 				return ErrConflict
 			}
 			return nil
@@ -193,12 +214,19 @@ func (p *Postgres) StartModelCheck(ctx context.Context, user model.Principal, id
 		if !config.Enabled {
 			return ErrConflict
 		}
+		if config.IsDecision() && purpose != "connection" && purpose != "domain" {
+			return llm.ErrConfig
+		}
 		if err := checkModelBudget(ctx, tx, user.TenantID, id, config.DailyRequests); err != nil {
 			return err
 		}
 		lease.Config, lease.Execute = config, true
-		lease.Check = llm.Check{ID: RandomID("mcheck_"), ProviderRevision: revision, State: "running"}
-		if err := tx.QueryRow(ctx, `INSERT INTO model_capability_checks(tenant_id,id,provider_id,provider_revision,created_by,idempotency_key_hash,state,deadline,expires_at) VALUES($1,$2,$3,$4,$5,$6,'running',now()+interval '20 seconds',now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='models'),180))) RETURNING created_at`, user.TenantID, lease.ID, id, revision, user.ID, Hash(key)).Scan(&lease.CreatedAt); err != nil {
+		lease.Check = llm.Check{ID: RandomID("mcheck_"), ProviderRevision: revision, Purpose: purpose, State: "running"}
+		if err := tx.QueryRow(ctx, `INSERT INTO model_capability_checks(tenant_id,id,provider_id,provider_revision,created_by,
+		 idempotency_key_hash,state,deadline,expires_at,purpose,input_sha256)
+		 VALUES($1,$2,$3,$4,$5,$6,'running',now()+interval '20 seconds',
+		 now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='models'),180)),$7,$8)
+		 RETURNING created_at`, user.TenantID, lease.ID, id, revision, user.ID, Hash(key), purpose, inputSHA256).Scan(&lease.CreatedAt); err != nil {
 			return err
 		}
 		return insertOperationAudit(ctx, tx, user, "models.provider.test", id+"/"+lease.ID, request)

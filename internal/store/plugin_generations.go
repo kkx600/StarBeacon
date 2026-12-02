@@ -94,7 +94,7 @@ func (p *Postgres) CreatePluginGeneration(ctx context.Context, u model.Principal
 		if err != nil {
 			return err
 		}
-		if !config.Enabled {
+		if !config.Enabled || config.IsDecision() {
 			return ErrConflict
 		}
 		if err := checkModelBudget(ctx, tx, u.TenantID, input.ProviderID, config.DailyRequests); err != nil {
@@ -258,7 +258,7 @@ func preparePluginGeneration(ctx context.Context, tx pgx.Tx, tenant, owner, prov
 	if errors.Is(err, secrets.ErrUnavailable) || errors.Is(err, pgx.ErrNoRows) {
 		return "provider_config_unavailable", nil
 	}
-	if err == nil && !config.Enabled {
+	if err == nil && (!config.Enabled || config.IsDecision()) {
 		return "provider_disabled", nil
 	}
 	lease.Config = config

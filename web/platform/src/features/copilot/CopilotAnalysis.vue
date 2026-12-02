@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import { Alert, Button, Checkbox, Input, Select } from 'ant-design-vue';
 import { SendOutlined } from '@ant-design/icons-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { useAnalysis } from '../analysis/useAnalysis';
 import { analysisCodes, blankRequest, draftStepNames, stateNames, working, type DraftStep } from '../analysis/analysis';
 import { useModels } from '../models/useModels';
+import { generativeProvider, routedProvider } from '../models/models';
 
 const props = defineProps<{ draft: boolean; context: string; question?: string; adoptable?: boolean }>();
 const emit = defineEmits<{ adopt: [steps: DraftStep[]] }>();
@@ -16,10 +17,15 @@ const input = shallowRef(props.question ?? '');
 const allow = shallowRef(false);
 const job = analysis.selected;
 const busy = computed(() => analysis.busy.value || (!!job.value && working(job.value.state)));
+const providers = computed(() => models.items.value.filter(item => generativeProvider(item) && item.has_key));
 const options = computed(() =>
-  models.items.value
-    .filter(item => item.enabled && item.has_key)
-    .map(item => ({ label: item.name + ' · ' + item.model, value: item.id })),
+  providers.value.map(item => ({ label: item.name + ' · ' + item.model, value: item.id })),
+);
+watch(
+  () => routedProvider(models.routes.value, 'chat', providers.value)?.id,
+  id => {
+    if (id && !provider.value) provider.value = id;
+  },
 );
 const timeWindow = computed(() => job.value?.request.window);
 const canSend = computed(
