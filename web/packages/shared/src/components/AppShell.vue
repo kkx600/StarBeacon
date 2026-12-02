@@ -159,7 +159,6 @@ watch(
 
 <style scoped>
 .app-shell {
-  min-width: 1024px;
   min-height: 100vh;
   background: var(--workspace);
 }
