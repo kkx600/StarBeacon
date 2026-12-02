@@ -19,6 +19,7 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   rules: () => import('./views/RulesView.vue'),
   alerts: () => import('./views/AlertsView.vue'),
   traffic: () => import('./views/TrafficView.vue'),
+  applicationMetrics: () => import('./features/applications/ApplicationMetricsWorkspace.vue'),
   assets: () => import('./views/InventoryView.vue'),
   operations: () => import('./views/OperationsView.vue'),
   notifications: () => import('./views/NotificationsView.vue'),

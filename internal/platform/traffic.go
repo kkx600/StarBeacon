@@ -15,6 +15,9 @@ import (
 func (a *API) registerTraffic(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/traffic/search", a.Auth.Require(false, a.trafficSearch))
 	m.HandleFunc("GET /api/v1/traffic/fields", a.Auth.Require(false, a.trafficFields))
+	m.HandleFunc("GET /api/v1/traffic/application-metrics", a.Auth.Require(false, a.applicationMetrics))
+	m.HandleFunc("GET /api/v1/traffic/metering-domains", a.Auth.Require(true, a.meteringDomains))
+	m.HandleFunc("POST /api/v1/traffic/metering-domains", a.Auth.Require(true, a.saveMeteringDomain))
 }
 
 func (a *API) trafficFields(w http.ResponseWriter, r *http.Request) {

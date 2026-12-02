@@ -398,7 +398,7 @@ describe('报告计划工作台', () => {
     await click('重试');
     expect(wrapper.text()).not.toContain('运行服务暂不可用');
   });
-  it('创建、查看运行、报告详情和返回始终展示一个业务表格', async () => {
+  it('创建、查看运行、下载报告和返回始终展示一个业务表格', async () => {
     const wrapper = mount(ReportPlansWorkspace, { global, attachTo: document.body });
     await flushPromises();
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
@@ -410,11 +410,11 @@ describe('报告计划工作台', () => {
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
     expect(wrapper.text()).toContain('计划运行记录');
     await click('刷新记录');
-    await click('查看报告');
-    expect(document.body.textContent).toContain('统计来源');
-    await click('刷新结果');
-    (document.body.querySelector('.ant-modal-close') as HTMLButtonElement).click();
-    await flushPromises();
+    vi.spyOn(message, 'error').mockImplementation(closedMessage);
+    download.mockRejectedValueOnce(new Error('下载暂不可用'));
+    await click('下载PDF');
+    expect(download).toHaveBeenCalledWith(`/analysis/jobs/${analysisJob.id}/report`, expect.any(AbortSignal));
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     await click('返回计划');
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
     expect(wrapper.text()).toContain('报告计划');
@@ -469,7 +469,7 @@ describe('报告计划工作台', () => {
     expect(wrapper.text()).toContain('报告已到保留期限');
     expect(wrapper.text()).toContain('本周期未提交');
     expect(wrapper.text()).toContain('准备统计');
-    expect(button('查看报告').disabled).toBe(true);
+    expect(button('下载PDF').disabled).toBe(true);
     request.mockResolvedValueOnce({ items: [{ ...run, id: 'older_run' }], next_cursor: '' });
     await click('下一页');
     expect(wrapper.findAll('tbody tr.ant-table-row')).toHaveLength(1);

@@ -9,7 +9,9 @@
 
 `/healthz`、`/readyz`、`/metrics` 是运维接口，HTTP 只监听回环。外部同源入口仅放行该端对应的 `/api/` 路由，监控接口另由受控管理入口访问。Go 不内置前端静态页；同源代理须保留原始 Origin，并将该端 `SB_ALLOWED_ORIGIN` 配置为实际外部来源（无路径，生产为 HTTPS）。就绪检查代表当前依赖可用，不证明 Suricata 捕获质量、队列无积压或生产容量合格。
 
-[采集器 Protobuf](proto/starbeacon/sensor/v1/sensor.proto) 定义七种 RPC：`UploadEvents` 与 `GetRoute` 由事件接入进程提供，`Control`、`DownloadReplaySample` 与 `UploadPacketArchive` 由主平台 gRPC 服务提供。`RenewCertificate` 由主平台提供，`CertificateStatus` 在主平台和事件接入端核对当前实际指纹。原包上传使用独立连接及有界传输额度，与控制连接分开。mTLS 证书唯一绑定租户、探针和注册代次；每个控制帧及样本流核验注册启用状态，不接受消息自报租户。
+[采集器 Protobuf](proto/starbeacon/sensor/v1/sensor.proto) 定义八种 RPC。`UploadEvents`、`GetRoute` 和 `UploadFlowMetrics` 由事件接入进程提供。`Control`、`DownloadReplaySample`、`UploadPacketArchive` 和 `RenewCertificate` 由主平台提供。`CertificateStatus` 在主平台和事件接入端核对当前实际指纹。原包上传使用独立连接及有界传输额度，与控制连接分开。mTLS 证书唯一绑定租户、探针和注册代次。控制帧、样本流和计量窗口核验当前注册启用状态。
+
+`UploadFlowMetrics` 接收五秒 IP 计量窗口，以观测时刻所在的计量域修订核对主观测点。接入端确认相同的窗口编号和修订，否则采集器保留本地队列。已分配的窗口取得 JetStream 持久确认后返回 `eligible=true`，其余窗口返回 `eligible=false`。平台使用固定的 ES 索引和文档保存分布。分类修订可以更新分布，窗口的双向字节、报文数和会话数保持原值。
 
 控制连接使用受限 `sensor.command.v1` JSON：租户、探针、注册代次、任务身份、种类、投递期限和固定业务载荷；不传 shell 命令。Ed25519 签名覆盖 `StarBeacon/sensor.command.v1\x00` 加原始 JSON，`payload_sha256` 是原始载荷的 32 字节 SHA-256。设备核对预置信任公钥和身份后同步保存接受状态，回执采用 `sensor.receipt.v1`，最多 64 KiB；平台 ACK 精确确认原始回执字节摘要。断线重传不重复执行，终态回执不可改写。签名密钥与 mTLS 私钥独立；设备不持有平台命令私钥。
 

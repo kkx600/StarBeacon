@@ -454,6 +454,9 @@ const healthErrors: Record<string, string> = {
   upload_context_unavailable: '协议数据上报受阻',
   packet_capture_unavailable: '独立原包捕获受阻，请核对网卡、过滤器和暂存额度',
   packet_upload_unavailable: '原包归档上报受阻，本机未确认原件继续保留',
+  application_meter_capture_unavailable: '应用流量计量接口暂不可用',
+  application_meter_queue_unavailable: '应用流量计量待传队列暂不可用',
+  application_meter_upload_unavailable: '应用流量计量上报受阻',
 };
 export const formatHealthErrors = (errors?: string[]) =>
   errors?.length ? errors.map(code => healthErrors[code] ?? `未识别的观测异常（${code}）`).join('；') : '无已报告异常';

@@ -204,8 +204,9 @@ func (w *Indexer) Run(ctx context.Context) error {
 		return e
 	}
 	// 所有持久消费者就绪后才启动取数，避免后续流不可用时遗留后台消费。
-	consumers := make([]jetstream.Consumer, 0, 3)
-	for _, name := range []string{bus.Alerts, bus.Context, bus.Logs} {
+	streams := []string{bus.Alerts, bus.Context, bus.Logs, bus.FlowMetrics}
+	consumers := make([]jetstream.Consumer, 0, len(streams))
+	for _, name := range streams {
 		consumer, e := w.Bus.Consumer(ctx, name)
 		if e != nil {
 			return e
@@ -218,8 +219,12 @@ func (w *Indexer) Run(ctx context.Context) error {
 		group.Go(func() error { return w.packetSessionsLoop(ctx) })
 		group.Go(func() error { return w.pipelineSearchLoop(ctx) })
 	}
-	for i, name := range []string{bus.Alerts, bus.Context, bus.Logs} {
+	for i, name := range streams {
 		consumer := consumers[i]
+		process := w.Process
+		if name == bus.FlowMetrics {
+			process = w.ProcessFlowMetrics
+		}
 		group.Go(func() error {
 			for ctx.Err() == nil {
 				messages, e := consumer.Fetch(1, jetstream.FetchMaxWait(time.Second))
@@ -231,7 +236,7 @@ func (w *Indexer) Run(ctx context.Context) error {
 				}
 				for m := range messages.Messages() {
 					work, cancel := context.WithTimeout(ctx, 45*time.Second)
-					e = w.Process(work, m.Data())
+					e = process(work, m.Data())
 					if e == nil {
 						e = m.DoubleAck(work)
 					} else {

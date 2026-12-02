@@ -58,10 +58,8 @@ describe('会话与 API 行为', () => {
   it('报告下载使用同源身份，验证内容类型并保留错误状态', async () => {
     const fetcher = vi
       .fn()
-      .mockResolvedValueOnce(
-        new Response('<html>report</html>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
-      )
-      .mockResolvedValueOnce(response({}, 200))
+      .mockResolvedValueOnce(new Response('%PDF-1.7\n%%EOF', { headers: { 'Content-Type': 'application/pdf' } }))
+      .mockResolvedValueOnce(new Response('<html>proxy</html>', { headers: { 'Content-Type': 'text/html' } }))
       .mockResolvedValueOnce(new Response('proxy error', { status: 503 }))
       .mockResolvedValueOnce(response({ message: '无权限', code: 'denied' }, 403));
     vi.stubGlobal('fetch', fetcher);
@@ -85,7 +83,7 @@ describe('会话与 API 行为', () => {
       )
       .mockResolvedValueOnce(response({}, 401))
       .mockResolvedValueOnce(
-        new Response('x'.repeat(2 * 1024 * 1024 + 1), { headers: { 'Content-Type': 'text/html' } }),
+        new Response('x'.repeat(8 * 1024 * 1024 + 1), { headers: { 'Content-Type': 'application/pdf' } }),
       );
     vi.stubGlobal('fetch', fetcher);
     const api = new ApiClient('/api'),

@@ -73,7 +73,7 @@ func TestAnalysisTransactionsPaginationAndExecutionGuards(t *testing.T) {
 			return e
 		}},
 		{"history", []string{"SELECT id FROM analysis_threads", "SELECT request->>'question'"}, func(db *store.Postgres) error { _, e := db.AnalysisHistory(ctx, u, seed.Request.ThreadID); return e }},
-		{"report_cursor", []string{"UPDATE analysis_jobs SET state='uncertain'", "SELECT created_at FROM analysis_jobs", "SELECT id,kind,COALESCE"}, func(db *store.Postgres) error { _, e := db.AnalysisJobs(ctx, u, "chat", seed.ID, 2); return e }},
+		{"report_cursor", []string{"UPDATE analysis_jobs SET state='uncertain'", "SELECT j.created_at FROM analysis_jobs j", "SELECT j.id,j.kind,COALESCE"}, func(db *store.Postgres) error { _, e := db.AnalysisJobs(ctx, u, "chat", seed.ID, 2); return e }},
 		{"thread_cursor", []string{"UPDATE analysis_jobs SET state='uncertain'", "SELECT updated_at FROM analysis_threads", "SELECT t.id,t.title"}, func(db *store.Postgres) error {
 			_, e := db.AnalysisThreads(ctx, u, seed.Request.ThreadID, 20)
 			return e

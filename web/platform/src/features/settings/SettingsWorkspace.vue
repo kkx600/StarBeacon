@@ -18,6 +18,7 @@ import GatewayBlockSettings from './GatewayBlockSettings.vue';
 import AutomationSettings from './AutomationSettings.vue';
 import EmergencySettings from './EmergencySettings.vue';
 import SensorHealthSettings from './SensorHealthSettings.vue';
+import MeteringDomainSettings from './MeteringDomainSettings.vue';
 import IncidentWorkflowSettings from './IncidentWorkflowSettings.vue';
 import { emergencyLocation } from './emergency';
 
@@ -56,6 +57,12 @@ const sections = [
     icon: DashboardOutlined,
   },
   {
+    key: 'metering-domains',
+    title: '流量计量',
+    to: { path: '/system/settings', query: { section: 'metering-domains' } },
+    icon: DashboardOutlined,
+  },
+  {
     key: 'features',
     title: '功能目录',
     to: { path: '/system/settings', query: { section: 'features' } },
@@ -87,6 +94,7 @@ const section = computed(() => {
       <GatewayBlockSettings v-else-if="section === 'gateway-block'" />
       <PacketStorageSettings v-else-if="section === 'traffic'" />
       <SensorHealthSettings v-else-if="section === 'sensor-health'" />
+      <MeteringDomainSettings v-else-if="section === 'metering-domains'" />
       <FeatureDirectory v-else />
     </section>
   </div>

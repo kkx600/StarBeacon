@@ -28,6 +28,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/jobs"
 	"github.com/kkx600/StarBeacon/internal/llm"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/notify"
 	"github.com/kkx600/StarBeacon/internal/outbound"
 	"github.com/kkx600/StarBeacon/internal/platform"
 	"github.com/kkx600/StarBeacon/internal/secrets"
@@ -68,7 +69,7 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 				if _, err := tx.Exec(clean, `DELETE FROM starbeacon_jobs.river_job WHERE args->>'tenant_id'=$1`, id); err != nil {
 					return err
 				}
-				for _, table := range []string{"analysis_jobs", "analysis_threads", "model_capability_checks", "model_provider_versions", "model_providers", "operation_audits", "login_audits", "retention_policies"} {
+				for _, table := range []string{"notification_deliveries", "notification_batches", "notification_channel_versions", "notification_channels", "analysis_jobs", "analysis_threads", "model_capability_checks", "model_provider_versions", "model_providers", "operation_audits", "login_audits", "retention_policies"} {
 					if _, err := tx.Exec(clean, "DELETE FROM "+table+" WHERE tenant_id=$1", id); err != nil {
 						return err
 					}
@@ -154,7 +155,27 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	queue, err := jobs.NewAnalysis(db, vault, policy, nil)
 	require(t, err)
 	auth := httpapi.NewAuth(db, cache, "", "it_analysis", false)
-	api := &platform.API{DB: db, ES: es, Redis: cache, Auth: auth, Vault: vault, Outbound: policy, Jobs: queue}
+	const reportFixture = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"
+	pdfService := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		file, _, err := r.FormFile("files")
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		defer file.Close()
+		document, err := io.ReadAll(io.LimitReader(file, 1024*1024))
+		if err != nil || !strings.Contains(string(document), "统计来源") || !strings.Contains(string(document), "alerts.total") {
+			t.Error("报告渲染请求丢失冻结统计来源")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = io.WriteString(w, reportFixture)
+	}))
+	defer pdfService.Close()
+	renderer, err := assistant.NewReportRenderer(pdfService.URL)
+	require(t, err)
+	api := &platform.API{DB: db, ES: es, Redis: cache, Auth: auth, Vault: vault, Outbound: policy, Jobs: queue, ReportRenderer: renderer}
 	server := httptest.NewServer(httpapi.Middleware(api.Handler(), clientip.Policy{}))
 	defer server.Close()
 	auth.Origin = server.URL
@@ -342,9 +363,12 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	raw, err := io.ReadAll(exported.Body)
 	require(t, err)
 	require(t, exported.Body.Close())
-	if exported.StatusCode != 200 || !strings.Contains(string(raw), "统计来源") || !strings.Contains(exported.Header.Get("Content-Disposition"), "attachment") {
+	if exported.StatusCode != 200 || string(raw) != reportFixture || exported.Header.Get("Content-Type") != "application/pdf" ||
+		!strings.Contains(exported.Header.Get("Content-Disposition"), "attachment") || !strings.Contains(exported.Header.Get("Content-Disposition"), ".pdf") {
 		t.Fatal("统计报告未导出", exported.StatusCode)
 	}
+	b.request("GET", "/analysis/jobs/"+report.ID+"/report", "", nil, nil, 404)
+	other.request("GET", "/analysis/jobs/"+report.ID+"/report", "", nil, nil, 404)
 	a.request("POST", "/analysis/jobs", "stats_report_revision_owned", reportInput, &duplicate, 202)
 	if duplicate.Revision != report.Revision+1 || duplicate.ID == report.ID {
 		t.Fatal("报告修订覆盖旧记录", duplicate)
@@ -364,6 +388,67 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	b.request("GET", "/analysis/jobs?group=reports", "", nil, &page, 200)
 	if len(page.Items) != 0 {
 		t.Fatal("跨租户读取报告", page)
+	}
+	var topic assistant.Job
+	a.request("POST", "/analysis/jobs", "topic_report_owned", assistant.Request{Kind: "topic", Title: "夜间资产观测", Window: window}, &topic, 202)
+	if topic.Request.Title != "夜间资产观测" || topic.State != "succeeded" || !topic.Evidence.Window.Start.Equal(window.Start) {
+		t.Fatal("专题报告未冻结选择的统计范围", topic)
+	}
+	enabled := true
+	for _, spec := range []struct{ id, stream string }{{"owned_report", "reports"}, {"owned_alerts", "alerts"}} {
+		a.request("POST", "/notifications/channels", "", store.ChannelChange{ID: spec.id, Name: spec.id, Kind: "webhook", Enabled: &enabled,
+			Streams: []string{spec.stream}, Severities: []string{"high"}, Connection: &notify.Config{Endpoint: provider.URL + "/fixture"}}, nil, 200)
+	}
+	publicationPath := "/analysis/jobs/" + topic.ID + "/publication"
+	downloadingPath := "/analysis/jobs/" + topic.ID + "/report"
+	var publication store.ReportPublication
+	a.request("POST", publicationPath, "", store.ReportPublicationChange{Action: "publish"}, nil, 409)
+	other.request("GET", downloadingPath, "", nil, nil, 404)
+	a.request("POST", publicationPath, "", store.ReportPublicationChange{Action: "submit"}, &publication, 200)
+	if publication.State != "pending" || publication.Revision != 1 {
+		t.Fatal("报告没有进入待审批状态", publication)
+	}
+	other.request("GET", "/analysis/jobs?group=reports", "", nil, &page, 200)
+	if len(page.Items) != 1 || page.Items[0].ID != topic.ID || page.Items[0].ReportOwner || page.Items[0].PublicationState != "pending" {
+		t.Fatal("审批人未取得同租户待审批报告", page)
+	}
+	b.request("GET", downloadingPath, "", nil, nil, 404)
+	viewer.request("GET", downloadingPath, "", nil, nil, 403)
+	other.request("POST", publicationPath, "", store.ReportPublicationChange{Action: "approve"}, nil, 409)
+	other.request("POST", publicationPath, "", store.ReportPublicationChange{Action: "return", ExpectedRevision: 1}, &publication, 200)
+	if publication.State != "draft" || publication.Revision != 2 {
+		t.Fatal("退回没有恢复报告草稿", publication)
+	}
+	other.request("GET", downloadingPath, "", nil, nil, 404)
+	a.request("POST", publicationPath, "", store.ReportPublicationChange{Action: "submit", ExpectedRevision: 2}, &publication, 200)
+	other.request("POST", publicationPath, "", store.ReportPublicationChange{Action: "approve", ExpectedRevision: 3}, &publication, 200)
+	before, _, err := db.NotificationDeliveries(ctx, tenant, "", "", 10)
+	require(t, err)
+	if publication.State != "approved" || len(before) != 0 {
+		t.Fatal("审批阶段已分发报告", publication, before)
+	}
+	publish := store.ReportPublicationChange{Action: "publish", ExpectedRevision: 4}
+	other.request("POST", publicationPath, "", publish, &publication, 200)
+	var retry store.ReportPublication
+	other.request("POST", publicationPath, "", publish, &retry, 200)
+	if publication.State != "published" || publication.PublishedAt == nil || retry.Revision != publication.Revision {
+		t.Fatal("发布及幂等重试没有保留同一回执", publication, retry)
+	}
+	storedDeliveries, _, err := db.NotificationDeliveries(ctx, tenant, "", "", 10)
+	require(t, err)
+	if len(storedDeliveries) != 1 || storedDeliveries[0].ChannelID != "owned_report" || storedDeliveries[0].Stream != "reports" {
+		t.Fatal("通知订阅未隔离或重复入队", storedDeliveries)
+	}
+	notificationLease, err := db.LeaseNotification(ctx, tenant, vault)
+	require(t, err)
+	if notificationLease.Message.Report == nil || !strings.HasSuffix(notificationLease.Message.Report.DownloadURL, "/reports/records?download="+topic.ID) {
+		t.Fatal("报告发布通知没有按本次 PDF 生成下载链接", notificationLease.Message.Report)
+	}
+	resp, err := other.client.Get(server.URL + "/api/v1" + downloadingPath)
+	require(t, err)
+	require(t, resp.Body.Close())
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/pdf" {
+		t.Fatal("同租户审批人无法下载已发布报告", resp.StatusCode)
 	}
 	for _, query := range []string{"?limit=invalid", "?limit=0", "?limit=51", "?group=invalid", "?before=bad/id"} {
 		a.request("GET", "/analysis/jobs"+query, "", nil, nil, 400)

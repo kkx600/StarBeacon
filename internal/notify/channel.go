@@ -184,6 +184,7 @@ type Message struct {
 	Gateway         *GatewaySummary  `json:"gateway,omitempty"`
 	DecisionTimeout *DecisionTimeout `json:"decision_timeout,omitempty"`
 	Response        *ResponseEvent   `json:"response,omitempty"`
+	Report          *ReportSummary   `json:"report,omitempty"`
 	Recipient       string           `json:"-"`
 	Test            bool             `json:"test"`
 }
@@ -191,6 +192,9 @@ type Message struct {
 func (m Message) Text() string {
 	if m.Test {
 		return "星烽 StarBeacon 通知渠道测试。该消息用于验证渠道受理情况。"
+	}
+	if m.Report != nil {
+		return "星烽 StarBeacon 报告发布\n" + m.Report.Title + "\nPDF 下载：" + m.Report.DownloadURL + "\n投递标识：" + m.ID
 	}
 	if m.Response != nil {
 		return m.Response.text(m.ID)

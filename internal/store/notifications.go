@@ -185,6 +185,8 @@ func enqueueSelectedMessageTx(ctx context.Context, tx pgx.Tx, message notify.Mes
 		event := message.Response
 		stream = notify.ResponseStream
 		upstream = "response:" + event.Kind + ":" + event.ObjectID + ":" + strconv.Itoa(event.Step)
+	case message.Report != nil:
+		stream, upstream = notify.ReportStream, "report:"+message.Report.ID
 	}
 	rows, err := tx.Query(ctx, `SELECT id,revision,enabled,muted_until FROM notification_channels
 		WHERE tenant_id=$1 AND ($2='' OR id=$2) AND ($2<>'' OR streams ? $3)
@@ -314,11 +316,12 @@ func (p *Postgres) NotificationDeliveries(ctx context.Context, tenant, cursor, s
 			jsonb_array_length(b.message->'alerts'),
 			CASE WHEN b.message ? 'logs' THEN jsonb_array_length(b.message->'logs')
 				WHEN b.message ? 'quality' THEN jsonb_array_length(b.message->'quality')
-				WHEN b.message ? 'gateway' OR b.message ? 'decision_timeout' OR b.message ? 'response' THEN 1
+				WHEN b.message ? 'gateway' OR b.message ? 'decision_timeout' OR b.message ? 'response' OR b.message ? 'report' THEN 1
 				ELSE jsonb_array_length(b.message->'alerts') END,
 			COALESCE(b.message->'logs'->0->>'stream',CASE
 				WHEN b.message ? 'quality' THEN 'quality'
 				WHEN b.message ? 'gateway' OR b.message ? 'decision_timeout' OR b.message ? 'response' THEN 'response'
+				WHEN b.message ? 'report' THEN 'reports'
 				WHEN (b.message->>'test')::boolean THEN 'test' ELSE 'alerts' END),
 			d.receipt,d.created_at,d.updated_at FROM notification_deliveries d
 			JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id

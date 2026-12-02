@@ -33,11 +33,11 @@ func scanAnalysis(row pgx.Row) (assistant.Job, error) {
 }
 
 func validAnalysisWindow(window analytics.Window, kind string) bool {
-	if !slices.Contains([]string{"chat", "daily", "weekly", "monthly"}, kind) {
+	if !slices.Contains([]string{"chat", "daily", "weekly", "monthly", "topic"}, kind) {
 		return false
 	}
 	limit := 32 * 24 * time.Hour
-	if kind == "chat" {
+	if kind == "chat" || kind == "topic" {
 		limit = 31 * 24 * time.Hour
 	}
 	return !window.Start.IsZero() && !window.End.IsZero() && window.End.After(window.Start) && window.End.Sub(window.Start) <= limit
@@ -311,15 +311,18 @@ func (p *Postgres) AnalysisJob(ctx context.Context, user model.Principal, id str
 }
 
 type AnalysisSummary struct {
-	ID              string           `json:"id"`
-	Kind            string           `json:"kind"`
-	ThreadID        string           `json:"thread_id"`
-	Title           string           `json:"title"`
-	State           string           `json:"state"`
-	Revision        int64            `json:"revision"`
-	Window          analytics.Window `json:"window"`
-	CreatedAt       time.Time        `json:"created_at"`
-	CancelRequested bool             `json:"cancel_requested"`
+	ID                  string           `json:"id"`
+	Kind                string           `json:"kind"`
+	ThreadID            string           `json:"thread_id"`
+	Title               string           `json:"title"`
+	State               string           `json:"state"`
+	Revision            int64            `json:"revision"`
+	Window              analytics.Window `json:"window"`
+	CreatedAt           time.Time        `json:"created_at"`
+	CancelRequested     bool             `json:"cancel_requested"`
+	PublicationState    string           `json:"publication_state,omitempty"`
+	PublicationRevision int64            `json:"publication_revision,omitempty"`
+	ReportOwner         bool             `json:"report_owner,omitempty"`
 }
 type AnalysisPage struct {
 	Items []AnalysisSummary `json:"items"`
@@ -339,11 +342,20 @@ func (p *Postgres) AnalysisJobs(ctx context.Context, user model.Principal, group
 		cursor := "~"
 		if before != "" {
 			cursor = before
-			if err := tx.QueryRow(ctx, `SELECT created_at FROM analysis_jobs WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now()`, user.TenantID, before, user.ID).Scan(&boundary); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT j.created_at FROM analysis_jobs j
+			 LEFT JOIN report_publications r ON r.tenant_id=j.tenant_id AND r.report_id=j.id
+			 WHERE j.tenant_id=$1 AND j.id=$2 AND j.expires_at>now() AND ((j.kind='chat')=($4='chat'))
+			 AND (j.created_by=$3 OR ($5 AND r.state IN ('pending','approved','published')))`, user.TenantID, before, user.ID, group, user.Role == "admin").Scan(&boundary); err != nil {
 				return err
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT id,kind,COALESCE(thread_id,''),CASE WHEN kind='chat' THEN left(request->>'question',80) ELSE request->>'period' END,state,revision,request->'window',created_at,cancel_requested FROM analysis_jobs WHERE tenant_id=$1 AND created_by=$2 AND expires_at>now() AND ((kind='chat')=($3='chat')) AND (created_at,id)<($4,$5) ORDER BY created_at DESC,id DESC LIMIT $6`, user.TenantID, user.ID, group, boundary, cursor, limit+1)
+		rows, err := tx.Query(ctx, `SELECT j.id,j.kind,COALESCE(j.thread_id,''),CASE WHEN j.kind='chat' THEN left(j.request->>'question',80)
+		 WHEN j.kind='topic' THEN j.request->>'title' ELSE j.request->>'period' END,j.state,j.revision,j.request->'window',j.created_at,j.cancel_requested,
+		 CASE WHEN j.kind='chat' THEN '' ELSE COALESCE(r.state,'draft') END,COALESCE(r.revision,0),(j.kind<>'chat' AND j.created_by=$2)
+		 FROM analysis_jobs j LEFT JOIN report_publications r ON r.tenant_id=j.tenant_id AND r.report_id=j.id
+		 WHERE j.tenant_id=$1 AND j.expires_at>now() AND ((j.kind='chat')=($3='chat'))
+		 AND (j.created_by=$2 OR ($7 AND r.state IN ('pending','approved','published')))
+		 AND (j.created_at,j.id)<($4,$5) ORDER BY j.created_at DESC,j.id DESC LIMIT $6`, user.TenantID, user.ID, group, boundary, cursor, limit+1, user.Role == "admin")
 		if err != nil {
 			return err
 		}
@@ -351,7 +363,8 @@ func (p *Postgres) AnalysisJobs(ctx context.Context, user model.Principal, group
 		for rows.Next() {
 			var item AnalysisSummary
 			var window []byte
-			if err := rows.Scan(&item.ID, &item.Kind, &item.ThreadID, &item.Title, &item.State, &item.Revision, &window, &item.CreatedAt, &item.CancelRequested); err != nil {
+			if err := rows.Scan(&item.ID, &item.Kind, &item.ThreadID, &item.Title, &item.State, &item.Revision, &window,
+				&item.CreatedAt, &item.CancelRequested, &item.PublicationState, &item.PublicationRevision, &item.ReportOwner); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(window, &item.Window); err != nil {

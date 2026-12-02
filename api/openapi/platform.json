@@ -4544,12 +4544,12 @@
     },
     "/api/v1/analysis/jobs/{id}/report": {
       "get": {
-        "summary": "导出可复核的安全报告 HTML",
+        "summary": "下载安全报告 PDF",
         "operationId": "exportAnalysisReport",
         "x-required-role": "admin",
         "responses": {
           "200": {
-            "description": "未在执行中的周期报告；模型总结失败时保留统计来源。文本与标签自动转义，不包含脚本。",
+            "description": "平台根据已完成报告的冻结统计生成 PDF 附件。模型总结失败时保留统计来源。",
             "headers": {
               "Content-Disposition": {
                 "schema": {
@@ -4558,9 +4558,10 @@
               }
             },
             "content": {
-              "text/html": {
+              "application/pdf": {
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -4648,7 +4649,7 @@
             }
           }
         ],
-        "description": "不发布报告、不发送通知，不提供 PDF。当前权限与作业所有者再次校验。"
+        "description": "授权用户可直接下载服务器生成的 PDF 附件。报告按本次冻结统计渲染，模型总结失败时仍可下载统计。"
       }
     },
     "/api/v1/analysis/threads": {
@@ -25786,6 +25787,405 @@
           }
         }
       }
+    },
+    "/api/v1/analysis/jobs/{id}/publication": {
+      "post": {
+        "summary": "送审、审批或发布指定报告",
+        "operationId": "changeReportPublication",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "submit",
+                      "approve",
+                      "return",
+                      "publish"
+                    ]
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "action",
+                  "expected_revision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "当前报告发布状态。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "draft",
+                        "pending",
+                        "approved",
+                        "published"
+                      ]
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "published_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "revision",
+                    "updated_at"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限或请求校验失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "报告不可访问",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "报告状态或修订已变化",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "报告或通知存储暂不可用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "报告发布状态使用独立修订。只有正式发布才向订阅报告发布的渠道写入通知队列，通知链接仍需平台会话。"
+      }
+    },
+    "/api/v1/traffic/application-metrics": {
+      "get": {
+        "summary": "查询应用 IP 流量",
+        "operationId": "readApplicationMetrics",
+        "description": "按会话租户查询独占主观测点，起止时间为半开窗口，最长 180 天。未收到窗口的时间段缺失。按统计范围选择周期，活跃会话只取最新五秒窗口。",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "network_domain",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "已计量的窗口、质量、应用与资产分布。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationMetrics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "计量时间或网络域无效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "计量依赖不可用。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/traffic/metering-domains": {
+      "get": {
+        "summary": "读取计量域配置",
+        "operationId": "listMeteringDomains",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "每个计量域的最新配置及生效时间。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MeteringDomain"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "需要管理员权限。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "计量依赖不可用。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "配置一个计量域的主观测点",
+        "operationId": "saveMeteringDomain",
+        "x-required-role": "admin",
+        "description": "保存新的修订，从下一五秒窗口生效。以空探针和空接口停用既有配置。审计和修订在同一事务保存。",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeteringDomainChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "配置及生效时间。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeteringDomain"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "需要管理员权限。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "启用探针不可访问。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "修订变化或接口已被其他计量域使用。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话无效。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "计量依赖不可用。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -27541,11 +27941,12 @@
                 "operations",
                 "logins",
                 "quality",
-                "response"
+                "response",
+                "reports"
               ]
             },
             "minItems": 1,
-            "maxItems": 5,
+            "maxItems": 6,
             "uniqueItems": true,
             "description": "所有渠道可独立订阅 quality（检测质量事件）和 response（处置）；仅 Syslog 可订阅 operations/logins。创建省略表示仅 alerts，编辑省略保留原订阅；空数组无效。检测质量和处置不按告警级别过滤，摘要仅包含应外发的观测或记录引用。"
           }
@@ -27635,11 +28036,12 @@
                 "operations",
                 "logins",
                 "quality",
-                "response"
+                "response",
+                "reports"
               ]
             },
             "minItems": 1,
-            "maxItems": 5,
+            "maxItems": 6,
             "uniqueItems": true,
             "description": "渠道当前独立订阅的内容。迁移为原已订阅 quality 的渠道追加 response，保留原配置修订和连接凭据。"
           }
@@ -27787,7 +28189,8 @@
               "logins",
               "test",
               "quality",
-              "response"
+              "response",
+              "reports"
             ],
             "description": "投递记录所属类别。处置包括待确认、超时、设备动作失败或结果未知、网关继续有流量、编排待确认或结果未知，以及应急停止开始和结束。"
           },
@@ -28455,7 +28858,8 @@
               "chat",
               "daily",
               "weekly",
-              "monthly"
+              "monthly",
+              "topic"
             ]
           },
           "provider_id": {
@@ -28519,7 +28923,12 @@
             "default": false,
             "description": "本次模型调用读取统计和对话内容的许可；与公网连接许可分开。"
           },
-          "purpose": {"const": "playbook_draft", "description": "单次独立的编排草稿，仅使用本次描述。不能带入原有对话或生成授权。"}
+          "purpose": {"const": "playbook_draft", "description": "单次独立的编排草稿，仅使用本次描述。不能带入原有对话或生成授权。"},
+          "title": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "专题报告标题，专题类型使用。"
+          }
         },
         "required": [
           "kind"
@@ -28734,7 +29143,8 @@
               "chat",
               "daily",
               "weekly",
-              "monthly"
+              "monthly",
+              "topic"
             ]
           },
           "thread_id": {
@@ -28770,6 +29180,23 @@
           },
           "cancel_requested": {
             "type": "boolean"
+          },
+          "report_owner": {
+            "type": "boolean",
+            "description": "当前账号是报告创建人。"
+          },
+          "publication_state": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "pending",
+              "approved",
+              "published"
+            ]
+          },
+          "publication_revision": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
@@ -46976,6 +47403,242 @@
           "end"
         ],
         "additionalProperties": false
+      },
+      "ApplicationMetricRank": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ip_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          }
+        },
+        "required": [
+          "id",
+          "ip_bytes"
+        ]
+      },
+      "ApplicationMetricPoint": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "windows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ip_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "packets": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "new_sessions": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          }
+        },
+        "required": [
+          "start",
+          "windows",
+          "ip_bytes",
+          "packets",
+          "new_sessions"
+        ]
+      },
+      "ApplicationMetrics": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "step_seconds": {
+            "type": "integer",
+            "enum": [
+              5,
+              60,
+              300,
+              3600,
+              86400
+            ]
+          },
+          "windows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limited_windows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknown_drop_windows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "drops": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "latest": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "active_sessions": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "ip_bytes": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "packets": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "new_sessions": {
+            "type": "string",
+            "pattern": "^[0-9]{1,20}$"
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationMetricPoint"
+            },
+            "maxItems": 289
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationMetricRank"
+            },
+            "maxItems": 50
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationMetricRank"
+            },
+            "maxItems": 50
+          },
+          "statuses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationMetricRank"
+            },
+            "maxItems": 4
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicationMetricRank"
+            },
+            "maxItems": 50
+          },
+          "network_domains": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "step_seconds",
+          "windows",
+          "limited_windows",
+          "unknown_drop_windows",
+          "drops",
+          "active_sessions",
+          "ip_bytes",
+          "packets",
+          "new_sessions",
+          "series",
+          "products",
+          "categories",
+          "statuses",
+          "assets",
+          "network_domains"
+        ]
+      },
+      "MeteringDomain": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "network_domain": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "sensor_id": {
+            "type": "string"
+          },
+          "registration_id": {
+            "type": "string"
+          },
+          "interface": {
+            "type": "string",
+            "pattern": "^([A-Za-z0-9][A-Za-z0-9_.:-]{0,14})?$"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "effective_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retention_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650
+          }
+        },
+        "required": [
+          "network_domain",
+          "sensor_id",
+          "registration_id",
+          "interface",
+          "revision",
+          "effective_at",
+          "retention_days"
+        ]
+      },
+      "MeteringDomainChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "network_domain": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "sensor_id": {
+            "type": "string"
+          },
+          "interface": {
+            "type": "string",
+            "pattern": "^([A-Za-z0-9][A-Za-z0-9_.:-]{0,14})?$"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "network_domain",
+          "sensor_id",
+          "interface",
+          "expected_revision"
+        ]
       }
     },
     "parameters": {

@@ -256,7 +256,7 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 			return e
 		}},
 		{"analysis_job", []string{"UPDATE analysis_jobs SET state='failed'", "UPDATE analysis_jobs SET state='uncertain'", "SELECT jsonb_build_object"}, func(db *store.Postgres) error { _, e := db.AnalysisJob(ctx, u, analysisJob.ID); return e }},
-		{"analysis_list", []string{"SELECT id,kind,COALESCE"}, func(db *store.Postgres) error { _, e := db.AnalysisJobs(ctx, u, "reports", "", 20); return e }},
+		{"analysis_list", []string{"SELECT j.id,j.kind,COALESCE"}, func(db *store.Postgres) error { _, e := db.AnalysisJobs(ctx, u, "reports", "", 20); return e }},
 	}
 	for _, op := range append(ops, reads...) {
 		for i, prefix := range op.prefixes {

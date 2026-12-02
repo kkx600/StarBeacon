@@ -219,7 +219,7 @@ describe('通知渠道表单和凭据处理', () => {
     await click('取消');
     expect(wrapper.emitted('close')).toHaveLength(1);
   });
-  it('办公渠道须明确选择质量订阅，切换类型保留选择且不要求告警级别', async () => {
+  it('办公渠道须明确选择质量和报告订阅，切换类型保留选择且不要求告警级别', async () => {
     const wrapper = mount(ChannelForm, {
       props: { record: null, pending: false, error: '', development: true },
       global,
@@ -229,17 +229,17 @@ describe('通知渠道表单和凭据处理', () => {
     await field('input[id$="name"]', '检测质量通知');
     const picker = wrapper.findAllComponents(Select).find(item => item.attributes('aria-label') === '订阅内容')!;
     expect(picker.props('value')).toEqual(['alerts']);
-    expect(picker.props('options')?.map(item => item.value)).toEqual(['alerts', 'quality', 'response']);
-    await picker.setValue(['quality'], 'value');
+    expect(picker.props('options')?.map(item => item.value)).toEqual(['alerts', 'quality', 'response', 'reports']);
+    await picker.setValue(['quality', 'reports'], 'value');
     await flushPromises();
     expect(document.body.textContent).not.toContain('告警级别');
     await wrapper.findAllComponents(Select)[0]!.setValue('wecom', 'value');
     await flushPromises();
-    expect(picker.props('value')).toEqual(['quality']);
+    expect(picker.props('value')).toEqual(['quality', 'reports']);
     await field('input[placeholder="https://example.com/webhook"]', 'https://example.invalid/notify');
     await click('保存渠道');
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
-    expect(wrapper.emitted('save')![0]![0]).toMatchObject({ streams: ['quality'], severities: [] });
+    expect(wrapper.emitted('save')![0]![0]).toMatchObject({ streams: ['quality', 'reports'], severities: [] });
     wrapper.unmount();
   });
   it('可从旧渠道独立保留处置或检测质量订阅，投递记录显示处置类别', async () => {
@@ -442,7 +442,7 @@ describe('审计日志渠道与回执', () => {
         .find(item => item.attributes('aria-label') === '订阅内容')!
         .props('options')
         ?.map(item => item.value),
-    ).toEqual(['alerts', 'quality', 'response']);
+    ).toEqual(['alerts', 'quality', 'response', 'reports']);
     await field('input[placeholder="https://example.com/webhook"]', 'https://example.invalid/notify');
     await click('保存渠道');
     await vi.waitFor(() => expect(fresh.emitted('save')).toHaveLength(1));

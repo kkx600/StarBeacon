@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/assistant"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/hosthealth"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
@@ -51,6 +52,7 @@ type API struct {
 	Jobs                  *river.Client[pgx.Tx]
 	JobsReady             func() bool
 	MCP                   *mcpserver.Server
+	ReportRenderer        *assistant.ReportRenderer
 	MCPBudgetClock        func() time.Time
 	Authority             probepki.Authority
 	overviewFlight        singleflight.Group

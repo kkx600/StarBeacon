@@ -14,16 +14,14 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { useModels } from '../models/useModels';
-import { kindNames } from './analysis';
-import { useAnalysis } from './useAnalysis';
+import { kindNames, working } from './analysis';
 import { useReportPlans } from './useReportPlans';
 import { planCodes, planRunState, planRunTone, type ReportPlan, type ReportPlanChange } from './plans';
 import ReportPlanForm from './ReportPlanForm.vue';
-import AnalysisDetail from './AnalysisDetail.vue';
+import ReportDownload from './ReportDownload.vue';
 const message = useFeedback();
 const state = useReportPlans(),
-  models = useModels(),
-  analysis = useAnalysis('reports');
+  models = useModels();
 const {
   items,
   available,
@@ -42,9 +40,7 @@ const {
 } = state;
 const editing = shallowRef<ReportPlan | null>(null),
   editorOpen = shallowRef(false),
-  selected = shallowRef<ReportPlan | null>(null),
-  detailOpen = shallowRef(false),
-  viewing = shallowRef('');
+  selected = shallowRef<ReportPlan | null>(null);
 const columns = [
   { title: '计划编号', dataIndex: 'id', width: 142, className: 'technical', ellipsis: true },
   { title: '计划名称', dataIndex: ['spec', 'name'], width: 160, ellipsis: true },
@@ -98,15 +94,7 @@ async function showRuns(record: ReportPlan) {
 function closeRuns() {
   selected.value = null;
   state.closeRuns();
-  detailOpen.value = false;
-  analysis.clear();
   void state.refresh();
-}
-async function showReport(id: string) {
-  analysis.clear();
-  viewing.value = id;
-  detailOpen.value = true;
-  await analysis.loadJob(id);
 }
 </script>
 <template>
@@ -155,7 +143,7 @@ async function showReport(id: string) {
     show-icon
     class="section-gap"
   />
-  <section v-if="!selected" class="panel table-panel">
+  <section v-if="!selected" class="panel table-panel report-plan-records">
     <div class="table-toolbar">
       <h2>报告计划</h2>
       <MetricBar
@@ -222,7 +210,7 @@ async function showReport(id: string) {
       </ListTable>
     </StatePanel>
   </section>
-  <section v-else class="panel table-panel">
+  <section v-else class="panel table-panel report-plan-records">
     <div class="table-toolbar">
       <h2>计划运行记录</h2>
       <span>计划修订 {{ selected.revision }}</span>
@@ -259,13 +247,10 @@ async function showReport(id: string) {
             }}
           </template>
           <div v-else-if="column.key === 'action'" class="table-row-actions">
-            <a-button
-              type="link"
-              size="small"
-              :disabled="!record.analysis_id || !record.analysis_state"
-              @click="showReport(record.analysis_id)"
-              >查看报告</a-button
-            >
+            <ReportDownload
+              :id="record.analysis_id"
+              :disabled="!record.analysis_state || working(record.analysis_state)"
+            />
           </div>
         </template>
       </ListTable>
@@ -296,17 +281,13 @@ async function showReport(id: string) {
     @confirm="confirm"
     @close="editorOpen = false"
   />
-  <AnalysisDetail
-    :open="detailOpen"
-    :job="analysis.selected.value"
-    :loading="analysis.loading.value"
-    :error="analysis.detailError.value"
-    :busy="analysis.busy.value"
-    @close="
-      detailOpen = false;
-      analysis.clear();
-    "
-    @retry="analysis.loadJob(viewing)"
-    @cancel="analysis.cancel"
-  />
 </template>
+
+<style scoped>
+@media (min-width: 1024px) {
+  :global(body:has(.report-plan-records)),
+  :global(.app-shell:has(.report-plan-records)) {
+    min-width: 0;
+  }
+}
+</style>

@@ -24,6 +24,7 @@ const (
 	SensorService_GetRoute_FullMethodName             = "/starbeacon.sensor.v1.SensorService/GetRoute"
 	SensorService_DownloadReplaySample_FullMethodName = "/starbeacon.sensor.v1.SensorService/DownloadReplaySample"
 	SensorService_UploadPacketArchive_FullMethodName  = "/starbeacon.sensor.v1.SensorService/UploadPacketArchive"
+	SensorService_UploadFlowMetrics_FullMethodName    = "/starbeacon.sensor.v1.SensorService/UploadFlowMetrics"
 	SensorService_RenewCertificate_FullMethodName     = "/starbeacon.sensor.v1.SensorService/RenewCertificate"
 	SensorService_CertificateStatus_FullMethodName    = "/starbeacon.sensor.v1.SensorService/CertificateStatus"
 )
@@ -37,6 +38,7 @@ type SensorServiceClient interface {
 	GetRoute(ctx context.Context, in *RouteRequest, opts ...grpc.CallOption) (*Route, error)
 	DownloadReplaySample(ctx context.Context, in *ReplaySampleRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReplaySampleChunk], error)
 	UploadPacketArchive(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PacketArchiveChunk, PacketArchiveAck], error)
+	UploadFlowMetrics(ctx context.Context, in *FlowMetricWindow, opts ...grpc.CallOption) (*FlowMetricAck, error)
 	RenewCertificate(ctx context.Context, in *CertificateRenewalRequest, opts ...grpc.CallOption) (*CertificateIdentity, error)
 	CertificateStatus(ctx context.Context, in *CertificateStatusRequest, opts ...grpc.CallOption) (*CertificateIdentity, error)
 }
@@ -117,6 +119,16 @@ func (c *sensorServiceClient) UploadPacketArchive(ctx context.Context, opts ...g
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type SensorService_UploadPacketArchiveClient = grpc.ClientStreamingClient[PacketArchiveChunk, PacketArchiveAck]
 
+func (c *sensorServiceClient) UploadFlowMetrics(ctx context.Context, in *FlowMetricWindow, opts ...grpc.CallOption) (*FlowMetricAck, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FlowMetricAck)
+	err := c.cc.Invoke(ctx, SensorService_UploadFlowMetrics_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *sensorServiceClient) RenewCertificate(ctx context.Context, in *CertificateRenewalRequest, opts ...grpc.CallOption) (*CertificateIdentity, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CertificateIdentity)
@@ -146,6 +158,7 @@ type SensorServiceServer interface {
 	GetRoute(context.Context, *RouteRequest) (*Route, error)
 	DownloadReplaySample(*ReplaySampleRequest, grpc.ServerStreamingServer[ReplaySampleChunk]) error
 	UploadPacketArchive(grpc.ClientStreamingServer[PacketArchiveChunk, PacketArchiveAck]) error
+	UploadFlowMetrics(context.Context, *FlowMetricWindow) (*FlowMetricAck, error)
 	RenewCertificate(context.Context, *CertificateRenewalRequest) (*CertificateIdentity, error)
 	CertificateStatus(context.Context, *CertificateStatusRequest) (*CertificateIdentity, error)
 	mustEmbedUnimplementedSensorServiceServer()
@@ -172,6 +185,9 @@ func (UnimplementedSensorServiceServer) DownloadReplaySample(*ReplaySampleReques
 }
 func (UnimplementedSensorServiceServer) UploadPacketArchive(grpc.ClientStreamingServer[PacketArchiveChunk, PacketArchiveAck]) error {
 	return status.Error(codes.Unimplemented, "method UploadPacketArchive not implemented")
+}
+func (UnimplementedSensorServiceServer) UploadFlowMetrics(context.Context, *FlowMetricWindow) (*FlowMetricAck, error) {
+	return nil, status.Error(codes.Unimplemented, "method UploadFlowMetrics not implemented")
 }
 func (UnimplementedSensorServiceServer) RenewCertificate(context.Context, *CertificateRenewalRequest) (*CertificateIdentity, error) {
 	return nil, status.Error(codes.Unimplemented, "method RenewCertificate not implemented")
@@ -250,6 +266,24 @@ func _SensorService_UploadPacketArchive_Handler(srv interface{}, stream grpc.Ser
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type SensorService_UploadPacketArchiveServer = grpc.ClientStreamingServer[PacketArchiveChunk, PacketArchiveAck]
 
+func _SensorService_UploadFlowMetrics_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FlowMetricWindow)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SensorServiceServer).UploadFlowMetrics(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SensorService_UploadFlowMetrics_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SensorServiceServer).UploadFlowMetrics(ctx, req.(*FlowMetricWindow))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _SensorService_RenewCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CertificateRenewalRequest)
 	if err := dec(in); err != nil {
@@ -296,6 +330,10 @@ var SensorService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetRoute",
 			Handler:    _SensorService_GetRoute_Handler,
+		},
+		{
+			MethodName: "UploadFlowMetrics",
+			Handler:    _SensorService_UploadFlowMetrics_Handler,
 		},
 		{
 			MethodName: "RenewCertificate",

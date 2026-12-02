@@ -169,6 +169,111 @@ func (CommandKind) EnumDescriptor() ([]byte, []int) {
 	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{2}
 }
 
+// 五秒计量窗口只包含有界计数和归因维度；已分配身份由接入方从证书读取。
+type FlowMetricWindow struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WindowJson    []byte                 `protobuf:"bytes,1,opt,name=window_json,json=windowJson,proto3" json:"window_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FlowMetricWindow) Reset() {
+	*x = FlowMetricWindow{}
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FlowMetricWindow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FlowMetricWindow) ProtoMessage() {}
+
+func (x *FlowMetricWindow) ProtoReflect() protoreflect.Message {
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FlowMetricWindow.ProtoReflect.Descriptor instead.
+func (*FlowMetricWindow) Descriptor() ([]byte, []int) {
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *FlowMetricWindow) GetWindowJson() []byte {
+	if x != nil {
+		return x.WindowJson
+	}
+	return nil
+}
+
+type FlowMetricAck struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WindowId      string                 `protobuf:"bytes,1,opt,name=window_id,json=windowId,proto3" json:"window_id,omitempty"`
+	Revision      int64                  `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`
+	Eligible      bool                   `protobuf:"varint,3,opt,name=eligible,proto3" json:"eligible,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FlowMetricAck) Reset() {
+	*x = FlowMetricAck{}
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FlowMetricAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FlowMetricAck) ProtoMessage() {}
+
+func (x *FlowMetricAck) ProtoReflect() protoreflect.Message {
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FlowMetricAck.ProtoReflect.Descriptor instead.
+func (*FlowMetricAck) Descriptor() ([]byte, []int) {
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *FlowMetricAck) GetWindowId() string {
+	if x != nil {
+		return x.WindowId
+	}
+	return ""
+}
+
+func (x *FlowMetricAck) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *FlowMetricAck) GetEligible() bool {
+	if x != nil {
+		return x.Eligible
+	}
+	return false
+}
+
 // 续签复用已验证的 mTLS 身份；新的私钥与 CSR 在探针本机持久生成。
 type CertificateRenewalRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -179,7 +284,7 @@ type CertificateRenewalRequest struct {
 
 func (x *CertificateRenewalRequest) Reset() {
 	*x = CertificateRenewalRequest{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[0]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -191,7 +296,7 @@ func (x *CertificateRenewalRequest) String() string {
 func (*CertificateRenewalRequest) ProtoMessage() {}
 
 func (x *CertificateRenewalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[0]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -204,7 +309,7 @@ func (x *CertificateRenewalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertificateRenewalRequest.ProtoReflect.Descriptor instead.
 func (*CertificateRenewalRequest) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{0}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *CertificateRenewalRequest) GetCsrPem() string {
@@ -222,7 +327,7 @@ type CertificateStatusRequest struct {
 
 func (x *CertificateStatusRequest) Reset() {
 	*x = CertificateStatusRequest{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[1]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -234,7 +339,7 @@ func (x *CertificateStatusRequest) String() string {
 func (*CertificateStatusRequest) ProtoMessage() {}
 
 func (x *CertificateStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[1]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -247,7 +352,7 @@ func (x *CertificateStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertificateStatusRequest.ProtoReflect.Descriptor instead.
 func (*CertificateStatusRequest) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{1}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{3}
 }
 
 type CertificateIdentity struct {
@@ -261,7 +366,7 @@ type CertificateIdentity struct {
 
 func (x *CertificateIdentity) Reset() {
 	*x = CertificateIdentity{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[2]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -273,7 +378,7 @@ func (x *CertificateIdentity) String() string {
 func (*CertificateIdentity) ProtoMessage() {}
 
 func (x *CertificateIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[2]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -286,7 +391,7 @@ func (x *CertificateIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CertificateIdentity.ProtoReflect.Descriptor instead.
 func (*CertificateIdentity) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{2}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CertificateIdentity) GetChainPem() string {
@@ -322,7 +427,7 @@ type PacketArchiveChunk struct {
 
 func (x *PacketArchiveChunk) Reset() {
 	*x = PacketArchiveChunk{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[3]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -334,7 +439,7 @@ func (x *PacketArchiveChunk) String() string {
 func (*PacketArchiveChunk) ProtoMessage() {}
 
 func (x *PacketArchiveChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[3]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -347,7 +452,7 @@ func (x *PacketArchiveChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PacketArchiveChunk.ProtoReflect.Descriptor instead.
 func (*PacketArchiveChunk) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{3}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PacketArchiveChunk) GetManifestJson() []byte {
@@ -386,7 +491,7 @@ type PacketArchiveAck struct {
 
 func (x *PacketArchiveAck) Reset() {
 	*x = PacketArchiveAck{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[4]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -398,7 +503,7 @@ func (x *PacketArchiveAck) String() string {
 func (*PacketArchiveAck) ProtoMessage() {}
 
 func (x *PacketArchiveAck) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[4]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -411,7 +516,7 @@ func (x *PacketArchiveAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PacketArchiveAck.ProtoReflect.Descriptor instead.
 func (*PacketArchiveAck) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{4}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *PacketArchiveAck) GetId() string {
@@ -473,7 +578,7 @@ type ReplaySampleRequest struct {
 
 func (x *ReplaySampleRequest) Reset() {
 	*x = ReplaySampleRequest{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[5]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -485,7 +590,7 @@ func (x *ReplaySampleRequest) String() string {
 func (*ReplaySampleRequest) ProtoMessage() {}
 
 func (x *ReplaySampleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[5]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -498,7 +603,7 @@ func (x *ReplaySampleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplaySampleRequest.ProtoReflect.Descriptor instead.
 func (*ReplaySampleRequest) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{5}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ReplaySampleRequest) GetCommandId() string {
@@ -525,7 +630,7 @@ type ReplaySampleChunk struct {
 
 func (x *ReplaySampleChunk) Reset() {
 	*x = ReplaySampleChunk{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[6]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -537,7 +642,7 @@ func (x *ReplaySampleChunk) String() string {
 func (*ReplaySampleChunk) ProtoMessage() {}
 
 func (x *ReplaySampleChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[6]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -550,7 +655,7 @@ func (x *ReplaySampleChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplaySampleChunk.ProtoReflect.Descriptor instead.
 func (*ReplaySampleChunk) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{6}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ReplaySampleChunk) GetOffset() uint64 {
@@ -595,7 +700,7 @@ type EventRecord struct {
 
 func (x *EventRecord) Reset() {
 	*x = EventRecord{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[7]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -607,7 +712,7 @@ func (x *EventRecord) String() string {
 func (*EventRecord) ProtoMessage() {}
 
 func (x *EventRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[7]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -620,7 +725,7 @@ func (x *EventRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventRecord.ProtoReflect.Descriptor instead.
 func (*EventRecord) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{7}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *EventRecord) GetEventId() string {
@@ -766,7 +871,7 @@ type EventBatch struct {
 
 func (x *EventBatch) Reset() {
 	*x = EventBatch{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[8]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -778,7 +883,7 @@ func (x *EventBatch) String() string {
 func (*EventBatch) ProtoMessage() {}
 
 func (x *EventBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[8]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -791,7 +896,7 @@ func (x *EventBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventBatch.ProtoReflect.Descriptor instead.
 func (*EventBatch) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{8}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *EventBatch) GetBatchId() string {
@@ -867,7 +972,7 @@ type SequenceRange struct {
 
 func (x *SequenceRange) Reset() {
 	*x = SequenceRange{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[9]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -879,7 +984,7 @@ func (x *SequenceRange) String() string {
 func (*SequenceRange) ProtoMessage() {}
 
 func (x *SequenceRange) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[9]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -892,7 +997,7 @@ func (x *SequenceRange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SequenceRange.ProtoReflect.Descriptor instead.
 func (*SequenceRange) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{9}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *SequenceRange) GetFirst() uint64 {
@@ -928,7 +1033,7 @@ type IngestAck struct {
 
 func (x *IngestAck) Reset() {
 	*x = IngestAck{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[10]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -940,7 +1045,7 @@ func (x *IngestAck) String() string {
 func (*IngestAck) ProtoMessage() {}
 
 func (x *IngestAck) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[10]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -953,7 +1058,7 @@ func (x *IngestAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngestAck.ProtoReflect.Descriptor instead.
 func (*IngestAck) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{10}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *IngestAck) GetBatchId() string {
@@ -1044,7 +1149,7 @@ type RejectedRecord struct {
 
 func (x *RejectedRecord) Reset() {
 	*x = RejectedRecord{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[11]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1056,7 +1161,7 @@ func (x *RejectedRecord) String() string {
 func (*RejectedRecord) ProtoMessage() {}
 
 func (x *RejectedRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[11]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1069,7 +1174,7 @@ func (x *RejectedRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectedRecord.ProtoReflect.Descriptor instead.
 func (*RejectedRecord) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{11}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RejectedRecord) GetSequence() uint64 {
@@ -1109,7 +1214,7 @@ type AgentMessage struct {
 
 func (x *AgentMessage) Reset() {
 	*x = AgentMessage{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[12]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1121,7 +1226,7 @@ func (x *AgentMessage) String() string {
 func (*AgentMessage) ProtoMessage() {}
 
 func (x *AgentMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[12]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1134,7 +1239,7 @@ func (x *AgentMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentMessage.ProtoReflect.Descriptor instead.
 func (*AgentMessage) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{12}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AgentMessage) GetSensorId() string {
@@ -1210,7 +1315,7 @@ type PlatformCommand struct {
 
 func (x *PlatformCommand) Reset() {
 	*x = PlatformCommand{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[13]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1222,7 +1327,7 @@ func (x *PlatformCommand) String() string {
 func (*PlatformCommand) ProtoMessage() {}
 
 func (x *PlatformCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[13]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1235,7 +1340,7 @@ func (x *PlatformCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlatformCommand.ProtoReflect.Descriptor instead.
 func (*PlatformCommand) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{13}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PlatformCommand) GetCommandId() string {
@@ -1296,7 +1401,7 @@ type RouteRequest struct {
 
 func (x *RouteRequest) Reset() {
 	*x = RouteRequest{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[14]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1308,7 +1413,7 @@ func (x *RouteRequest) String() string {
 func (*RouteRequest) ProtoMessage() {}
 
 func (x *RouteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[14]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1321,7 +1426,7 @@ func (x *RouteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RouteRequest.ProtoReflect.Descriptor instead.
 func (*RouteRequest) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{14}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RouteRequest) GetStreamId() string {
@@ -1344,7 +1449,7 @@ type Route struct {
 
 func (x *Route) Reset() {
 	*x = Route{}
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[15]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1356,7 +1461,7 @@ func (x *Route) String() string {
 func (*Route) ProtoMessage() {}
 
 func (x *Route) ProtoReflect() protoreflect.Message {
-	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[15]
+	mi := &file_starbeacon_sensor_v1_sensor_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1369,7 +1474,7 @@ func (x *Route) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Route.ProtoReflect.Descriptor instead.
 func (*Route) Descriptor() ([]byte, []int) {
-	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{15}
+	return file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Route) GetToken() string {
@@ -1411,7 +1516,14 @@ var File_starbeacon_sensor_v1_sensor_proto protoreflect.FileDescriptor
 
 const file_starbeacon_sensor_v1_sensor_proto_rawDesc = "" +
 	"\n" +
-	"!starbeacon/sensor/v1/sensor.proto\x12\x14starbeacon.sensor.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"4\n" +
+	"!starbeacon/sensor/v1/sensor.proto\x12\x14starbeacon.sensor.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"3\n" +
+	"\x10FlowMetricWindow\x12\x1f\n" +
+	"\vwindow_json\x18\x01 \x01(\fR\n" +
+	"windowJson\"d\n" +
+	"\rFlowMetricAck\x12\x1b\n" +
+	"\twindow_id\x18\x01 \x01(\tR\bwindowId\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x03R\brevision\x12\x1a\n" +
+	"\beligible\x18\x03 \x01(\bR\beligible\"4\n" +
 	"\x19CertificateRenewalRequest\x12\x17\n" +
 	"\acsr_pem\x18\x01 \x01(\tR\x06csrPem\"\x1a\n" +
 	"\x18CertificateStatusRequest\"\x9a\x01\n" +
@@ -1542,13 +1654,14 @@ const file_starbeacon_sensor_v1_sensor_proto_rawDesc = "" +
 	"\x18COMMAND_KIND_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aCOMMAND_KIND_HEARTBEAT_ACK\x10\x01\x12\x15\n" +
 	"\x11COMMAND_KIND_TASK\x10\x02\x12\x1c\n" +
-	"\x18COMMAND_KIND_RECEIPT_ACK\x10\x032\xc6\x05\n" +
+	"\x18COMMAND_KIND_RECEIPT_ACK\x10\x032\xa8\x06\n" +
 	"\rSensorService\x12U\n" +
 	"\fUploadEvents\x12 .starbeacon.sensor.v1.EventBatch\x1a\x1f.starbeacon.sensor.v1.IngestAck(\x010\x01\x12X\n" +
 	"\aControl\x12\".starbeacon.sensor.v1.AgentMessage\x1a%.starbeacon.sensor.v1.PlatformCommand(\x010\x01\x12K\n" +
 	"\bGetRoute\x12\".starbeacon.sensor.v1.RouteRequest\x1a\x1b.starbeacon.sensor.v1.Route\x12l\n" +
 	"\x14DownloadReplaySample\x12).starbeacon.sensor.v1.ReplaySampleRequest\x1a'.starbeacon.sensor.v1.ReplaySampleChunk0\x01\x12i\n" +
-	"\x13UploadPacketArchive\x12(.starbeacon.sensor.v1.PacketArchiveChunk\x1a&.starbeacon.sensor.v1.PacketArchiveAck(\x01\x12n\n" +
+	"\x13UploadPacketArchive\x12(.starbeacon.sensor.v1.PacketArchiveChunk\x1a&.starbeacon.sensor.v1.PacketArchiveAck(\x01\x12`\n" +
+	"\x11UploadFlowMetrics\x12&.starbeacon.sensor.v1.FlowMetricWindow\x1a#.starbeacon.sensor.v1.FlowMetricAck\x12n\n" +
 	"\x10RenewCertificate\x12/.starbeacon.sensor.v1.CertificateRenewalRequest\x1a).starbeacon.sensor.v1.CertificateIdentity\x12n\n" +
 	"\x11CertificateStatus\x12..starbeacon.sensor.v1.CertificateStatusRequest\x1a).starbeacon.sensor.v1.CertificateIdentityB5Z3github.com/kkx600/StarBeacon/api/sensor/v1;sensorv1b\x06proto3"
 
@@ -1565,60 +1678,64 @@ func file_starbeacon_sensor_v1_sensor_proto_rawDescGZIP() []byte {
 }
 
 var file_starbeacon_sensor_v1_sensor_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_starbeacon_sensor_v1_sensor_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_starbeacon_sensor_v1_sensor_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_starbeacon_sensor_v1_sensor_proto_goTypes = []any{
 	(AckStatus)(0),                    // 0: starbeacon.sensor.v1.AckStatus
 	(AgentMessageKind)(0),             // 1: starbeacon.sensor.v1.AgentMessageKind
 	(CommandKind)(0),                  // 2: starbeacon.sensor.v1.CommandKind
-	(*CertificateRenewalRequest)(nil), // 3: starbeacon.sensor.v1.CertificateRenewalRequest
-	(*CertificateStatusRequest)(nil),  // 4: starbeacon.sensor.v1.CertificateStatusRequest
-	(*CertificateIdentity)(nil),       // 5: starbeacon.sensor.v1.CertificateIdentity
-	(*PacketArchiveChunk)(nil),        // 6: starbeacon.sensor.v1.PacketArchiveChunk
-	(*PacketArchiveAck)(nil),          // 7: starbeacon.sensor.v1.PacketArchiveAck
-	(*ReplaySampleRequest)(nil),       // 8: starbeacon.sensor.v1.ReplaySampleRequest
-	(*ReplaySampleChunk)(nil),         // 9: starbeacon.sensor.v1.ReplaySampleChunk
-	(*EventRecord)(nil),               // 10: starbeacon.sensor.v1.EventRecord
-	(*EventBatch)(nil),                // 11: starbeacon.sensor.v1.EventBatch
-	(*SequenceRange)(nil),             // 12: starbeacon.sensor.v1.SequenceRange
-	(*IngestAck)(nil),                 // 13: starbeacon.sensor.v1.IngestAck
-	(*RejectedRecord)(nil),            // 14: starbeacon.sensor.v1.RejectedRecord
-	(*AgentMessage)(nil),              // 15: starbeacon.sensor.v1.AgentMessage
-	(*PlatformCommand)(nil),           // 16: starbeacon.sensor.v1.PlatformCommand
-	(*RouteRequest)(nil),              // 17: starbeacon.sensor.v1.RouteRequest
-	(*Route)(nil),                     // 18: starbeacon.sensor.v1.Route
-	(*timestamppb.Timestamp)(nil),     // 19: google.protobuf.Timestamp
+	(*FlowMetricWindow)(nil),          // 3: starbeacon.sensor.v1.FlowMetricWindow
+	(*FlowMetricAck)(nil),             // 4: starbeacon.sensor.v1.FlowMetricAck
+	(*CertificateRenewalRequest)(nil), // 5: starbeacon.sensor.v1.CertificateRenewalRequest
+	(*CertificateStatusRequest)(nil),  // 6: starbeacon.sensor.v1.CertificateStatusRequest
+	(*CertificateIdentity)(nil),       // 7: starbeacon.sensor.v1.CertificateIdentity
+	(*PacketArchiveChunk)(nil),        // 8: starbeacon.sensor.v1.PacketArchiveChunk
+	(*PacketArchiveAck)(nil),          // 9: starbeacon.sensor.v1.PacketArchiveAck
+	(*ReplaySampleRequest)(nil),       // 10: starbeacon.sensor.v1.ReplaySampleRequest
+	(*ReplaySampleChunk)(nil),         // 11: starbeacon.sensor.v1.ReplaySampleChunk
+	(*EventRecord)(nil),               // 12: starbeacon.sensor.v1.EventRecord
+	(*EventBatch)(nil),                // 13: starbeacon.sensor.v1.EventBatch
+	(*SequenceRange)(nil),             // 14: starbeacon.sensor.v1.SequenceRange
+	(*IngestAck)(nil),                 // 15: starbeacon.sensor.v1.IngestAck
+	(*RejectedRecord)(nil),            // 16: starbeacon.sensor.v1.RejectedRecord
+	(*AgentMessage)(nil),              // 17: starbeacon.sensor.v1.AgentMessage
+	(*PlatformCommand)(nil),           // 18: starbeacon.sensor.v1.PlatformCommand
+	(*RouteRequest)(nil),              // 19: starbeacon.sensor.v1.RouteRequest
+	(*Route)(nil),                     // 20: starbeacon.sensor.v1.Route
+	(*timestamppb.Timestamp)(nil),     // 21: google.protobuf.Timestamp
 }
 var file_starbeacon_sensor_v1_sensor_proto_depIdxs = []int32{
-	19, // 0: starbeacon.sensor.v1.CertificateIdentity.not_after:type_name -> google.protobuf.Timestamp
-	19, // 1: starbeacon.sensor.v1.PacketArchiveAck.expires_at:type_name -> google.protobuf.Timestamp
-	19, // 2: starbeacon.sensor.v1.EventRecord.event_time:type_name -> google.protobuf.Timestamp
-	19, // 3: starbeacon.sensor.v1.EventRecord.observed_at:type_name -> google.protobuf.Timestamp
-	10, // 4: starbeacon.sensor.v1.EventBatch.records:type_name -> starbeacon.sensor.v1.EventRecord
-	12, // 5: starbeacon.sensor.v1.IngestAck.accepted_ranges:type_name -> starbeacon.sensor.v1.SequenceRange
+	21, // 0: starbeacon.sensor.v1.CertificateIdentity.not_after:type_name -> google.protobuf.Timestamp
+	21, // 1: starbeacon.sensor.v1.PacketArchiveAck.expires_at:type_name -> google.protobuf.Timestamp
+	21, // 2: starbeacon.sensor.v1.EventRecord.event_time:type_name -> google.protobuf.Timestamp
+	21, // 3: starbeacon.sensor.v1.EventRecord.observed_at:type_name -> google.protobuf.Timestamp
+	12, // 4: starbeacon.sensor.v1.EventBatch.records:type_name -> starbeacon.sensor.v1.EventRecord
+	14, // 5: starbeacon.sensor.v1.IngestAck.accepted_ranges:type_name -> starbeacon.sensor.v1.SequenceRange
 	0,  // 6: starbeacon.sensor.v1.IngestAck.status:type_name -> starbeacon.sensor.v1.AckStatus
-	12, // 7: starbeacon.sensor.v1.IngestAck.quarantined_ranges:type_name -> starbeacon.sensor.v1.SequenceRange
-	14, // 8: starbeacon.sensor.v1.IngestAck.rejected_records:type_name -> starbeacon.sensor.v1.RejectedRecord
+	14, // 7: starbeacon.sensor.v1.IngestAck.quarantined_ranges:type_name -> starbeacon.sensor.v1.SequenceRange
+	16, // 8: starbeacon.sensor.v1.IngestAck.rejected_records:type_name -> starbeacon.sensor.v1.RejectedRecord
 	1,  // 9: starbeacon.sensor.v1.AgentMessage.kind:type_name -> starbeacon.sensor.v1.AgentMessageKind
-	19, // 10: starbeacon.sensor.v1.AgentMessage.observed_at:type_name -> google.protobuf.Timestamp
+	21, // 10: starbeacon.sensor.v1.AgentMessage.observed_at:type_name -> google.protobuf.Timestamp
 	2,  // 11: starbeacon.sensor.v1.PlatformCommand.kind:type_name -> starbeacon.sensor.v1.CommandKind
-	19, // 12: starbeacon.sensor.v1.PlatformCommand.expires_at:type_name -> google.protobuf.Timestamp
-	19, // 13: starbeacon.sensor.v1.Route.expires_at:type_name -> google.protobuf.Timestamp
-	11, // 14: starbeacon.sensor.v1.SensorService.UploadEvents:input_type -> starbeacon.sensor.v1.EventBatch
-	15, // 15: starbeacon.sensor.v1.SensorService.Control:input_type -> starbeacon.sensor.v1.AgentMessage
-	17, // 16: starbeacon.sensor.v1.SensorService.GetRoute:input_type -> starbeacon.sensor.v1.RouteRequest
-	8,  // 17: starbeacon.sensor.v1.SensorService.DownloadReplaySample:input_type -> starbeacon.sensor.v1.ReplaySampleRequest
-	6,  // 18: starbeacon.sensor.v1.SensorService.UploadPacketArchive:input_type -> starbeacon.sensor.v1.PacketArchiveChunk
-	3,  // 19: starbeacon.sensor.v1.SensorService.RenewCertificate:input_type -> starbeacon.sensor.v1.CertificateRenewalRequest
-	4,  // 20: starbeacon.sensor.v1.SensorService.CertificateStatus:input_type -> starbeacon.sensor.v1.CertificateStatusRequest
-	13, // 21: starbeacon.sensor.v1.SensorService.UploadEvents:output_type -> starbeacon.sensor.v1.IngestAck
-	16, // 22: starbeacon.sensor.v1.SensorService.Control:output_type -> starbeacon.sensor.v1.PlatformCommand
-	18, // 23: starbeacon.sensor.v1.SensorService.GetRoute:output_type -> starbeacon.sensor.v1.Route
-	9,  // 24: starbeacon.sensor.v1.SensorService.DownloadReplaySample:output_type -> starbeacon.sensor.v1.ReplaySampleChunk
-	7,  // 25: starbeacon.sensor.v1.SensorService.UploadPacketArchive:output_type -> starbeacon.sensor.v1.PacketArchiveAck
-	5,  // 26: starbeacon.sensor.v1.SensorService.RenewCertificate:output_type -> starbeacon.sensor.v1.CertificateIdentity
-	5,  // 27: starbeacon.sensor.v1.SensorService.CertificateStatus:output_type -> starbeacon.sensor.v1.CertificateIdentity
-	21, // [21:28] is the sub-list for method output_type
-	14, // [14:21] is the sub-list for method input_type
+	21, // 12: starbeacon.sensor.v1.PlatformCommand.expires_at:type_name -> google.protobuf.Timestamp
+	21, // 13: starbeacon.sensor.v1.Route.expires_at:type_name -> google.protobuf.Timestamp
+	13, // 14: starbeacon.sensor.v1.SensorService.UploadEvents:input_type -> starbeacon.sensor.v1.EventBatch
+	17, // 15: starbeacon.sensor.v1.SensorService.Control:input_type -> starbeacon.sensor.v1.AgentMessage
+	19, // 16: starbeacon.sensor.v1.SensorService.GetRoute:input_type -> starbeacon.sensor.v1.RouteRequest
+	10, // 17: starbeacon.sensor.v1.SensorService.DownloadReplaySample:input_type -> starbeacon.sensor.v1.ReplaySampleRequest
+	8,  // 18: starbeacon.sensor.v1.SensorService.UploadPacketArchive:input_type -> starbeacon.sensor.v1.PacketArchiveChunk
+	3,  // 19: starbeacon.sensor.v1.SensorService.UploadFlowMetrics:input_type -> starbeacon.sensor.v1.FlowMetricWindow
+	5,  // 20: starbeacon.sensor.v1.SensorService.RenewCertificate:input_type -> starbeacon.sensor.v1.CertificateRenewalRequest
+	6,  // 21: starbeacon.sensor.v1.SensorService.CertificateStatus:input_type -> starbeacon.sensor.v1.CertificateStatusRequest
+	15, // 22: starbeacon.sensor.v1.SensorService.UploadEvents:output_type -> starbeacon.sensor.v1.IngestAck
+	18, // 23: starbeacon.sensor.v1.SensorService.Control:output_type -> starbeacon.sensor.v1.PlatformCommand
+	20, // 24: starbeacon.sensor.v1.SensorService.GetRoute:output_type -> starbeacon.sensor.v1.Route
+	11, // 25: starbeacon.sensor.v1.SensorService.DownloadReplaySample:output_type -> starbeacon.sensor.v1.ReplaySampleChunk
+	9,  // 26: starbeacon.sensor.v1.SensorService.UploadPacketArchive:output_type -> starbeacon.sensor.v1.PacketArchiveAck
+	4,  // 27: starbeacon.sensor.v1.SensorService.UploadFlowMetrics:output_type -> starbeacon.sensor.v1.FlowMetricAck
+	7,  // 28: starbeacon.sensor.v1.SensorService.RenewCertificate:output_type -> starbeacon.sensor.v1.CertificateIdentity
+	7,  // 29: starbeacon.sensor.v1.SensorService.CertificateStatus:output_type -> starbeacon.sensor.v1.CertificateIdentity
+	22, // [22:30] is the sub-list for method output_type
+	14, // [14:22] is the sub-list for method input_type
 	14, // [14:14] is the sub-list for extension type_name
 	14, // [14:14] is the sub-list for extension extendee
 	0,  // [0:14] is the sub-list for field type_name
@@ -1635,7 +1752,7 @@ func file_starbeacon_sensor_v1_sensor_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_starbeacon_sensor_v1_sensor_proto_rawDesc), len(file_starbeacon_sensor_v1_sensor_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   16,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

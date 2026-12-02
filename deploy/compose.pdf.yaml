@@ -1,0 +1,27 @@
+name: starbeacon
+services:
+  report-pdf:
+    image: gotenberg/gotenberg:9.11.1-chromium@sha256:1e9d71eb14af0c6911dba2d1ba5e3032108535b09d07c4f8cd90477f34a91125
+    profiles: ["report-pdf"]
+    environment:
+      API_TIMEOUT: 18s
+      API_BODY_LIMIT: 2MB
+      API_DISABLE_DOWNLOAD_FROM: "true"
+      CHROMIUM_AUTO_START: "true"
+      CHROMIUM_DISABLE_JAVASCRIPT: "true"
+      CHROMIUM_MAX_QUEUE_SIZE: "8"
+    ports: ["127.0.0.1:23003:3000"]
+    networks: [report-pdf]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 192
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:3000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+networks:
+  report-pdf:
+    internal: true

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,6 +25,7 @@ func (a *API) registerAnalysis(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/analysis/jobs/{id}/events", a.Auth.Require(true, a.analysisJobEvents))
 	m.HandleFunc("POST /api/v1/analysis/jobs/{id}/cancel", a.Auth.Require(true, a.cancelAnalysis))
 	m.HandleFunc("GET /api/v1/analysis/jobs/{id}/report", a.Auth.Require(true, a.exportAnalysisReport))
+	m.HandleFunc("POST /api/v1/analysis/jobs/{id}/publication", a.Auth.Require(true, a.changeReportPublication))
 	m.HandleFunc("GET /api/v1/analysis/threads", a.Auth.Require(true, a.analysisThreads))
 	m.HandleFunc("GET /api/v1/analysis/threads/{id}", a.Auth.Require(true, a.analysisConversation))
 }
@@ -184,19 +187,45 @@ func (a *API) analysisConversation(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, 200, page)
 }
 func (a *API) exportAnalysisReport(w http.ResponseWriter, r *http.Request) {
-	job, err := a.DB.AnalysisJob(r.Context(), httpapi.Principal(r), r.PathValue("id"))
+	job, err := a.DB.AnalysisJobForReport(r.Context(), httpapi.Principal(r), r.PathValue("id"))
 	if err != nil {
 		analysisFailure(w, r, err)
 		return
 	}
-	raw, err := assistant.ReportHTML(job)
+	html, err := assistant.ReportHTML(job)
 	if err != nil {
 		analysisFailure(w, r, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="starbeacon-%s-%s-%s.html"`, job.Request.Kind, job.Request.Period, job.ID))
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	data, err := a.ReportRenderer.Render(r.Context(), html)
+	if err != nil {
+		httpapi.Fail(w, r, 503, "report_pdf_unavailable", "报告 PDF 生成服务暂不可用，请稍后重试")
+		return
+	}
+	date := job.Request.Period
+	if date == "" {
+		date = job.Request.Window.Start.Format("2006-01-02")
+	}
+	name := fmt.Sprintf("starbeacon-%s-%s-%s.pdf", job.Request.Kind, date, job.ID)
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(200)
-	_, _ = w.Write(raw)
+	_, _ = w.Write(data)
+}
+
+func (a *API) changeReportPublication(w http.ResponseWriter, r *http.Request) {
+	var change store.ReportPublicationChange
+	if httpapi.Decode(w, r, &change) != nil {
+		analysisFailure(w, r, assistant.ErrInput)
+		return
+	}
+	id := r.PathValue("id")
+	download := strings.TrimRight(a.Auth.Origin, "/") + "/reports/records?download=" + id
+	result, err := a.DB.ChangeReportPublication(r.Context(), httpapi.Principal(r), id, change, a.Vault, httpapi.RequestID(r), download)
+	if err != nil {
+		analysisFailure(w, r, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, result)
 }

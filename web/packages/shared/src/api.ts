@@ -102,10 +102,10 @@ export class ApiClient {
         body.request_id,
       );
     }
-    if (!response.headers.get('Content-Type')?.startsWith('text/html'))
+    if (response.headers.get('Content-Type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/pdf')
       throw new ApiError(502, 'invalid_export', '报告导出内容不完整');
     const blob = await response.blob();
-    if (blob.size > 2 * 1024 * 1024) throw new ApiError(413, 'export_too_large', '报告超过导出大小限制');
+    if (blob.size > 8 * 1024 * 1024) throw new ApiError(413, 'export_too_large', '报告超过导出大小限制');
     return blob;
   }
 

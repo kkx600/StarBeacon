@@ -32,6 +32,7 @@ type Request struct {
 	ThreadID         string           `json:"thread_id"`
 	ParentID         string           `json:"parent_id"`
 	Question         string           `json:"question"`
+	Title            string           `json:"title,omitempty"`
 	Window           analytics.Window `json:"window"`
 	Period           string           `json:"period"`
 	Timezone         string           `json:"timezone"`
@@ -39,7 +40,7 @@ type Request struct {
 	Purpose          string           `json:"purpose,omitempty"`
 }
 
-// Normalize 冻结自然日、周、月边界；夏令时月份可以超过 31*24 小时。
+// Normalize 冻结报告统计范围。夏令时月份可以超过 31*24 小时。
 func (r Request) Normalize(now time.Time) (Request, error) {
 	if r.ProviderID != "" && (!contract.ValidID(r.ProviderID) || r.ProviderRevision < 1 || !r.AllowContext) {
 		return r, ErrInput
@@ -51,16 +52,16 @@ func (r Request) Normalize(now time.Time) (Request, error) {
 		return r, ErrInput
 	}
 	if r.Kind == "chat" {
-		if !cleanText(r.Question, 4000, false) || strings.TrimSpace(r.Question) == "" || r.Window.Validate() != nil || r.Period != "" || r.Timezone != "" || (r.ThreadID != "" && !contract.ValidID(r.ThreadID)) || (r.ParentID != "" && (!contract.ValidID(r.ParentID) || r.ThreadID == "")) {
+		if !cleanText(r.Question, 4000, false) || strings.TrimSpace(r.Question) == "" || r.Title != "" || r.Window.Validate() != nil || r.Period != "" || r.Timezone != "" || (r.ThreadID != "" && !contract.ValidID(r.ThreadID)) || (r.ParentID != "" && (!contract.ValidID(r.ParentID) || r.ThreadID == "")) {
 			return r, ErrInput
 		}
 		r.Window.Start, r.Window.End = r.Window.Start.UTC(), r.Window.End.UTC()
 		return r, nil
 	}
-	if r.Kind != "daily" && r.Kind != "weekly" && r.Kind != "monthly" {
+	if r.Kind != "daily" && r.Kind != "weekly" && r.Kind != "monthly" && r.Kind != "topic" {
 		return r, ErrInput
 	}
-	if r.ThreadID != "" || r.ParentID != "" || r.Question != "" || !r.Window.Start.IsZero() || !r.Window.End.IsZero() {
+	if r.ThreadID != "" || r.ParentID != "" || r.Question != "" {
 		return r, ErrInput
 	}
 	if r.Timezone == "" {
@@ -71,6 +72,17 @@ func (r Request) Normalize(now time.Time) (Request, error) {
 	}
 	zone, err := time.LoadLocation(r.Timezone)
 	if err != nil {
+		return r, ErrInput
+	}
+	if r.Kind == "topic" {
+		r.Title = strings.TrimSpace(r.Title)
+		if r.Title == "" || !cleanText(r.Title, 80, false) || strings.ContainsAny(r.Title, "\r\n\t") || r.Period != "" || r.Window.Validate() != nil || r.Window.End.After(now) {
+			return r, ErrInput
+		}
+		r.Window.Start, r.Window.End = r.Window.Start.UTC(), r.Window.End.UTC()
+		return r, nil
+	}
+	if r.Title != "" || !r.Window.Start.IsZero() || !r.Window.End.IsZero() {
 		return r, ErrInput
 	}
 	date, err := time.ParseInLocation("2006-01-02", r.Period, zone)
@@ -195,6 +207,9 @@ func Prompt(e Evidence, r Request, history []Turn) (string, error) {
 	question := r.Question
 	if r.Kind != "chat" {
 		question = "请依据本周期统计形成安全报告概述、观察和调查建议。"
+		if r.Kind == "topic" {
+			question = "请依据所选时间范围形成专题安全报告。专题名称为 " + r.Title
+		}
 	}
 	if len(history) > 8 {
 		history = history[len(history)-8:]

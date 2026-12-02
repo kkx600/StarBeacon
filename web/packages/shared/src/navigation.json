@@ -454,6 +454,13 @@
       "view": "events"
     },
     {
+      "id": "applications",
+      "workspace": "applications",
+      "path": "/traffic/applications",
+      "title": "应用流量",
+      "module": "applicationMetrics"
+    },
+    {
       "id": "full-traffic",
       "workspace": "sessions",
       "path": "/traffic/full-traffic",

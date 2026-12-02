@@ -40,7 +40,7 @@ const options = computed(() =>
 );
 const subscriptions = computed(() =>
   streamOptions.filter(
-    item => model.kind.startsWith('syslog_') || ['alerts', 'quality', 'response'].includes(item.value),
+    item => model.kind.startsWith('syslog_') || ['alerts', 'quality', 'response', 'reports'].includes(item.value),
   ),
 );
 watch(

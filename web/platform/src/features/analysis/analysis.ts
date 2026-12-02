@@ -1,7 +1,7 @@
 import { modelJobStates } from '@starbeacon/shared/types.ts';
 import type { Overview } from '../overview/overview';
 import type { ModelResult } from '../models/models';
-export type AnalysisKind = 'chat' | 'daily' | 'weekly' | 'monthly';
+export type AnalysisKind = 'chat' | 'daily' | 'weekly' | 'monthly' | 'topic';
 export interface AnalysisRequest {
   kind: AnalysisKind;
   provider_id: string;
@@ -9,6 +9,7 @@ export interface AnalysisRequest {
   thread_id: string;
   parent_id: string;
   question: string;
+  title?: string;
   window: { start: string; end: string };
   period: string;
   timezone: string;
@@ -62,7 +63,18 @@ export interface AnalysisSummary {
   window: { start: string; end: string };
   created_at: string;
   cancel_requested: boolean;
+  publication_state?: ReportPublicationState;
+  publication_revision?: number;
+  report_owner?: boolean;
 }
+export type ReportPublicationState = 'draft' | 'pending' | 'approved' | 'published';
+export type ReportPublicationAction = 'submit' | 'approve' | 'return' | 'publish';
+export const publicationLabels: Record<ReportPublicationState, string> = {
+  draft: '草稿',
+  pending: '待复核',
+  approved: '已确认',
+  published: '已完成',
+};
 export interface AnalysisThread {
   id: string;
   title: string;
@@ -90,6 +102,7 @@ export const kindNames: Record<AnalysisKind, string> = {
   daily: '安全日报',
   weekly: '安全周报',
   monthly: '安全月报',
+  topic: '安全专题报告',
 };
 export const stateNames: Record<string, string> = modelJobStates;
 export const analysisCodes: Record<string, string> = {
@@ -142,6 +155,9 @@ function state(value: unknown) {
 function kind(value: unknown) {
   return typeof value === 'string' && Object.hasOwn(kindNames, value);
 }
+export function validPublication(value: unknown): value is ReportPublicationState {
+  return typeof value === 'string' && Object.hasOwn(publicationLabels, value);
+}
 function unique(values: unknown[]) {
   return new Set(values).size === values.length;
 }
@@ -165,7 +181,11 @@ export function validPage(value: unknown, limit = 50): value is AnalysisPage {
         text(row.title, 80) &&
         window(row.window) &&
         date(row.created_at) &&
-        typeof row.cancel_requested === 'boolean',
+        typeof row.cancel_requested === 'boolean' &&
+        (row.publication_state === undefined || validPublication(row.publication_state)) &&
+        (row.publication_revision === undefined ||
+          (Number.isSafeInteger(row.publication_revision) && Number(row.publication_revision) > 0)) &&
+        (row.report_owner === undefined || typeof row.report_owner === 'boolean'),
     )
   );
 }
@@ -212,6 +232,7 @@ export function validJob(value: unknown): value is AnalysisJob {
     !date(value.expires_at) ||
     !record(value.request) ||
     !kind(value.request.kind) ||
+    (value.request.kind === 'topic' && (!text(value.request.title, 80) || !String(value.request.title).trim())) ||
     !window(value.request.window) ||
     !record(value.result) ||
     !state(value.result.state) ||

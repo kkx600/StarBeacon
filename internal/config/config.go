@@ -87,6 +87,7 @@ type Config struct {
 	TaskRetentionDays                                                         int
 	CredentialKey, OutboundNetworks, OutboundCA                               string
 	MCPIssuer, MCPIntrospectionURL, MCPClientID, MCPClientSecret              string
+	ReportPDFURL                                                              string
 	ResponseConnectorsFile                                                    string
 	ResponsePluginBindings                                                    string
 	ResponseScriptBwrap                                                       string
@@ -145,6 +146,7 @@ func Load(role string) (Config, error) {
 		ReplayS3AccessKey: env("REPLAY_S3_ACCESS_KEY", ""), ReplayS3SecretKey: env("REPLAY_S3_SECRET_KEY", ""), ReplayS3Secure: env("REPLAY_S3_SECURE", "true") == "true",
 		CredentialKey: env("CREDENTIAL_KEY", ""), OutboundNetworks: env("OUTBOUND_PRIVATE_NETWORKS", ""), OutboundCA: env("OUTBOUND_CA", ""),
 		MCPIssuer: env("MCP_ISSUER", ""), MCPIntrospectionURL: env("MCP_INTROSPECTION_URL", ""), MCPClientID: env("MCP_CLIENT_ID", ""), MCPClientSecret: env("MCP_CLIENT_SECRET", ""),
+		ReportPDFURL:           env("REPORT_PDF_URL", ""),
 		ResponseConnectorsFile: env("RESPONSE_CONNECTORS_FILE", ""),
 		ResponsePluginBindings: env("RESPONSE_PLUGIN_BINDINGS_FILE", ""),
 		ResponseScriptBwrap:    env("RESPONSE_SCRIPT_BWRAP", ""),

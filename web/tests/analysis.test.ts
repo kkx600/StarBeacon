@@ -16,6 +16,7 @@ import {
 import AssistantWorkspace from '../platform/src/features/analysis/AssistantWorkspace.vue';
 import ReportsWorkspace from '../platform/src/features/analysis/ReportsWorkspace.vue';
 import AnalysisDetail from '../platform/src/features/analysis/AnalysisDetail.vue';
+import ReportDownload from '../platform/src/features/analysis/ReportDownload.vue';
 import {
   analysisJob,
   analysisProvider,
@@ -382,24 +383,26 @@ describe('分析详情与来源', () => {
     const objectURL = vi.fn().mockReturnValue('blob:owned'),
       revoke = vi.fn();
     vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: objectURL, revokeObjectURL: revoke }));
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-    download.mockResolvedValueOnce(new Blob(['<html>owned</html>'], { type: 'text/html' }));
-    mount(AnalysisDetail, {
-      props: { open: true, job: analysisJob, loading: false, error: '', busy: false },
+    const anchor = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    download.mockResolvedValueOnce(new Blob(['%PDF-1.7\n%%EOF'], { type: 'application/pdf' }));
+    mount(ReportDownload, {
+      props: { id: analysisJob.id },
       global: { plugins: [registerAnt] },
       attachTo: document.body,
     });
     await flushPromises();
-    await click('导出HTML');
+    await click('下载PDF');
     expect(download).toHaveBeenCalledWith('/analysis/jobs/' + analysisJob.id + '/report', expect.any(AbortSignal));
     expect(objectURL).toHaveBeenCalledOnce();
+    expect((anchor.mock.contexts[0] as HTMLAnchorElement).download).toBe(`starbeacon-${analysisJob.id}.pdf`);
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     await vi.advanceTimersByTimeAsync(1000);
     expect(revoke).toHaveBeenCalledWith('blob:owned');
     download.mockRejectedValueOnce(new Error('导出失败'));
-    await click('导出HTML');
+    await click('下载PDF');
     expect(message.error).toHaveBeenCalledWith('导出失败');
     download.mockRejectedValueOnce('offline');
-    await click('导出HTML');
+    await click('下载PDF');
     expect(message.error).toHaveBeenCalledWith('报告导出失败');
   });
 });
@@ -533,14 +536,14 @@ describe('报告中心交互', () => {
     expect(button('开始生成').disabled).toBe(false);
     await click('取消');
   });
-  it('报告列表、生成统计报告和详情导出入口一致', async () => {
+  it('报告列表直接下载，统计报告生成后返回列表', async () => {
     const wrapper = mount(ReportsWorkspace, { global: { plugins: [registerAnt] }, attachTo: document.body });
     await flushPromises();
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
-    await click('查看');
-    expect(document.body.textContent).toContain('统计来源');
-    (document.body.querySelector('.ant-modal-close') as HTMLButtonElement).click();
-    await flushPromises();
+    download.mockRejectedValueOnce(new Error('下载暂不可用'));
+    await click('下载PDF');
+    expect(download).toHaveBeenCalledWith(`/analysis/jobs/${analysisRow.id}/report`, expect.any(AbortSignal));
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
     await click('生成报告');
     expect(document.body.textContent).toContain('仅生成统计报告');
     await click('开始生成');
@@ -549,7 +552,21 @@ describe('报告中心交互', () => {
       provider_id: '',
       provider_revision: 0,
     });
-    expect(document.body.textContent).toContain('统计来源');
+    expect(wrapper.findComponent({ name: 'AModal' }).props('open')).toBe(false);
+  });
+  it('通知链接进入报告记录后自动下载指定报告，下载失败仍可重试', async () => {
+    const { router, global } = await context();
+    await router.push('/?download=analysis_notice');
+    download.mockRejectedValueOnce(new Error('报告已过期'));
+    const wrapper = mount(ReportsWorkspace, { global });
+    try {
+      await flushPromises();
+      expect(download).toHaveBeenCalledWith('/analysis/jobs/analysis_notice/report', expect.any(AbortSignal));
+      expect(wrapper.findAll('button').filter(button => button.text() === '下载 PDF')).toHaveLength(2);
+      expect(wrapper.find('[role=dialog]').exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
   });
   it('模型报告需本次许可，提交未知保留表单和原请求', async () => {
     const wrapper = mount(ReportsWorkspace, { global: { plugins: [registerAnt] }, attachTo: document.body });
@@ -567,7 +584,7 @@ describe('报告中心交互', () => {
     expect(button('取消').disabled).toBe(true);
     request.mockResolvedValueOnce(analysisJob);
     await click('确认提交结果');
-    expect(document.body.textContent).toContain('统计来源');
+    expect(wrapper.findComponent({ name: 'AModal' }).props('open')).toBe(false);
   });
   it('空报告、分页、模型故障和列表异常均可恢复', async () => {
     request.mockImplementation((path: string) =>

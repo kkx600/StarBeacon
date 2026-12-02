@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "review_date": "2026-11-27",
+  "review_date": "2026-12-02",
   "scope": "完整产品 107 项复合需求，原型与协议测试不等同业务全项验收",
   "capabilities": [
     {
@@ -797,11 +797,19 @@
         "web/platform/src/features/analysis/ReportPlanForm.vue",
         "migrations/00018_report_plan_owner.sql",
         "internal/platform/analysis_events.go",
-        "internal/platform/alert_explanation.go"
+        "internal/platform/alert_explanation.go",
+        "internal/assistant/report_pdf.go",
+        "internal/assistant/report.html",
+        "internal/store/report_publications.go",
+        "internal/notify/report.go",
+        "migrations/00091_report_publications.sql",
+        "deploy/compose.pdf.yaml",
+        "web/platform/src/features/analysis/ReportDownload.vue"
       ],
       "pages": [
         "platform:/ai/assistant",
         "platform:/reports",
+        "platform:/reports/records",
         "platform:/reports/plans"
       ],
       "tests": [
@@ -816,9 +824,10 @@
         "tests/integration/report_plans_test.go",
         "tests/integration/report_plan_boundaries_test.go",
         "web/tests/report-plans.test.ts",
-        "tests/integration/report_plan_failures_test.go"
+        "tests/integration/report_plan_failures_test.go",
+        "internal/assistant/report_pdf_test.go"
       ],
-      "boundary": "告警统计和跨域证据驱动的私有对话，支持时间和多字段自然语言筛选，通过已有字段及权限校验。SSE 提供持久作业状态。报告支持自然日／完整周／月、时区、冻结快照、引用校验、统计降级与 HTML 导出。持久计划按固定时间、时区及模型修订调度。管理员可确认材料后发起仅观察的研判，或生成私有编排、联动插件草稿。真实模型效果、发布／PDF、知识库、完整撤回及生产验收留待对应条目。"
+      "boundary": "告警统计和跨域证据驱动的私有对话，支持时间和多字段自然语言筛选，通过已有字段及权限校验。SSE 提供持久作业状态。报告覆盖自然日、完整周、月和专题时间段，支持冻结快照、引用校验与统计降级。平台渲染 PDF 附件，报告和计划记录提供直接下载。审批发布后向订阅渠道发送授权链接。持久计划按固定时间、时区及模型修订调度。管理员可确认材料后发起仅观察的研判，或生成私有编排、联动插件草稿。真实模型效果、知识库、完整撤回及生产验收留待对应条目。"
     },
     {
       "id": "mcp",
@@ -1272,7 +1281,38 @@
         "web/tests/application-deployment.test.ts",
         "tests/integration/application_attribution_pipeline_test.go"
       ],
-      "boundary": "租户规则目录、不可变修订、CAS、原提交与原子审计；用户材料验证与真实协议分类分开。支持单探针签名完整快照部署、注册代次与状态核对、同步本地提交、重启恢复、冻结 WAL 附加分类与批次摘要；平台按原部署快照复算，附加分类失败不阻止基础告警。HTTP/TLS/QUIC/DNS 的可见元数据保持候选、冲突、未知；不跨 DNS/传输会话分配产品，不执行网络动作。应用字节计量、跨探针计量域、应用排行/趋势/大屏、自动多探针灰度及真实互联网产品样本矩阵仍未实现。当前来源的真实验收尚待执行。"
+      "boundary": "租户规则目录、不可变修订、CAS、原提交与原子审计；用户材料验证与真实协议分类分开。支持单探针签名完整快照部署、注册代次与状态核对、同步本地提交、重启恢复、冻结 WAL 附加分类与批次摘要；平台按原部署快照复算，附加分类失败不阻止基础告警。HTTP/TLS/QUIC/DNS 的可见元数据保持候选、冲突、未知；不跨 DNS/传输会话分配产品，不执行网络动作。自动多探针灰度、真实互联网产品样本矩阵和生产性能在对应条目验证。"
+    },
+    {
+      "id": "application_metrics",
+      "name": "应用流量与主观测点",
+      "code": [
+        "internal/flowmeter/meter.go",
+        "internal/flowmeter/packet.go",
+        "internal/flowmeter/window.go",
+        "internal/flowmeter/evidence.go",
+        "internal/agent/flow_capture.go",
+        "internal/agent/flow_queue.go",
+        "internal/ingest/flow_metrics.go",
+        "internal/worker/flow_metrics.go",
+        "internal/store/flow_metrics.go",
+        "internal/store/metering_domains.go",
+        "migrations/00092_metering_domains.sql",
+        "internal/platform/flow_metrics.go",
+        "web/platform/src/features/applications/ApplicationMetricsWorkspace.vue",
+        "web/platform/src/features/settings/MeteringDomainSettings.vue"
+      ],
+      "pages": [
+        "platform:/traffic/applications",
+        "platform:/system/settings"
+      ],
+      "tests": [
+        "internal/flowmeter/meter_test.go",
+        "internal/agent/flow_queue_test.go",
+        "tests/integration/flow_metrics_test.go",
+        "web/tests/application-metrics.test.ts"
+      ],
+      "boundary": "每五秒计量双向 IP 字节与会话，同一网络域按生效修订采用一个主观测点。按会话与观测域关联候选证据，最多回补 15 分钟。在固定索引替换分布，重放与分类修订保留计数。工程页面展示已收到的计量窗口、趋势、应用和资产排行、未知归因与丢包质量。长期汇总、投屏、多探针实机核对以及生产负载由后续验收记录。"
     },
     {
       "id": "decision_policies",
@@ -3252,18 +3292,21 @@
       "state": "partial",
       "acceptance": "pending",
       "capabilities": [
-        "application_rules"
+        "application_rules",
+        "application_metrics"
       ],
       "implemented": [
         "应用识别规则目录、不可变修订、权限/CAS/原请求确认、原子审计和默认 180 天历史清理",
         "可见名称与 HTTP 字段组合的材料验证、严格域名边界、缺测/冲突、快照摘要和独立单表弹窗页面",
         "单探针签名规则快照下发、注册身份与 CAS、同步持久安装及重启恢复",
-        "实际协议事件独立分类上报、原 EVE 字节保持、冻结部署复算与字段检索、告警和流量详情中的识别依据"
+        "实际协议事件独立分类上报、原 EVE 字节保持、冻结部署复算与字段检索、告警和流量详情中的识别依据",
+        "独立 AF_PACKET 数据源持续产生五秒 IP 字节计量，专属 WAL、mTLS 和 JetStream 持久接入",
+        "主观测点由网络域及生效修订决定，稳定窗口 ID 撤回旧归因并替换分布，保留双向计量总数",
+        "应用流量工程页与计量域设置，显示窗口覆盖、趋势、产品/类别、归属资产和未知归因"
       ],
       "remaining": [
-        "周期活跃流计量、会话关联与历史归因修正、跨探针计量域与去重",
-        "应用流量趋势/Top/未知/大屏、真实互联网产品正负样本矩阵与性能验收",
-        "多探针灰度与自动订阅同步、当前来源的完整远程与工程页面验收"
+        "实际目标网段的应用流量趋势、排行、未知与大屏，同应用多客户端正负样本矩阵以及混合负载性能验收",
+        "多探针灰度与自动订阅同步、实际镜像点切换与目标数据量的持续验收"
       ]
     },
     {
@@ -3301,12 +3344,12 @@
         "analysis"
       ],
       "implemented": [
-        "自然日/完整周/月手动报告、IANA 时区与夏令时",
-        "不可变统计快照、独立运行修订、模型降级和 HTML 导出",
-        "持久日/周/月计划、固定模型修订与持续授权、停机错过范围、运行记录和停止；真实依赖验收待完成"
+        "自然日/完整周/月和专题报告；自然周期按所配置的时区计算，专题窗口采用确定的起止时刻",
+        "冻结统计快照、独立运行修订、模型降级、服务端中文 PDF 生成和前端附件下载",
+        "持久日/周/月计划、固定模型修订与持续授权、停机错过范围、运行记录和停止",
+        "授权管理员送审、复核和发布，发布状态、审计和通知同事务提交，订阅渠道收到授权下载链接"
       ],
       "remaining": [
-        "审批/发布/PDF/通知分发与专题报告",
         "迟到补偿、统计水位、历史业务状态、计划实际恢复及完整质量验收"
       ]
     },

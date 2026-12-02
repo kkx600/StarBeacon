@@ -162,7 +162,7 @@ describe('业务导航与路由契约', () => {
   it('两个角色的侧栏只包含可访问的工程工作区，并进入各自的首个可用视图', () => {
     const viewer = navigationForRole(false);
     const admin = navigationForRole(true);
-    expect(admin.flatMap(group => group.children)).toHaveLength(33);
+    expect(admin.flatMap(group => group.children)).toHaveLength(34);
     expect(admin.flatMap(group => group.children)).toContainEqual({
       key: 'pipeline-latency',
       label: '处理性能',
@@ -181,6 +181,11 @@ describe('业务导航与路由契约', () => {
       '/detection/intelligence/sources',
     );
     expect(viewer.flatMap(group => group.children).some(item => item.key === 'intelligence')).toBe(false);
+    expect(viewer.flatMap(group => group.children)).toContainEqual({
+      key: 'applications',
+      label: '应用与行为',
+      path: '/traffic/applications',
+    });
   });
   it('决策策略授权开放策略、编排和自动处置设置入口', () => {
     const ordinary = new Set(navigationForRole(false).flatMap(group => group.children.map(item => item.key)));
@@ -306,6 +311,7 @@ describe('业务导航与路由契约', () => {
       '连接阻断',
       '全流量存储',
       '探针健康',
+      '流量计量',
       '功能目录',
     ]);
     expect(categories.get('[aria-current="page"]').text()).toBe('用户管理');
@@ -318,6 +324,9 @@ describe('业务导航与路由契约', () => {
       expect.stringMatching(/^\/decision-automation\/emergency\?limit=\d+$/),
       expect.anything(),
     );
+    await categories.get('a[href="/system/settings?section=metering-domains"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.get('section h2').text()).toBe('计量域'));
+    expect(request).toHaveBeenCalledWith('/traffic/metering-domains', expect.anything());
     await categories.get('a[href="/system/settings?section=features"]').trigger('click');
     await vi.waitFor(() => expect(wrapper.get('section[aria-label="功能目录"] h2').text()).toBe('功能目录'));
     expect(wrapper.findAll('.ant-table-wrapper')).toHaveLength(1);
@@ -333,7 +342,7 @@ describe('业务导航与路由契约', () => {
     const rows = wrapper.findAll('tr[data-row-key]');
     expect(rows).toHaveLength(43);
     const unavailable = rows.filter(row => row.text().includes('当前版本未提供'));
-    expect(unavailable).toHaveLength(11);
+    expect(unavailable).toHaveLength(10);
     expect(unavailable.every(row => row.get('button').attributes('disabled') !== undefined)).toBe(true);
     expect(rows.find(row => row.attributes('data-row-key') === 'ai-ops')?.text()).not.toContain('当前版本未提供');
     expect(rows.find(row => row.attributes('data-row-key') === 'playbooks')?.text()).not.toContain('当前版本未提供');

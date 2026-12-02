@@ -214,7 +214,7 @@ func (f *gatewayFixture) indexer() *worker.Indexer {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		defer queue.Close()
-		for _, stream := range []string{bus.Alerts, bus.Context, bus.Logs, bus.Quarantine, bus.Indexed} {
+		for _, stream := range bus.StreamNames() {
 			require(f.t, queue.JS.DeleteStream(ctx, queue.StreamName(stream)))
 		}
 	})

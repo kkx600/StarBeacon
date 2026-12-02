@@ -73,7 +73,7 @@ func TestDataSourceAdmissionReservesOnceAndRecordsOnlyDurableBatches(t *testing.
 		clean, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
 		defer nats.Close()
-		for _, stream := range []string{bus.Alerts, bus.Context, bus.Logs, bus.Quarantine, bus.Indexed} {
+		for _, stream := range bus.StreamNames() {
 			require(t, nats.JS.DeleteStream(clean, nats.StreamName(stream)))
 		}
 	})

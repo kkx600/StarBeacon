@@ -10,8 +10,17 @@ service SensorService {
   rpc GetRoute(RouteRequest) returns (Route);
   rpc DownloadReplaySample(ReplaySampleRequest) returns (stream ReplaySampleChunk);
   rpc UploadPacketArchive(stream PacketArchiveChunk) returns (PacketArchiveAck);
+  rpc UploadFlowMetrics(FlowMetricWindow) returns (FlowMetricAck);
   rpc RenewCertificate(CertificateRenewalRequest) returns (CertificateIdentity);
   rpc CertificateStatus(CertificateStatusRequest) returns (CertificateIdentity);
+}
+
+// 五秒计量窗口只包含有界计数和归因维度；已分配身份由接入方从证书读取。
+message FlowMetricWindow { bytes window_json = 1; }
+message FlowMetricAck {
+ string window_id = 1;
+ int64 revision = 2;
+ bool eligible = 3;
 }
 
 // 续签复用已验证的 mTLS 身份；新的私钥与 CSR 在探针本机持久生成。

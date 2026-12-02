@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
-import { computed, ref, watch, onScopeDispose } from 'vue';
+import { computed } from 'vue';
 import { Modal } from 'ant-design-vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
@@ -22,19 +21,8 @@ import {
   working,
   type AnalysisJob,
 } from './analysis';
-import { session } from '../../session';
-const message = useFeedback();
 const props = defineProps<{ open: boolean; job: AnalysisJob | null; loading: boolean; error: string; busy: boolean }>();
 const emit = defineEmits<{ close: []; retry: []; cancel: [id: string] }>();
-const exporting = ref(false);
-let downloadControl: AbortController | undefined;
-watch(
-  () => props.open,
-  open => {
-    if (!open) downloadControl?.abort();
-  },
-);
-onScopeDispose(() => downloadControl?.abort());
 const facts = computed(() => (props.job ? analysisFacts(props.job) : []));
 const draft = computed(() => props.job?.request.purpose === 'playbook_draft');
 const factColumns = [
@@ -52,28 +40,6 @@ const metrics = computed(() => {
     { label: '在线探针（生成时）', value: inventory ? countText(inventory.online) : '—' },
   ];
 });
-async function download() {
-  if (!props.job || exporting.value) return;
-  const control = new AbortController();
-  downloadControl = control;
-  exporting.value = true;
-  try {
-    const job = props.job,
-      blob = await session.api.download('/analysis/jobs/' + encodeURIComponent(job.id) + '/report', control.signal);
-    if (control.signal.aborted) return;
-    const url = URL.createObjectURL(blob),
-      link = document.createElement('a'),
-      revoke = URL.revokeObjectURL.bind(URL);
-    link.href = url;
-    link.download = `starbeacon-${job.request.kind}-${job.request.period}-${job.id}.html`;
-    link.click();
-    setTimeout(() => revoke(url), 1000);
-  } catch (e) {
-    if (!control.signal.aborted) message.error(e instanceof Error ? e.message : '报告导出失败');
-  } finally {
-    exporting.value = false;
-  }
-}
 </script>
 <template>
   <Modal
@@ -108,8 +74,6 @@ async function download() {
             :disabled="busy || job.cancel_requested"
             @click="emit('cancel', job.id)"
             >{{ job.cancel_requested ? '取消请求已提交' : '取消分析' }}</a-button
-          ><a-button v-if="job.request.kind !== 'chat' && !working(job.state)" :loading="exporting" @click="download"
-            >导出 HTML</a-button
           >
         </div>
         <p class="page-description section-gap">

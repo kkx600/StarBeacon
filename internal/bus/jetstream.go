@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/kkx600/StarBeacon/internal/contract"
 	"strings"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -18,6 +18,21 @@ const Context = "SB_CONTEXT"
 const Logs = "SB_LOGS"
 const Quarantine = "SB_QUARANTINE"
 const Indexed = "SB_INDEXED"
+const FlowMetrics = "SB_FLOW_METRICS"
+const FlowMetricsSubject = "sb.flow.metrics"
+
+var streams = []struct{ name, subject string }{
+	{Alerts, "sb.events.alerts"}, {Context, "sb.events.context"}, {Logs, "sb.events.logs"},
+	{Quarantine, "sb.quarantine"}, {Indexed, "sb.indexed"}, {FlowMetrics, FlowMetricsSubject},
+}
+
+func StreamNames() []string {
+	names := make([]string, 0, len(streams))
+	for _, stream := range streams {
+		names = append(names, stream.name)
+	}
+	return names
+}
 
 // Envelope 的 Index 为路由冻结的共享索引；缺失或不属于该数据流时拒绝写入。
 type Envelope struct {
@@ -56,8 +71,9 @@ func (b *Bus) Subject(subject string) string {
 }
 func (b *Bus) Close() { b.NC.Close() }
 func (b *Bus) Ensure(ctx context.Context, replicas int, maxBytes int64) error {
-	for _, s := range []struct{ name, subject string }{{Alerts, "sb.events.alerts"}, {Context, "sb.events.context"}, {Logs, "sb.events.logs"}, {Quarantine, "sb.quarantine"}, {Indexed, "sb.indexed"}} {
+	for _, s := range streams {
 		age := 72 * time.Hour
+		messageBytes := int32(4 * 1024 * 1024)
 		retention := jetstream.LimitsPolicy
 		if s.name == Alerts || s.name == Context || s.name == Logs {
 			age = 0
@@ -66,7 +82,12 @@ func (b *Bus) Ensure(ctx context.Context, replicas int, maxBytes int64) error {
 		if s.name == Quarantine {
 			age = 180 * 24 * time.Hour
 		}
-		_, e := b.JS.CreateOrUpdateStream(ctx, jetstream.StreamConfig{Name: b.StreamName(s.name), Subjects: []string{b.Subject(s.subject)}, Storage: jetstream.FileStorage, Replicas: replicas, Retention: retention, Discard: jetstream.DiscardNew, MaxAge: age, MaxBytes: maxBytes, MaxMsgSize: 4 * 1024 * 1024, Duplicates: 2 * time.Minute})
+		if s.name == FlowMetrics {
+			age = 0
+			retention = jetstream.WorkQueuePolicy
+			messageBytes = 256 * 1024
+		}
+		_, e := b.JS.CreateOrUpdateStream(ctx, jetstream.StreamConfig{Name: b.StreamName(s.name), Subjects: []string{b.Subject(s.subject)}, Storage: jetstream.FileStorage, Replicas: replicas, Retention: retention, Discard: jetstream.DiscardNew, MaxAge: age, MaxBytes: maxBytes, MaxMsgSize: messageBytes, Duplicates: 2 * time.Minute})
 		if e != nil {
 			return e
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/config"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/datasource"
+	"github.com/kkx600/StarBeacon/internal/flowmeter"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/probepki"
@@ -292,6 +293,17 @@ func Run(ctx context.Context, c config.Config) error {
 	}
 	engine.ReplayClient = sensorv1.NewSensorServiceClient(controlConnection)
 	client := sensorv1.NewSensorServiceClient(data)
+	var meter *flowCapture
+	if capture != nil {
+		queue, err := openFlowQueue(c.StatePath+".application-metrics", wal.RegistrationID)
+		if err != nil {
+			wal.setFailure("application_meter_queue_unavailable", true)
+			slog.Error("应用计量队列无法打开", "error", err)
+		} else {
+			defer queue.db.Close()
+			meter = &flowCapture{supervisor: capture, queue: queue, wal: wal, meters: make(map[string]*flowmeter.Meter), evidence: make(map[string][]flowmeter.Evidence)}
+		}
+	}
 	var routeMu sync.Mutex
 	routes := map[string]*sensorv1.Route{}
 	reader := &EVEReader{WAL: wal, Path: c.EVEPath, Route: func(ctx context.Context, stream string) (string, error) {
@@ -314,7 +326,13 @@ func Run(ctx context.Context, c config.Config) error {
 		return r.Token, nil
 	}}
 	if engine.Applications != nil {
-		reader.Attribute = engine.Applications.Attribute
+		reader.Attribute = func(raw []byte, observed time.Time) (json.RawMessage, error) {
+			attribution, err := engine.Applications.Attribute(raw, observed)
+			if err == nil && meter != nil {
+				meter.attribute(raw, attribution)
+			}
+			return attribution, err
+		}
 	}
 	if capture != nil {
 		reader.CanSwitch = capture.CanSwitchSource
@@ -348,6 +366,10 @@ func Run(ctx context.Context, c config.Config) error {
 	}
 	if capture != nil {
 		group.Go(func() error { return capture.Run(run) })
+	}
+	if meter != nil {
+		group.Go(func() error { return meter.run(run) })
+		group.Go(func() error { return meter.upload(run, client) })
 	}
 	group.Go(func() error {
 		last := ""

@@ -1,0 +1,110 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/assistant"
+	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/notify"
+	"github.com/kkx600/StarBeacon/internal/secrets"
+)
+
+type ReportPublication struct {
+	State       string     `json:"state"`
+	Revision    int64      `json:"revision"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+	PublishedAt *time.Time `json:"published_at,omitempty"`
+}
+
+type ReportPublicationChange struct {
+	Action           string `json:"action"`
+	ExpectedRevision int64  `json:"expected_revision"`
+}
+
+var reportPublicationActions = map[string]struct{ before, after string }{
+	"submit":  {"draft", "pending"},
+	"approve": {"pending", "approved"},
+	"return":  {"pending", "draft"},
+	"publish": {"approved", "published"},
+}
+
+func (p *Postgres) AnalysisJobForReport(ctx context.Context, user model.Principal, id string) (job assistant.Job, err error) {
+	if !contract.ValidID(id) {
+		return job, pgx.ErrNoRows
+	}
+	err = p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
+		if err := recoverAnalysis(ctx, tx, user.TenantID); err != nil {
+			return err
+		}
+		job, err = scanAnalysis(tx.QueryRow(ctx, `SELECT `+analysisJSON+` FROM analysis_jobs
+		 WHERE tenant_id=$1 AND id=$2 AND expires_at>now() AND (created_by=$3 OR ($4 AND kind<>'chat' AND EXISTS(
+		 SELECT 1 FROM report_publications r WHERE r.tenant_id=$1 AND r.report_id=$2 AND r.state IN ('pending','approved','published'))))`,
+			user.TenantID, id, user.ID, user.Role == "admin"))
+		return err
+	})
+	return job, err
+}
+
+func (p *Postgres) ChangeReportPublication(ctx context.Context, user model.Principal, id string, change ReportPublicationChange, vault *secrets.Vault, requestID, downloadURL string) (out ReportPublication, err error) {
+	transition, known := reportPublicationActions[change.Action]
+	if !known || change.ExpectedRevision < 0 || !contract.ValidID(id) {
+		return out, assistant.ErrInput
+	}
+	err = p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
+		if err := sensorManager(ctx, tx, user); err != nil {
+			return err
+		}
+		var createdBy, jobState string
+		var revision int64
+		var raw []byte
+		if err := tx.QueryRow(ctx, `SELECT created_by,state,revision,request FROM analysis_jobs WHERE tenant_id=$1 AND id=$2
+		 AND expires_at>now() AND kind<>'chat' FOR UPDATE`, user.TenantID, id).Scan(&createdBy, &jobState, &revision, &raw); err != nil {
+			return err
+		}
+		if jobState == "queued" || jobState == "running" {
+			return ErrConflict
+		}
+		out.State = "draft"
+		var lastActor string
+		err := tx.QueryRow(ctx, `SELECT state,revision,updated_at,published_at,updated_by FROM report_publications WHERE tenant_id=$1 AND report_id=$2`,
+			user.TenantID, id).Scan(&out.State, &out.Revision, &out.UpdatedAt, &out.PublishedAt, &lastActor)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if out.State == transition.after && out.Revision-1 == change.ExpectedRevision && lastActor == user.ID {
+			return nil
+		}
+		if (out.State == "draft" || change.Action == "submit") && createdBy != user.ID {
+			return pgx.ErrNoRows
+		}
+		if out.State != transition.before || out.Revision != change.ExpectedRevision {
+			return ErrConflict
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO report_publications(tenant_id,report_id,state,revision,updated_by,published_at)
+		 VALUES($1,$2,$3,$4,$5,CASE WHEN $3='published' THEN now() END)
+		 ON CONFLICT(tenant_id,report_id) DO UPDATE SET state=EXCLUDED.state,revision=EXCLUDED.revision,
+		 updated_by=EXCLUDED.updated_by,updated_at=now(),published_at=EXCLUDED.published_at
+		 RETURNING state,revision,updated_at,published_at`, user.TenantID, id, transition.after, out.Revision+1, user.ID).
+			Scan(&out.State, &out.Revision, &out.UpdatedAt, &out.PublishedAt)
+		if err != nil {
+			return err
+		}
+		if out.PublishedAt != nil {
+			var spec assistant.Request
+			if err := json.Unmarshal(raw, &spec); err != nil {
+				return err
+			}
+			publication := notify.ReportSummary{ID: id, Title: assistant.ReportTitle(spec), Revision: revision, PublishedAt: *out.PublishedAt, DownloadURL: downloadURL}
+			if err := enqueueMessageTx(ctx, tx, notify.Message{TenantID: user.TenantID, BatchID: id, Report: &publication}, vault, ""); err != nil {
+				return err
+			}
+		}
+		return insertOperationAudit(ctx, tx, user, "reports."+change.Action, id, requestID)
+	})
+	return out, err
+}

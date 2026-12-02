@@ -324,7 +324,7 @@ func testLiveRolesCaptureToSearchNotificationAndReplay(t *testing.T, managed boo
 	defer func() {
 		clean, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		for _, stream := range []string{bus.Alerts, bus.Context, bus.Logs, bus.Quarantine, bus.Indexed} {
+		for _, stream := range bus.StreamNames() {
 			require(t, queue.JS.DeleteStream(clean, queue.StreamName(stream)))
 		}
 	}()

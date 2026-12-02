@@ -1,7 +1,7 @@
 import { statusTerms, type StatusTone } from '@starbeacon/shared/terms.ts';
 
 export type ChannelKind = 'email' | 'wecom' | 'dingtalk' | 'feishu' | 'webhook' | 'syslog_tls' | 'syslog_tcp';
-export type LogStream = 'alerts' | 'operations' | 'logins' | 'quality' | 'response';
+export type LogStream = 'alerts' | 'operations' | 'logins' | 'quality' | 'response' | 'reports';
 export type DeliveryState =
   | 'queued'
   | 'running'
@@ -99,6 +99,7 @@ export const streamNames: Record<LogStream | 'test', string> = {
   logins: '登录日志',
   quality: '检测质量事件',
   response: '处置',
+  reports: '报告发布',
   test: '渠道测试',
 };
 export const streamOptions = Object.entries(streamNames)
