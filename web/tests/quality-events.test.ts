@@ -32,7 +32,8 @@ vi.mock('../platform/src/session', async () => {
 });
 const global = { plugins: [registerAnt] };
 const query: QualityQuery = { start: '2026-10-18T00:00:00Z', end: '2026-10-18T01:00:00Z', page: '1' };
-function fixture(q = query): QualityPage {
+type NativePage = Omit<QualityPage, 'items'> & { items: (QualityEvent & { report: QualityReport })[] };
+function fixture(q = query): NativePage {
   const sampled = new Date(Date.parse(q.start) + 6000).toISOString(),
     facet = () => ({ state: 'no_reported_change' as const, reasons: [] });
   const report: QualityReport = {
@@ -89,7 +90,7 @@ beforeEach(() => {
 describe('质量事件范围与历史回执', () => {
   it('保存纳秒和原生大数，查询参数拒绝无限时间与非法身份', () => {
     const got = readQualityPage(fixture(), query, 'tenant_owned');
-    expect(got.items[0]!.report.counters[1]!.total).toBe('9007199254740993');
+    expect(got.items[0]!.report!.counters[1]!.total).toBe('9007199254740993');
     expect(got.items[0]!.created_at).toContain('000000001Z');
     expect(got).not.toBe(fixture());
     const form = {
@@ -191,7 +192,7 @@ describe('质量事件范围与历史回执', () => {
     ],
     [
       'report',
-      (p: QualityPage) => {
+      (p: NativePage) => {
         p.items[0]!.report.config_sha256 = 'bad';
       },
     ],

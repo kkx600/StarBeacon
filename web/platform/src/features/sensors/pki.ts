@@ -30,11 +30,13 @@ export interface EnrollmentDraft {
   registration_id: string;
   name: string;
   ttl_seconds: number;
+  migration_grant?: string;
 }
 export interface EnrollmentInput {
   token: string;
   name: string;
   ttl_seconds: number;
+  migration_grant?: string;
 }
 export interface EnrollmentPage {
   items: Enrollment[];
@@ -58,6 +60,12 @@ export function enrollmentError(value: EnrollmentDraft): string {
     return '请填写 1–128 个字符的探针名称，不含首尾空格或换行。';
   if (!Number.isSafeInteger(value.ttl_seconds) || value.ttl_seconds < 60 || value.ttl_seconds > 86400)
     return '注册凭据有效期须为 60–86400 秒。';
+  if (
+    value.migration_grant &&
+    (value.migration_grant.trim().length > 8192 ||
+      !/^probe-transfer-v1\.[\w-]+\.[\w-]+$/.test(value.migration_grant.trim()))
+  )
+    return '迁移凭据格式无效。';
   return '';
 }
 export function createEnrollmentInput(tenant: string, value: EnrollmentDraft): EnrollmentInput {
@@ -71,6 +79,7 @@ export function createEnrollmentInput(tenant: string, value: EnrollmentDraft): E
     token: ['sbe1', tenant, value.sensor_id, value.registration_id, id, secret].join('.'),
     name: value.name,
     ttl_seconds: value.ttl_seconds,
+    ...(value.migration_grant?.trim() ? { migration_grant: value.migration_grant.trim() } : {}),
   };
 }
 export function validEnrollment(value: unknown): value is Enrollment {

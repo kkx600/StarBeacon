@@ -82,6 +82,18 @@ func (w *Indexer) Process(ctx context.Context, data []byte) error {
 	if e != nil {
 		return e
 	}
+	if w.DB != nil {
+		enabled, err := w.DB.RawArchiveEnabled(ctx, envelope.TenantID)
+		if err != nil {
+			return err
+		}
+		if enabled {
+			// 原文进入有界独立流，外部接收端的重试不占用索引消费者。
+			if err := w.Bus.Publish(ctx, bus.RawArchiveSubject+envelope.TenantID, batch.BatchId, envelope); err != nil {
+				return err
+			}
+		}
+	}
 	if e = w.ES.EnsureIndex(ctx, index, envelope.Partition); e != nil {
 		return e
 	}

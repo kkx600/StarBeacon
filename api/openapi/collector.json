@@ -2431,6 +2431,41 @@
             },
             "maxItems": 8,
             "minItems": 0
+          },
+          "probe_drain": {
+            "type": "object",
+            "required": [
+              "operation_id",
+              "settings_sha256",
+              "observed_at",
+              "state"
+            ],
+            "properties": {
+              "operation_id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                "maxLength": 64
+              },
+              "settings_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "observed_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "settling_inputs",
+                  "pending_source",
+                  "pending_upload",
+                  "pending_release",
+                  "drained"
+                ]
+              }
+            },
+            "additionalProperties": false
           }
         },
         "required": [
@@ -2476,6 +2511,21 @@
             "items": {
               "type": "string"
             }
+          },
+          "carrier": {
+            "type": "boolean"
+          },
+          "rx_packets": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "rx_dropped": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "rx_missed_errors": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
           }
         },
         "required": [
@@ -2709,6 +2759,7 @@
           },
           "kind": {
             "enum": [
+              "probe.drain",
               "diagnostics",
               "capture.configure",
               "rules.validate",

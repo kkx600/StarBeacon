@@ -20,7 +20,9 @@ import DeliveryDetail from '../platform/src/features/notifications/DeliveryDetai
 import { click, button, closedMessage, deferred } from './fixtures';
 import { platformScreenRoutes } from './routeFixtures';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock('../platform/src/session', () => ({ session: { api: { request } } }));
+vi.mock('../platform/src/session', () => ({
+  session: { api: { request }, current: { value: { tenant_id: 'tenant_owned' } } },
+}));
 const global = { plugins: [registerAnt] };
 const channel: Channel = {
   id: 'channel_owned',
@@ -92,6 +94,28 @@ async function workspace(path = '/notifications/channels') {
 }
 
 describe('通知列表、请求与幂等操作', () => {
+  it('原始日志归档显示独立传输水位和可能缺口', async () => {
+    request.mockResolvedValueOnce({
+      items: [
+        {
+          channel_id: 'archive_owned',
+          channel_name: '原始日志接收器',
+          state: 'retry',
+          enabled: true,
+          starts_at: channel.updated_at,
+          last_sequence: '9007199254740993',
+          last_written_at: channel.updated_at,
+          gap_possible: true,
+        },
+      ],
+    });
+    const { wrapper, router } = await workspace('/notifications/raw-archives');
+    expect(router.currentRoute.value.path).toBe('/notifications/raw-archives');
+    expect(request.mock.calls.map(call => call[0])).toEqual(['/notifications/raw-archives']);
+    expect(wrapper.get('tr[data-row-key="archive_owned"]').text()).toContain('9007199254740993');
+    expect(wrapper.text()).toContain('积压可能已超出缓冲范围');
+    wrapper.unmount();
+  });
   it('翻页使用服务端游标，查询和页签切换重置条件', async () => {
     const { state, view } = host();
     state.next();

@@ -61,7 +61,7 @@ const columns = [
           @click="action('edit', record.id)"
           >编辑</a-button
         ><a-popconfirm
-          v-if="admin"
+          v-if="admin && !record.lifecycle_state"
           ok-text="确定"
           cancel-text="取消"
           :title="record.active ? '停用后将拒绝探针上报和控制连接，确认停用？' : '确认启用此探针？'"

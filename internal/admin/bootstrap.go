@@ -178,6 +178,15 @@ func CreateRuntimeRole(ctx context.Context, p *store.Postgres, password string) 
 	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT ON metering_domains TO starbeacon_app`); e != nil {
 		return e
 	}
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON probe_lifecycles TO starbeacon_app`); e != nil {
+		return e
+	}
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE,DELETE ON notification_alert_episodes TO starbeacon_app`); e != nil {
+		return e
+	}
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON raw_archive_cursors TO starbeacon_app`); e != nil {
+		return e
+	}
 	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON analysis_threads,analysis_jobs TO starbeacon_app;
 	 GRANT USAGE ON SCHEMA starbeacon_jobs TO starbeacon_app;
 	 GRANT SELECT,INSERT,UPDATE,DELETE ON starbeacon_jobs.river_job,starbeacon_jobs.river_queue,starbeacon_jobs.river_leader TO starbeacon_app;

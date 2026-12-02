@@ -37,6 +37,7 @@ export function useNotifications(view: Ref<string>) {
       pending.value = true;
       error.value = '';
       try {
+        if (view.value === 'archives') return;
         if (view.value === 'channels') {
           const result = await session.api.request<{ items: Channel[]; available: boolean; development: boolean }>(
             '/notifications/channels',

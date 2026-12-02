@@ -5,7 +5,14 @@ import { statusTone } from '@starbeacon/shared/statusTones.ts';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
-import { channelNames, deliveryNames, deliveryTones, streamNames, type Delivery } from './notifications';
+import {
+  alertPhaseNames,
+  channelNames,
+  deliveryNames,
+  deliveryTones,
+  streamNames,
+  type Delivery,
+} from './notifications';
 defineProps<{ items: readonly Delivery[]; paginate?: boolean }>();
 const emit = defineEmits<{ view: [record: Delivery] }>();
 const columns = [
@@ -40,7 +47,9 @@ const columns = [
         :tone="statusTone(deliveryTones, record.state)"
         :value="deliveryNames[record.state] ?? '其他处理状态'"
       />
-      <template v-else-if="column.key === 'stream'">{{ streamNames[record.stream ?? 'alerts'] }}</template>
+      <template v-else-if="column.key === 'stream'">{{
+        record.alert_phase ? alertPhaseNames[record.alert_phase] : streamNames[record.stream ?? 'alerts']
+      }}</template>
       <template v-else-if="column.key === 'count'">{{
         formatNumber(record.record_count ?? record.alert_count)
       }}</template>

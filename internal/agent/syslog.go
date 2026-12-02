@@ -126,7 +126,9 @@ func (s *SyslogService) Run(ctx context.Context) error {
 	}
 	defer s.running.Store(false)
 	group, run := errgroup.WithContext(ctx)
-	group.Go(func() error { return s.persist(run) })
+	persist, stop := context.WithCancel(context.WithoutCancel(ctx))
+	saved := make(chan error, 1)
+	go func() { saved <- s.persist(persist) }()
 	for _, v := range s.sources {
 		group.Go(func() error {
 			defer v.change(func(h *syslogdata.Health) { h.State = "stopped"; h.Reason = "listener_stopped" })
@@ -145,14 +147,20 @@ func (s *SyslogService) Run(ctx context.Context) error {
 			return nil
 		})
 	}
-	return group.Wait()
+	err := group.Wait()
+	stop()
+	return errors.Join(err, <-saved)
 }
 func (s *SyslogService) persist(ctx context.Context) error {
 	for {
 		var first syslogSubmission
 		select {
 		case <-ctx.Done():
-			return nil
+			select {
+			case first = <-s.queue:
+			default:
+				return nil
+			}
 		case first = <-s.queue:
 		}
 		batch := []syslogSubmission{first}
@@ -165,13 +173,7 @@ func (s *SyslogService) persist(ctx context.Context) error {
 			case <-timer.C:
 				break gather
 			case <-ctx.Done():
-				timer.Stop()
-				for _, v := range batch {
-					if v.done != nil {
-						v.done <- ctx.Err()
-					}
-				}
-				return nil
+				break gather
 			}
 		}
 		timer.Stop()

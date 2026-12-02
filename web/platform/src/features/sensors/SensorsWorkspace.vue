@@ -13,6 +13,7 @@ import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import SensorTable from './SensorTable.vue';
 import SensorDetail from './SensorDetail.vue';
+import ProbeLifecycleDialog from './ProbeLifecycleDialog.vue';
 import CaptureDialog from './CaptureDialog.vue';
 import ResponseDialog from './ResponseDialog.vue';
 import TaskWorkspace from './TaskWorkspace.vue';
@@ -65,6 +66,7 @@ const selected = shallowRef<Sensor | null>(null),
   formOpen = shallowRef(false),
   draft = shallowRef<ManagementInput | undefined>();
 const responseSensor = shallowRef<Sensor | null>(null);
+const lifecycleSensor = shallowRef<Sensor | null>(null);
 const certificateSensor = shallowRef('');
 function showCertificates(sensor: Sensor) {
   selected.value = null;
@@ -154,6 +156,7 @@ watch(
     selected.value = null;
     captureSensor.value = null;
     responseSensor.value = null;
+    lifecycleSensor.value = null;
     formOpen.value = false;
     draft.value = undefined;
     reset();
@@ -364,6 +367,16 @@ watch(admin, value => {
       responseSensor = $event;
     "
     @certificates="showCertificates"
+    @lifecycle="
+      selected = null;
+      lifecycleSensor = $event;
+    "
+  />
+  <ProbeLifecycleDialog
+    v-if="admin && lifecycleSensor"
+    :sensor="lifecycleSensor"
+    @close="lifecycleSensor = null"
+    @changed="sensors.refresh"
   />
   <CaptureDialog
     :sensor="captureSensor"

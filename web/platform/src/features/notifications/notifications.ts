@@ -1,7 +1,7 @@
 import { statusTerms, type StatusTone } from '@starbeacon/shared/terms.ts';
 
 export type ChannelKind = 'email' | 'wecom' | 'dingtalk' | 'feishu' | 'webhook' | 'syslog_tls' | 'syslog_tcp';
-export type LogStream = 'alerts' | 'operations' | 'logins' | 'quality' | 'response' | 'reports';
+export type LogStream = 'alerts' | 'operations' | 'logins' | 'quality' | 'response' | 'reports' | 'raw_archive';
 export type DeliveryState =
   | 'queued'
   | 'running'
@@ -24,6 +24,8 @@ export interface Channel {
   has_secret: boolean;
   muted_until: string | null;
   updated_at: string;
+  escalation_seconds?: number;
+  notify_recurrence?: boolean;
 }
 export interface ChannelChange {
   id: string;
@@ -34,6 +36,8 @@ export interface ChannelChange {
   severities: string[];
   streams?: LogStream[];
   muted_until: string | null;
+  escalation_seconds?: number;
+  notify_recurrence?: boolean;
   connection?: {
     endpoint?: string;
     secret?: string;
@@ -60,6 +64,7 @@ export interface Delivery {
   alert_count: number;
   record_count?: number;
   stream?: LogStream | 'test';
+  alert_phase?: keyof typeof alertPhaseNames;
   created_at: string;
   updated_at: string;
   receipt: {
@@ -100,8 +105,14 @@ export const streamNames: Record<LogStream | 'test', string> = {
   quality: '检测质量事件',
   response: '处置',
   reports: '报告发布',
+  raw_archive: '原始日志归档',
   test: '渠道测试',
 };
+export const alertPhaseNames = {
+  escalation_timeout: '告警响应超时升级',
+  escalation_severity: '告警风险等级上升',
+  recurrence: '告警复发',
+} as const;
 export const streamOptions = Object.entries(streamNames)
   .filter(([value]) => value !== 'test')
   .map(([value, label]) => ({ value, label }));

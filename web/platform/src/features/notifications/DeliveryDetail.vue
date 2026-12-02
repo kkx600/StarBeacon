@@ -4,7 +4,14 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { statusTone } from '@starbeacon/shared/statusTones.ts';
-import { deliveryNames, deliveryTones, receiptNames, streamNames, type Delivery } from './notifications';
+import {
+  alertPhaseNames,
+  deliveryNames,
+  deliveryTones,
+  receiptNames,
+  streamNames,
+  type Delivery,
+} from './notifications';
 defineProps<{ record: Delivery | null; busy: boolean }>();
 const emit = defineEmits<{ close: []; retry: [record: Delivery] }>();
 </script>
@@ -39,7 +46,9 @@ const emit = defineEmits<{ close: []; retry: [record: Delivery] }>();
           ><StatusTag
             :tone="statusTone(deliveryTones, record.state)"
             :value="deliveryNames[record.state]" /></DescriptionsItem
-        ><DescriptionsItem label="内容类别">{{ streamNames[record.stream ?? 'alerts'] }}</DescriptionsItem
+        ><DescriptionsItem label="内容类别">{{
+          record.alert_phase ? alertPhaseNames[record.alert_phase] : streamNames[record.stream ?? 'alerts']
+        }}</DescriptionsItem
         ><DescriptionsItem label="记录数量">{{ record.record_count ?? record.alert_count }}</DescriptionsItem
         ><DescriptionsItem label="尝试次数">{{ record.attempts }}</DescriptionsItem
         ><DescriptionsItem label="渠道回执">{{

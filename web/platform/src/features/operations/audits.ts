@@ -7,6 +7,8 @@ export const actionNames: Record<string, string> = {
   'users.password.recover': '离线恢复管理员密码',
   'sensor.active=true': '启用探针',
   'sensor.active=false': '停用探针',
+  'sensor.lifecycle.begin': '准备探针排空',
+  'sensor.lifecycle.finish': '停用探针原身份',
   'rule.package.save': '保存规则包修订',
   'replay.sample.import': '导入重放样本',
   'sensor.task.diagnostics': '提交运行诊断',

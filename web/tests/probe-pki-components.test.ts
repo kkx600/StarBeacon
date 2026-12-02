@@ -9,6 +9,7 @@ import EnrollmentForm from '../platform/src/features/sensors/EnrollmentForm.vue'
 import PKIDetail from '../platform/src/features/sensors/PKIDetail.vue';
 import PKITable from '../platform/src/features/sensors/PKITable.vue';
 import PKIRevocationDialog from '../platform/src/features/sensors/PKIRevocationDialog.vue';
+import ProbeLifecycleDialog from '../platform/src/features/sensors/ProbeLifecycleDialog.vue';
 import ProbePKIWorkspace from '../platform/src/features/sensors/ProbePKIWorkspace.vue';
 import ProbeIdentitySummary from '../packages/shared/src/components/ProbeIdentitySummary.vue';
 import type { Enrollment, ProbeCertificate } from '../platform/src/features/sensors/pki';
@@ -62,6 +63,63 @@ async function input(label: string, value: string) {
 }
 
 describe('探针注册表单及只读详情', () => {
+  it('在迁移详情中核对排空回读，完成排空后才可停用原身份', async () => {
+    const operation = {
+      id: 'migration_a',
+      kind: 'migrate',
+      target_tenant_id: 'other_tenant',
+      task_state: 'succeeded',
+      finished_at: null,
+      certificates_pending: 0,
+      drain: { operation_id: 'migration_a', observed_at: now, state: 'pending_upload' },
+    };
+    request.mockResolvedValueOnce({ operation });
+    mount(ProbeLifecycleDialog, {
+      props: {
+        sensor: {
+          id: 'probe_a',
+          name: '办公探针',
+          registration_id: 'reg_a',
+          active: true,
+          status: 'online',
+          created_at: now,
+          last_seen: now,
+          health: {},
+        },
+      },
+      global,
+      attachTo: document.body,
+    });
+    await flushPromises();
+    const table = () => document.querySelector('[role="dialog"] table')?.textContent;
+    const finish = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(
+        button => button.textContent?.trim() === '确认停用原身份',
+      );
+    expect(table()).toContain('other_tenant');
+    expect(table()).toContain('正在补传原租户数据');
+    expect(finish()?.disabled).toBe(true);
+
+    request.mockResolvedValueOnce({ operation: { ...operation, drain: { ...operation.drain, state: 'drained' } } });
+    await click('刷新状态');
+    expect(table()).toContain('已完成排空');
+    expect(finish()?.disabled).toBe(false);
+  });
+  it('目标租户通过现有注册表单接收迁移凭据', async () => {
+    const wrapper = mount(EnrollmentForm, { props: formProps, global, attachTo: document.body });
+    await input('探针名称', '迁移后的探针');
+    await input('探针标识', 'probe_migrated');
+    const token = document.querySelector<HTMLInputElement>('#enrollment-migration-grant')!;
+    token.value = 'probe-transfer-v1.fixture.signature';
+    token.dispatchEvent(new Event('input', { bubbles: true }));
+    await click('创建注册凭据');
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({
+      sensor_id: 'probe_migrated',
+      registration_id: expect.stringMatching(/^reg_/),
+      migration_grant: token.value,
+    });
+    wrapper.unmount();
+  });
   it('校验后提交固定注册身份，未确认时仅允许核对原请求', async () => {
     const wrapper = mount(EnrollmentForm, { props: formProps, global, attachTo: document.body });
     await click('创建注册凭据');

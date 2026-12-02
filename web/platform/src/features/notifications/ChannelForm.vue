@@ -22,6 +22,8 @@ const model = reactive({
   enabled: props.record?.enabled ?? true,
   severities: [...(props.record?.severities ?? ['high', 'medium'])],
   mutedUntil: props.record?.muted_until ?? '',
+  escalationSeconds: props.record?.escalation_seconds ?? 0,
+  notifyRecurrence: props.record?.notify_recurrence ?? false,
   endpoint: '',
   secret: '',
   token: '',
@@ -92,6 +94,16 @@ function save() {
     streams: [...model.streams],
     muted_until: mutedUntil,
   };
+  if (model.streams.includes('alerts')) {
+    const seconds = model.escalationSeconds ?? 0;
+    if (seconds !== 0 && (!Number.isInteger(seconds) || seconds < 60 || seconds > 86400)) {
+      formError.value = '升级时限须为 60–86400 秒，填写 0 表示关闭升级。';
+      return;
+    }
+    if (seconds !== (props.record?.escalation_seconds ?? 0)) change.escalation_seconds = seconds;
+    if (model.notifyRecurrence !== (props.record?.notify_recurrence ?? false))
+      change.notify_recurrence = model.notifyRecurrence;
+  }
   if (updateConnection.value) {
     const recipients = model.recipients.split(/[\s,;；，]+/).filter(Boolean);
     if (model.kind === 'email' && (!model.smtpHost.trim() || !model.from.trim() || !recipients.length)) {
@@ -156,6 +168,26 @@ function save() {
           :options="subscriptions"
           @keydown.esc.stop
       /></a-form-item>
+      <div v-if="model.streams.includes('alerts')" class="channel-fields">
+        <a-form-item label="升级时限（秒）" html-for="channel-escalation">
+          <InputNumber
+            id="channel-escalation"
+            v-model:value="model.escalationSeconds"
+            :min="0"
+            :max="86400"
+            :precision="0"
+          />
+          <small class="field-hint">启用后，同类告警风险上升或到时仍无人处理会触发升级。0 为关闭。</small>
+        </a-form-item>
+        <a-form-item label="复发通知" html-for="channel-recurrence">
+          <Switch
+            id="channel-recurrence"
+            v-model:checked="model.notifyRecurrence"
+            checked-children="启用"
+            un-checked-children="停用"
+          />
+        </a-form-item>
+      </div>
       <a-form-item
         v-if="model.streams.includes('alerts')"
         label="告警级别"
@@ -184,9 +216,11 @@ function save() {
       <p class="page-description section-gap">
         {{ record && !updateConnection ? '保留已保存的连接信息和凭据。' : '连接信息与凭据加密保存，保存后不回显。' }}
         {{
-          model.kind.startsWith('syslog_')
-            ? '按订阅发送脱敏摘要；审计日志不包含操作原因或请求正文。'
-            : '按订阅发送安全告警、检测质量事件和处置摘要。'
+          model.streams.includes('raw_archive')
+            ? '原始日志归档将把本租户新接入的日志原文发送至配置的 Syslog 目标。目标需按事件编号重组原文分片。'
+            : model.kind.startsWith('syslog_')
+              ? '按订阅发送脱敏摘要；审计日志不包含操作原因或请求正文。'
+              : '按订阅发送安全告警、检测质量事件和处置摘要。'
         }}
         检测质量事件与处置可分别订阅，原生计数、配置摘要与报文载荷不外发。
       </p>

@@ -1,0 +1,110 @@
+<script setup lang="ts">
+import { onScopeDispose, shallowRef, watch } from 'vue';
+import ListTable from '@starbeacon/shared/components/ListTable.vue';
+import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
+import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
+import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
+import { statusTerms } from '@starbeacon/shared/terms.ts';
+import { tablePagination } from '@starbeacon/shared/pagination.ts';
+import { formatTime } from '@starbeacon/shared/types.ts';
+import { session } from '../../session';
+import { receiptNames } from './notifications';
+
+interface Archive {
+  channel_id: string;
+  channel_name: string;
+  enabled: boolean;
+  state: string;
+  code?: string;
+  starts_at: string;
+  last_sequence: string;
+  last_written_at: string | null;
+  gap_possible: boolean;
+}
+const pending = shallowRef(false);
+const error = shallowRef('');
+const rows = shallowRef<Archive[]>([]);
+const columns = [
+  { title: '渠道编号', dataIndex: 'channel_id', width: 138, className: 'technical', ellipsis: true },
+  { title: '渠道名称', dataIndex: 'channel_name', width: 118, ellipsis: true },
+  { title: '归档状态', key: 'state', width: 110 },
+  { title: '传输序号', dataIndex: 'last_sequence', width: 100, className: 'technical', ellipsis: true },
+  { title: '最近写入时间', key: 'written', width: 160 },
+  { title: '说明', key: 'reason', width: 185, ellipsis: true },
+];
+const labels: Record<string, keyof typeof statusTerms> = {
+  pending: '待处理',
+  idle: '正常',
+  transport_written: '正常',
+  retry: '重试中',
+  uncertain: '结果未知',
+  failed: '失败',
+};
+const label = (item: Archive) => (item.enabled ? (labels[item.state] ?? '无数据') : '停用');
+const reason = (item: Archive) =>
+  item.gap_possible ? '积压可能已超出缓冲范围' : (receiptNames[item.code ?? ''] ?? (item.code ? '归档服务异常' : '—'));
+let controller: AbortController | undefined;
+async function load() {
+  controller?.abort();
+  const call = new AbortController();
+  controller = call;
+  error.value = '';
+  pending.value = true;
+  try {
+    const value = await session.api.request<{ items: Archive[] }>('/notifications/raw-archives', {
+      signal: call.signal,
+    });
+    if (!call.signal.aborted) rows.value = value.items;
+  } catch (e) {
+    if (!call.signal.aborted) error.value = e instanceof Error ? e.message : '原始日志归档状态读取失败';
+  } finally {
+    if (controller === call) pending.value = false;
+  }
+}
+watch(
+  () => session.current.value?.tenant_id,
+  () => {
+    rows.value = [];
+    void load();
+  },
+  { immediate: true },
+);
+onScopeDispose(() => controller?.abort());
+</script>
+<template>
+  <section class="panel table-panel">
+    <div class="table-toolbar">
+      <div class="heading-with-help">
+        <h2>原始日志归档</h2>
+        <PageHelp title="原始日志归档"
+          ><p>
+            在 Syslog
+            渠道选择原始日志归档后，平台转发此租户接入的原始事件。传输序号记录已写入连接的位置，落盘结果由接收端核对。
+          </p></PageHelp
+        >
+      </div>
+      <a-button :loading="pending" @click="load">刷新</a-button>
+    </div>
+    <StatePanel
+      :loading="pending"
+      :error="error"
+      :empty="!rows.length"
+      description="暂无订阅原始日志归档的 Syslog 渠道。"
+      @retry="load"
+    >
+      <ListTable
+        :columns="columns"
+        :data-source="rows"
+        row-key="channel_id"
+        :scroll="{ x: 811 }"
+        :pagination="tablePagination()"
+      >
+        <template #bodyCell="{ column, record }">
+          <StatusTag v-if="column.key === 'state'" :value="label(record)" :tone="statusTerms[label(record)]" />
+          <span v-else-if="column.key === 'written'">{{ formatTime(record.last_written_at) }}</span>
+          <span v-else-if="column.key === 'reason'" :title="reason(record)">{{ reason(record) }}</span>
+        </template>
+      </ListTable>
+    </StatePanel>
+  </section>
+</template>

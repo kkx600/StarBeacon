@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -148,14 +149,47 @@ func Run(ctx context.Context, c config.Config) error {
 		return e
 	}
 	defer wal.Close()
+	group, run := errgroup.WithContext(ctx)
+	inputRun, stopInputs := context.WithCancel(run)
+	defer stopInputs()
+	inputsDone := make(chan struct{})
+	var inputWorkers sync.WaitGroup
+	startInput := func(worker func(context.Context) error) {
+		inputWorkers.Add(1)
+		group.Go(func() error {
+			defer inputWorkers.Done()
+			return worker(inputRun)
+		})
+	}
 	if identity != nil {
 		wal.certificateStatus = identity.Status
+		defaults, err := identity.CaptureDefaults()
+		if err != nil {
+			return err
+		}
+		if defaults != nil {
+			if !c.CaptureManaged {
+				return errors.New("迁移探针需要启用托管采集")
+			}
+			if err := wal.seedCaptureDefaults(ctx, *defaults); err != nil {
+				return err
+			}
+		}
 	}
 	publicKey, e := control.PublicKey(c.CommandPublicKey)
 	if e != nil {
 		return e
 	}
 	engine := &Engine{Config: c, WAL: wal}
+	drain, e := openProbeDrain(wal, stopInputs, inputsDone)
+	if e != nil {
+		return e
+	}
+	if identity != nil && c.CaptureManaged {
+		engine.Drain = drain
+	} else if drain.active() {
+		return control.ErrProbeDrain
+	}
 	engine.Applications, e = NewApplicationService(wal)
 	if e != nil {
 		// 附加分类不可用不应停止基础采集；保留损坏配置供核对，不宣称空快照已生效。
@@ -221,7 +255,7 @@ func Run(ctx context.Context, c config.Config) error {
 				return e
 			}
 			wal.packetArchives = packets
-			packets.Start(ctx)
+			packets.Start(inputRun)
 			defer packets.Close()
 		}
 		start, stop := context.WithTimeout(ctx, 20*time.Second)
@@ -304,6 +338,10 @@ func Run(ctx context.Context, c config.Config) error {
 			meter = &flowCapture{supervisor: capture, queue: queue, wal: wal, meters: make(map[string]*flowmeter.Meter), evidence: make(map[string][]flowmeter.Evidence)}
 		}
 	}
+	if engine.Drain != nil {
+		drain.packets, drain.meter, drain.everMeter = packets, meter, true
+		wal.probeDrain = func() *control.ProbeDrainStatus { return drain.status(capture) }
+	}
 	var routeMu sync.Mutex
 	routes := map[string]*sensorv1.Route{}
 	reader := &EVEReader{WAL: wal, Path: c.EVEPath, Route: func(ctx context.Context, stream string) (string, error) {
@@ -344,9 +382,8 @@ func Run(ctx context.Context, c config.Config) error {
 		return e
 	}
 	auth := httpapi.NewAuth(local, nil, c.AllowedOrigin, c.CookieName, c.Mode == "production")
-	group, run := errgroup.WithContext(ctx)
 	if syslog != nil {
-		group.Go(func() error { return syslog.Run(run) })
+		startInput(syslog.Run)
 	}
 	if identity != nil {
 		group.Go(func() error {
@@ -359,7 +396,7 @@ func Run(ctx context.Context, c config.Config) error {
 		group.Go(func() error { return engine.Response.Run(run) })
 	}
 	if engine.Plugins != nil {
-		group.Go(func() error { return engine.Plugins.Run(run, reader.Route) })
+		startInput(func(input context.Context) error { return engine.Plugins.Run(input, reader.Route) })
 	}
 	if packets != nil {
 		group.Go(func() error { return packets.Upload(run, sensorv1.NewSensorServiceClient(packetConnection)) })
@@ -368,9 +405,13 @@ func Run(ctx context.Context, c config.Config) error {
 		group.Go(func() error { return capture.Run(run) })
 	}
 	if meter != nil {
-		group.Go(func() error { return meter.run(run) })
+		startInput(meter.run)
 		group.Go(func() error { return meter.upload(run, client) })
 	}
+	go func() {
+		inputWorkers.Wait()
+		close(inputsDone)
+	}()
 	group.Go(func() error {
 		last := ""
 		for run.Err() == nil {

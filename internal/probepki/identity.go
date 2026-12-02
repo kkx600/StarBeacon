@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"net/url"
@@ -73,16 +74,17 @@ func ParseCredential(value string) (Credential, error) {
 func Digest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
 
 type EnrollmentInput struct {
-	Token      string `json:"token"`
-	Name       string `json:"name"`
-	TTLSeconds int    `json:"ttl_seconds"`
+	Token          string `json:"token"`
+	Name           string `json:"name"`
+	TTLSeconds     int    `json:"ttl_seconds"`
+	MigrationGrant string `json:"migration_grant,omitempty"`
 }
 
 func (v EnrollmentInput) Validate() error {
 	if _, err := ParseCredential(v.Token); err != nil {
 		return err
 	}
-	if !utf8.ValidString(v.Name) || strings.TrimSpace(v.Name) != v.Name || utf8.RuneCountInString(v.Name) < 1 || utf8.RuneCountInString(v.Name) > 128 || strings.ContainsAny(v.Name, "\r\n\x00") || v.TTLSeconds < 60 || v.TTLSeconds > 86400 {
+	if !utf8.ValidString(v.Name) || strings.TrimSpace(v.Name) != v.Name || utf8.RuneCountInString(v.Name) < 1 || utf8.RuneCountInString(v.Name) > 128 || strings.ContainsAny(v.Name, "\r\n\x00") || v.TTLSeconds < 60 || v.TTLSeconds > 86400 || len(v.MigrationGrant) > 8192 {
 		return ErrInput
 	}
 	return nil
@@ -118,11 +120,12 @@ type Certificate struct {
 	CSRSHA256      string     `json:"csr_sha256,omitempty"`
 }
 type Job struct {
-	ID          string
-	Identity    transport.SensorIdentity
-	CSR         string
-	State       string
-	Certificate Certificate
+	ID              string
+	Identity        transport.SensorIdentity
+	CSR             string
+	State           string
+	Certificate     Certificate
+	CaptureSettings json.RawMessage
 }
 type Authority interface {
 	Sign(context.Context, Job) (Certificate, error)

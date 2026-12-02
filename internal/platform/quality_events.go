@@ -4,13 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/qualityevent"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
@@ -54,7 +54,7 @@ func qualityQuery(r *http.Request) (model.SearchRequest, string, string, string,
 			return q, "", "", "", err
 		}
 	}
-	if q.Start.Year() < 2000 || q.Start.Year() > 2100 || q.End.Year() < 2000 || q.End.Year() > 2100 || sensor != "" && !contract.ValidID(sensor) || registration != "" && (!contract.ValidID(registration) || sensor == "") || kind != "" && !slices.Contains([]string{"limitation", "policy", "uncertain", "interval_clear", "observation_resumed"}, kind) {
+	if q.Start.Year() < 2000 || q.Start.Year() > 2100 || q.End.Year() < 2000 || q.End.Year() > 2100 || sensor != "" && !contract.ValidID(sensor) || registration != "" && (!contract.ValidID(registration) || sensor == "") || kind != "" && !qualityevent.ValidKind(kind) {
 		return q, "", "", "", store.ErrConflict
 	}
 	return q, sensor, registration, kind, store.ValidateSearch(&q)

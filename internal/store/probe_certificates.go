@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,14 @@ func probeLock(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity) erro
 	return err
 }
 func (p *Postgres) CreateProbeEnrollment(ctx context.Context, u model.Principal, input probepki.EnrollmentInput) (probepki.Enrollment, error) {
+	return p.createProbeEnrollment(ctx, u, input, nil)
+}
+
+func (p *Postgres) CreateProbeTransferEnrollment(ctx context.Context, u model.Principal, input probepki.EnrollmentInput, key ed25519.PublicKey) (probepki.Enrollment, error) {
+	return p.createProbeEnrollment(ctx, u, input, key)
+}
+
+func (p *Postgres) createProbeEnrollment(ctx context.Context, u model.Principal, input probepki.EnrollmentInput, key ed25519.PublicKey) (probepki.Enrollment, error) {
 	var out probepki.Enrollment
 	if input.Validate() != nil || u.Role != "admin" {
 		return out, probepki.ErrInput
@@ -57,6 +66,22 @@ func (p *Postgres) CreateProbeEnrollment(ctx context.Context, u model.Principal,
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		var transferID *string
+		var settings any
+		if input.MigrationGrant != "" {
+			grant, err := probepki.ReadTransfer(input.MigrationGrant, u.TenantID, key, time.Now())
+			if err != nil {
+				return err
+			}
+			transferID, settings = &grant.ID, grant.Settings
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sensors WHERE tenant_id=$1 AND id=$2)`, u.TenantID, c.Identity.SensorID).Scan(&exists); err != nil {
+				return err
+			}
+			if exists {
+				return ErrConflict
+			}
+		}
 		var count int
 		if err = tx.QueryRow(ctx, `SELECT count(*) FROM probe_enrollments WHERE tenant_id=$1 AND created_at>now()-interval '24 hours'`, u.TenantID).Scan(&count); err != nil {
 			return err
@@ -77,9 +102,14 @@ func (p *Postgres) CreateProbeEnrollment(ctx context.Context, u model.Principal,
 			}
 			return sensorWriteError(err)
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO probe_enrollments(tenant_id,id,sensor_id,registration_id,token_hash,input_hash,created_by,expires_at,retain_until) VALUES($1,$2,$3,$4,$5,$6,$7,now()+make_interval(secs=>$8),now()+make_interval(secs=>$8)+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180))) RETURNING id,sensor_id,registration_id,created_at,expires_at,revoked`, u.TenantID, c.ID, c.Identity.SensorID, c.Identity.RegistrationID, Hash(input.Token), hash, u.ID, input.TTLSeconds).Scan(&out.ID, &out.SensorID, &out.RegistrationID, &out.CreatedAt, &out.ExpiresAt, &out.Revoked)
+		if settings != nil {
+			if _, err := tx.Exec(ctx, `UPDATE sensors SET initial_capture_settings=$4 WHERE tenant_id=$1 AND id=$2 AND registration_id=$3`, u.TenantID, c.Identity.SensorID, c.Identity.RegistrationID, settings); err != nil {
+				return err
+			}
+		}
+		err = tx.QueryRow(ctx, `INSERT INTO probe_enrollments(tenant_id,id,sensor_id,registration_id,token_hash,input_hash,created_by,expires_at,retain_until,transfer_id) VALUES($1,$2,$3,$4,$5,$6,$7,now()+make_interval(secs=>$8),now()+make_interval(secs=>$8)+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180)),$9) RETURNING id,sensor_id,registration_id,created_at,expires_at,revoked`, u.TenantID, c.ID, c.Identity.SensorID, c.Identity.RegistrationID, Hash(input.Token), hash, u.ID, input.TTLSeconds, transferID).Scan(&out.ID, &out.SensorID, &out.RegistrationID, &out.CreatedAt, &out.ExpiresAt, &out.Revoked)
 		if err != nil {
-			return err
+			return sensorWriteError(err)
 		}
 		out.State = "created"
 		return insertOperationAudit(ctx, tx, u, "sensor.enrollment.create", c.ID, model.RequestMetadataFrom(ctx).RequestID)
@@ -132,7 +162,8 @@ func (p *Postgres) BeginProbeEnrollment(ctx context.Context, input probepki.Exch
 		}
 		var hash, user string
 		var allowed bool
-		err := tx.QueryRow(ctx, `SELECT e.token_hash,e.created_by,(NOT e.revoked AND e.expires_at>now() AND e.sensor_id=$3 AND e.registration_id=$4 AND u.active AND u.role='admin') FROM probe_enrollments e JOIN users u ON u.tenant_id=e.tenant_id AND u.id=e.created_by WHERE e.tenant_id=$1 AND e.id=$2`, c.Identity.TenantID, c.ID, c.Identity.SensorID, c.Identity.RegistrationID).Scan(&hash, &user, &allowed)
+		var defaults json.RawMessage
+		err := tx.QueryRow(ctx, `SELECT e.token_hash,e.created_by,(NOT e.revoked AND e.expires_at>now() AND e.sensor_id=$3 AND e.registration_id=$4 AND u.active AND u.role='admin'),s.initial_capture_settings FROM probe_enrollments e JOIN users u ON u.tenant_id=e.tenant_id AND u.id=e.created_by JOIN sensors s ON s.tenant_id=e.tenant_id AND s.id=e.sensor_id AND s.registration_id=e.registration_id WHERE e.tenant_id=$1 AND e.id=$2`, c.Identity.TenantID, c.ID, c.Identity.SensorID, c.Identity.RegistrationID).Scan(&hash, &user, &allowed, &defaults)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return probepki.ErrDenied
 		}
@@ -143,6 +174,7 @@ func (p *Postgres) BeginProbeEnrollment(ctx context.Context, input probepki.Exch
 			return probepki.ErrDenied
 		}
 		j, send, err = certificateJob(ctx, tx, c.Identity, "enroll", c.ID, input.CSR)
+		j.CaptureSettings = defaults
 		if err != nil {
 			return err
 		}

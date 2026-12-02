@@ -17,8 +17,9 @@ import ChannelTable from './ChannelTable.vue';
 import ChannelForm from './ChannelForm.vue';
 import DeliveryTable from './DeliveryTable.vue';
 import DeliveryDetail from './DeliveryDetail.vue';
+import RawArchiveTable from './RawArchiveTable.vue';
 const message = useFeedback();
-const { view, change } = useWorkspaceView(['channels', 'deliveries']);
+const { view, change } = useWorkspaceView(['channels', 'deliveries', 'archives']);
 const state = useNotifications(view);
 const {
   channels,
@@ -83,7 +84,7 @@ function reset() {
 </script>
 <template>
   <PageHeader :title="pageTitle" description="配置通知与日志转发的订阅，核对投递状态和渠道回执。">
-    <a-button :loading="pending" @click="state.refresh">刷新</a-button>
+    <a-button v-if="view !== 'archives'" :loading="pending" @click="state.refresh">刷新</a-button>
     <a-button
       v-if="view === 'channels'"
       type="primary"
@@ -97,6 +98,7 @@ function reset() {
     :items="[
       { key: 'channels', label: '通知渠道' },
       { key: 'deliveries', label: '推送日志' },
+      { key: 'archives', label: '原始日志归档' },
     ]"
     label="通知中心功能"
     @change="change"
@@ -129,7 +131,8 @@ function reset() {
       </template>
     </ListFilters>
   </form>
-  <section class="panel table-panel">
+  <RawArchiveTable v-if="view === 'archives'" />
+  <section v-else class="panel table-panel">
     <div class="table-toolbar">
       <h2>{{ view === 'channels' ? '通知渠道' : '推送日志' }}</h2>
       <MetricBar

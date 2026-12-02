@@ -37,6 +37,7 @@ vi.mock('../collector/src/session', async () => ({
     logout,
   },
 }));
+const idleWork = { waiting: 0, running: 0, succeeded: 0, failed: 0, uncertain: 0, oldest_waiting_at: null };
 beforeEach(() => {
   request.mockReset();
   restore.mockReset();
@@ -45,19 +46,19 @@ beforeEach(() => {
   login.mockResolvedValue(false);
   logout.mockReset();
   logout.mockResolvedValue(undefined);
-  request.mockImplementation((path: string) =>
-    Promise.resolve(
-      path === '/alerts/search'
-        ? { items: [], total: 0, page: 1, page_size: 20 }
-        : path === '/health'
-          ? { errors: [], cpu_percent: null, memory_percent: null, disk_percent: null, wal_pending: 0 }
-          : path === '/capture-config'
-            ? { interfaces: [], status: 'not_applied' }
-            : path === '/platform/health'
-              ? { services: {}, runtime: { errors: [], heap_bytes: '0', goroutines: 1 } }
-              : { items: [], next_cursor: '', available: true },
-    ),
-  );
+  request.mockImplementation(async (path: string) => {
+    if (path === '/platform/business-health')
+      return { enabled_models: 0, models: idleWork, notifications: idleWork, connector_ready: 0, connector_issue: 0 };
+    return path === '/alerts/search'
+      ? { items: [], total: 0, page: 1, page_size: 20 }
+      : path === '/health'
+        ? { errors: [], cpu_percent: null, memory_percent: null, disk_percent: null, wal_pending: 0 }
+        : path === '/capture-config'
+          ? { interfaces: [], status: 'not_applied' }
+          : path === '/platform/health'
+            ? { services: {}, runtime: { errors: [], heap_bytes: '0', goroutines: 1 } }
+            : { items: [], next_cursor: '', available: true };
+  });
   window.history.replaceState({}, '', '/login');
 });
 
@@ -219,6 +220,8 @@ describe('应用入口、路由和登录', () => {
     ['/overview/dashboard', '态势总览'],
     ['/overview/screen', '态势大屏'],
     ['/notifications/channels', '通知渠道'],
+    ['/notifications/raw-archives', '原始日志归档'],
+    ['/sensors/releases', '版本发布'],
     ['/ai/models', '模型提供方'],
     ['/ai/assistant', '智能助手'],
     ['/reports/records', '报告记录'],
@@ -321,7 +324,7 @@ describe('应用入口、路由和登录', () => {
     const wrapper = mount(App, { global: { plugins: [registerAnt, router] }, attachTo: document.body });
     await flushPromises();
     const direct = wrapper.findAll('.ant-layout-sider .ant-menu-root > .ant-menu-item').map(item => item.text());
-    expect(direct).toEqual(['事件调查', '通知管理', '安全报告', '探针管理']);
+    expect(direct).toEqual(['事件调查', '通知管理', '安全报告']);
     expect(wrapper.get('.ant-layout-sider .ant-menu-root').text()).toContain('AI 值守');
     expect(wrapper.findAll('.shell-breadcrumb .ant-breadcrumb-link').map(item => item.text())).toEqual(['态势总览']);
     await router.push('/reports/records');
@@ -329,6 +332,12 @@ describe('应用入口、路由和登录', () => {
     expect(wrapper.findAll('.shell-breadcrumb .ant-breadcrumb-link').map(item => item.text())).toEqual([
       '安全报告',
       '报告记录',
+    ]);
+    await router.push('/sensors/releases');
+    await flushPromises();
+    expect(wrapper.findAll('.shell-breadcrumb .ant-breadcrumb-link').map(item => item.text())).toEqual([
+      '探针与版本',
+      '版本发布',
     ]);
     wrapper.unmount();
   });

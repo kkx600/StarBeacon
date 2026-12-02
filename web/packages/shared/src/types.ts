@@ -54,6 +54,7 @@ export interface Sensor {
   health: Partial<HostHealth>;
   health_summary?: import('./sensorHealth').SensorHealthSummary;
   status: 'online' | 'offline' | 'disabled';
+  lifecycle_state?: 'draining' | 'retired';
   metadata_revision?: number;
   group_id?: string;
   group_name?: string;
@@ -336,6 +337,7 @@ export const taskNames: Record<string, string> = {
   diagnostics: '运行诊断',
   'applications.apply': '应用规则部署',
   'capture.configure': '采集配置',
+  'probe.drain': '探针排空',
   'packet.retention.configure': '全流量留存策略',
   'rules.validate': '规则装载检查',
   'rules.apply': '规则发布',
@@ -396,6 +398,9 @@ Object.assign(taskCodes, captureErrors, {
   capture_not_managed: '设备未启用托管采集',
   invalid_capture_configuration: '采集配置或本机网卡异常',
   capture_operation_in_progress: '设备正在应用采集配置',
+  probe_draining: '探针正在排空',
+  probe_drain_unavailable: '设备尚未配置托管排空',
+  probe_drain_conflict: '设备排空身份与任务不一致',
   capture_configuration_changed: '采集配置已变化，请刷新探针状态后核对',
   capture_application_unconfirmed: '期望配置已保存，实际采集状态尚未确认',
   command_cancelled: '配置执行已取消，实际状态以设备回读为准',

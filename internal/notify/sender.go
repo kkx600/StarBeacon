@@ -43,7 +43,7 @@ func (s Sender) Send(ctx context.Context, config Config, message Message) (out O
 	defer func() { out.DurationMS = time.Since(started).Milliseconds(); out.ObservedAt = time.Now().UTC() }()
 	if config.Validate(s.Policy) != nil || message.ID == "" || len(message.Alerts) > contract.MaxBatchRecords ||
 		!validAuditLogs(config, message) || !validQuality(config, message) || !validGatewayMessage(config, message) ||
-		!validDecisionTimeout(config, message) || !validResponseEvent(config, message) || !validReportMessage(config, message) {
+		!validDecisionTimeout(config, message) || !validResponseEvent(config, message) || !validReportMessage(config, message) || !validAlertPhase(config, message) {
 		return Outcome{State: "failed", Code: "invalid_config"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -186,26 +186,38 @@ func (s Sender) webhook(ctx context.Context, config Config, message Message) Out
 }
 
 func (s Sender) syslog(ctx context.Context, config Config, message Message) Outcome {
+	connection, closeConnection, outcome := s.openSyslog(ctx, config)
+	if connection == nil {
+		return outcome
+	}
+	defer closeConnection()
+	return writeSyslog(connection, message)
+}
+
+func (s Sender) openSyslog(ctx context.Context, config Config) (net.Conn, func(), Outcome) {
 	connection, err := s.Policy.DialContext(ctx, "tcp", config.Endpoint)
 	if err != nil {
 		if errors.Is(err, outbound.ErrTarget) {
-			return Outcome{State: "failed", Code: "target_denied"}
+			return nil, nil, Outcome{State: "failed", Code: "target_denied"}
 		}
-		return Outcome{State: "retry", Code: "connection_failed"}
+		return nil, nil, Outcome{State: "retry", Code: "connection_failed"}
 	}
-	defer connection.Close()
 	rawConnection := connection
 	stop := context.AfterFunc(ctx, func() { _ = rawConnection.Close() })
-	defer stop()
 	if config.Kind == "syslog_tls" {
 		host, _, _ := net.SplitHostPort(config.Endpoint)
 		encrypted := tls.Client(connection, s.Policy.TLSConfig(host))
 		if encrypted.HandshakeContext(ctx) != nil {
-			return Outcome{State: "failed", Code: "tls_verification_failed"}
+			stop()
+			_ = rawConnection.Close()
+			return nil, nil, Outcome{State: "failed", Code: "tls_verification_failed"}
 		}
 		connection = encrypted
-		defer encrypted.Close()
 	}
+	return connection, func() { stop(); _ = connection.Close() }, Outcome{}
+}
+
+func writeSyslog(connection net.Conn, message Message) Outcome {
 	// 每条业务记录单独分帧，避免批次超过接收器的单消息限制。
 	count := max(1, len(message.Alerts), len(message.Logs), len(message.Quality))
 	frames := make([][]byte, 0, count)
@@ -275,7 +287,9 @@ func (s Sender) email(ctx context.Context, config Config, message Message) Outco
 	if msg.From(config.From) != nil || msg.To(message.Recipient) != nil {
 		return Outcome{State: "failed", Code: "invalid_recipient"}
 	}
-	if message.Report != nil {
+	if message.AlertPhase != nil {
+		msg.Subject("星烽 StarBeacon " + message.AlertPhase.Title())
+	} else if message.Report != nil {
 		msg.Subject("星烽 StarBeacon 报告发布")
 	} else if message.DecisionTimeout != nil {
 		msg.Subject("星烽 StarBeacon 处置方案超时")

@@ -49,6 +49,7 @@
     "/inventory/membership",
     "/notifications/channels",
     "/notifications/deliveries",
+    "/notifications/raw-archives",
     "/overview/dashboard",
     "/overview/response-metrics",
     "/overview/screen",

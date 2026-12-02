@@ -74,16 +74,7 @@ func recordQuality(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, 
 		if err != nil {
 			return err
 		}
-		encoded, err := json.Marshal(e.Document())
-		if err != nil {
-			return err
-		}
-		// 待办创建时冻结共享索引，领取重试不随后续保留期或分区配置漂移。
-		index, err := contract.EventIndexName("context", days, period, now.UTC().Format("2006-01-02"))
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO sensor_quality_outbox(tenant_id,id,sensor_id,registration_id,partition_day,document,state,created_at,expires_at,index_name) VALUES($1,$2,$3,$4,($5::timestamptz AT TIME ZONE 'UTC')::date,$6,'pending',$5,$5::timestamptz+make_interval(days=>$7),$8) ON CONFLICT DO NOTHING`, id.TenantID, e.ID, id.SensorID, id.RegistrationID, now, encoded, days, index); err != nil {
+		if err = queueQuality(ctx, tx, id, e, period, days); err != nil {
 			return err
 		}
 		raw, _ = json.Marshal(signal)
@@ -94,6 +85,51 @@ func recordQuality(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, 
 	}
 	// 未报告增量但仍有缺测时保留最后事件，不伪造恢复。
 	_, err = tx.Exec(ctx, `UPDATE sensor_quality_cursors SET run_id=$4,sampled_at=$5,evaluated_at=$6,signal=$7,event_id=$8,expires_at=$9::timestamptz+make_interval(days=>$10),event_run_id=$11,event_created_at=$12,observation=$13,event_config_sha256=$14 WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3`, id.TenantID, id.SensorID, id.RegistrationID, r.EngineRunID, r.SampledAt, r.EvaluatedAt, raw, eventID, now, days, eventRun, emittedAt, current, eventConfig)
+	return err
+}
+
+func queueQuality(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, event qualityevent.Event, period contract.IndexPeriod, days int) error {
+	encoded, err := json.Marshal(event.Document())
+	if err != nil {
+		return err
+	}
+	// 待办创建时冻结共享索引，领取重试沿用同一索引。
+	index, err := contract.EventIndexName("context", days, period, event.CreatedAt.UTC().Format("2006-01-02"))
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO sensor_quality_outbox(tenant_id,id,sensor_id,registration_id,partition_day,document,state,created_at,expires_at,index_name) VALUES($1,$2,$3,$4,($5::timestamptz AT TIME ZONE 'UTC')::date,$6,'pending',$5,$5::timestamptz+make_interval(days=>$7),$8) ON CONFLICT DO NOTHING`, id.TenantID, event.ID, id.SensorID, id.RegistrationID, event.CreatedAt, encoded, days, index)
+	return err
+}
+
+func recordSiteQuality(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, site string, h model.HostHealth, raw []byte, period contract.IndexPeriod) error {
+	var previous qualityevent.SiteState
+	if err := json.Unmarshal(raw, &previous); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	state, observation, signal, emit := qualityevent.ObserveSite(id.RegistrationID, site, h, previous, now)
+	if !state.ObservedAt.After(previous.ObservedAt) && state.Registration == previous.Registration {
+		return nil
+	}
+	if emit {
+		event, err := qualityevent.NewSite(id.TenantID, id.SensorID, id.RegistrationID, observation, signal, now)
+		if err != nil {
+			return err
+		}
+		var days int
+		if err = tx.QueryRow(ctx, `SELECT COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='network'),180)`, id.TenantID).Scan(&days); err != nil {
+			return err
+		}
+		if err = queueQuality(ctx, tx, id, event, period, days); err != nil {
+			return err
+		}
+	}
+	encoded, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE sensors SET site_quality_state=$4 WHERE tenant_id=$1 AND id=$2 AND registration_id=$3`, id.TenantID, id.SensorID, id.RegistrationID, encoded)
 	return err
 }
 

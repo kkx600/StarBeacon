@@ -293,6 +293,9 @@ func (s *CaptureSupervisor) Configure(ctx context.Context, settings CaptureSetti
 }
 
 func (s *CaptureSupervisor) configureLocked(ctx context.Context, settings CaptureSettings, username, requestID string) (CaptureState, error) {
+	if s.Engine.Drain.active() {
+		return CaptureState{}, control.ErrProbeDrain
+	}
 	current := s.Snapshot()
 	if current.Revision >= 9007199254740991 {
 		return CaptureState{}, errors.New("采集配置修订已达到上限")
@@ -360,6 +363,10 @@ func (s *CaptureSupervisor) Start(ctx context.Context) {
 }
 
 func (s *CaptureSupervisor) apply(ctx context.Context) {
+	if s.Engine.Drain.active() {
+		s.suspend(ctx)
+		return
+	}
 	if !s.Engine.ruleApplyMu.TryLock() {
 		s.failure("rule_operation_in_progress")
 		return
@@ -469,6 +476,13 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 		stop()
 	}
 	s.failure("capture_start_failed")
+}
+
+func (s *CaptureSupervisor) suspend(ctx context.Context) {
+	s.stop(ctx)
+	s.mu.Lock()
+	s.state.Status, s.state.ErrorCode, s.state.ObservedAt = "stopped", "", time.Now().UTC()
+	s.mu.Unlock()
 }
 
 func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {

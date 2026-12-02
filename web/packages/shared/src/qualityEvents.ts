@@ -8,7 +8,18 @@ export const qualityEventNames = {
   uncertain: '检测区间无法核对',
   interval_clear: '原限制未再报告增量',
   observation_resumed: '连续区间重新可观测',
+  site_input: '站点镜像输入需关注',
 } as const;
+export const siteInputReasons = {
+  mirror_source_missing: '镜像网卡缺失或链路断开',
+  mirror_input_idle: '镜像网卡连续一分钟无收包',
+  driver_drops: '网卡驱动报告丢包',
+} as const;
+interface SiteObservation {
+  site?: string;
+  observed_at: string;
+  issues: { interface: string; reason: keyof typeof siteInputReasons }[];
+}
 export type QualityEventKind = keyof typeof qualityEventNames;
 export interface QualityEvent {
   schema_version: 1;
@@ -24,7 +35,8 @@ export interface QualityEvent {
     prior_event_id?: string;
     reminder?: boolean;
   };
-  report: QualityReport;
+  report?: QualityReport;
+  site_observation?: SiteObservation;
 }
 export interface QualityPage {
   items: QualityEvent[];
@@ -144,10 +156,22 @@ export function readQualityPage(value: unknown, q: QualityQuery, tenant: string)
           ? readQuality(row.report, row.report.config_sha256)
           : null,
       signal = row.signal;
+    if (created === null || created < start || created >= end) return fail();
+    if (signal.kind === 'site_input') {
+      const observation = row.site_observation;
+      if (
+        row.report !== undefined ||
+        signal.prior_event_id !== undefined ||
+        !validSiteObservation(observation, created)
+      )
+        return fail();
+      const reasons = [...new Set(observation.issues.map(({ reason }) => reason))].sort();
+      if (JSON.stringify(reasons) !== JSON.stringify(signal.reasons)) return fail();
+      seen.add(row.id);
+      continue;
+    }
     if (
-      created === null ||
-      created < start ||
-      created >= end ||
+      row.site_observation !== undefined ||
       !report ||
       !report.sampled_at ||
       !report.received_at ||
@@ -216,4 +240,33 @@ export function readQualityPage(value: unknown, q: QualityQuery, tenant: string)
       return fail();
   }
   return structuredClone(value) as unknown as QualityPage;
+}
+
+function validSiteObservation(value: unknown, created: bigint): value is SiteObservation {
+  if (
+    !object(value) ||
+    (value.site !== undefined && (typeof value.site !== 'string' || [...value.site].length > 128)) ||
+    typeof value.observed_at !== 'string' ||
+    !Array.isArray(value.issues) ||
+    value.issues.length < 1 ||
+    value.issues.length > 32
+  )
+    return false;
+  const at = instant(value.observed_at);
+  if (at === null || at < created - 60_000_000_000n || at > created + 5_000_000_000n) return false;
+  const ids = new Set<string>();
+  for (const row of value.issues) {
+    if (
+      !object(row) ||
+      typeof row.interface !== 'string' ||
+      !/^[^/\\\s\x00]{1,64}$/u.test(row.interface) ||
+      typeof row.reason !== 'string' ||
+      !Object.hasOwn(siteInputReasons, row.reason)
+    )
+      return false;
+    const key = `${row.interface}/${row.reason}`;
+    if (ids.has(key)) return false;
+    ids.add(key);
+  }
+  return true;
 }

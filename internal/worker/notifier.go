@@ -121,6 +121,11 @@ func (n *Notifier) deliver(ctx context.Context) error {
 				}
 				cursor = tenant
 				work, cancel := context.WithTimeout(ctx, 5*time.Second)
+				if err := n.DB.EnqueueAlertEscalations(work, tenant, n.Vault); err != nil {
+					slog.Warn("告警升级通知待重试")
+				}
+				cancel()
+				work, cancel = context.WithTimeout(ctx, 5*time.Second)
 				if err := n.DB.EnqueueGatewayNotices(work, tenant, n.Vault); err != nil {
 					slog.Warn("网关观察通知待重试")
 				}
@@ -182,5 +187,6 @@ func (n *Notifier) Run(ctx context.Context) error {
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return n.consume(ctx) })
 	group.Go(func() error { return n.deliver(ctx) })
+	group.Go(func() error { return n.archiveRaw(ctx) })
 	return group.Wait()
 }

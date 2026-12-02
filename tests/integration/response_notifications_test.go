@@ -42,14 +42,32 @@ func TestResponseSubscriptionMigrationKeepsEncryptedRevisionAndPendingDelivery(t
 
 	vault, err := secrets.New(store.Token())
 	require(t, err)
-	on := true
-	for _, stream := range []string{"alerts", "quality"} {
-		_, err := f.Runtime.SaveNotificationChannel(ctx, actor, store.ChannelChange{ID: "legacy_" + stream,
-			Kind: "webhook", Name: "历史订阅", Enabled: &on, Streams: []string{stream}, Severities: []string{"high"},
-			Connection: &notify.Config{Endpoint: "https://notify.example.invalid/owned"}},
-			vault, outbound.Policy{}, "legacy_response_subscription")
-		require(t, err)
-	}
+	// 直接写入第 66 版的历史行，新版渠道保存接口依赖后续迁移的列。
+	require(t, f.Owner.TenantTx(ctx, actor.TenantID, func(tx pgx.Tx) error {
+		for _, stream := range []string{"alerts", "quality"} {
+			id := "legacy_" + stream
+			config := notify.Config{Kind: "webhook", Name: "历史订阅", Enabled: true, Streams: []string{stream},
+				Severities: []string{"high"}, Endpoint: "https://notify.example.invalid/owned"}
+			raw, err := notify.Encode(config)
+			if err != nil {
+				return err
+			}
+			sealed, err := vault.Seal(actor.TenantID, "notification", id, 1, raw)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO notification_channels(tenant_id,id,revision,name,kind,enabled,severities,target,streams)
+				VALUES($1,$2,1,$3,$4,true,'["high"]',$5,jsonb_build_array($6::text))`,
+				actor.TenantID, id, config.Name, config.Kind, config.Public().Target, stream); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO notification_channel_versions(tenant_id,channel_id,revision,ciphertext)
+				VALUES($1,$2,1,$3)`, actor.TenantID, id, sealed); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
 	ciphertext := func() string {
 		t.Helper()
 		var value string
@@ -79,11 +97,22 @@ func TestResponseSubscriptionMigrationKeepsEncryptedRevisionAndPendingDelivery(t
 	require(t, err)
 	_, err = provider.UpTo(ctx, 67)
 	require(t, err)
+	var migratedStreams []string
+	require(t, f.Owner.TenantTx(ctx, actor.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT streams FROM notification_channels WHERE tenant_id=$1 AND id='legacy_quality'`,
+			actor.TenantID).Scan(&migratedStreams)
+	}))
+	if !slices.Equal(migratedStreams, []string{"quality", notify.ResponseStream}) {
+		t.Fatal("第 67 版未保留质量订阅并补齐处置订阅", migratedStreams)
+	}
+	_, err = provider.Up(ctx)
+	require(t, err)
 	channels, err := f.Runtime.NotificationChannels(ctx, actor.TenantID)
 	require(t, err)
 	if len(channels) != 2 || channels[0].ID != "legacy_alerts" || !slices.Equal(channels[0].Streams, []string{"alerts"}) ||
 		channels[1].ID != "legacy_quality" || channels[1].Revision != 1 ||
-		!slices.Equal(channels[1].Streams, []string{"quality", notify.ResponseStream}) || ciphertext() != before {
+		!slices.Equal(channels[1].Streams, migratedStreams) ||
+		channels[0].EscalationSeconds != 0 || channels[0].NotifyRecurrence || ciphertext() != before {
 		t.Fatal("迁移未保留旧订阅、配置修订或连接密文", channels)
 	}
 	lease, err := f.Runtime.LeaseNotification(ctx, actor.TenantID, vault)

@@ -8,12 +8,37 @@ import AuditDetail from '../platform/src/features/operations/AuditDetail.vue';
 import { useAudits, type AuditCategory } from '../platform/src/features/operations/useAudits';
 import { actionLabel } from '../platform/src/features/operations/audits';
 import type { AuditRecord, PlatformHealth as Health } from '../packages/shared/src/types';
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock('../platform/src/session', () => ({ session: { api: { request } } }));
+const { request, business } = vi.hoisted(() => ({ request: vi.fn(), business: vi.fn() }));
+vi.mock('../platform/src/session', () => ({
+  session: {
+    api: {
+      request: (path: string, ...args: unknown[]) =>
+        path === '/platform/business-health' ? business(...args) : request(path, ...args),
+    },
+    current: { value: { tenant_id: 'tenant_owned' } },
+  },
+}));
 beforeEach(() => {
   request.mockReset();
+  business.mockReset();
+  business.mockResolvedValue({
+    observed_at: '2026-10-02T00:00:00Z',
+    window_start: '2026-10-01T00:00:00Z',
+    enabled_models: 1,
+    models: {
+      waiting: 4,
+      running: 2,
+      succeeded: 7,
+      failed: 3,
+      uncertain: 2,
+      oldest_waiting_at: '2026-10-01T23:50:00Z',
+    },
+    notifications: { waiting: 2, running: 1, succeeded: 9, failed: 4, uncertain: 1, oldest_waiting_at: null },
+    connector_ready: 2,
+    connector_issue: 1,
+  });
 });
-const global = { plugins: [registerAnt] };
+const global = { plugins: [registerAnt], stubs: { RouterLink: { template: '<a><slot /></a>' } } };
 const record: AuditRecord = {
   id: '9223372036854775806',
   username: 'operator',
@@ -53,6 +78,14 @@ function host(category: Ref<AuditCategory>) {
 }
 
 describe('运行状态', () => {
+  it('业务健康回执不完整时保留平台服务观测', async () => {
+    request.mockResolvedValue(health);
+    business.mockResolvedValueOnce({ models: {} });
+    const wrapper = mount(PlatformHealth, { global });
+    await flushPromises();
+    expect(wrapper.text()).toContain('平台数据库');
+    expect(wrapper.text()).toContain('业务健康回执不完整');
+  });
   it('展示真实可用性和缺测，资源格式不会产生长数字', async () => {
     request.mockResolvedValue(health);
     const wrapper = mount(PlatformHealth, { global });
@@ -65,6 +98,8 @@ describe('运行状态', () => {
     expect(missing.get('.metric-note').text()).toBe('运行环境内存指标无数据');
     expect(wrapper.text()).toContain('1.23 MB');
     expect(wrapper.text()).toContain('test-commit');
+    expect(wrapper.text()).toContain('启用模型 1 · 排队 4 · 运行 2');
+    expect(wrapper.text()).toContain('正常 2 · 需关注 1');
     expect(wrapper.find('.ant-table').exists()).toBe(false);
     request.mockResolvedValue({ ...health, services: { custom: 'ready' }, runtime: { ...health.runtime, errors: [] } });
     await wrapper.get('button').trigger('click');
@@ -254,6 +289,8 @@ describe('日志列表和详情', () => {
     expect(wrapper.text()).toContain('已验证');
     expect(wrapper.text()).toContain('验证失败');
     expect(wrapper.text()).toContain('无数据');
+    expect(actionLabel('sensor.lifecycle.begin')).toBe('准备探针排空');
+    expect(actionLabel('sensor.lifecycle.finish')).toBe('停用探针原身份');
     expect(actionLabel('future.action')).toBe('其他操作');
   });
   it('通知和模型写入的审计名称保持业务含义', async () => {

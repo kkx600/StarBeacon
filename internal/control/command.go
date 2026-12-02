@@ -271,6 +271,9 @@ func Validate(c Command) error {
 	case "capture.configure":
 		_, err := ReadCaptureConfiguration(c.Payload)
 		return err
+	case ProbeDrainKind:
+		_, err := ReadProbeDrain(c.Payload)
+		return err
 	case "rules.reconcile":
 		var p RuleReconcile
 		d := json.NewDecoder(bytes.NewReader(c.Payload))

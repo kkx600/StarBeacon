@@ -23,6 +23,7 @@ const emit = defineEmits<{
   configure: [sensor: Sensor];
   respond: [sensor: Sensor];
   certificates: [sensor: Sensor];
+  lifecycle: [sensor: Sensor];
 }>();
 const pending = shallowRef(false);
 const protocolsOpen = shallowRef(false);
@@ -130,6 +131,13 @@ onScopeDispose(() => {
         ><a-button @click="qualityOpen = true">检测质量</a-button
         ><a-button v-if="session.current.value?.role === 'admin'" @click="emit('certificates', sensor)"
           >注册与证书</a-button
+        ><a-button
+          v-if="
+            session.current.value?.role === 'admin' &&
+            (sensor.lifecycle_state || sensor.health.task_capabilities?.includes('probe.drain'))
+          "
+          @click="emit('lifecycle', sensor)"
+          >迁移与退役</a-button
         ><span class="page-description">按本探针最后观测的引擎与配置核对能力及限制。</span>
       </div>
       <div v-if="session.current.value?.role === 'admin'" class="filter-actions section-gap">
@@ -144,6 +152,7 @@ onScopeDispose(() => {
           :disabled="
             pending ||
             !sensor.active ||
+            !!sensor.lifecycle_state ||
             sensor.status !== 'online' ||
             !sensor.health.task_capabilities?.includes('capture.configure')
           "

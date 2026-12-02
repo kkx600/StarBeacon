@@ -19,28 +19,30 @@ import (
 )
 
 type ChannelChange struct {
-	ID               string         `json:"id"`
-	ExpectedRevision int64          `json:"expected_revision"`
-	Name             string         `json:"name"`
-	Kind             string         `json:"kind"`
-	Enabled          *bool          `json:"enabled"`
-	Severities       []string       `json:"severities"`
-	Streams          []string       `json:"streams,omitempty"`
-	MutedUntil       *time.Time     `json:"muted_until"`
-	Connection       *notify.Config `json:"connection"`
+	ID                string         `json:"id"`
+	ExpectedRevision  int64          `json:"expected_revision"`
+	Name              string         `json:"name"`
+	Kind              string         `json:"kind"`
+	Enabled           *bool          `json:"enabled"`
+	Severities        []string       `json:"severities"`
+	Streams           []string       `json:"streams,omitempty"`
+	MutedUntil        *time.Time     `json:"muted_until"`
+	Connection        *notify.Config `json:"connection"`
+	EscalationSeconds *int           `json:"escalation_seconds,omitempty"`
+	NotifyRecurrence  *bool          `json:"notify_recurrence,omitempty"`
 }
 
 func (p *Postgres) NotificationChannels(ctx context.Context, tenant string) ([]notify.Channel, error) {
 	result := []notify.Channel{}
 	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id,revision,name,kind,enabled,severities,streams,target,muted_until,updated_at FROM notification_channels WHERE tenant_id=$1 ORDER BY id LIMIT 50`, tenant)
+		rows, err := tx.Query(ctx, `SELECT id,revision,name,kind,enabled,severities,streams,target,muted_until,updated_at,escalation_seconds,notify_recurrence FROM notification_channels WHERE tenant_id=$1 ORDER BY id LIMIT 50`, tenant)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var c notify.Channel
-			if err := rows.Scan(&c.ID, &c.Revision, &c.Name, &c.Kind, &c.Enabled, &c.Severities, &c.Streams, &c.Target, &c.MutedUntil, &c.UpdatedAt); err != nil {
+			if err := rows.Scan(&c.ID, &c.Revision, &c.Name, &c.Kind, &c.Enabled, &c.Severities, &c.Streams, &c.Target, &c.MutedUntil, &c.UpdatedAt, &c.EscalationSeconds, &c.NotifyRecurrence); err != nil {
 				return err
 			}
 			c.HasSecret = true
@@ -80,7 +82,9 @@ func (p *Postgres) SaveNotificationChannel(ctx context.Context, user model.Princ
 		var revision int64
 		var kind string
 		var streams []string
-		err := tx.QueryRow(ctx, `SELECT revision,kind,streams FROM notification_channels WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, user.TenantID, change.ID).Scan(&revision, &kind, &streams)
+		var escalation int
+		var recurrence bool
+		err := tx.QueryRow(ctx, `SELECT revision,kind,streams,escalation_seconds,notify_recurrence FROM notification_channels WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, user.TenantID, change.ID).Scan(&revision, &kind, &streams, &escalation, &recurrence)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -117,6 +121,16 @@ func (p *Postgres) SaveNotificationChannel(ctx context.Context, user model.Princ
 		}
 		config.Streams = config.LogStreams()
 		config.MutedUntil = change.MutedUntil
+		config.EscalationSeconds, config.NotifyRecurrence = escalation, recurrence
+		if !config.Accepts("alerts") {
+			config.EscalationSeconds, config.NotifyRecurrence = 0, false
+		}
+		if change.EscalationSeconds != nil {
+			config.EscalationSeconds = *change.EscalationSeconds
+		}
+		if change.NotifyRecurrence != nil {
+			config.NotifyRecurrence = *change.NotifyRecurrence
+		}
 		if err := config.Validate(policy); err != nil {
 			return err
 		}
@@ -131,11 +145,16 @@ func (p *Postgres) SaveNotificationChannel(ctx context.Context, user model.Princ
 		result = config.Public()
 		result.ID = change.ID
 		result.Revision = revision + 1
-		if err := tx.QueryRow(ctx, `INSERT INTO notification_channels(tenant_id,id,revision,name,kind,enabled,severities,target,muted_until,streams) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(tenant_id,id) DO UPDATE SET revision=EXCLUDED.revision,name=EXCLUDED.name,enabled=EXCLUDED.enabled,severities=EXCLUDED.severities,streams=EXCLUDED.streams,target=EXCLUDED.target,muted_until=EXCLUDED.muted_until,updated_at=clock_timestamp() RETURNING updated_at`, user.TenantID, result.ID, result.Revision, result.Name, result.Kind, result.Enabled, result.Severities, result.Target, result.MutedUntil, result.Streams).Scan(&result.UpdatedAt); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO notification_channels(tenant_id,id,revision,name,kind,enabled,severities,target,muted_until,streams,escalation_seconds,notify_recurrence) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(tenant_id,id) DO UPDATE SET revision=EXCLUDED.revision,name=EXCLUDED.name,enabled=EXCLUDED.enabled,severities=EXCLUDED.severities,streams=EXCLUDED.streams,target=EXCLUDED.target,muted_until=EXCLUDED.muted_until,escalation_seconds=EXCLUDED.escalation_seconds,notify_recurrence=EXCLUDED.notify_recurrence,updated_at=clock_timestamp() RETURNING updated_at`, user.TenantID, result.ID, result.Revision, result.Name, result.Kind, result.Enabled, result.Severities, result.Target, result.MutedUntil, result.Streams, result.EscalationSeconds, result.NotifyRecurrence).Scan(&result.UpdatedAt); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO notification_channel_versions(tenant_id,channel_id,revision,ciphertext,expires_at) VALUES($1,$2,$3,$4,now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='notifications'),180)))`, user.TenantID, result.ID, result.Revision, ciphertext); err != nil {
 			return err
+		}
+		if config.Accepts(notify.RawArchiveStream) {
+			if err := configureRawArchive(ctx, tx, user.TenantID, result.ID, result.Revision, result.UpdatedAt); err != nil {
+				return err
+			}
 		}
 		return insertOperationAudit(ctx, tx, user, "notifications.channel.save", change.ID, request)
 	})
@@ -171,6 +190,13 @@ func enqueueMessageTx(ctx context.Context, tx pgx.Tx, message notify.Message, va
 	return enqueueSelectedMessageTx(ctx, tx, message, vault, testChannel, nil)
 }
 
+type notificationTarget struct {
+	id       string
+	revision int64
+	enabled  bool
+	muted    *time.Time
+}
+
 func enqueueSelectedMessageTx(ctx context.Context, tx pgx.Tx, message notify.Message, vault *secrets.Vault, testChannel string, channels []string) error {
 	tenant := message.TenantID
 	stream, upstream := "alerts", message.BatchID
@@ -194,15 +220,9 @@ func enqueueSelectedMessageTx(ctx context.Context, tx pgx.Tx, message notify.Mes
 	if err != nil {
 		return err
 	}
-	type target struct {
-		id       string
-		revision int64
-		enabled  bool
-		muted    *time.Time
-	}
-	targets := []target{}
+	targets := []notificationTarget{}
 	for rows.Next() {
-		var t target
+		var t notificationTarget
 		if err := rows.Scan(&t.id, &t.revision, &t.enabled, &t.muted); err != nil {
 			rows.Close()
 			return err
@@ -225,37 +245,53 @@ func enqueueSelectedMessageTx(ctx context.Context, tx pgx.Tx, message notify.Mes
 		selected := []notify.Summary{}
 		if stream == "alerts" && !message.Test {
 			selected = config.Select(message.Alerts)
+			if target.enabled && (config.EscalationSeconds != 0 || config.NotifyRecurrence) {
+				selected, err = trackAlertEpisodes(ctx, tx, tenant, target, config, selected)
+				if err != nil {
+					return err
+				}
+			}
 			if len(selected) == 0 {
 				continue
 			}
 		}
-		id := "notice_" + Hash(tenant + "/" + upstream + "/" + target.id)[:57]
 		copy := message
-		copy.CreatedAt, copy.Alerts = time.Now().UTC(), selected
-		encoded, err := json.Marshal(copy)
-		if err != nil {
+		copy.Alerts = selected
+		if err := enqueueChannelMessage(ctx, tx, target, config, upstream, copy); err != nil {
 			return err
 		}
-		inserted, err := tx.Exec(ctx, `INSERT INTO notification_batches(tenant_id,id,upstream_batch_id,channel_id,channel_revision,message,expires_at) VALUES($1,$2,$3,$4,$5,$6,now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='notifications'),180))) ON CONFLICT(tenant_id,upstream_batch_id,channel_id) DO NOTHING`, tenant, id, upstream, target.id, target.revision, encoded)
-		if err != nil {
+	}
+	return nil
+}
+
+func enqueueChannelMessage(ctx context.Context, tx pgx.Tx, target notificationTarget, config notify.Config, upstream string, message notify.Message) error {
+	tenant := message.TenantID
+	id := "notice_" + Hash(tenant + "/" + upstream + "/" + target.id)[:57]
+	message.CreatedAt = time.Now().UTC()
+	message.Alerts = slices.Clone(message.Alerts)
+	for i := range message.Alerts {
+		message.Alerts[i].Correlation = ""
+	}
+	encoded, err := json.Marshal(message)
+	if err != nil {
+		return err
+	}
+	inserted, err := tx.Exec(ctx, `INSERT INTO notification_batches(tenant_id,id,upstream_batch_id,channel_id,channel_revision,message,expires_at) VALUES($1,$2,$3,$4,$5,$6,now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='notifications'),180))) ON CONFLICT(tenant_id,upstream_batch_id,channel_id) DO NOTHING`, tenant, id, upstream, target.id, target.revision, encoded)
+	if err != nil || inserted.RowsAffected() == 0 {
+		return err
+	}
+	state := "queued"
+	if !message.Test && (!target.enabled || target.muted != nil && target.muted.After(time.Now())) {
+		state = "suppressed"
+	}
+	recipients := []string{""}
+	if config.Kind == "email" {
+		recipients = config.Recipients
+	}
+	for _, recipient := range recipients {
+		jobID := "delivery_" + Hash(id + "/" + recipient)[:55]
+		if _, err := tx.Exec(ctx, `INSERT INTO notification_deliveries(tenant_id,id,batch_id,recipient,state,expires_at) SELECT tenant_id,$3,id,$4,$5,expires_at FROM notification_batches WHERE tenant_id=$1 AND id=$2`, tenant, id, jobID, recipient, state); err != nil {
 			return err
-		}
-		if inserted.RowsAffected() == 0 {
-			continue
-		}
-		state := "queued"
-		if testChannel == "" && (!target.enabled || (target.muted != nil && target.muted.After(time.Now()))) {
-			state = "suppressed"
-		}
-		recipients := []string{""}
-		if config.Kind == "email" {
-			recipients = config.Recipients
-		}
-		for _, recipient := range recipients {
-			jobID := "delivery_" + Hash(id + "/" + recipient)[:55]
-			if _, err := tx.Exec(ctx, `INSERT INTO notification_deliveries(tenant_id,id,batch_id,recipient,state,expires_at) SELECT tenant_id,$3,id,$4,$5,expires_at FROM notification_batches WHERE tenant_id=$1 AND id=$2`, tenant, id, jobID, recipient, state); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
@@ -277,6 +313,7 @@ type Delivery struct {
 	Receipt         json.RawMessage `json:"receipt"`
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
+	AlertPhase      string          `json:"alert_phase,omitempty"`
 }
 
 var ErrNotificationQuery = errors.New("推送日志查询参数无效")
@@ -323,7 +360,7 @@ func (p *Postgres) NotificationDeliveries(ctx context.Context, tenant, cursor, s
 				WHEN b.message ? 'gateway' OR b.message ? 'decision_timeout' OR b.message ? 'response' THEN 'response'
 				WHEN b.message ? 'report' THEN 'reports'
 				WHEN (b.message->>'test')::boolean THEN 'test' ELSE 'alerts' END),
-			d.receipt,d.created_at,d.updated_at FROM notification_deliveries d
+			d.receipt,d.created_at,d.updated_at,COALESCE(b.message->'alert_phase'->>'kind','') FROM notification_deliveries d
 			JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id
 			JOIN notification_channels c ON c.tenant_id=b.tenant_id AND c.id=b.channel_id
 			WHERE d.tenant_id=$1 AND ($2::timestamptz IS NULL OR (d.created_at,d.id)<($2::timestamptz,$3::text))
@@ -335,7 +372,7 @@ func (p *Postgres) NotificationDeliveries(ctx context.Context, tenant, cursor, s
 		defer rows.Close()
 		for rows.Next() {
 			var d Delivery
-			if err := rows.Scan(&d.ID, &d.ChannelID, &d.ChannelName, &d.Kind, &d.ChannelRevision, &d.Recipient, &d.State, &d.Version, &d.Attempts, &d.AlertCount, &d.RecordCount, &d.Stream, &d.Receipt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			if err := rows.Scan(&d.ID, &d.ChannelID, &d.ChannelName, &d.Kind, &d.ChannelRevision, &d.Recipient, &d.State, &d.Version, &d.Attempts, &d.AlertCount, &d.RecordCount, &d.Stream, &d.Receipt, &d.CreatedAt, &d.UpdatedAt, &d.AlertPhase); err != nil {
 				return err
 			}
 			result = append(result, d)
@@ -405,7 +442,14 @@ func (p *Postgres) LeaseNotification(ctx context.Context, tenant string, vault *
 		if err := json.Unmarshal(message, &lease.Message); err != nil {
 			return err
 		}
-		if current != revision || (!lease.Message.Test && (!enabled || (muted != nil && muted.After(time.Now())))) {
+		handled := false
+		if phase := lease.Message.AlertPhase; phase != nil && phase.Kind != "recurrence" && len(lease.Message.Alerts) == 1 {
+			handled, _, err = alertResponseState(ctx, tx, tenant, lease.Message.Alerts[0].ID)
+			if err != nil {
+				return err
+			}
+		}
+		if handled || current != revision || (!lease.Message.Test && (!enabled || (muted != nil && muted.After(time.Now())))) {
 			_, err = tx.Exec(ctx, `UPDATE notification_deliveries SET state='cancelled',version=version+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2`, tenant, lease.ID)
 			lease.ID = ""
 			return err

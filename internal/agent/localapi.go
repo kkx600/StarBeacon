@@ -93,6 +93,7 @@ func Interfaces() ([]NetworkInterface, error) {
 	out := make([]NetworkInterface, 0, len(native))
 	for _, v := range native {
 		row := NetworkInterface{Name: v.Name, Index: v.Index, MAC: v.HardwareAddr.String(), MTU: v.MTU, Up: v.Flags&net.FlagUp != 0, Loopback: v.Flags&net.FlagLoopback != 0, Addresses: []string{}}
+		readInterfaceRX(&row)
 		ips, e := v.Addrs()
 		if e != nil {
 			return nil, e

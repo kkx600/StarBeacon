@@ -121,6 +121,9 @@ func (w *WAL) Health(ctx context.Context, path string) model.HostHealth {
 	if w.applicationState != nil {
 		h.ApplicationRules = w.applicationState()
 	}
+	if w.probeDrain != nil {
+		h.ProbeDrain = w.probeDrain()
+	}
 	if rulesPath != "" {
 		if hash, err := ruleFileDigest(rulesPath, 64*1024*1024); err == nil {
 			h.RegisteredRulesSHA256 = hash

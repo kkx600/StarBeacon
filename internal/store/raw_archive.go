@@ -1,0 +1,130 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/notify"
+	"github.com/kkx600/StarBeacon/internal/secrets"
+)
+
+func configureRawArchive(ctx context.Context, tx pgx.Tx, tenant, channel string, revision int64, at time.Time) error {
+	_, err := tx.Exec(ctx, `INSERT INTO raw_archive_cursors(tenant_id,channel_id,revision,starts_at) VALUES($1,$2,$3,$4)
+	 ON CONFLICT(tenant_id,channel_id) DO UPDATE SET revision=EXCLUDED.revision,starts_at=EXCLUDED.starts_at,
+	 state='pending',code='',lease=NULL,lease_until=NULL,next_at=now()`, tenant, channel, revision, at)
+	return err
+}
+
+func (p *Postgres) RawArchiveEnabled(ctx context.Context, tenant string) (bool, error) {
+	var enabled bool
+	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM notification_channels WHERE tenant_id=$1 AND enabled AND streams ? 'raw_archive')`, tenant).Scan(&enabled)
+	})
+	return enabled, err
+}
+
+type RawArchiveStatus struct {
+	ChannelID   string     `json:"channel_id"`
+	ChannelName string     `json:"channel_name"`
+	State       string     `json:"state"`
+	Code        string     `json:"code,omitempty"`
+	Enabled     bool       `json:"enabled"`
+	LastWritten *time.Time `json:"last_written_at"`
+	StartsAt    time.Time  `json:"starts_at"`
+	Sequence    string     `json:"last_sequence"`
+	GapPossible bool       `json:"gap_possible"`
+}
+
+func (p *Postgres) RawArchives(ctx context.Context, actor model.Principal) ([]RawArchiveStatus, error) {
+	items := []RawArchiveStatus{}
+	err := p.TenantTx(ctx, actor.TenantID, func(tx pgx.Tx) error {
+		if err := configurationActor(ctx, tx, actor, true, model.ErrUnauthenticated); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT a.channel_id,c.name,a.state,a.code,c.enabled,a.last_written_at,a.starts_at,a.last_sequence,a.gap_possible
+		 FROM raw_archive_cursors a JOIN notification_channels c ON c.tenant_id=a.tenant_id AND c.id=a.channel_id
+		 WHERE a.tenant_id=$1 AND c.streams ? 'raw_archive' AND c.revision=a.revision ORDER BY a.channel_id LIMIT 50`, actor.TenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var row RawArchiveStatus
+			var sequence int64
+			if err := rows.Scan(&row.ChannelID, &row.ChannelName, &row.State, &row.Code, &row.Enabled, &row.LastWritten, &row.StartsAt, &sequence, &row.GapPossible); err != nil {
+				return err
+			}
+			row.Sequence = strconv.FormatInt(sequence, 10)
+			items = append(items, row)
+		}
+		return rows.Err()
+	})
+	return items, err
+}
+
+type RawArchiveLease struct {
+	TenantID, Channel, Token string
+	Revision                 int64
+	Next, Written            int64
+	StartsAt                 time.Time
+	Config                   notify.Config
+}
+
+func (p *Postgres) LeaseRawArchive(ctx context.Context, tenant string, vault *secrets.Vault) (RawArchiveLease, error) {
+	out := RawArchiveLease{TenantID: tenant, Token: Token()}
+	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `WITH picked AS (
+		 SELECT a.channel_id FROM raw_archive_cursors a JOIN notification_channels c ON c.tenant_id=a.tenant_id AND c.id=a.channel_id
+		 WHERE a.tenant_id=$1 AND c.enabled AND c.streams ? 'raw_archive' AND c.revision=a.revision
+		 AND (c.muted_until IS NULL OR c.muted_until<=now()) AND a.next_at<=now() AND (a.lease_until IS NULL OR a.lease_until<=now())
+		 ORDER BY a.next_at,a.channel_id LIMIT 1 FOR UPDATE OF a SKIP LOCKED
+		 ) UPDATE raw_archive_cursors a SET lease=$2,lease_until=now()+interval '30 seconds' FROM picked r
+		 WHERE a.tenant_id=$1 AND a.channel_id=r.channel_id RETURNING a.channel_id,a.revision,a.next_sequence,a.last_sequence,a.starts_at`,
+			tenant, out.Token).Scan(&out.Channel, &out.Revision, &out.Next, &out.Written, &out.StartsAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out.Config, err = notificationConfig(ctx, tx, vault, tenant, out.Channel, out.Revision)
+		return err
+	})
+	return out, err
+}
+
+func (p *Postgres) RawArchiveActive(ctx context.Context, lease RawArchiveLease) (bool, error) {
+	var active bool
+	err := p.TenantTx(ctx, lease.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM raw_archive_cursors a JOIN notification_channels c
+		 ON c.tenant_id=a.tenant_id AND c.id=a.channel_id AND c.revision=a.revision
+		 WHERE a.tenant_id=$1 AND a.channel_id=$2 AND a.revision=$3 AND a.lease=$4 AND a.lease_until>now()
+		 AND c.enabled AND c.streams ? 'raw_archive' AND (c.muted_until IS NULL OR c.muted_until<=now()))`,
+			lease.TenantID, lease.Channel, lease.Revision, lease.Token).Scan(&active)
+	})
+	return active, err
+}
+
+type RawArchiveProgress struct {
+	Next, Written int64
+	State, Code   string
+	GapPossible   bool
+}
+
+func (p *Postgres) FinishRawArchive(ctx context.Context, lease RawArchiveLease, result RawArchiveProgress) error {
+	return p.TenantTx(ctx, lease.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE raw_archive_cursors SET next_sequence=$5,last_sequence=$6,state=$7,code=$8,gap_possible=gap_possible OR $9,
+		 last_written_at=CASE WHEN last_sequence<$6 THEN now() ELSE last_written_at END,lease=NULL,lease_until=NULL,
+		 next_at=now()+CASE $7 WHEN 'transport_written' THEN interval '0 seconds' WHEN 'idle' THEN interval '2 seconds' ELSE interval '10 seconds' END
+		 WHERE tenant_id=$1 AND channel_id=$2 AND revision=$3 AND lease=$4 AND lease_until>now()`,
+			lease.TenantID, lease.Channel, lease.Revision, lease.Token, result.Next, result.Written, result.State, result.Code, result.GapPossible)
+		if err == nil && tag.RowsAffected() != 1 {
+			return ErrConflict
+		}
+		return err
+	})
+}

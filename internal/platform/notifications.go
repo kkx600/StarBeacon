@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/notify"
 	"github.com/kkx600/StarBeacon/internal/outbound"
 	"github.com/kkx600/StarBeacon/internal/secrets"
@@ -17,7 +18,29 @@ func (a *API) registerNotifications(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/notifications/channels", a.Auth.Require(true, a.saveNotificationChannel))
 	m.HandleFunc("POST /api/v1/notifications/channels/{id}/test", a.Auth.Require(true, a.testNotificationChannel))
 	m.HandleFunc("GET /api/v1/notifications/deliveries", a.Auth.Require(true, a.notificationDeliveries))
+	m.HandleFunc("GET /api/v1/notifications/raw-archives", a.Auth.Require(true, a.rawArchives))
 	m.HandleFunc("POST /api/v1/notifications/deliveries/{id}/retry", a.Auth.Require(true, a.retryNotification))
+}
+
+func (a *API) rawArchives(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		notificationFailure(w, r, store.ErrNotificationQuery)
+		return
+	}
+	if a.DB == nil {
+		notificationFailure(w, r, nil)
+		return
+	}
+	items, err := a.DB.RawArchives(r.Context(), httpapi.Principal(r))
+	if errors.Is(err, model.ErrUnauthenticated) {
+		httpapi.Fail(w, r, 403, "forbidden", "当前账号无权查看原文归档状态")
+		return
+	}
+	if err != nil {
+		notificationFailure(w, r, err)
+		return
+	}
+	httpapi.JSON(w, 200, map[string]any{"items": items})
 }
 
 func notificationFailure(w http.ResponseWriter, r *http.Request, err error) {

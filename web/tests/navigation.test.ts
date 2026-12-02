@@ -162,7 +162,13 @@ describe('业务导航与路由契约', () => {
   it('两个角色的侧栏只包含可访问的工程工作区，并进入各自的首个可用视图', () => {
     const viewer = navigationForRole(false);
     const admin = navigationForRole(true);
-    expect(admin.flatMap(group => group.children)).toHaveLength(34);
+    expect(admin.flatMap(group => group.children)).toHaveLength(35);
+    expect(admin.find(group => group.key === 'sensors')?.children).toContainEqual({
+      key: 'releases',
+      label: '版本发布',
+      path: '/sensors/releases',
+    });
+    expect(viewer.flatMap(group => group.children).some(item => item.key === 'releases')).toBe(false);
     expect(admin.flatMap(group => group.children)).toContainEqual({
       key: 'pipeline-latency',
       label: '处理性能',
@@ -342,7 +348,7 @@ describe('业务导航与路由契约', () => {
     const rows = wrapper.findAll('tr[data-row-key]');
     expect(rows).toHaveLength(43);
     const unavailable = rows.filter(row => row.text().includes('当前版本未提供'));
-    expect(unavailable).toHaveLength(10);
+    expect(unavailable).toHaveLength(9);
     expect(unavailable.every(row => row.get('button').attributes('disabled') !== undefined)).toBe(true);
     expect(rows.find(row => row.attributes('data-row-key') === 'ai-ops')?.text()).not.toContain('当前版本未提供');
     expect(rows.find(row => row.attributes('data-row-key') === 'playbooks')?.text()).not.toContain('当前版本未提供');
@@ -351,6 +357,7 @@ describe('业务导航与路由契约', () => {
     );
     expect(rows.find(row => row.attributes('data-row-key') === 'intelligence')?.text()).toContain('威胁情报');
     expect(rows.find(row => row.attributes('data-row-key') === 'intelligence')?.text()).not.toContain('当前版本未提供');
+    expect(rows.find(row => row.attributes('data-row-key') === 'releases')?.text()).not.toContain('当前版本未提供');
     expect(unavailable.find(row => row.attributes('data-row-key') === 'users')?.text()).toContain('认证与授权');
     await categories.get('a[href="/system/settings/users"]').trigger('click');
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/system/settings/users'));

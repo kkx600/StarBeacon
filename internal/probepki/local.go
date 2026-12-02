@@ -21,6 +21,7 @@ import (
 	"time"
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
+	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/transport"
 	"golang.org/x/sys/unix"
 )
@@ -349,11 +350,38 @@ func (l *Local) Enroll(ctx context.Context, origin, platformRoot, token string) 
 	if err != nil || len(raw) > 65536 || res.StatusCode != 200 {
 		return fmt.Errorf("注册未成功，HTTP %d；请核对平台状态并保留原提交", res.StatusCode)
 	}
-	var cert Certificate
-	if json.Unmarshal(raw, &cert) != nil {
+	var result struct {
+		Certificate
+		CaptureSettings *control.CaptureSettings `json:"capture_settings"`
+	}
+	if json.Unmarshal(raw, &result) != nil {
 		return ErrInput
 	}
-	return l.accept(p, cert, nil)
+	if result.CaptureSettings != nil {
+		if result.CaptureSettings.Validate() != nil {
+			return ErrInput
+		}
+		settings, _ := json.Marshal(result.CaptureSettings)
+		if err := l.write("migration-capture.json", settings); err != nil {
+			return err
+		}
+	}
+	return l.accept(p, result.Certificate, nil)
+}
+
+func (l *Local) CaptureDefaults() (*control.CaptureSettings, error) {
+	data, err := privateRead(filepath.Join(l.dir, "migration-capture.json"), 8192)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var settings control.CaptureSettings
+	if json.Unmarshal(data, &settings) != nil || settings.Validate() != nil {
+		return nil, ErrInput
+	}
+	return &settings, nil
 }
 func (l *Local) Renew(ctx context.Context, client sensorv1.SensorServiceClient, check func(*tls.Certificate) error) (bool, error) {
 	l.mu.Lock()

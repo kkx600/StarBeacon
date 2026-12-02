@@ -2,7 +2,6 @@ package notify
 
 import (
 	"encoding/hex"
-	"slices"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
@@ -17,10 +16,15 @@ type QualitySummary struct {
 	Kind      string    `json:"kind"`
 	Title     string    `json:"title"`
 	Reminder  bool      `json:"reminder"`
+	Site      string    `json:"site,omitempty"`
 }
 
 func QualityFrom(e qualityevent.Event) QualitySummary {
-	return QualitySummary{e.ID, e.SensorID, e.CreatedAt, e.Signal.Kind, qualityevent.Title(e.Signal.Kind), e.Signal.Reminder}
+	s := QualitySummary{ID: e.ID, SensorID: e.SensorID, Timestamp: e.CreatedAt, Kind: e.Signal.Kind, Title: qualityevent.Title(e.Signal.Kind), Reminder: e.Signal.Reminder}
+	if e.Site != nil {
+		s.Site = e.Site.Site
+	}
+	return s
 }
 func ValidateQuality(tenant, batch string, items []QualitySummary) error {
 	if !contract.ValidID(tenant) || !contract.ValidID(batch) || len(items) != 1 || batch != "quality_"+items[0].ID[:min(56, len(items[0].ID))] {
@@ -28,7 +32,7 @@ func ValidateQuality(tenant, batch string, items []QualitySummary) error {
 	}
 	for _, s := range items {
 		b, err := hex.DecodeString(s.ID)
-		if err != nil || len(b) != 32 || hex.EncodeToString(b) != s.ID || !contract.ValidID(s.SensorID) || s.Timestamp.Year() < 2000 || s.Timestamp.Year() > 2100 || !slices.Contains([]string{"limitation", "policy", "uncertain", "interval_clear", "observation_resumed"}, s.Kind) || s.Title != qualityevent.Title(s.Kind) || (s.Reminder && (s.Kind == "interval_clear" || s.Kind == "observation_resumed")) {
+		if err != nil || len(b) != 32 || hex.EncodeToString(b) != s.ID || !contract.ValidID(s.SensorID) || s.Timestamp.Year() < 2000 || s.Timestamp.Year() > 2100 || !qualityevent.ValidKind(s.Kind) || s.Title != qualityevent.Title(s.Kind) || (s.Reminder && (s.Kind == "interval_clear" || s.Kind == "observation_resumed")) || !qualityevent.ValidSite(s.Site) || (s.Site != "" && s.Kind != qualityevent.SiteInput) {
 			return ErrBatch
 		}
 	}

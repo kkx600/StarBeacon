@@ -54,7 +54,7 @@ const result = computed(() => {
     row = p.items[0]!;
   p.page_size = pageSize.value;
   if (route.query.result === 'reminder') row.signal.reminder = true;
-  if (route.query.result === 'clear') {
+  if (route.query.result === 'clear' && row.report) {
     row.signal = {
       kind: 'interval_clear',
       reasons: ['tcp.stream_depth_reached'],

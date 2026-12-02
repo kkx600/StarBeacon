@@ -20,14 +20,16 @@ func (c Config) LogStreams() []string {
 
 func (c Config) Accepts(stream string) bool { return slices.Contains(c.LogStreams(), stream) }
 
+const RawArchiveStream = "raw_archive"
+
 func ValidStreams(kind string, streams []string) bool {
-	if len(streams) == 0 || len(streams) > 6 {
+	if len(streams) == 0 || len(streams) > 7 {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, stream := range streams {
-		if seen[stream] || !slices.Contains([]string{"alerts", "operations", "logins", "quality", ResponseStream, ReportStream}, stream) ||
-			(stream == "operations" || stream == "logins") && !strings.HasPrefix(kind, "syslog_") {
+		if seen[stream] || !slices.Contains([]string{"alerts", "operations", "logins", "quality", ResponseStream, ReportStream, RawArchiveStream}, stream) ||
+			(stream == "operations" || stream == "logins" || stream == RawArchiveStream) && !strings.HasPrefix(kind, "syslog_") {
 			return false
 		}
 		seen[stream] = true

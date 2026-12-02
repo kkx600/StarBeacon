@@ -207,14 +207,20 @@ func (p *Postgres) Heartbeat(ctx context.Context, id transport.SensorIdentity, h
 		return e
 	}
 	return p.TenantTx(ctx, id.TenantID, func(tx pgx.Tx) error {
-		tag, e := tx.Exec(ctx, "UPDATE sensors SET last_seen=now(),health=$4 WHERE tenant_id=$1 AND id=$2 AND registration_id=$3 AND active", id.TenantID, id.SensorID, id.RegistrationID, b)
-		if e == nil && tag.RowsAffected() != 1 {
+		var site string
+		var siteState []byte
+		e := tx.QueryRow(ctx, "UPDATE sensors SET last_seen=now(),health=$4 WHERE tenant_id=$1 AND id=$2 AND registration_id=$3 AND active RETURNING site,site_quality_state", id.TenantID, id.SensorID, id.RegistrationID, b).Scan(&site, &siteState)
+		if errors.Is(e, pgx.ErrNoRows) {
 			return fmt.Errorf("探针未注册或已停用")
 		}
 		if e != nil {
 			return e
 		}
-		return recordQuality(ctx, tx, id, quality, p.IndexLayout.For("context").Period)
+		period := p.IndexLayout.For("context").Period
+		if err := recordQuality(ctx, tx, id, quality, period); err != nil {
+			return err
+		}
+		return recordSiteQuality(ctx, tx, id, site, h, siteState, period)
 	})
 }
 
@@ -259,7 +265,7 @@ func (p *Postgres) ResolveRoute(ctx context.Context, id transport.SensorIdentity
 }
 func (p *Postgres) SetSensorActive(ctx context.Context, u model.Principal, id string, active bool, request string) error {
 	return p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		tag, e := tx.Exec(ctx, "UPDATE sensors SET active=$3 WHERE tenant_id=$1 AND id=$2", u.TenantID, id, active)
+		tag, e := tx.Exec(ctx, "UPDATE sensors SET active=$3 WHERE tenant_id=$1 AND id=$2 AND lifecycle_state=''", u.TenantID, id, active)
 		if e != nil {
 			return e
 		}

@@ -21,36 +21,40 @@ var ErrConfig = errors.New("通知渠道配置无效")
 var ErrBatch = errors.New("通知批次无效")
 
 type Config struct {
-	Name        string     `json:"name"`
-	Kind        string     `json:"kind"`
-	Streams     []string   `json:"streams,omitempty"`
-	Enabled     bool       `json:"enabled"`
-	Severities  []string   `json:"severities"`
-	Endpoint    string     `json:"endpoint"`
-	Secret      string     `json:"secret"`
-	Token       string     `json:"token"`
-	SMTPHost    string     `json:"smtp_host"`
-	SMTPPort    int        `json:"smtp_port"`
-	SMTPUser    string     `json:"smtp_user"`
-	SMTPPass    string     `json:"smtp_password"`
-	From        string     `json:"from"`
-	Recipients  []string   `json:"recipients"`
-	ImplicitTLS bool       `json:"implicit_tls"`
-	MutedUntil  *time.Time `json:"muted_until"`
+	Name              string     `json:"name"`
+	Kind              string     `json:"kind"`
+	Streams           []string   `json:"streams,omitempty"`
+	Enabled           bool       `json:"enabled"`
+	Severities        []string   `json:"severities"`
+	Endpoint          string     `json:"endpoint"`
+	Secret            string     `json:"secret"`
+	Token             string     `json:"token"`
+	SMTPHost          string     `json:"smtp_host"`
+	SMTPPort          int        `json:"smtp_port"`
+	SMTPUser          string     `json:"smtp_user"`
+	SMTPPass          string     `json:"smtp_password"`
+	From              string     `json:"from"`
+	Recipients        []string   `json:"recipients"`
+	ImplicitTLS       bool       `json:"implicit_tls"`
+	MutedUntil        *time.Time `json:"muted_until"`
+	EscalationSeconds int        `json:"escalation_seconds,omitempty"`
+	NotifyRecurrence  bool       `json:"notify_recurrence,omitempty"`
 }
 
 type Channel struct {
-	ID         string     `json:"id"`
-	Revision   int64      `json:"revision"`
-	Name       string     `json:"name"`
-	Kind       string     `json:"kind"`
-	Streams    []string   `json:"streams"`
-	Enabled    bool       `json:"enabled"`
-	Severities []string   `json:"severities"`
-	Target     string     `json:"target"`
-	HasSecret  bool       `json:"has_secret"`
-	MutedUntil *time.Time `json:"muted_until"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	ID                string     `json:"id"`
+	Revision          int64      `json:"revision"`
+	Name              string     `json:"name"`
+	Kind              string     `json:"kind"`
+	Streams           []string   `json:"streams"`
+	Enabled           bool       `json:"enabled"`
+	Severities        []string   `json:"severities"`
+	Target            string     `json:"target"`
+	HasSecret         bool       `json:"has_secret"`
+	MutedUntil        *time.Time `json:"muted_until"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+	EscalationSeconds int        `json:"escalation_seconds,omitempty"`
+	NotifyRecurrence  bool       `json:"notify_recurrence,omitempty"`
 }
 
 func plain(value string, maximum int) bool {
@@ -58,6 +62,10 @@ func plain(value string, maximum int) bool {
 }
 
 func (c Config) Validate(policy outbound.Policy) error {
+	if c.EscalationSeconds != 0 && (c.EscalationSeconds < 60 || c.EscalationSeconds > 86400) ||
+		(c.EscalationSeconds != 0 || c.NotifyRecurrence) && !c.Accepts("alerts") {
+		return ErrConfig
+	}
 	if !ValidStreams(c.Kind, c.LogStreams()) || strings.TrimSpace(c.Name) != c.Name || c.Name == "" || !plain(c.Name, 128) || c.Accepts("alerts") && len(c.Severities) == 0 || len(c.Severities) > 5 || !plain(c.Secret, 1024) || !plain(c.Token, 4096) || !plain(c.SMTPUser, 320) || !plain(c.SMTPPass, 1024) {
 		return ErrConfig
 	}
@@ -122,16 +130,17 @@ func (c Config) Public() Channel {
 			target = u.Scheme + "://" + u.Host
 		}
 	}
-	return Channel{Name: c.Name, Kind: c.Kind, Streams: c.LogStreams(), Enabled: c.Enabled, Severities: append([]string{}, c.Severities...), Target: target, HasSecret: c.Endpoint != "" || c.Secret != "" || c.Token != "" || c.SMTPPass != "", MutedUntil: c.MutedUntil}
+	return Channel{Name: c.Name, Kind: c.Kind, Streams: c.LogStreams(), Enabled: c.Enabled, Severities: append([]string{}, c.Severities...), Target: target, HasSecret: c.Endpoint != "" || c.Secret != "" || c.Token != "" || c.SMTPPass != "", MutedUntil: c.MutedUntil, EscalationSeconds: c.EscalationSeconds, NotifyRecurrence: c.NotifyRecurrence}
 }
 
 type Summary struct {
-	ID        string    `json:"id"`
-	SensorID  string    `json:"sensor_id"`
-	Timestamp time.Time `json:"timestamp"`
-	Severity  string    `json:"severity"`
-	RuleID    string    `json:"rule_id"`
-	RuleName  string    `json:"rule_name"`
+	ID          string    `json:"id"`
+	SensorID    string    `json:"sensor_id"`
+	Timestamp   time.Time `json:"timestamp"`
+	Severity    string    `json:"severity"`
+	RuleID      string    `json:"rule_id"`
+	RuleName    string    `json:"rule_name"`
+	Correlation string    `json:"correlation,omitempty"`
 }
 
 func ValidateBatch(tenant, batch string, alerts []Summary) error {
@@ -140,7 +149,7 @@ func ValidateBatch(tenant, batch string, alerts []Summary) error {
 	}
 	seen := map[string]bool{}
 	for _, alert := range alerts {
-		if !contract.ValidID(alert.ID) || seen[alert.ID] || !contract.ValidID(alert.SensorID) || !plain(alert.RuleID, 64) || !plain(alert.RuleName, 256) || alert.Timestamp.Year() < 1970 || alert.Timestamp.Year() > 2262 {
+		if !contract.ValidID(alert.ID) || seen[alert.ID] || !contract.ValidID(alert.SensorID) || !plain(alert.RuleID, 64) || !plain(alert.RuleName, 256) || alert.Timestamp.Year() < 1970 || alert.Timestamp.Year() > 2262 || !validAlertCorrelation(alert.Correlation) {
 			return ErrBatch
 		}
 		if !validSeverity(alert.Severity) {
@@ -168,7 +177,7 @@ func Summaries(alerts []model.Alert) []Summary {
 			}
 			return r
 		}, alert.Rule.Name)
-		out = append(out, Summary{ID: alert.EventID, SensorID: alert.SensorID, Timestamp: alert.Timestamp, Severity: alert.Severity, RuleID: alert.Rule.ID, RuleName: string([]rune(name)[:min(256, len([]rune(name)))])})
+		out = append(out, Summary{ID: alert.EventID, SensorID: alert.SensorID, Timestamp: alert.Timestamp, Severity: alert.Severity, RuleID: alert.Rule.ID, RuleName: string([]rune(name)[:min(256, len([]rune(name)))]), Correlation: AlertCorrelation(alert)})
 	}
 	return out
 }
@@ -185,6 +194,7 @@ type Message struct {
 	DecisionTimeout *DecisionTimeout `json:"decision_timeout,omitempty"`
 	Response        *ResponseEvent   `json:"response,omitempty"`
 	Report          *ReportSummary   `json:"report,omitempty"`
+	AlertPhase      *AlertPhase      `json:"alert_phase,omitempty"`
 	Recipient       string           `json:"-"`
 	Test            bool             `json:"test"`
 }
@@ -214,12 +224,20 @@ func (m Message) Text() string {
 	if len(m.Quality) > 0 {
 		output.WriteString("星烽 StarBeacon 探针检测质量\n")
 		for _, q := range m.Quality {
-			output.WriteString(q.Title + " · " + q.SensorID + " · " + q.ID + "\n")
+			output.WriteString(q.Title + " · " + q.SensorID)
+			if q.Site != "" {
+				output.WriteString(" · " + q.Site)
+			}
+			output.WriteString(" · " + q.ID + "\n")
 		}
 		output.WriteString("本消息反映冻结区间的观测，不表示单流覆盖、攻击结果或完整恢复。\n投递标识：" + m.ID)
 		return output.String()
 	}
-	output.WriteString("星烽 StarBeacon 安全告警\n")
+	if m.AlertPhase != nil {
+		output.WriteString("星烽 StarBeacon " + m.AlertPhase.Title() + "\n阶段编号：" + m.AlertPhase.EpisodeID + "\n")
+	} else {
+		output.WriteString("星烽 StarBeacon 安全告警\n")
+	}
 	for _, alert := range m.Alerts[:min(10, len(m.Alerts))] {
 		output.WriteString(alert.Severity + " · " + alert.RuleName + " · " + alert.ID + "\n")
 	}

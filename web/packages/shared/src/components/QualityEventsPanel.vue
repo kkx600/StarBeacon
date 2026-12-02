@@ -3,7 +3,7 @@ import { formatNumber } from '../utils/format';
 import { shallowRef, watch } from 'vue';
 import { Modal as AModal } from 'ant-design-vue';
 import { qualityCounters } from '../detectionQuality';
-import { qualityEventNames, type QualityEvent, type QualityPage } from '../qualityEvents';
+import { qualityEventNames, siteInputReasons, type QualityEvent, type QualityPage } from '../qualityEvents';
 import { formatTime } from '../types';
 import StatePanel from './StatePanel.vue';
 import DetectionQuality from './DetectionQuality.vue';
@@ -44,19 +44,22 @@ const kindTones = {
   uncertain: 'warning',
   interval_clear: 'neutral',
   observation_resumed: 'neutral',
+  site_input: 'warning',
 } as const satisfies Record<QualityEvent['signal']['kind'], import('../terms').StatusTone>;
 const reason = (key: string) =>
   Object.hasOwn(qualityCounters, key)
     ? qualityCounters[key as keyof typeof qualityCounters][0]
-    : ((
-        {
-          counter_reset: '计数器复位',
-          sample_gap: '采样中断',
-          stale: '观测过期',
-          stopped: '引擎未运行',
-          continuous_interval: '建立连续观测区间',
-        } as Record<string, string>
-      )[key] ?? key);
+    : Object.hasOwn(siteInputReasons, key)
+      ? siteInputReasons[key as keyof typeof siteInputReasons]
+      : ((
+          {
+            counter_reset: '计数器复位',
+            sample_gap: '采样中断',
+            stale: '观测过期',
+            stopped: '引擎未运行',
+            continuous_interval: '建立连续观测区间',
+          } as Record<string, string>
+        )[key] ?? key);
 </script>
 <template>
   <section v-if="!selected" class="panel table-panel quality-history">
@@ -133,16 +136,29 @@ const reason = (key: string) =>
       <dd>
         <time :datetime="selected.created_at">{{ formatTime(selected.created_at) }}</time>
       </dd>
-      <dt>平台接收时的观测时间</dt>
-      <dd>
+      <dt v-if="selected.report">平台接收时的观测时间</dt>
+      <dd v-if="selected.report">
         <time :datetime="selected.report.evaluated_at">{{ formatTime(selected.report.evaluated_at) }}</time>
       </dd>
+      <template v-if="selected.site_observation">
+        <dt>站点</dt>
+        <dd>{{ selected.site_observation.site || '未填写站点' }}</dd>
+        <dt>镜像网卡</dt>
+        <dd>
+          <ul>
+            <li v-for="issue in selected.site_observation.issues" :key="`${issue.interface}/${issue.reason}`">
+              {{ issue.interface }} · {{ siteInputReasons[issue.reason] }}
+            </li>
+          </ul>
+        </dd>
+      </template>
       <dt v-if="selected.signal.prior_event_id">关联先前事件</dt>
       <dd v-if="selected.signal.prior_event_id">
         <code>{{ selected.signal.prior_event_id }}</code>
       </dd>
     </dl>
     <DetectionQuality
+      v-if="selected.report"
       :capture="{ status: 'running', config_sha256: selected.report.config_sha256, quality: selected.report }"
       historical
     />

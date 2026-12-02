@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/detectionquality"
 	"github.com/kkx600/StarBeacon/internal/model"
 )
@@ -35,7 +34,8 @@ type Event struct {
 	RegistrationID string                  `json:"sensor_registration_id"`
 	CreatedAt      time.Time               `json:"created_at"`
 	Signal         Signal                  `json:"signal"`
-	Report         detectionquality.Report `json:"report"`
+	Report         detectionquality.Report `json:"report,omitzero"`
+	Site           *SiteObservation        `json:"site_observation,omitempty"`
 }
 
 // Observation 只采用托管捕获身份与实际配置一致的质量投影；外部 EVE 不建立质量历史。
@@ -136,7 +136,13 @@ func New(tenant, sensor, registration string, r detectionquality.Report, signal 
 }
 
 func (e Event) Validate() error {
-	if e.SchemaVersion != 1 || !contract.ValidID(e.TenantID) || !contract.ValidID(e.SensorID) || !contract.ValidID(e.RegistrationID) || e.Report.Validate() != nil || e.Report.SampledAt == nil || e.CreatedAt.Year() < 2000 || e.CreatedAt.Year() > 2100 || !slices.Contains([]string{"limitation", "policy", "uncertain", "interval_clear", "observation_resumed"}, e.Signal.Kind) || len(e.Signal.Reasons) == 0 || len(e.Signal.Reasons) > len(e.Report.Counters) {
+	if !e.validIdentity() {
+		return ErrEvent
+	}
+	if e.Signal.Kind == SiteInput {
+		return e.validateSite()
+	}
+	if e.Site != nil || e.Report.Validate() != nil || e.Report.SampledAt == nil || len(e.Signal.Reasons) == 0 || len(e.Signal.Reasons) > len(e.Report.Counters) {
 		return ErrEvent
 	}
 	s := Classify(e.Report)
@@ -178,7 +184,17 @@ func (e Event) Validate() error {
 
 func (e Event) Document() model.Alert {
 	raw, _ := json.Marshal(e)
-	d := model.Alert{SchemaVersion: "1", EventID: e.ID, TenantID: e.TenantID, SensorID: e.SensorID, RegistrationID: e.RegistrationID, SourceGenerationID: e.Report.EngineRunID, SourceOffset: strconv.FormatInt(e.Report.SampledAt.UnixNano(), 10), Sequence: "0", RawSHA256: hash(string(raw)), Timestamp: e.CreatedAt, ObservedAt: *e.Report.ReceivedAt, ReceivedAt: e.CreatedAt, Severity: "unknown", EvidenceStatus: "sensor_interval_report"}
+	d := model.Alert{SchemaVersion: "1", EventID: e.ID, TenantID: e.TenantID, SensorID: e.SensorID, RegistrationID: e.RegistrationID, Sequence: "0", RawSHA256: hash(string(raw)), Timestamp: e.CreatedAt, ReceivedAt: e.CreatedAt, Severity: "unknown", EvidenceStatus: "sensor_interval_report"}
+	if e.Site == nil {
+		d.SourceGenerationID = e.Report.EngineRunID
+		d.SourceOffset = strconv.FormatInt(e.Report.SampledAt.UnixNano(), 10)
+		d.ObservedAt = *e.Report.ReceivedAt
+	} else {
+		d.SourceGenerationID = e.RegistrationID
+		d.SourceOffset = strconv.FormatInt(e.Site.ObservedAt.UnixNano(), 10)
+		d.ObservedAt = e.Site.ObservedAt
+		d.EvidenceStatus = "sensor_site_input"
+	}
 	d.Event.Kind = "quality"
 	d.Event.Dataset = Dataset
 	d.Event.Original = string(raw)
@@ -211,6 +227,8 @@ func Title(kind string) string {
 		return "原限制未再报告增量"
 	case "observation_resumed":
 		return "连续区间重新可观测"
+	case SiteInput:
+		return "站点镜像输入需关注"
 	}
 	return "检测质量事件"
 }

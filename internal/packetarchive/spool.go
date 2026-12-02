@@ -364,6 +364,20 @@ func (s *Spool) Reserved() (int64, error) {
 	return used, err
 }
 
+// Unconfirmed 包含隔离和仍未封存的原包。退役前必须保留并核对这些旧身份证据。
+func (s *Spool) Unconfirmed() (int, error) {
+	var count int
+	err := s.DB.View(func(tx *bolt.Tx) error {
+		index, done := tx.Bucket(spoolIndex), tx.Bucket(spoolConfirmed)
+		if index == nil || done == nil || index.Stats().KeyN < done.Stats().KeyN {
+			return ErrIntegrity
+		}
+		count = index.Stats().KeyN - done.Stats().KeyN
+		return nil
+	})
+	return count, err
+}
+
 // 异常退出可能留下派生临时文件；计入容量但不自动删除未知原包或跳过符号链接。
 func (s *Spool) untrackedBytes(tx *bolt.Tx) (int64, error) {
 	dir, err := os.Open(s.Dir)

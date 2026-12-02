@@ -641,6 +641,15 @@
       "admin": true
     },
     {
+      "id": "syslog-output",
+      "workspace": "notifications",
+      "path": "/notifications/raw-archives",
+      "title": "原始日志归档",
+      "module": "notifications",
+      "view": "archives",
+      "admin": true
+    },
+    {
       "id": "models",
       "workspace": "models",
       "path": "/ai/models",
@@ -733,6 +742,14 @@
       "title": "任务记录",
       "module": "sensors",
       "view": "tasks",
+      "admin": true
+    },
+    {
+      "id": "releases",
+      "workspace": "releases",
+      "path": "/sensors/releases",
+      "title": "版本发布",
+      "module": "releases",
       "admin": true
     },
     {

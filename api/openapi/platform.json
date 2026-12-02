@@ -16729,7 +16729,8 @@
                 "policy",
                 "uncertain",
                 "interval_clear",
-                "observation_resumed"
+                "observation_resumed",
+                "site_input"
               ]
             },
             "description": "省略包含全部质量事件类型。"
@@ -26186,6 +26187,518 @@
           }
         }
       }
+    },
+    "/api/v1/platform/business-health": {
+      "get": {
+        "summary": "读取模型、连接器及通知业务健康",
+        "description": "返回本租户实时待办与最近 24 小时业务回执。通知成功汇总包括渠道受理和 Syslog 传输写入。",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessHealth"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/traces/{id}": {
+      "get": {
+        "summary": "按请求或业务编号追踪",
+        "description": "返回本租户仍在保留期的最近 100 项操作审计、作业、探针任务、投递或采样阶段。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationalTrace"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sensors/{id}/lifecycle": {
+      "get": {
+        "summary": "读取探针迁移或退役进度",
+        "description": "无操作时 operation 为 null。原租户历史证据和归属继续保留。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "operation"
+                  ],
+                  "properties": {
+                    "operation": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ProbeLifecycle"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "提交探针排空任务",
+        "description": "同一探针重复提交相同模式和目标复用操作。停止新采集，保留原身份以补传及完成撤销回读。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeLifecycleInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeLifecycle"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sensors/{id}/lifecycle/{operation}/finish": {
+      "post": {
+        "summary": "确认原探针身份退役",
+        "description": "核对排空回执、最新观测及动作撤销。平台原身份停用后为迁移返回绑定目标租户、24 小时有效的一次性凭据。CA 吊销待核对数量独立返回。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [],
+                "properties": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProbeLifecycle"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/raw-archives": {
+      "get": {
+        "summary": "读取原始日志归档状态",
+        "description": "只列出本租户显式订阅原始日志的 Syslog 渠道。序号确认传输写入位置，接收器落盘须由接收端核对。",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RawArchiveStatus"
+                      },
+                      "maxItems": 50
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -26413,6 +26926,9 @@
             },
             "maxItems": 8,
             "minItems": 0
+          },
+          "probe_drain": {
+            "$ref": "#/components/schemas/ProbeDrainStatus"
           }
         },
         "required": [
@@ -26509,6 +27025,13 @@
           "metadata_updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "lifecycle_state": {
+            "type": "string",
+            "enum": [
+              "draining",
+              "retired"
+            ]
           }
         },
         "required": [
@@ -27037,7 +27560,8 @@
               "plugin.apply",
               "response.isolate",
               "response.isolation.read",
-              "response.release"
+              "response.release",
+              "probe.drain"
             ]
           },
           "state": {
@@ -27942,13 +28466,30 @@
                 "logins",
                 "quality",
                 "response",
-                "reports"
+                "reports",
+                "raw_archive"
               ]
             },
             "minItems": 1,
-            "maxItems": 6,
+            "maxItems": 7,
             "uniqueItems": true,
-            "description": "所有渠道可独立订阅 quality（检测质量事件）和 response（处置）；仅 Syslog 可订阅 operations/logins。创建省略表示仅 alerts，编辑省略保留原订阅；空数组无效。检测质量和处置不按告警级别过滤，摘要仅包含应外发的观测或记录引用。"
+            "description": "所有渠道可独立订阅 quality（检测质量事件）和 response（处置）；仅 Syslog 可订阅 operations/logins。创建省略表示仅 alerts，编辑省略保留原订阅；空数组无效。检测质量和处置不按告警级别过滤，摘要仅包含应外发的观测或记录引用。 原始日志归档仅支持显式订阅的 Syslog 渠道。"
+          },
+          "escalation_seconds": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 86400
+              }
+            ]
+          },
+          "notify_recurrence": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -28037,13 +28578,30 @@
                 "logins",
                 "quality",
                 "response",
-                "reports"
+                "reports",
+                "raw_archive"
               ]
             },
             "minItems": 1,
-            "maxItems": 6,
+            "maxItems": 7,
             "uniqueItems": true,
-            "description": "渠道当前独立订阅的内容。迁移为原已订阅 quality 的渠道追加 response，保留原配置修订和连接凭据。"
+            "description": "渠道当前独立订阅的内容。迁移为原已订阅 quality 的渠道追加 response，保留原配置修订和连接凭据。 原始日志归档仅支持显式订阅的 Syslog 渠道。"
+          },
+          "escalation_seconds": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "const": 0
+              },
+              {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 86400
+              }
+            ]
+          },
+          "notify_recurrence": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -28199,6 +28757,14 @@
             "minimum": 0,
             "maximum": 500,
             "description": "当前投递材料记录数量；审计日志不计入 alert_count。"
+          },
+          "alert_phase": {
+            "type": "string",
+            "enum": [
+              "escalation_timeout",
+              "escalation_severity",
+              "recurrence"
+            ]
           }
         },
         "required": [
@@ -30010,6 +30576,21 @@
             "items": {
               "type": "string"
             }
+          },
+          "carrier": {
+            "type": "boolean"
+          },
+          "rx_packets": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "rx_dropped": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "rx_missed_errors": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
           }
         },
         "required": [
@@ -38545,6 +39126,11 @@
             "type": "integer",
             "minimum": 60,
             "maximum": 86400
+          },
+          "migration_grant": {
+            "type": "string",
+            "maxLength": 8192,
+            "description": "目标租户管理员使用的签名迁移凭据。关联新探针，仅复制基础采集设置。"
           }
         },
         "required": [
@@ -38637,6 +39223,9 @@
             "type": "string",
             "maxLength": 65536,
             "description": "仅设备交换接口提供的已签发公开证书链；不含私钥。"
+          },
+          "capture_settings": {
+            "$ref": "#/components/schemas/CaptureSettings"
           }
         },
         "required": [
@@ -39529,7 +40118,8 @@
               "policy",
               "uncertain",
               "interval_clear",
-              "observation_resumed"
+              "observation_resumed",
+              "site_input"
             ]
           },
           "reasons": {
@@ -39566,8 +40156,7 @@
           "sensor_id",
           "sensor_registration_id",
           "created_at",
-          "signal",
-          "report"
+          "signal"
         ],
         "properties": {
           "schema_version": {
@@ -39602,9 +40191,75 @@
           },
           "report": {
             "$ref": "#/components/schemas/DetectionQuality"
+          },
+          "site_observation": {
+            "type": "object",
+            "required": [
+              "observed_at",
+              "issues"
+            ],
+            "properties": {
+              "site": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "observed_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "interface",
+                    "reason"
+                  ],
+                  "properties": {
+                    "interface": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "mirror_source_missing",
+                        "mirror_input_idle",
+                        "driver_drops"
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "maxItems": 32
+              }
+            },
+            "additionalProperties": false
           }
         },
-        "description": "平台接收有效托管心跳时形成的不可变历史区间。report 的状态按记录时刻冻结，不能按查看时刻推断探针现状；不能推断逐流覆盖、攻击成功或自动封禁授权。 平台用同一引擎与配置的相邻原生累计快照计算接收区间，可能包含多个五秒采样；超过二十秒、时钟回退、复位和缺测不拼接为连续覆盖。首次无平台水位时保留探针原区间，重复快照不生成清除事件。"
+        "description": "平台接收有效托管心跳时形成的不可变历史区间。report 的状态按记录时刻冻结，不能按查看时刻推断探针现状；不能推断逐流覆盖、攻击成功或自动封禁授权。 平台用同一引擎与配置的相邻原生累计快照计算接收区间，可能包含多个五秒采样；超过二十秒、时钟回退、复位和缺测不拼接为连续覆盖。首次无平台水位时保留探针原区间，重复快照不生成清除事件。",
+        "oneOf": [
+          {
+            "required": [
+              "report"
+            ],
+            "not": {
+              "required": [
+                "site_observation"
+              ]
+            }
+          },
+          {
+            "required": [
+              "site_observation"
+            ],
+            "not": {
+              "required": [
+                "report"
+              ]
+            }
+          }
+        ]
       },
       "QualityEventPage": {
         "type": "object",
@@ -47639,6 +48294,345 @@
           "interface",
           "expected_revision"
         ]
+      },
+      "OperationalWorkHealth": {
+        "type": "object",
+        "required": [
+          "waiting",
+          "running",
+          "succeeded",
+          "failed",
+          "uncertain",
+          "oldest_waiting_at"
+        ],
+        "properties": {
+          "waiting": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "running": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "succeeded": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uncertain": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "oldest_waiting_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BusinessHealth": {
+        "type": "object",
+        "required": [
+          "observed_at",
+          "window_start",
+          "enabled_models",
+          "models",
+          "notifications",
+          "connector_ready",
+          "connector_issue"
+        ],
+        "properties": {
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "window_start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "enabled_models": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "models": {
+            "$ref": "#/components/schemas/OperationalWorkHealth"
+          },
+          "notifications": {
+            "$ref": "#/components/schemas/OperationalWorkHealth"
+          },
+          "connector_ready": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "connector_issue": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "OperationalStep": {
+        "type": "object",
+        "required": [
+          "kind",
+          "reference",
+          "state",
+          "at"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "audit",
+              "analysis",
+              "triage",
+              "rules",
+              "plugin",
+              "connector",
+              "notification",
+              "ingress",
+              "index",
+              "search",
+              "first_failure"
+            ]
+          },
+          "reference": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OperationalTrace": {
+        "type": "object",
+        "required": [
+          "reference",
+          "steps",
+          "truncated"
+        ],
+        "properties": {
+          "reference": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperationalStep"
+            },
+            "maxItems": 100
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProbeDrainStatus": {
+        "type": "object",
+        "required": [
+          "operation_id",
+          "settings_sha256",
+          "observed_at",
+          "state"
+        ],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "settings_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "settling_inputs",
+              "pending_source",
+              "pending_upload",
+              "pending_release",
+              "drained"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProbeLifecycle": {
+        "type": "object",
+        "required": [
+          "id",
+          "sensor_id",
+          "registration_id",
+          "kind",
+          "created_at",
+          "finished_at",
+          "certificates_pending"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "sensor_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "registration_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "retire",
+              "migrate"
+            ]
+          },
+          "target_tenant_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "task_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "task_state": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "grant_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "drain": {
+            "$ref": "#/components/schemas/ProbeDrainStatus"
+          },
+          "migration_grant": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "certificates_pending": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProbeLifecycleInput": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "retire",
+              "migrate"
+            ]
+          },
+          "target_tenant_id": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "additionalProperties": false
+      },
+      "RawArchiveStatus": {
+        "type": "object",
+        "required": [
+          "channel_id",
+          "channel_name",
+          "state",
+          "enabled",
+          "last_written_at",
+          "starts_at",
+          "last_sequence",
+          "gap_possible"
+        ],
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64
+          },
+          "channel_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "idle",
+              "transport_written",
+              "retry",
+              "uncertain",
+              "failed"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "last_written_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "gap_possible": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "parameters": {

@@ -15,6 +15,7 @@ import (
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/datasource"
 	"github.com/kkx600/StarBeacon/internal/enginehealth"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
@@ -53,6 +54,7 @@ type WAL struct {
 	protocolSnapshot                          func(context.Context) *protocolcap.Report
 	engineSnapshot                            func(context.Context) *enginehealth.Report
 	certificateStatus                         func() probepki.LocalStatus
+	probeDrain                                func() *control.ProbeDrainStatus
 }
 type Source struct {
 	FileID       string `json:"file_id"`
@@ -383,6 +385,21 @@ func (w *WAL) LocalConfig() (json.RawMessage, error) {
 }
 func (w *WAL) SaveLocalConfig(data []byte, username, requestID string) error {
 	return w.SaveLocalConfigWithContext(context.Background(), data, username, requestID)
+}
+
+func (w *WAL) seedCaptureDefaults(ctx context.Context, defaults control.CaptureSettings) error {
+	return w.DB.Update(func(tx *bolt.Tx) error {
+		bucket := tx.Bucket([]byte("local_config"))
+		if bucket.Get([]byte("capture")) != nil || ctx.Err() != nil {
+			return ctx.Err()
+		}
+		now := time.Now().UTC()
+		configuration, _ := json.Marshal(CaptureState{CaptureSettings: CaptureSettings(defaults), Revision: 1, UpdatedAt: now, Status: "pending"})
+		if err := bucket.Put([]byte("capture"), configuration); err != nil {
+			return err
+		}
+		return appendAudit(tx, LocalAudit{Username: "platform", Action: "capture.migration", RequestID: w.RegistrationID, CreatedAt: now, ExpiresAt: now.AddDate(0, 0, 180)})
+	})
 }
 func (w *WAL) SaveLocalConfigWithContext(ctx context.Context, data []byte, username, requestID string) error {
 	return w.DB.Update(func(tx *bolt.Tx) error {

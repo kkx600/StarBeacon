@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ type Engine struct {
 	Config             config.Config
 	Capture            *CaptureSupervisor
 	WAL                *WAL
+	Drain              *ProbeDrain
 	Applications       *ApplicationService
 	Response           *ResponseService
 	Plugins            *PluginService
@@ -84,6 +86,9 @@ func (e *Engine) Capabilities() []string {
 	if e.Capture != nil {
 		out = append(out, "capture.configure")
 	}
+	if e.Drain != nil {
+		out = append(out, control.ProbeDrainKind)
+	}
 	if e.WAL != nil && e.WAL.packetArchives.retentionManaged() {
 		out = append(out, control.PacketRetentionConfigure)
 	}
@@ -96,9 +101,19 @@ func (e *Engine) Capabilities() []string {
 			out = append(out, "rules.apply", "rules.reconcile")
 		}
 	}
-	return out
+	return slices.DeleteFunc(out, func(kind string) bool { return !e.Drain.allows(kind) })
 }
 func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessage, string, error) {
+	if !e.Drain.allows(c.Kind) {
+		return nil, "probe_draining", control.ErrProbeDrain
+	}
+	if c.Kind == control.ProbeDrainKind {
+		input, err := control.ReadProbeDrain(c.Payload)
+		if err != nil {
+			return nil, "invalid_probe_drain", err
+		}
+		return e.Drain.begin(ctx, e.Capture, input)
+	}
 	if c.Kind == gatewayblock.RevokeKind {
 		action, err := gatewayblock.ReadRevocation(c.Payload, c.IssuedAt, c.ExpiresAt)
 		if err != nil {

@@ -218,7 +218,11 @@ func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, s
 		if e = saveResponseProtection(ctx, tx, u.TenantID, id, control.Digest(raw), protection); e != nil {
 			return e
 		}
-		return insertOperationAudit(ctx, tx, u, "sensor.task."+kind, id, key)
+		requestID := model.RequestMetadataFrom(ctx).RequestID
+		if requestID == "" {
+			requestID = key
+		}
+		return insertOperationAudit(ctx, tx, u, "sensor.task."+kind, id, requestID)
 	}()
 	return id, e
 }
@@ -425,6 +429,17 @@ func (p *Postgres) SaveReceipt(ctx context.Context, id transport.SensorIdentity,
 			}
 			if e = control.ValidateCaptureResult(p, receipt.Result); e != nil {
 				return e
+			}
+		}
+		if kind == control.ProbeDrainKind && receipt.State == "succeeded" {
+			var c control.Command
+			var proof control.ProbeDrainProof
+			if receipt.Code != "" || json.Unmarshal(command, &c) != nil || json.Unmarshal(receipt.Result, &proof) != nil {
+				return control.ErrProbeDrain
+			}
+			input, err := control.ReadProbeDrain(c.Payload)
+			if err != nil || proof.Validate(input) != nil {
+				return control.ErrProbeDrain
 			}
 		}
 		if kind == control.PacketRetentionConfigure && receipt.State == "succeeded" {

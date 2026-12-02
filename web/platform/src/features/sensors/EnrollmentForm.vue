@@ -129,6 +129,15 @@ function download() {
               class="full-width"
           /></a-form-item>
         </div>
+        <a-form-item label="迁移凭据" html-for="enrollment-migration-grant">
+          <a-input-password
+            id="enrollment-migration-grant"
+            v-model:value="form.migration_grant"
+            :maxlength="8192"
+            autocomplete="off"
+            placeholder="跨租户迁移时填写"
+          />
+        </a-form-item>
         <p class="field-hint">
           有效期只限制首次注册。已签发证书由采集器在到期前自动续签；撤销注册令牌不会吊销已签发证书。
         </p>

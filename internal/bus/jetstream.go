@@ -20,10 +20,13 @@ const Quarantine = "SB_QUARANTINE"
 const Indexed = "SB_INDEXED"
 const FlowMetrics = "SB_FLOW_METRICS"
 const FlowMetricsSubject = "sb.flow.metrics"
+const RawArchive = "SB_RAW_ARCHIVE"
+const RawArchiveSubject = "sb.archive.raw."
 
 var streams = []struct{ name, subject string }{
 	{Alerts, "sb.events.alerts"}, {Context, "sb.events.context"}, {Logs, "sb.events.logs"},
 	{Quarantine, "sb.quarantine"}, {Indexed, "sb.indexed"}, {FlowMetrics, FlowMetricsSubject},
+	{RawArchive, RawArchiveSubject + "*"},
 }
 
 func StreamNames() []string {
@@ -87,7 +90,11 @@ func (b *Bus) Ensure(ctx context.Context, replicas int, maxBytes int64) error {
 			retention = jetstream.WorkQueuePolicy
 			messageBytes = 256 * 1024
 		}
-		_, e := b.JS.CreateOrUpdateStream(ctx, jetstream.StreamConfig{Name: b.StreamName(s.name), Subjects: []string{b.Subject(s.subject)}, Storage: jetstream.FileStorage, Replicas: replicas, Retention: retention, Discard: jetstream.DiscardNew, MaxAge: age, MaxBytes: maxBytes, MaxMsgSize: messageBytes, Duplicates: 2 * time.Minute})
+		budget, discard := maxBytes, jetstream.DiscardNew
+		if s.name == RawArchive {
+			budget, discard = min(maxBytes, 64*1024*1024), jetstream.DiscardOld
+		}
+		_, e := b.JS.CreateOrUpdateStream(ctx, jetstream.StreamConfig{Name: b.StreamName(s.name), Subjects: []string{b.Subject(s.subject)}, Storage: jetstream.FileStorage, Replicas: replicas, Retention: retention, Discard: discard, MaxAge: age, MaxBytes: budget, MaxMsgSize: messageBytes, Duplicates: 2 * time.Minute})
 		if e != nil {
 			return e
 		}

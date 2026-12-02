@@ -11,6 +11,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/detectionquality"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	bolt "go.etcd.io/bbolt"
 )
@@ -81,4 +82,25 @@ func sysfsCounter(path, name string) *uint64 {
 		return nil
 	}
 	return &value
+}
+
+func readInterfaceRX(row *model.NetworkInterface) {
+	if runtime.GOOS != "linux" || filepath.Base(row.Name) != row.Name || row.Loopback {
+		return
+	}
+	path := filepath.Join("/sys/class/net", row.Name)
+	if value := sysfsCounter(path, "carrier"); value != nil && *value <= 1 {
+		up := *value == 1
+		row.Carrier = &up
+	}
+	decimal := func(name string) *string {
+		if v := sysfsCounter(filepath.Join(path, "statistics"), name); v != nil {
+			s := strconv.FormatUint(*v, 10)
+			return &s
+		}
+		return nil
+	}
+	row.RXPackets = decimal("rx_packets")
+	row.RXDropped = decimal("rx_dropped")
+	row.RXMissed = decimal("rx_missed_errors")
 }

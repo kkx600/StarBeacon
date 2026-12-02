@@ -3,6 +3,8 @@ package platform
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -78,7 +80,7 @@ func probeDecode(w http.ResponseWriter, r *http.Request, target any, fields []st
 }
 func (a *API) createProbeEnrollment(w http.ResponseWriter, r *http.Request) {
 	var input probepki.EnrollmentInput
-	if !probeDecode(w, r, &input, []string{"token", "name", "ttl_seconds"}) {
+	if !probeDecode(w, r, &input, []string{"token", "name", "ttl_seconds", "migration_grant"}) {
 		return
 	}
 	if input.Validate() != nil {
@@ -88,7 +90,18 @@ func (a *API) createProbeEnrollment(w http.ResponseWriter, r *http.Request) {
 	if !a.probeCAReady(w, r) {
 		return
 	}
-	out, err := a.DB.CreateProbeEnrollment(r.Context(), httpapi.Principal(r), input)
+	var out probepki.Enrollment
+	var err error
+	actor := httpapi.Principal(r)
+	if input.MigrationGrant != "" {
+		if len(a.Signer) != ed25519.PrivateKeySize {
+			httpapi.Fail(w, r, 503, "probe_lifecycle_unavailable", "迁移凭据核验未配置")
+			return
+		}
+		out, err = a.DB.CreateProbeTransferEnrollment(r.Context(), actor, input, a.Signer.Public().(ed25519.PublicKey))
+	} else {
+		out, err = a.DB.CreateProbeEnrollment(r.Context(), actor, input)
+	}
 	if err != nil {
 		probeFailure(w, r, err)
 		return
@@ -133,7 +146,10 @@ func (a *API) exchangeProbeEnrollment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	httpapi.JSON(w, 200, c)
+	httpapi.JSON(w, 200, struct {
+		probepki.Certificate
+		CaptureSettings json.RawMessage `json:"capture_settings,omitempty"`
+	}{c, j.CaptureSettings})
 }
 func (a *API) probeCertificates(w http.ResponseWriter, r *http.Request) {
 	limit, ok := requestListLimit(w, r)
@@ -186,18 +202,22 @@ func (a *API) revokeProbeCertificate(w http.ResponseWriter, r *http.Request) {
 		probeFailure(w, r, err)
 		return
 	}
-	if c.CARevocation != "confirmed" && a.Authority != nil {
-		call, stop := context.WithTimeout(r.Context(), 10*time.Second)
-		err = a.Authority.Revoke(call, c.Serial, "revoke_"+c.ID)
-		stop()
-		finish, done := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
-		persist := a.DB.SetProbeCARevocation(finish, u.TenantID, c.ID, err == nil)
-		done()
-		c.CARevocation = "unknown"
-		if err == nil && persist == nil {
-			c.CARevocation = "confirmed"
-		}
-	}
+	c.CARevocation = a.revokeProbeAtCA(r.Context(), u.TenantID, c)
 	// 平台拒绝该指纹已在事务中生效；CA 不可用不撤销本地吊销。
 	httpapi.JSON(w, 200, c)
+}
+
+func (a *API) revokeProbeAtCA(ctx context.Context, tenant string, c probepki.Certificate) string {
+	if c.CARevocation == "confirmed" || a.Authority == nil {
+		return c.CARevocation
+	}
+	call, stop := context.WithTimeout(ctx, 10*time.Second)
+	err := a.Authority.Revoke(call, c.Serial, "revoke_"+c.ID)
+	stop()
+	finish, done := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer done()
+	if persist := a.DB.SetProbeCARevocation(finish, tenant, c.ID, err == nil); err == nil && persist == nil {
+		return "confirmed"
+	}
+	return "unknown"
 }

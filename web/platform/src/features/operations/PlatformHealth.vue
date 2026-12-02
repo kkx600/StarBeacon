@@ -15,6 +15,8 @@ import {
 } from '@starbeacon/shared/types.ts';
 import { formatNumber, formatBytes } from '@starbeacon/shared/utils/format.ts';
 import { session } from '../../session';
+import BusinessHealth from './BusinessHealth.vue';
+import OperationalTrace from './OperationalTrace.vue';
 const ADescriptionsItem = ADescriptions.Item;
 const result = shallowRef<PlatformHealth | null>(null),
   pending = shallowRef(true),
@@ -212,6 +214,8 @@ onScopeDispose(() => controller?.abort());
       </section>
     </template></StatePanel
   >
+  <BusinessHealth />
+  <OperationalTrace />
 </template>
 <style scoped>
 .platform-services {
