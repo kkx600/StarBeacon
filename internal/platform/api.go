@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/assistant"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/governance"
 	"github.com/kkx600/StarBeacon/internal/hosthealth"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/mcpserver"
@@ -53,6 +54,8 @@ type API struct {
 	JobsReady             func() bool
 	MCP                   *mcpserver.Server
 	ReportRenderer        *assistant.ReportRenderer
+	OIDC                  *governance.OIDC
+	AuditArchive          *packetarchive.AuditObjects
 	MCPBudgetClock        func() time.Time
 	Authority             probepki.Authority
 	overviewFlight        singleflight.Group
@@ -64,6 +67,7 @@ type API struct {
 func (a *API) Handler() http.Handler {
 	m := http.NewServeMux()
 	a.Auth.Register(m, "/api/v1")
+	a.registerGovernance(m)
 	httpapi.Health(m, a.Ready)
 	m.HandleFunc("GET /api/v1/sensors", a.Auth.Require(false, a.sensors))
 	m.HandleFunc("PATCH /api/v1/sensors/{id}", a.Auth.Require(true, a.setSensor))
@@ -87,8 +91,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/search/validate", a.Auth.Require(false, a.validateFilter))
 	m.HandleFunc("GET /api/v1/platform/health", a.Auth.Require(true, a.health))
 	a.registerOperationalHealth(m)
-	m.HandleFunc("GET /api/v1/audits/operations", a.Auth.Require(true, a.audits))
-	m.HandleFunc("GET /api/v1/audits/logins", a.Auth.Require(true, a.loginAudits))
+	m.HandleFunc("GET /api/v1/audits/operations", a.Auth.RequireCapability(model.AuditReadAccess, a.audits))
+	m.HandleFunc("GET /api/v1/audits/logins", a.Auth.RequireCapability(model.AuditReadAccess, a.loginAudits))
 	a.registerTasks(m)
 	a.registerRuleSync(m)
 	a.registerRuleReleases(m)
@@ -198,6 +202,9 @@ func (a *API) alerts(w http.ResponseWriter, r *http.Request) {
 	}
 	u := httpapi.Principal(r)
 	v, e := a.SearchAlerts(r.Context(), u, q)
+	if !a.auditRead(w, r, "search.query.alerts", httpapi.RequestID(r), e) {
+		return
+	}
 	if e != nil {
 		alertSearchFailure(w, r, e)
 		return
@@ -215,14 +222,27 @@ func (a *API) SearchAlerts(ctx context.Context, u model.Principal, q model.Searc
 	if err := a.prepareAlertWorkflow(ctx, u, &q); err != nil {
 		return model.SearchResult{}, err
 	}
-	result, err := a.ES.Search(ctx, u.TenantID, q)
+	var result model.SearchResult
+	var err error
+	if group := u.AssetScope(); group != "" {
+		if a.DB == nil {
+			return result, governance.ErrDenied
+		}
+		scope, scopeErr := a.DB.AssetObservationScope(ctx, u.TenantID, group)
+		if scopeErr != nil {
+			return result, scopeErr
+		}
+		result, err = a.ES.SearchScoped(ctx, u.TenantID, q, scope)
+	} else {
+		result, err = a.ES.Search(ctx, u.TenantID, q)
+	}
 	if err == nil && (q.IncludeWorkflow || q.FiltersWorkflow()) {
 		err = a.DB.AnnotateAlertWorkflow(ctx, u, q, result.Items)
 		if err != nil {
 			return model.SearchResult{}, err
 		}
 	}
-	if u.Role != "admin" {
+	if !u.HasAccess(model.EvidenceAccess) {
 		for i := range result.Items {
 			result.Items[i].Event.Original = ""
 		}

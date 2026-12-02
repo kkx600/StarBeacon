@@ -25,7 +25,8 @@ const linkedReport = computed(() => {
   const id = route?.query.download;
   return typeof id === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(id) ? id : '';
 });
-const models = useModels(),
+const readOnly = computed(() => !!session.current.value?.access && session.current.value.role !== 'admin');
+const models = useModels(() => !readOnly.value),
   state = useAnalysis('reports'),
   { items, next, cursors, pageSize, pending, error, busy, actionError, unconfirmed } = state;
 const open = ref(false),
@@ -133,10 +134,13 @@ async function changePublication(row: AnalysisSummary, action: ReportPublication
 }
 </script>
 <template>
-  <PageHeader :title="pageTitle" description="生成、审批和发布安全报告。下载的 PDF 保留本次统计与引用来源。">
+  <PageHeader
+    :title="pageTitle"
+    :description="readOnly ? '查看已发布的安全报告。' : '生成、审批和发布安全报告。下载的 PDF 保留本次统计与引用来源。'"
+  >
     <ReportDownload v-if="linkedReport" :key="linkedReport" :id="linkedReport" auto-start />
     <a-button :loading="pending" @click="state.refresh">刷新</a-button>
-    <a-button type="primary" :disabled="busy" @click="open = true">生成报告</a-button>
+    <a-button v-if="!readOnly" type="primary" :disabled="busy" @click="open = true">生成报告</a-button>
   </PageHeader>
   <a-alert
     v-if="models.error.value"
@@ -158,7 +162,7 @@ async function changePublication(row: AnalysisSummary, action: ReportPublication
       :loading="pending && !items.length"
       :error="items.length ? '' : error"
       :empty="items.length === 0"
-      description="暂无报告记录，可按周期或自选时间生成报告。"
+      :description="readOnly ? '暂无已发布的报告。' : '暂无报告记录，可按周期或自选时间生成报告。'"
       @retry="state.refresh"
     >
       <ListTable :columns="columns" :data-source="[...items]" :scroll="{ x: 1436 }">

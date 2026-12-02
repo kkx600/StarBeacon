@@ -29,7 +29,8 @@ func (a *API) inventoryList(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 400, "invalid_inventory_query", "对象类型、游标或列表大小无效")
 		return
 	}
-	result, err := a.DB.Inventory(r.Context(), httpapi.Principal(r).TenantID, kind, cursor, keyword, limit)
+	actor := httpapi.Principal(r)
+	result, err := a.DB.InventoryScoped(r.Context(), actor.TenantID, kind, cursor, keyword, limit, actor.AssetScope())
 	if err != nil {
 		operationError(w, r, err)
 		return
@@ -41,7 +42,8 @@ func (a *API) inventoryObject(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 400, "invalid_inventory", "对象类型或标识无效")
 		return
 	}
-	value, err := a.DB.InventoryObject(r.Context(), httpapi.Principal(r).TenantID, r.PathValue("kind"), r.PathValue("id"))
+	actor := httpapi.Principal(r)
+	value, err := a.DB.InventoryObjectScoped(r.Context(), actor.TenantID, r.PathValue("kind"), r.PathValue("id"), actor.AssetScope())
 	if err != nil {
 		operationError(w, r, err)
 		return
@@ -96,7 +98,8 @@ func (a *API) inventoryHistory(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 400, "invalid_inventory", "对象类型或标识无效")
 		return
 	}
-	items, err := a.DB.InventoryHistory(r.Context(), httpapi.Principal(r).TenantID, r.PathValue("kind"), r.PathValue("id"), at)
+	actor := httpapi.Principal(r)
+	items, err := a.DB.InventoryHistoryScoped(r.Context(), actor.TenantID, r.PathValue("kind"), r.PathValue("id"), at, actor.AssetScope())
 	if err != nil {
 		operationError(w, r, err)
 		return

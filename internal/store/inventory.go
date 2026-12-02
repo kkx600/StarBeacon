@@ -16,13 +16,20 @@ import (
 )
 
 func (p *Postgres) Inventory(ctx context.Context, tenant, kind, cursor, keyword string, limit int) (inventory.Page, error) {
+	return p.InventoryScoped(ctx, tenant, kind, cursor, keyword, limit, "")
+}
+
+func (p *Postgres) InventoryScoped(ctx context.Context, tenant, kind, cursor, keyword string, limit int, group string) (inventory.Page, error) {
 	page := inventory.Page{Items: []inventory.Record{}}
 	if !inventory.ValidKind(kind) || limit < 1 || limit > 100 || len([]rune(keyword)) > 128 || strings.ContainsAny(keyword, "\x00\r\n") || (cursor != "" && !contract.ValidID(cursor)) {
 		return page, ErrConflict
 	}
 	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
 		pattern := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword) + "%"
-		rows, err := tx.Query(ctx, `SELECT id,kind,revision,data,created_at,updated_at FROM inventory_objects WHERE tenant_id=$1 AND kind=$2 AND id>$3 AND name ILIKE $5 ESCAPE '!' ORDER BY id LIMIT $4`, tenant, kind, cursor, limit+1, pattern)
+		rows, err := tx.Query(ctx, `SELECT a.id,a.kind,a.revision,a.data,a.created_at,a.updated_at FROM inventory_objects a
+		 WHERE a.tenant_id=$1 AND a.kind=$2 AND a.id>$3 AND a.name ILIKE $5 ESCAPE '!'
+		 AND ($6='' OR (a.kind='assets' AND a.active AND a.group_id=$6 AND EXISTS(SELECT 1 FROM inventory_objects g WHERE g.tenant_id=$1 AND g.kind='groups' AND g.id=$6 AND g.active AND NOT(g.data ? 'rule'))))
+		 ORDER BY a.id LIMIT $4`, tenant, kind, cursor, limit+1, pattern, group)
 		if err != nil {
 			return err
 		}
@@ -43,12 +50,19 @@ func (p *Postgres) Inventory(ctx context.Context, tenant, kind, cursor, keyword 
 	return page, err
 }
 func (p *Postgres) InventoryObject(ctx context.Context, tenant, kind, id string) (inventory.Record, error) {
+	return p.InventoryObjectScoped(ctx, tenant, kind, id, "")
+}
+
+func (p *Postgres) InventoryObjectScoped(ctx context.Context, tenant, kind, id, group string) (inventory.Record, error) {
 	var record inventory.Record
 	if !inventory.ValidKind(kind) || !contract.ValidID(id) {
 		return record, ErrConflict
 	}
 	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT id,kind,revision,data,created_at,updated_at FROM inventory_objects WHERE tenant_id=$1 AND kind=$2 AND id=$3`, tenant, kind, id).Scan(&record.ID, &record.Kind, &record.Revision, &record.Data, &record.CreatedAt, &record.UpdatedAt)
+		return tx.QueryRow(ctx, `SELECT a.id,a.kind,a.revision,a.data,a.created_at,a.updated_at FROM inventory_objects a
+		 WHERE a.tenant_id=$1 AND a.kind=$2 AND a.id=$3
+		 AND ($4='' OR (a.kind='assets' AND a.active AND a.group_id=$4 AND EXISTS(SELECT 1 FROM inventory_objects g WHERE g.tenant_id=$1 AND g.kind='groups' AND g.id=$4 AND g.active AND NOT(g.data ? 'rule'))))`,
+			tenant, kind, id, group).Scan(&record.ID, &record.Kind, &record.Revision, &record.Data, &record.CreatedAt, &record.UpdatedAt)
 	})
 	return record, err
 }
@@ -123,13 +137,21 @@ func (p *Postgres) saveInventory(ctx context.Context, user model.Principal, kind
 	return result, err
 }
 func (p *Postgres) InventoryHistory(ctx context.Context, tenant, kind, id string, at time.Time) ([]inventory.Record, error) {
+	return p.InventoryHistoryScoped(ctx, tenant, kind, id, at, "")
+}
+
+func (p *Postgres) InventoryHistoryScoped(ctx context.Context, tenant, kind, id string, at time.Time, group string) ([]inventory.Record, error) {
 	result := []inventory.Record{}
 	if !inventory.ValidKind(kind) || !contract.ValidID(id) {
 		return result, ErrConflict
 	}
 	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT h.id,h.kind,h.revision,h.data,h.valid_from,h.valid_from,`+inventoryRevisionEnd+inventoryHistoryNeighbors+`
-			WHERE h.tenant_id=$1 AND h.kind=$2 AND h.id=$3 AND h.valid_from<=$4 AND h.expires_at>now() ORDER BY h.revision DESC LIMIT 100`, tenant, kind, id, at)
+			WHERE h.tenant_id=$1 AND h.kind=$2 AND h.id=$3 AND h.valid_from<=$4 AND h.expires_at>now()
+			AND ($5='' OR (h.kind='assets' AND h.data->>'group_id'=$5 AND EXISTS(
+			 SELECT 1 FROM inventory_objects a JOIN inventory_objects g ON g.tenant_id=a.tenant_id AND g.kind='groups' AND g.id=a.group_id
+			 WHERE a.tenant_id=$1 AND a.id=$3 AND a.kind='assets' AND a.active AND g.id=$5 AND g.active AND NOT(g.data ? 'rule'))))
+			ORDER BY h.revision DESC LIMIT 100`, tenant, kind, id, at, group)
 		if err != nil {
 			return err
 		}

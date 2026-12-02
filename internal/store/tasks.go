@@ -523,6 +523,13 @@ func (p *Postgres) SaveReceipt(ctx context.Context, id transport.SensorIdentity,
 				return err
 			}
 		}
+		if receipt.State != "running" && (strings.HasPrefix(kind, "response.") || kind == gatewayblock.CommandKind || kind == gatewayblock.RevokeKind) {
+			actor := model.Principal{TenantID: id.TenantID, ID: createdBy}
+			if err := insertOperationAuditReason(ctx, tx, actor, "response.action.receipt", receipt.CommandID,
+				model.RequestMetadataFrom(ctx).RequestID, receipt.State); err != nil {
+				return err
+			}
+		}
 		if receipt.State != "running" && (responseapi.ReleasesLease(kind) || kind == gatewayblock.RevokeKind) {
 			return recordEmergencyRevocation(ctx, tx, id.TenantID, createdBy, receipt.CommandID, revocationState, receipt.Code, verifiedAt)
 		}

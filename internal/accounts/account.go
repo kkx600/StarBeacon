@@ -14,6 +14,7 @@ import (
 
 var ErrInput = errors.New("用户管理参数无效")
 var ErrProtected = errors.New("不能停用或降低当前登录账号的权限")
+var ErrGovernanceAssigned = errors.New("该账号已分配角色，请在认证与授权中修改角色")
 var ErrUnavailable = errors.New("当前账号不具备用户管理权限")
 var ErrQuota = errors.New("用户或今日变更额度已用尽")
 var ErrExpired = errors.New("用户管理请求已到保留期限")

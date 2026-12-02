@@ -187,6 +187,30 @@ func (p *Postgres) writeUser(ctx context.Context, u model.Principal, id, key, op
 			name, hash = created.Username, string(encoded)
 			id = RandomID("user_")
 			change = accounts.Change{Role: created.Role, Active: created.Active, DecisionPolicyAccess: created.DecisionPolicyAccess, IncidentAccess: created.IncidentAccess}
+		} else {
+			var assigned, role string
+			var active, federated, policy, incident bool
+			var revision int64
+			if err := tx.QueryRow(ctx, `SELECT governance_role,role,active,federated,revision,decision_policy_access,incident_access
+			 FROM users WHERE tenant_id=$1 AND id=$2`, u.TenantID, id).Scan(&assigned, &role, &active, &federated, &revision, &policy, &incident); err != nil {
+				return err
+			}
+			if revision != change.ExpectedRevision {
+				return ErrConflict
+			}
+			if assigned != "" && (role != change.Role || userAccessChanged(change.DecisionPolicyAccess, policy) || userAccessChanged(change.IncidentAccess, incident)) {
+				return accounts.ErrGovernanceAssigned
+			}
+			if role == "admin" && active && !federated && (!*change.Active || change.Role != "admin") {
+				var backup bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE tenant_id=$1 AND id<>$2 AND active AND role='admin' AND NOT federated)`,
+					u.TenantID, id).Scan(&backup); err != nil {
+					return err
+				}
+				if !backup {
+					return accounts.ErrProtected
+				}
+			}
 		}
 		meta := model.RequestMetadataFrom(ctx)
 		auditContext, _ := json.Marshal(map[string]string{"request_id": meta.RequestID, "source_ip": meta.SourceIP, "user_agent": meta.UserAgent})

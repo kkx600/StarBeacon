@@ -14,17 +14,18 @@ import (
 	"github.com/kkx600/StarBeacon/internal/analytics"
 	"github.com/kkx600/StarBeacon/internal/assistant"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
 func (a *API) registerAnalysis(m *http.ServeMux) {
 	a.registerReportPlans(m)
 	m.HandleFunc("POST /api/v1/analysis/jobs", a.Auth.Require(true, a.createAnalysis))
-	m.HandleFunc("GET /api/v1/analysis/jobs", a.Auth.Require(true, a.analysisJobs))
-	m.HandleFunc("GET /api/v1/analysis/jobs/{id}", a.Auth.Require(true, a.analysisJob))
+	m.HandleFunc("GET /api/v1/analysis/jobs", a.Auth.RequireCapability(model.ReportReadAccess, a.analysisJobs))
+	m.HandleFunc("GET /api/v1/analysis/jobs/{id}", a.Auth.RequireCapability(model.ReportReadAccess, a.analysisJob))
 	m.HandleFunc("GET /api/v1/analysis/jobs/{id}/events", a.Auth.Require(true, a.analysisJobEvents))
 	m.HandleFunc("POST /api/v1/analysis/jobs/{id}/cancel", a.Auth.Require(true, a.cancelAnalysis))
-	m.HandleFunc("GET /api/v1/analysis/jobs/{id}/report", a.Auth.Require(true, a.exportAnalysisReport))
+	m.HandleFunc("GET /api/v1/analysis/jobs/{id}/report", a.Auth.RequireCapability(model.ReportReadAccess, a.exportAnalysisReport))
 	m.HandleFunc("POST /api/v1/analysis/jobs/{id}/publication", a.Auth.Require(true, a.changeReportPublication))
 	m.HandleFunc("GET /api/v1/analysis/threads", a.Auth.Require(true, a.analysisThreads))
 	m.HandleFunc("GET /api/v1/analysis/threads/{id}", a.Auth.Require(true, a.analysisConversation))
@@ -125,7 +126,14 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, 202, job)
 }
 func (a *API) analysisJob(w http.ResponseWriter, r *http.Request) {
-	job, err := a.DB.AnalysisJob(r.Context(), httpapi.Principal(r), r.PathValue("id"))
+	actor := httpapi.Principal(r)
+	var job assistant.Job
+	var err error
+	if actor.Role == "admin" {
+		job, err = a.DB.AnalysisJob(r.Context(), actor, r.PathValue("id"))
+	} else {
+		job, err = a.DB.AnalysisJobForReport(r.Context(), actor, r.PathValue("id"))
+	}
 	if err != nil {
 		analysisFailure(w, r, err)
 		return
@@ -141,7 +149,12 @@ func (a *API) analysisJobs(w http.ResponseWriter, r *http.Request) {
 	if group == "" {
 		group = "reports"
 	}
-	page, err := a.DB.AnalysisJobs(r.Context(), httpapi.Principal(r), group, r.URL.Query().Get("before"), limit)
+	actor := httpapi.Principal(r)
+	if actor.Role != "admin" && group != "reports" {
+		httpapi.Fail(w, r, 403, "forbidden", "当前账号只能读取已发布的报告")
+		return
+	}
+	page, err := a.DB.AnalysisJobs(r.Context(), actor, group, r.URL.Query().Get("before"), limit)
 	if err != nil {
 		analysisFailure(w, r, err)
 		return
@@ -198,6 +211,9 @@ func (a *API) exportAnalysisReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, err := a.ReportRenderer.Render(r.Context(), html)
+	if !a.auditRead(w, r, "report.download", job.ID, err) {
+		return
+	}
 	if err != nil {
 		httpapi.Fail(w, r, 503, "report_pdf_unavailable", "报告 PDF 生成服务暂不可用，请稍后重试")
 		return

@@ -14,7 +14,7 @@ import {
   SettingOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons-vue';
-import { decisionAutomationSettings, navigationForRole } from './navigation';
+import { allowedPlatformPage, navigationForRole, platformHome } from './navigation';
 import { navigationGroups, navigationWorkspaces, platformScreens } from '@starbeacon/shared/navigation.ts';
 import { useRoute, useRouter } from 'vue-router';
 import { App as AApp, message as antMessage } from 'ant-design-vue';
@@ -42,6 +42,8 @@ const shellKey = computed(() =>
     user.value?.role,
     user.value?.decision_policy_access,
     user.value?.incident_access,
+    user.value?.access,
+    user.value?.federated,
   ]),
 );
 const icons = {
@@ -63,6 +65,7 @@ const sections = computed(() =>
     user.value?.role === 'admin',
     user.value?.decision_policy_access === true,
     user.value?.incident_access === true,
+    user.value,
   ),
 );
 const items = computed(() =>
@@ -81,16 +84,15 @@ const items = computed(() =>
 const workspace = computed(() => navigationWorkspaces.find(item => item.id === route.meta.navWorkspace));
 const activeWorkspace = computed(() => {
   const item = workspace.value;
-  const policySection =
-    user.value?.decision_policy_access && (route.meta.decisionPolicy || decisionAutomationSettings(route));
-  const incidentSection = user.value?.incident_access && route.meta.incidentAccess;
-  if (!item || (route.meta.admin && user.value?.role !== 'admin' && !policySection && !incidentSection)) return;
+  if (!item || !user.value || !allowedPlatformPage(user.value, route)) return;
   return { key: item.id, label: item.title, path: route.path };
 });
+const assistantAllowed = computed(() => !!user.value && (!user.value.access || user.value.role === 'admin'));
 const assistantPath = computed(
   () => platformScreens.find(screen => screen.id === 'chat' && (!screen.admin || user.value?.role === 'admin'))?.path,
 );
 function openAssistant(alert?: CopilotAlert) {
+  if (!assistantAllowed.value) return;
   assistantTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
   assistantAlert.value = alert;
   assistantOpen.value = true;
@@ -131,9 +133,9 @@ watch(session.current, user => {
   if (!user) {
     passwordOpen.value = false;
     if (route.path !== '/login') void router.replace({ path: '/login', query: { redirect: route.fullPath } });
-  } else if (route.meta.admin && user.role !== 'admin') {
+  } else if (!allowedPlatformPage(user, route)) {
     passwordOpen.value = false;
-    void router.replace('/sensors/list');
+    void router.replace(user.access ? platformHome(user) : '/sensors/list');
   }
 });
 async function logout() {
@@ -154,14 +156,14 @@ async function logout() {
         v-else
         :key="shellKey"
         title="态势感知系统"
-        brand-target="/overview/dashboard"
+        :brand-target="platformHome(user)"
         :username="user?.username ?? ''"
         :current="'workspace:' + String(route.meta.navWorkspace ?? '')"
         :breadcrumbs="breadcrumbs"
         :items="items"
         :active-workspace="activeWorkspace"
-        :show-assistant="!!user"
-        allow-password-change
+        :show-assistant="assistantAllowed"
+        :allow-password-change="!user?.federated"
         @assistant="openAssistant()"
         @password="passwordOpen = true"
         @navigate="navigate"

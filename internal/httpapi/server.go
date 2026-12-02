@@ -124,6 +124,16 @@ func (a *Auth) origin(r *http.Request) bool {
 	return (origin == "" || origin == a.Origin) && r.Header.Get("Sec-Fetch-Site") != "cross-site"
 }
 func (a *Auth) Require(admin bool, next http.HandlerFunc) http.HandlerFunc {
+	return a.require(func(u model.Principal, r *http.Request) bool {
+		return (!admin || u.Role == "admin") && allowedPlatformRoute(u, r)
+	}, next)
+}
+
+func (a *Auth) RequireCapability(permission string, next http.HandlerFunc) http.HandlerFunc {
+	return a.require(func(u model.Principal, _ *http.Request) bool { return u.HasAccess(permission) }, next)
+}
+
+func (a *Auth) require(allow func(model.Principal, *http.Request) bool, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c, e := r.Cookie(a.CookieName)
 		if e != nil || len(c.Value) != 64 {
@@ -139,7 +149,7 @@ func (a *Auth) Require(admin bool, next http.HandlerFunc) http.HandlerFunc {
 			Fail(w, r, 401, "session_expired", "会话已失效，请重新登录")
 			return
 		}
-		if admin && u.Role != "admin" {
+		if !allow(u, r) {
 			Fail(w, r, 403, "forbidden", "当前账号无此操作权限")
 			return
 		}
@@ -184,26 +194,33 @@ func (a *Auth) allowLogin(r *http.Request) (bool, error) {
 	a.attempts[key] = v
 	return v.Count <= 10, nil
 }
-func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
+func (a *Auth) AllowLoginRequest(w http.ResponseWriter, r *http.Request) bool {
 	if !a.origin(r) {
 		Fail(w, r, 403, "origin_rejected", "请求来源不被允许")
-		return
+		return false
 	}
 	ok, e := a.allowLogin(r)
 	if e != nil {
 		Fail(w, r, 503, "auth_unavailable", "认证服务异常，请稍后重试")
-		return
+		return false
 	}
 	if !ok {
 		w.Header().Set("Retry-After", "60")
 		Fail(w, r, 429, "too_many_attempts", "登录尝试过多，请稍后重试")
+		return false
+	}
+	return true
+}
+
+func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
+	if !a.AllowLoginRequest(w, r) {
 		return
 	}
 	var input struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if e = Decode(w, r, &input); e != nil || len(input.Username) > 64 || len(input.Password) > 72 {
+	if e := Decode(w, r, &input); e != nil || len(input.Username) > 64 || len(input.Password) > 72 {
 		Fail(w, r, 400, "invalid_request", "登录信息格式无效")
 		return
 	}
@@ -216,7 +233,7 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		u = model.Principal{Username: strings.TrimSpace(input.Username)}
 	}
 	phase = time.Now()
-	e = bcrypt.CompareHashAndPassword(compare, []byte(input.Password))
+	e := bcrypt.CompareHashAndPassword(compare, []byte(input.Password))
 	telemetry.AuthPhaseDuration.WithLabelValues("password_verify").Observe(time.Since(phase).Seconds())
 	if lookup != nil && !errors.Is(lookup, model.ErrUnauthenticated) {
 		Fail(w, r, 503, "auth_unavailable", "认证服务异常，请稍后重试")
@@ -246,12 +263,27 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u.CSRF = csrf
-	http.SetCookie(w, &http.Cookie{Name: a.CookieName, Value: token, Path: "/", HttpOnly: true, Secure: a.Secure, SameSite: http.SameSiteStrictMode, MaxAge: 8 * 3600})
+	a.WriteSessionCookie(w, token, 8*3600)
 	JSON(w, 200, u)
+}
+func (a *Auth) WriteSessionCookie(w http.ResponseWriter, token string, seconds int) {
+	http.SetCookie(w, &http.Cookie{Name: a.CookieName, Value: token, Path: "/", HttpOnly: true, Secure: a.Secure, SameSite: http.SameSiteStrictMode, MaxAge: seconds})
 }
 func (a *Auth) Logout(w http.ResponseWriter, r *http.Request) {
 	c, _ := r.Cookie(a.CookieName)
-	if c == nil || a.Store.DeleteSession(r.Context(), c.Value) != nil {
+	if c == nil {
+		Fail(w, r, 503, "auth_unavailable", "无法结束会话，请重试")
+		return
+	}
+	var err error
+	if auditor, ok := a.Store.(interface {
+		CloseSession(context.Context, model.Principal, string) error
+	}); ok {
+		err = auditor.CloseSession(r.Context(), Principal(r), c.Value)
+	} else {
+		err = a.Store.DeleteSession(r.Context(), c.Value)
+	}
+	if err != nil {
 		Fail(w, r, 503, "auth_unavailable", "无法结束会话，请重试")
 		return
 	}

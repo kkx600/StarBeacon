@@ -42,9 +42,10 @@ func (p *Postgres) AnalysisJobForReport(ctx context.Context, user model.Principa
 			return err
 		}
 		job, err = scanAnalysis(tx.QueryRow(ctx, `SELECT `+analysisJSON+` FROM analysis_jobs
-		 WHERE tenant_id=$1 AND id=$2 AND expires_at>now() AND (created_by=$3 OR ($4 AND kind<>'chat' AND EXISTS(
-		 SELECT 1 FROM report_publications r WHERE r.tenant_id=$1 AND r.report_id=$2 AND r.state IN ('pending','approved','published'))))`,
-			user.TenantID, id, user.ID, user.Role == "admin"))
+		 WHERE tenant_id=$1 AND id=$2 AND expires_at>now() AND ((NOT $5::boolean AND created_by=$3)
+		 OR (kind<>'chat' AND EXISTS(SELECT 1 FROM report_publications r WHERE r.tenant_id=$1 AND r.report_id=$2
+		  AND ($4 AND r.state IN ('pending','approved','published') OR $5 AND r.state='published'))))`,
+			user.TenantID, id, user.ID, user.Role == "admin", user.Role != "admin" && user.HasAccess(model.ReportReadAccess)))
 		return err
 	})
 	return job, err

@@ -367,6 +367,10 @@ func (s *Elasticsearch) Search(ctx context.Context, tenant string, q model.Searc
 	return s.searchEvents(ctx, tenant, q, "alerts", []string{"alert"}, nil, nil)
 }
 
+func (s *Elasticsearch) SearchScoped(ctx context.Context, tenant string, q model.SearchRequest, scope []AssetObservationScope) (model.SearchResult, error) {
+	return s.searchEvents(ctx, tenant, q, "alerts", []string{"alert"}, []any{assetObservationFilter(scope)}, nil)
+}
+
 var trafficKinds = []string{"flow", "http", "http2", "dns", "tls", "quic", "ssh", "smtp", "ftp", "smb", "nfs", "dhcp", "rdp", "anomaly", "fileinfo"}
 
 func ValidateTrafficSearch(q *model.TrafficSearchRequest) error {
@@ -406,10 +410,21 @@ func ValidateTrafficSearch(q *model.TrafficSearchRequest) error {
 }
 
 func (s *Elasticsearch) SearchTraffic(ctx context.Context, tenant string, q model.TrafficSearchRequest) (model.SearchResult, error) {
+	return s.searchTraffic(ctx, tenant, q, nil)
+}
+
+func (s *Elasticsearch) SearchTrafficScoped(ctx context.Context, tenant string, q model.TrafficSearchRequest, scope []AssetObservationScope) (model.SearchResult, error) {
+	return s.searchTraffic(ctx, tenant, q, assetObservationFilter(scope))
+}
+
+func (s *Elasticsearch) searchTraffic(ctx context.Context, tenant string, q model.TrafficSearchRequest, scope map[string]any) (model.SearchResult, error) {
 	if err := ValidateTrafficSearch(&q); err != nil {
 		return model.SearchResult{}, err
 	}
 	kinds, filters := trafficScope(q)
+	if scope != nil {
+		filters = append(filters, scope)
+	}
 	var runtime map[string]any
 	if q.EventKind == traffic.PacketSessionKind {
 		filters = packetSessionSearchFilters(q, filters)

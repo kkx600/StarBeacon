@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { shallowRef, watch } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
-import { formatTime } from '@starbeacon/shared/types.ts';
+import { formatTime, hasPlatformCapability } from '@starbeacon/shared/types.ts';
 import TrafficFilters from './TrafficFilters.vue';
 import TrafficTable from './TrafficTable.vue';
 import TrafficDetail from './TrafficDetail.vue';
@@ -20,6 +20,10 @@ const { result, pending, error, appliedQuery, range, definition, fixed, search, 
     useTraffic(),
   selected = shallowRef<TrafficRecord | null>(null),
   applied = shallowRef<SavedDefinition>();
+const scoped = computed(() => !!session.current.value?.access?.asset_group_id);
+const canExport = computed(
+  () => !session.current.value?.access || hasPlatformCapability(session.current.value, 'exports.run'),
+);
 function apply(value: SavedResolution) {
   applied.value = value.definition;
   applyQuery(
@@ -37,7 +41,14 @@ watch(
 </script>
 <template>
   <PageHeader :title="title" description="检索协议事件与会话摘要。记录数不等于独立会话数或数据包数。">
-    <SavedSearchTools dataset="context" :current="definition" :disabled="pending" @apply="apply" /><SearchExportButton
+    <SavedSearchTools
+      v-if="!scoped"
+      dataset="context"
+      :current="definition"
+      :disabled="pending"
+      @apply="apply"
+    /><SearchExportButton
+      v-if="canExport"
       dataset="context"
       :query="appliedQuery"
       :disabled="pending || !!error"

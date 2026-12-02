@@ -24,6 +24,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/bus"
 	"github.com/kkx600/StarBeacon/internal/config"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/governance"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/ingest"
 	"github.com/kkx600/StarBeacon/internal/jobs"
@@ -231,6 +232,17 @@ func Run(ctx context.Context, role string, c config.Config) error {
 		packetPool := packetarchive.Pool{FreeBytes: c.PacketFreeBytes, FreePercent: c.PacketFreePercent, LimitBytes: c.PacketPoolBytes}
 		packetPressure := make(chan struct{}, 1)
 		api := &platform.API{Wakeup: wakeup, DB: db, ES: es, Redis: redisClient, Auth: auth, Signer: signer, Samples: samples, SampleQuota: c.ReplayBytes, Vault: vault, Outbound: policy, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketBackend: c.PacketBackend, PacketPool: packetPool}
+		if c.OIDCConfigFile != "" {
+			api.OIDC, e = governance.LoadOIDC(c.OIDCConfigFile, c.AllowedOrigin, redisClient, c.Mode == "development")
+			if e != nil {
+				return errors.New("统一登录配置无法读取")
+			}
+		}
+		api.AuditArchive, e = auditArchiveObjects(c)
+		if e != nil {
+			return e
+		}
+		group.Go(func() error { return maintainGovernance(run, db, api.AuditArchive) })
 		if c.ReportPDFURL != "" {
 			api.ReportRenderer, e = assistant.NewReportRenderer(c.ReportPDFURL)
 			if e != nil {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/kkx600/StarBeacon/internal/governance"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/searchfilter"
@@ -41,6 +42,9 @@ func (a *API) trafficSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	user := httpapi.Principal(r)
 	result, err := a.SearchTraffic(r.Context(), user, q)
+	if !a.auditRead(w, r, "search.query.traffic", httpapi.RequestID(r), err) {
+		return
+	}
 	if err != nil {
 		httpapi.Fail(w, r, 503, "search_unavailable", "流量检索未完成，请稍后重试；不完整结果不会作为正常记录展示")
 		return
@@ -56,7 +60,20 @@ func (a *API) SearchTraffic(ctx context.Context, user model.Principal, q model.T
 	if a.ES == nil {
 		return traffic.Result{}, errors.New("流量检索服务异常，请稍后重试")
 	}
-	stored, err := a.ES.SearchTraffic(ctx, user.TenantID, q)
+	var stored model.SearchResult
+	var err error
+	if group := user.AssetScope(); group != "" {
+		if a.DB == nil {
+			return traffic.Result{}, governance.ErrDenied
+		}
+		scope, scopeErr := a.DB.AssetObservationScope(ctx, user.TenantID, group)
+		if scopeErr != nil {
+			return traffic.Result{}, scopeErr
+		}
+		stored, err = a.ES.SearchTrafficScoped(ctx, user.TenantID, q, scope)
+	} else {
+		stored, err = a.ES.SearchTraffic(ctx, user.TenantID, q)
+	}
 	if err != nil {
 		return traffic.Result{}, err
 	}
@@ -73,7 +90,7 @@ func (a *API) SearchTraffic(ctx context.Context, user model.Principal, q model.T
 			}
 			details.State = "available"
 		}
-		if user.Role != "admin" {
+		if !user.HasAccess(model.EvidenceAccess) {
 			item.Event.Original = ""
 		}
 		result.Items = append(result.Items, traffic.Record{Alert: item, Details: details})

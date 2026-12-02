@@ -10,7 +10,7 @@ import type {
   ModelEvaluationInput,
 } from './models';
 
-export function useModels() {
+export function useModels(enabled = () => true) {
   const items = shallowRef<ModelProvider[]>([]),
     routes = shallowRef<ModelRoute[]>([]),
     available = shallowRef(false),
@@ -25,6 +25,7 @@ export function useModels() {
   const stop = watch(
     generation,
     async (_value, _old, onCleanup) => {
+      if (!enabled()) return;
       const controller = new AbortController();
       onCleanup(() => controller.abort());
       pending.value = true;

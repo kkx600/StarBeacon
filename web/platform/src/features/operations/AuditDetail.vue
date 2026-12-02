@@ -23,12 +23,23 @@ const fields = computed(() =>
         ...(props.record.success !== undefined
           ? [
               { label: '凭据验证结果', value: props.record.success ? '已验证' : '验证失败' },
-              { label: '验证阶段', value: props.record.phase === 'password_verification' ? '密码验证' : '凭据验证' },
+              { label: '验证阶段', value: phases[props.record.phase ?? ''] ?? '凭据验证' },
+              ...(props.record.mfa_verified !== undefined && props.record.phase?.startsWith('oidc_')
+                ? [{ label: '多因素认证', value: props.record.mfa_verified ? '已验证' : '未验证' }]
+                : []),
             ]
           : []),
       ]
     : [],
 );
+const phases: Record<string, string> = {
+  password_verification: '密码验证',
+  oidc_verification: '统一身份验证',
+  oidc_binding: '统一身份绑定',
+  oidc_group: '外部组授权',
+  logout: '本地会话退出',
+  oidc_logout: '统一身份会话退出',
+};
 </script>
 <template>
   <a-modal title="审计日志详情" :open="record !== null" :width="760" :footer="null" @cancel="emit('close')"

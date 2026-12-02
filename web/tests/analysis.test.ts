@@ -27,7 +27,9 @@ import {
 } from './analysisFixtures';
 import { button, click, closedMessage, deferred } from './fixtures';
 const { request, download } = vi.hoisted(() => ({ request: vi.fn(), download: vi.fn() }));
-vi.mock('../platform/src/session', () => ({ session: { api: { request, download } } }));
+vi.mock('../platform/src/session', async () => ({
+  session: { api: { request, download }, current: (await import('vue')).shallowRef({ role: 'admin' }) },
+}));
 const list = { items: [analysisRow], next_cursor: '', model_execution_available: true };
 beforeEach(() => {
   request.mockReset();

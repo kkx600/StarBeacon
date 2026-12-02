@@ -5,6 +5,9 @@ export interface Principal {
   role: 'admin' | 'viewer';
   decision_policy_access?: boolean;
   incident_access?: boolean;
+  governance_role?: string;
+  federated?: boolean;
+  access?: { permissions: readonly string[]; asset_group_id?: string };
   csrf_token: string;
 }
 
@@ -14,6 +17,14 @@ export function canManageDecisionPolicies(user: Principal | null | undefined): b
 
 export function canInvestigateIncidents(user: Principal | null | undefined): boolean {
   return user?.role === 'admin' || (user?.role === 'viewer' && user.incident_access === true);
+}
+
+export function hasPlatformCapability(user: Principal | null | undefined, permission: string): boolean {
+  return (
+    user?.role === 'admin' ||
+    user?.access?.permissions.includes(permission) === true ||
+    (permission === 'observations.read' && (canManageDecisionPolicies(user) || canInvestigateIncidents(user)))
+  );
 }
 
 export interface HostHealth {
@@ -248,6 +259,7 @@ export interface AuditRecord {
   reason?: string;
   success?: boolean;
   phase?: string;
+  mfa_verified?: boolean;
   created_at: string;
 }
 export interface AuditResult {

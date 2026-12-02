@@ -81,6 +81,9 @@ func (a *API) searchLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := a.ES.SearchLogs(r.Context(), u.TenantID, q)
+	if !a.auditRead(w, r, "search.query.logs", httpapi.RequestID(r), err) {
+		return
+	}
 	if err != nil {
 		syslogFailure(w, r, err)
 		return
@@ -111,6 +114,9 @@ func (a *API) logDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := a.ES.LogDetail(r.Context(), u.TenantID, partition, id)
+	if !a.auditRead(w, r, "search.read.log", id, err) {
+		return
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpapi.Fail(w, r, 404, "log_not_found", "日志不存在、已到期或不可访问")
 		return

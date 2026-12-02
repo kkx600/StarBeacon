@@ -16,13 +16,16 @@ import (
 )
 
 type Principal struct {
-	ID                   string `json:"id"`
-	TenantID             string `json:"tenant_id"`
-	Username             string `json:"username"`
-	Role                 string `json:"role"`
-	CSRF                 string `json:"csrf_token"`
-	DecisionPolicyAccess bool   `json:"decision_policy_access,omitempty"`
-	IncidentAccess       bool   `json:"incident_access,omitempty"`
+	ID                   string         `json:"id"`
+	TenantID             string         `json:"tenant_id"`
+	Username             string         `json:"username"`
+	Role                 string         `json:"role"`
+	CSRF                 string         `json:"csrf_token"`
+	DecisionPolicyAccess bool           `json:"decision_policy_access,omitempty"`
+	IncidentAccess       bool           `json:"incident_access,omitempty"`
+	GovernanceRole       string         `json:"governance_role,omitempty"`
+	Federated            bool           `json:"federated,omitempty"`
+	Access               *AccessProfile `json:"access,omitempty"`
 	// 登录验证绑定账号修订，权限或密码变化后不能凭旧验证结果创建会话。
 	CredentialRevision int64 `json:"-"`
 }

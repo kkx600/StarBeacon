@@ -88,6 +88,8 @@ type Config struct {
 	CredentialKey, OutboundNetworks, OutboundCA                               string
 	MCPIssuer, MCPIntrospectionURL, MCPClientID, MCPClientSecret              string
 	ReportPDFURL                                                              string
+	OIDCConfigFile                                                            string
+	AuditArchiveDir, AuditArchiveBucket                                       string
 	ResponseConnectorsFile                                                    string
 	ResponsePluginBindings                                                    string
 	ResponseScriptBwrap                                                       string
@@ -147,6 +149,9 @@ func Load(role string) (Config, error) {
 		CredentialKey: env("CREDENTIAL_KEY", ""), OutboundNetworks: env("OUTBOUND_PRIVATE_NETWORKS", ""), OutboundCA: env("OUTBOUND_CA", ""),
 		MCPIssuer: env("MCP_ISSUER", ""), MCPIntrospectionURL: env("MCP_INTROSPECTION_URL", ""), MCPClientID: env("MCP_CLIENT_ID", ""), MCPClientSecret: env("MCP_CLIENT_SECRET", ""),
 		ReportPDFURL:           env("REPORT_PDF_URL", ""),
+		OIDCConfigFile:         env("OIDC_CONFIG_FILE", ""),
+		AuditArchiveDir:        env("AUDIT_ARCHIVE_DIR", ""),
+		AuditArchiveBucket:     env("AUDIT_ARCHIVE_BUCKET", ""),
 		ResponseConnectorsFile: env("RESPONSE_CONNECTORS_FILE", ""),
 		ResponsePluginBindings: env("RESPONSE_PLUGIN_BINDINGS_FILE", ""),
 		ResponseScriptBwrap:    env("RESPONSE_SCRIPT_BWRAP", ""),

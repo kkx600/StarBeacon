@@ -389,14 +389,18 @@ func (p *Postgres) FinishAlertTriage(ctx context.Context, tenant string, lease T
 	rawResult, _ := json.Marshal(result)
 	rawAnswer, _ := json.Marshal(answer)
 	return p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE alert_triage_jobs SET state=$4,result=$5,answer=$6,finished_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND state='running' AND lease_token=$3 AND deadline>now()`, tenant, lease.Job.ID, lease.Token, result.State, rawResult, rawAnswer)
+		var owner string
+		err := tx.QueryRow(ctx, `UPDATE alert_triage_jobs SET state=$4,result=$5,answer=$6,finished_at=clock_timestamp()
+		 WHERE tenant_id=$1 AND id=$2 AND state='running' AND lease_token=$3 AND deadline>now() RETURNING created_by`,
+			tenant, lease.Job.ID, lease.Token, result.State, rawResult, rawAnswer).Scan(&owner)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrConflict
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() != 1 {
-			return ErrConflict
-		}
-		return nil
+		actor := model.Principal{TenantID: tenant, ID: owner}
+		return insertOperationAuditReason(ctx, tx, actor, "alerts.triage.finish", lease.Job.ID, lease.Job.ID, result.State)
 	})
 }
 

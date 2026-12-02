@@ -111,9 +111,12 @@ func (p *Postgres) VerifyRuntimeRole(ctx context.Context) error {
 func (p *Postgres) Password(ctx context.Context, username string) (model.Principal, string, error) {
 	var u model.Principal
 	var hash string
-	e := p.Pool.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username,u.role,u.password_hash,u.revision,u.decision_policy_access,u.incident_access FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.username=$1 AND u.active AND t.active`, username).Scan(&u.ID, &u.TenantID, &u.Username, &u.Role, &hash, &u.CredentialRevision, &u.DecisionPolicyAccess, &u.IncidentAccess)
+	e := p.Pool.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username,u.role,u.password_hash,u.revision,u.decision_policy_access,u.incident_access,u.governance_role FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.username=$1 AND u.active AND t.active AND NOT u.federated`, username).Scan(&u.ID, &u.TenantID, &u.Username, &u.Role, &hash, &u.CredentialRevision, &u.DecisionPolicyAccess, &u.IncidentAccess, &u.GovernanceRole)
 	if errors.Is(e, pgx.ErrNoRows) {
 		e = model.ErrUnauthenticated
+	}
+	if e == nil {
+		e = p.resolveAccess(ctx, &u)
 	}
 	return u, hash, e
 }
@@ -133,15 +136,36 @@ func (p *Postgres) CreateSession(ctx context.Context, u model.Principal) (string
 }
 func (p *Postgres) Session(ctx context.Context, token string) (model.Principal, error) {
 	var u model.Principal
-	e := p.Pool.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username,u.role,s.csrf_token,u.revision,u.decision_policy_access,u.incident_access FROM sessions s JOIN users u ON u.id=s.user_id JOIN tenants t ON t.id=u.tenant_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND t.active`, Hash(token)).Scan(&u.ID, &u.TenantID, &u.Username, &u.Role, &u.CSRF, &u.CredentialRevision, &u.DecisionPolicyAccess, &u.IncidentAccess)
+	e := p.Pool.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username,u.role,s.csrf_token,u.revision,u.decision_policy_access,u.incident_access,u.governance_role,u.federated
+	 FROM sessions s JOIN users u ON u.id=s.user_id JOIN tenants t ON t.id=u.tenant_id
+	 WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active AND t.active AND (NOT u.federated OR u.federated_until>now())`, Hash(token)).
+		Scan(&u.ID, &u.TenantID, &u.Username, &u.Role, &u.CSRF, &u.CredentialRevision, &u.DecisionPolicyAccess, &u.IncidentAccess, &u.GovernanceRole, &u.Federated)
 	if errors.Is(e, pgx.ErrNoRows) {
 		e = model.ErrUnauthenticated
+	}
+	if e == nil {
+		e = p.resolveAccess(ctx, &u)
 	}
 	return u, e
 }
 func (p *Postgres) DeleteSession(ctx context.Context, token string) error {
 	_, e := p.Pool.Exec(ctx, "DELETE FROM sessions WHERE token_hash=$1", Hash(token))
 	return e
+}
+
+func (p *Postgres) CloseSession(ctx context.Context, u model.Principal, token string) error {
+	return p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$2 AND token_hash=$3
+		 AND EXISTS(SELECT 1 FROM users WHERE tenant_id=$1 AND id=$2)`, u.TenantID, u.ID, Hash(token))
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		phase := "logout"
+		if u.Federated {
+			phase = "oidc_logout"
+		}
+		return federatedLoginAudit(ctx, tx, u.TenantID, u.Username, phase, true, false)
+	})
 }
 func (p *Postgres) LoginAudit(ctx context.Context, u model.Principal, success bool) error {
 	meta := model.RequestMetadataFrom(ctx)

@@ -115,7 +115,10 @@ watch(
         ><template #action><a-button size="small" @click="tick++">重试</a-button></template></a-alert
       >
       <a-alert v-if="changeError" type="error" :message="changeError" show-icon class="section-gap" />
-      <div v-if="record.kind === 'assets'" class="filter-actions section-gap">
+      <div
+        v-if="record.kind === 'assets' && !session.current.value?.access?.asset_group_id"
+        class="filter-actions section-gap"
+      >
         <a-button @click="conflicts = true">地址冲突</a-button>
         <a-button v-if="phase === 'in_use'" :loading="changing" @click="changePhase('maintain')">维护</a-button>
         <a-button

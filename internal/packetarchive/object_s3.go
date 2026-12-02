@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -50,11 +51,15 @@ func (s *S3Objects) existing(ctx context.Context, key string, size int64, digest
 	return info.VersionID, nil
 }
 func (s *S3Objects) Put(ctx context.Context, key string, source io.Reader, size int64, digest string) (string, error) {
+	return s.put(ctx, key, source, size, digest, time.Time{})
+}
+
+func (s *S3Objects) put(ctx context.Context, key string, source io.Reader, size int64, digest string, until time.Time) (string, error) {
 	if !validObjectKey(key) || objectKeyDigest(key) != digest || size < 1 || size > MaxStoredBytes || source == nil {
 		return "", ErrIntegrity
 	}
 	if version, err := s.existing(ctx, key, size, digest); err == nil {
-		return version, nil
+		return version, s.verifyAuditLock(ctx, key, version, until)
 	} else {
 		code := minio.ToErrorResponse(err).Code
 		if code != "NoSuchKey" && code != "NoSuchObject" {
@@ -69,11 +74,18 @@ func (s *S3Objects) Put(ctx context.Context, key string, source io.Reader, size 
 		return "", ErrIntegrity
 	}
 	options := minio.PutObjectOptions{ContentType: "application/octet-stream", StorageClass: s.StorageClass, DisableMultipart: true, UserMetadata: map[string]string{"stored-sha256": digest}}
+	if !until.IsZero() {
+		options.Mode, options.RetainUntilDate = minio.Compliance, until
+	}
 	options.SetMatchETagExcept("*")
 	result, err := s.Client.PutObject(ctx, s.Bucket, key, source, size, options)
 	if err != nil {
 		if minio.ToErrorResponse(err).Code == "PreconditionFailed" {
-			return s.existing(ctx, key, size, digest)
+			version, readErr := s.existing(ctx, key, size, digest)
+			if readErr != nil {
+				return "", readErr
+			}
+			return version, s.verifyAuditLock(ctx, key, version, until)
 		}
 		return "", err
 	}
@@ -89,7 +101,7 @@ func (s *S3Objects) Put(ctx context.Context, key string, source io.Reader, size 
 	if err = verifyStored(ctx, object, size, digest); err != nil {
 		return "", err
 	}
-	return result.VersionID, nil
+	return result.VersionID, s.verifyAuditLock(ctx, key, result.VersionID, until)
 }
 func (s *S3Objects) Range(ctx context.Context, key, version string, offset, length int64) (io.ReadCloser, error) {
 	if !validObjectKey(key) || !ValidObjectVersion(version) || offset < 0 || length < 1 || offset > MaxStoredBytes-length {

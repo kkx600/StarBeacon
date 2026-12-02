@@ -257,6 +257,14 @@ func CreateRuntimeRole(ctx context.Context, p *store.Postgres, password string) 
 	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON password_attempts TO starbeacon_app; GRANT EXECUTE ON FUNCTION public.create_tenant_session(text,text,bigint,text,text),public.change_tenant_password(text,bigint,text,text,bigint,text,text,jsonb) TO starbeacon_app`); e != nil {
 		return e
 	}
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON governance_roles,governance_identity_links,governance_group_mappings,governance_services TO starbeacon_app;
+	 GRANT EXECUTE ON FUNCTION public.project_governance_user(text,text,boolean,boolean,boolean,boolean,timestamptz,boolean) TO starbeacon_app`); e != nil {
+		return e
+	}
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,DELETE ON governance_audit_archives TO starbeacon_app;
+	 GRANT SELECT,INSERT,UPDATE ON governance_audit_holds TO starbeacon_app`); e != nil {
+		return e
+	}
 	if _, e = tx.Exec(ctx, `GRANT UPDATE ON retention_policies TO starbeacon_app; GRANT SELECT,INSERT,DELETE ON retention_previews TO starbeacon_app; GRANT SELECT,INSERT ON retention_changes TO starbeacon_app`); e != nil {
 		return e
 	}

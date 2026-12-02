@@ -24,6 +24,7 @@ function submit() {
         </a-form-item>
         <a-button type="primary" html-type="submit" block :loading="pending">登录</a-button>
       </a-form>
+      <slot />
     </section>
   </main>
 </template>

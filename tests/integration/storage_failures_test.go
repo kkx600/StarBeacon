@@ -236,7 +236,10 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 	}
 	// 列表读取与依赖异常也必须返回错误，不能把服务不可用显示成业务空状态。
 	reads := []operation{
-		{"inventory_list", []string{"SELECT id,kind,revision"}, func(db *store.Postgres) error { _, e := db.Inventory(ctx, tenant, "assets", "", "", 20); return e }},
+		{"inventory_list", []string{"SELECT a.id,a.kind,a.revision,a.data,a.created_at,a.updated_at FROM inventory_objects a"}, func(db *store.Postgres) error {
+			_, e := db.Inventory(ctx, tenant, "assets", "", "", 20)
+			return e
+		}},
 		{"inventory_history", []string{"SELECT h.id,h.kind,h.revision"}, func(db *store.Postgres) error {
 			_, e := db.InventoryHistory(ctx, tenant, "assets", "asset_seed", time.Now())
 			return e

@@ -152,6 +152,7 @@ describe('业务导航与路由契约', () => {
     ['/system/operations', '/system/operations/health'],
     ['/system/governance', '/system/governance/retention'],
     ['/system/audit', '/system/audit/operations'],
+    ['/system/identity', '/system/identity/authentication'],
     ['/system/data-sources', '/system/data-sources/sources'],
   ])('目录父级 %s 进入默认页面 %s，并保留检索窗口及定位标记', async (input, expected) => {
     const router = await routerFor(input + '?start=2026-10-19T00:00:00Z&end=2026-10-20T00:00:00Z#evidence');
@@ -162,7 +163,7 @@ describe('业务导航与路由契约', () => {
   it('两个角色的侧栏只包含可访问的工程工作区，并进入各自的首个可用视图', () => {
     const viewer = navigationForRole(false);
     const admin = navigationForRole(true);
-    expect(admin.flatMap(group => group.children)).toHaveLength(35);
+    expect(admin.flatMap(group => group.children)).toHaveLength(36);
     expect(admin.find(group => group.key === 'sensors')?.children).toContainEqual({
       key: 'releases',
       label: '版本发布',
@@ -348,7 +349,7 @@ describe('业务导航与路由契约', () => {
     const rows = wrapper.findAll('tr[data-row-key]');
     expect(rows).toHaveLength(43);
     const unavailable = rows.filter(row => row.text().includes('当前版本未提供'));
-    expect(unavailable).toHaveLength(9);
+    expect(unavailable).toHaveLength(8);
     expect(unavailable.every(row => row.get('button').attributes('disabled') !== undefined)).toBe(true);
     expect(rows.find(row => row.attributes('data-row-key') === 'ai-ops')?.text()).not.toContain('当前版本未提供');
     expect(rows.find(row => row.attributes('data-row-key') === 'playbooks')?.text()).not.toContain('当前版本未提供');
@@ -358,7 +359,9 @@ describe('业务导航与路由契约', () => {
     expect(rows.find(row => row.attributes('data-row-key') === 'intelligence')?.text()).toContain('威胁情报');
     expect(rows.find(row => row.attributes('data-row-key') === 'intelligence')?.text()).not.toContain('当前版本未提供');
     expect(rows.find(row => row.attributes('data-row-key') === 'releases')?.text()).not.toContain('当前版本未提供');
-    expect(unavailable.find(row => row.attributes('data-row-key') === 'users')?.text()).toContain('认证与授权');
+    const identity = rows.find(row => row.attributes('data-row-key') === 'users')!;
+    expect(identity.text()).toContain('认证与授权');
+    expect(identity.get('button').attributes('disabled')).toBeUndefined();
     await categories.get('a[href="/system/settings/users"]').trigger('click');
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/system/settings/users'));
     await vi.waitFor(() => expect(wrapper.get('section[aria-label="用户管理"] h2').text()).toBe('用户管理'));

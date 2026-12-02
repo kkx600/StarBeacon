@@ -8,6 +8,7 @@ import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import TimeRangeField from '@starbeacon/shared/components/TimeRangeField.vue';
 import AuditTable from './AuditTable.vue';
 import AuditDetail from './AuditDetail.vue';
+import AuditArchives from './AuditArchives.vue';
 import { actionNames } from './audits';
 import { useAudits, type AuditCategory } from './useAudits';
 const props = defineProps<{ category: AuditCategory }>();
@@ -30,6 +31,7 @@ const actions = [
     .filter(([value]) => value !== 'auth.password_verification')
     .map(([value, label]) => ({ label, value })),
 ];
+const archivesOpen = shallowRef(false);
 const timeOptions = [
   { label: '最近 24 小时', value: 24 },
   { label: '最近 7 天', value: 168 },
@@ -75,6 +77,7 @@ const timeOptions = [
   <section class="panel">
     <div class="panel-header">
       <h2>{{ category === 'operations' ? '操作日志' : '登录日志' }}</h2>
+      <a-button v-if="category === 'operations'" @click="archivesOpen = true">审计归档</a-button>
     </div>
     <StatePanel
       :loading="pending"
@@ -98,4 +101,5 @@ const timeOptions = [
     />
   </section>
   <AuditDetail :record="selected" @close="selected = null" />
+  <AuditArchives v-if="archivesOpen" @close="archivesOpen = false" />
 </template>

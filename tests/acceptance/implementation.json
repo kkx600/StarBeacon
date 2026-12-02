@@ -136,11 +136,16 @@
         "internal/store/postgres.go",
         "internal/agent/localapi.go",
         "internal/transport/tls.go",
-        "internal/clientip/clientip.go"
+        "internal/clientip/clientip.go",
+        "internal/governance/oidc.go",
+        "internal/store/governance_federation.go",
+        "internal/platform/governance.go",
+        "migrations/00098_identity_governance.sql"
       ],
       "pages": [
         "platform:/login",
-        "collector:/login"
+        "collector:/login",
+        "platform:/system/identity/authentication"
       ],
       "tests": [
         "internal/httpapi/server_test.go",
@@ -156,9 +161,12 @@
         "tests/integration/http_failures_test.go",
         "internal/clientip/clientip_test.go",
         "internal/httpapi/clientip_test.go",
-        "tests/integration/proxy_auth_test.go"
+        "tests/integration/proxy_auth_test.go",
+        "tests/integration/governance_keycloak_test.go",
+        "tests/acceptance/keycloak_fixture.py",
+        "web/tests/governance.test.ts"
       ],
-      "boundary": "本地 bcrypt、会话、CSRF、admin/viewer 与租户 RLS；运行角色拒绝直接、继承和可切换的管理及业务表所有者权限，覆盖后续业务表与隐藏的连接身份。租户用户管理见独立能力；不含 OIDC、MFA 或资产级授权。 可信代理由部署 CIDR 明确配置，默认不信任转发头；单层代理覆盖 X-Real-IP，登录预算与审计使用相同客户端地址，不解析任意转发链。"
+      "boundary": "本地 bcrypt 及独立平台／采集器会话沿用同源校验和限流。平台可按租户绑定 OIDC 签发者与外部用户，校验 PKCE、签名 ID 令牌和 MFA 等级，并以签名组映射现有账号。联邦会话最长 30 分钟，绑定与组映射修订撤销受影响会话。可信单层代理使用部署配置的 CIDR。企业生产身份源、高可用和真实客户端验收仍待开展。"
     },
     {
       "id": "sensors",
@@ -564,7 +572,12 @@
         "internal/store/operational_trace.go",
         "web/platform/src/features/operations/BusinessHealth.vue",
         "web/platform/src/features/operations/OperationalTrace.vue",
-        "migrations/00093_operational_trace.sql"
+        "migrations/00093_operational_trace.sql",
+        "internal/platform/governance_audits.go",
+        "internal/store/governance_audits.go",
+        "internal/packetarchive/object_audit.go",
+        "migrations/00100_governance_audits.sql",
+        "web/platform/src/features/operations/AuditArchives.vue"
       ],
       "pages": [
         "platform:/system/operations/health",
@@ -579,9 +592,11 @@
         "tests/integration/platform_management_test.go",
         "tests/integration/http_failures_test.go",
         "tests/integration/startup_failures_test.go",
-        "tests/integration/operational_lifecycle_test.go"
+        "tests/integration/operational_lifecycle_test.go",
+        "tests/integration/governance_test.go",
+        "web/tests/governance.test.ts"
       ],
-      "boundary": "真实宿主与依赖可用性、Prometheus、操作/登录稳定游标。登录审计仅证明凭据验证；完整查询导出决策审计和不可篡改审计归档待对应条目。 运行状态汇总当前租户模型作业、通知结果和联动设备观测，业务追踪按请求或业务编号关联审计、作业、任务、通知及现有采样阶段。"
+      "boundary": "真实宿主与依赖可用性、Prometheus、操作/登录稳定游标。登录、告警与流量查询、导出、研判与设备回执写入分类审计。可单独授权审计员查看和下载。签名归档支持版本摘要校验、保全、解保和到期回收，生产对象存储部署验收留在 6C。 运行状态汇总当前租户模型作业、通知结果和联动设备观测，业务追踪按请求或业务编号关联审计、作业、任务、通知及现有采样阶段。"
     },
     {
       "id": "notifications",
@@ -1191,10 +1206,15 @@
         "web/platform/src/features/users/PasswordForm.vue",
         "web/platform/src/features/users/usePasswordChange.ts",
         "internal/admin/recovery.go",
-        "migrations/00029_recovery_audit.sql"
+        "migrations/00029_recovery_audit.sql",
+        "internal/store/governance_roles.go",
+        "internal/store/governance_assets.go",
+        "internal/httpapi/access.go",
+        "web/platform/src/features/governance/RolesWorkspace.vue"
       ],
       "pages": [
-        "platform:/system/settings/users"
+        "platform:/system/settings/users",
+        "platform:/system/identity/roles"
       ],
       "tests": [
         "internal/accounts/account_test.go",
@@ -1207,9 +1227,11 @@
         "tests/integration/passwords_test.go",
         "web/tests/passwords.test.ts",
         "internal/admin/recovery_test.go",
-        "tests/integration/recovery_test.go"
+        "tests/integration/recovery_test.go",
+        "tests/integration/governance_test.go",
+        "web/tests/governance.test.ts"
       ],
-      "boundary": "管理员可维护本租户 admin/viewer 与启用状态；停用和角色变更原子撤销旧会话，重新启用不会复活会话。当前账号受保护，串行化并重验操作者防止并发降权丢失最后一名管理员。身份表保持仅登录所需的读取例外，运行角色通过固定安全函数写入，不直接获得写表权限。回执不存密码或可快速穷举的密码指纹；默认按操作数据 180 天保留，支持配置。单租户 500 用户、日 1000 次变更。账号删除、重命名、OIDC、MFA 和细粒度角色未实现；真实验收仍待完成。 当前用户可修改自身密码，管理员可重置其他成员密码；验证操作者原密码、固定账号修订、持久验证预算、原子撤销全部旧会话。登录验证修订与会话创建在固定受控函数核对，不接受旧验证结果。密码回执仅包含公开记录，首次写入前不接受原密码重复设置。 管理 CLI 支持指定有效管理员的公开核对与离线密码恢复，要求实际数据库所有者权限、冻结修订、原因和同一请求确认；凭据只由环境或私有文件输入，密码、全部旧会话、审计和无凭据回执在同一事务提交。停用租户／管理员与只读用户不属于恢复范围；不创建或提升账号。"
+      "boundary": "管理员可维护本租户 admin/viewer 与启用状态；停用和角色变更原子撤销旧会话，重新启用不会复活会话。当前账号受保护，串行化并重验操作者防止并发降权丢失最后一名管理员。身份表保持仅登录所需的读取例外，运行角色通过固定安全函数写入，不直接获得写表权限。回执不存密码或可快速穷举的密码指纹；默认按操作数据 180 天保留，支持配置。单租户 500 用户、日 1000 次变更。角色页提供管理员、安全运营员、审计员、只读用户和自定义角色，按单一权限开放策略功能。资产组和原始字段过滤由服务端执行。租户聚合、对象存储及跨产品权限全路径验收仍待开展。 当前用户可修改自身密码，管理员可重置其他成员密码；验证操作者原密码、固定账号修订、持久验证预算、原子撤销全部旧会话。登录验证修订与会话创建在固定受控函数核对，不接受旧验证结果。密码回执仅包含公开记录，首次写入前不接受原密码重复设置。 管理 CLI 支持指定有效管理员的公开核对与离线密码恢复，要求实际数据库所有者权限、冻结修订、原因和同一请求确认；凭据只由环境或私有文件输入，密码、全部旧会话、审计和无凭据回执在同一事务提交。停用租户／管理员与只读用户不属于恢复范围；不创建或提升账号。"
     },
     {
       "id": "saved-searches",
@@ -2136,6 +2158,25 @@
         "tests/integration/processes_test.go"
       ],
       "boundary": "按租户采样告警，独立记录索引写入、真实搜索可见性和实际渠道受理。沿同一探针原包的帧位置标注首包与证据齐备。P50/P95/P99、失败与等待情况、同探针阶段和离线重放分开统计。跨主机起止时间不直接相减。"
+    },
+    {
+      "id": "service-identities",
+      "name": "服务身份与凭据",
+      "code": [
+        "internal/governance/service.go",
+        "internal/store/governance_services.go",
+        "internal/platform/governance_services.go",
+        "migrations/00099_governance_service_identities.sql",
+        "web/platform/src/features/governance/ServicesWorkspace.vue"
+      ],
+      "pages": [
+        "platform:/system/identity/services"
+      ],
+      "tests": [
+        "tests/integration/governance_test.go",
+        "web/tests/governance.test.ts"
+      ],
+      "boundary": "API 与连接器采用独立凭据与租户、用途和设备身份。签发或轮换后单次领取，存储摘要，过期与撤销停止使用。连接器身份只读取绑定设备的已登记观测，原设备动作仍由签名任务执行。"
     }
   ],
   "requirements": [
@@ -3583,11 +3624,12 @@
         "租户用户目录／创建／admin-viewer 角色与停用／CAS／幂等确认／旧会话原子撤销／当前及最后管理员保护",
         "当前用户密码修改／管理员成员重置／操作者密码验证／CAS／持久验证预算／原子会话撤销与审计／登录验证修订绑定",
         "离线有效管理员核对／管理角色密码恢复／CAS／同一请求确认／审计原因／原子会话撤销",
-        "可信单层代理客户端地址解析／审计与登录限流一致／伪造转发头拒绝"
+        "可信单层代理客户端地址解析／审计与登录限流一致／伪造转发头拒绝",
+        "租户 OIDC 授权码／PKCE S256／一次性状态／签名 MFA 等级校验",
+        "Keycloak 绑定现有账号，按完整外部组及其优先级同步角色和会话"
       ],
       "remaining": [
-        "OIDC/统一身份/MFA",
-        "外部组授权同步"
+        "〔实机〕生产身份源的 MFA 配置、企业账号和跨域会话验收"
       ]
     },
     {
@@ -3606,11 +3648,12 @@
         "admin/viewer",
         "PG FORCE RLS/ES 强制租户范围",
         "资产与模型/通知跨租户测试",
-        "用户管理 API 与页面仅允许当前有效租户管理员，身份写入采用固定受控函数"
+        "用户管理 API 与页面仅允许当前有效租户管理员，身份写入采用固定受控函数",
+        "四个内置角色、自定义角色与单一全量策略功能授权",
+        "静态资产组与探针网域约束的资产／监测结果，原始事件字段和审计／报告／导出动作权限"
       ],
       "remaining": [
-        "自定义角色/资产范围/字段/动作权限",
-        "聚合/图/报表/导出/MCP 全路径越权验收"
+        "〔验收〕聚合、图、报告、导出和 MCP 的租户及角色全路径授权验收"
       ]
     },
     {
@@ -3641,17 +3684,18 @@
         "sensors",
         "models",
         "notifications",
-        "mcp"
+        "mcp",
+        "service-identities"
       ],
       "implemented": [
         "探针 mTLS 与独立命令签名",
         "连接器/模型凭据加密只写",
-        "MCP OAuth 服务绑定、请求时身份校验、九个只读工具及独立协议范围和禁用即时撤销"
+        "MCP OAuth 服务绑定、请求时身份校验、九个只读工具及独立协议范围和禁用即时撤销",
+        "租户 API 密钥的告警／流量能力和联动连接器的当前观测身份",
+        "服务凭据摘要存储、单次交付、按版本轮换／撤销及创建、调用、变更审计"
       ],
       "remaining": [
-        "API key 与设备连接器服务身份",
-        "统一轮换／撤销审计与能力授权",
-        "MCP 企业授权方与真实客户端矩阵验收"
+        "〔实机〕MCP 企业授权方与真实客户端矩阵验收"
       ]
     },
     {
@@ -3694,12 +3738,13 @@
         "按数据流、保留期和 UTC 周期写入共享索引并固定 ES ILM／既有索引不变",
         "已接入类别新记录的到期字段／重放样本回收",
         "已固化期限的 PG 历史回收、持久分类进度、RLS 删除期限与当前／活动／引用保护",
-        "名单当前修订、活动事件笔记与未结束封禁任务核对记录受保护，分类回收保留持久游标和父子引用。"
+        "名单当前修订、活动事件笔记与未结束封禁任务核对记录受保护，分类回收保留持久游标和父子引用。",
+        "已保全的签名审计归档留至解除保全，按已冻结的到期时间逐版本清理"
       ],
       "remaining": [
-        "未接入的 PG 规则历史、物理分区及高容量回收验收",
-        "存量重算／全域保全／销毁／备份不复活",
-        "连续 PCAP 与文件流水线的生命周期验收"
+        "〔容量〕PG 规则历史、物理分区及高容量回收验收",
+        "〔高可用〕存量重算、全域保全、销毁和备份恢复水位",
+        "〔验收〕连续 PCAP 与文件流水线的生命周期验收"
       ]
     },
     {
@@ -3719,12 +3764,12 @@
         "登录验证记录和稳定游标页面",
         "凭据不回显",
         "用户角色与停用变更、会话撤销、操作审计和幂等回执原子提交",
-        "名单配置／材料预览、调查笔记变更及新封禁授权名单依据纳入原子操作审计；历史不可改写。"
+        "名单配置／材料预览、调查笔记变更及新封禁授权名单依据纳入原子操作审计；历史不可改写。",
+        "告警／流量查询、报告下载、研判完成与设备回执审计，沿用检索导出与处置事务审计",
+        "独立审计员权限与 Ed25519 签名归档，支持 S3 对象锁定、保全与到期清理"
       ],
       "remaining": [
-        "查询/导出/研判/动作全过程审计",
-        "专门审计权限",
-        "不可篡改归档/保全/清理"
+        "〔验收〕在生产部署形态的版本化对象存储核对审计保全、到期和备份恢复"
       ]
     },
     {

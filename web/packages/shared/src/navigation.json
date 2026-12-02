@@ -796,6 +796,33 @@
       "admin": true
     },
     {
+      "id": "authentication",
+      "workspace": "users",
+      "path": "/system/identity/authentication",
+      "title": "登录与会话",
+      "module": "governance",
+      "view": "oidc",
+      "admin": true
+    },
+    {
+      "id": "roles",
+      "workspace": "users",
+      "path": "/system/identity/roles",
+      "title": "角色与授权",
+      "module": "governance",
+      "view": "roles",
+      "admin": true
+    },
+    {
+      "id": "api-keys",
+      "workspace": "users",
+      "path": "/system/identity/services",
+      "title": "服务身份",
+      "module": "governance",
+      "view": "services",
+      "admin": true
+    },
+    {
       "id": "login-logs",
       "workspace": "audit",
       "path": "/system/audit/logins",

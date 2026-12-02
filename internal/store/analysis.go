@@ -340,12 +340,14 @@ func (p *Postgres) AnalysisJobs(ctx context.Context, user model.Principal, group
 		}
 		boundary := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 		cursor := "~"
+		publishedOnly := user.Role != "admin" && user.Access != nil
 		if before != "" {
 			cursor = before
 			if err := tx.QueryRow(ctx, `SELECT j.created_at FROM analysis_jobs j
 			 LEFT JOIN report_publications r ON r.tenant_id=j.tenant_id AND r.report_id=j.id
 			 WHERE j.tenant_id=$1 AND j.id=$2 AND j.expires_at>now() AND ((j.kind='chat')=($4='chat'))
-			 AND (j.created_by=$3 OR ($5 AND r.state IN ('pending','approved','published')))`, user.TenantID, before, user.ID, group, user.Role == "admin").Scan(&boundary); err != nil {
+			 AND (NOT $6::boolean AND (j.created_by=$3 OR ($5 AND r.state IN ('pending','approved','published')))
+			  OR $6 AND j.kind<>'chat' AND r.state='published')`, user.TenantID, before, user.ID, group, user.Role == "admin", publishedOnly).Scan(&boundary); err != nil {
 				return err
 			}
 		}
@@ -354,8 +356,9 @@ func (p *Postgres) AnalysisJobs(ctx context.Context, user model.Principal, group
 		 CASE WHEN j.kind='chat' THEN '' ELSE COALESCE(r.state,'draft') END,COALESCE(r.revision,0),(j.kind<>'chat' AND j.created_by=$2)
 		 FROM analysis_jobs j LEFT JOIN report_publications r ON r.tenant_id=j.tenant_id AND r.report_id=j.id
 		 WHERE j.tenant_id=$1 AND j.expires_at>now() AND ((j.kind='chat')=($3='chat'))
-		 AND (j.created_by=$2 OR ($7 AND r.state IN ('pending','approved','published')))
-		 AND (j.created_at,j.id)<($4,$5) ORDER BY j.created_at DESC,j.id DESC LIMIT $6`, user.TenantID, user.ID, group, boundary, cursor, limit+1, user.Role == "admin")
+		 AND (NOT $8::boolean AND (j.created_by=$2 OR ($7 AND r.state IN ('pending','approved','published')))
+		  OR $8 AND j.kind<>'chat' AND r.state='published')
+		 AND (j.created_at,j.id)<($4,$5) ORDER BY j.created_at DESC,j.id DESC LIMIT $6`, user.TenantID, user.ID, group, boundary, cursor, limit+1, user.Role == "admin", publishedOnly)
 		if err != nil {
 			return err
 		}

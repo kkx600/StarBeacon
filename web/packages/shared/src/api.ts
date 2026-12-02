@@ -109,6 +109,32 @@ export class ApiClient {
     return blob;
   }
 
+  async downloadAuditArchive(id: string, signal?: AbortSignal): Promise<Blob> {
+    const epoch = this.authEpoch;
+    const response = await this.fetch(`/governance/audit-archives/${encodeURIComponent(id)}/download`, {
+      credentials: 'same-origin',
+      signal,
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      if (response.status === 401 && epoch === this.authEpoch) this.onUnauthorized?.();
+      throw new ApiError(
+        response.status,
+        body?.code ?? 'audit_archive_failed',
+        body?.message ?? '审计归档下载失败',
+        body?.request_id,
+      );
+    }
+    return this.verifiedFile(response, signal, epoch, {
+      type: 'application/json',
+      min: 1,
+      max: 8 * 1024 * 1024,
+      label: '审计归档',
+      code: 'invalid_audit_archive',
+      unavailable: 'audit_archive_verification_unavailable',
+    });
+  }
+
   async downloadPacket(
     path: string,
     signal?: AbortSignal,

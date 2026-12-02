@@ -1,5 +1,11 @@
 import type { RouteRecordRaw, RouteLocationNormalized } from 'vue-router';
 import {
+  canInvestigateIncidents,
+  canManageDecisionPolicies,
+  hasPlatformCapability,
+  type Principal,
+} from '@starbeacon/shared/types.ts';
+import {
   navigationGroups,
   navigationWorkspaces,
   platformScreens,
@@ -23,6 +29,7 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   applicationMetrics: () => import('./features/applications/ApplicationMetricsWorkspace.vue'),
   assets: () => import('./views/InventoryView.vue'),
   operations: () => import('./views/OperationsView.vue'),
+  governance: () => import('./features/governance/GovernanceWorkspace.vue'),
   notifications: () => import('./views/NotificationsView.vue'),
   models: () => import('./views/ModelsView.vue'),
   aiOps: () => import('./views/AiOpsView.vue'),
@@ -56,6 +63,7 @@ export function screenMeta(screen: PlatformScreen) {
   const related = platformScreens.filter(item => item.workspace === screen.workspace);
   return {
     title: screen.title,
+    screenID: screen.id,
     navGroup: workspace.group,
     navWorkspace: workspace.id,
     admin: !!screen.admin,
@@ -134,7 +142,39 @@ export function platformRoutes(): RouteRecordRaw[] {
   return routes;
 }
 
-export function navigationForRole(admin: boolean, decisionPolicy = false, incidentAccess = false) {
+const scopedScreens = new Set(['assets', 'alerts', 'search', 'packets']);
+
+export function allowedPlatformPage(user: Principal, route: Pick<RouteLocationNormalized, 'path' | 'query' | 'meta'>) {
+  if (user.role === 'admin') return true;
+  const { meta } = route;
+  const policy = canManageDecisionPolicies(user) && (meta.decisionPolicy || decisionAutomationSettings(route));
+  const incident = canInvestigateIncidents(user) && meta.incidentAccess;
+  if (!user.access) return !meta.admin || !!(policy || incident);
+  if (!meta.screenID && !meta.admin && route.path !== '/system/settings') return true;
+  const id = String(meta.screenID ?? '');
+  if (user.access.asset_group_id) return scopedScreens.has(id) && hasPlatformCapability(user, 'observations.read');
+  if (policy || incident) return true;
+  if (id === 'audit' || id === 'login-logs') return hasPlatformCapability(user, 'audits.read');
+  if (id === 'reports') return hasPlatformCapability(user, 'reports.read');
+  if (id === 'packet-archives') return false;
+  return !meta.admin && hasPlatformCapability(user, 'observations.read');
+}
+
+export function platformHome(user: Principal | null | undefined): string {
+  if (!user?.access || user.role === 'admin') return '/overview/dashboard';
+  if (user.access.asset_group_id && hasPlatformCapability(user, 'observations.read')) return '/inventory/list';
+  if (hasPlatformCapability(user, 'observations.read')) return '/overview/dashboard';
+  if (hasPlatformCapability(user, 'audits.read')) return '/system/audit/operations';
+  if (hasPlatformCapability(user, 'reports.read')) return '/reports/records';
+  return '/no-access';
+}
+
+export function navigationForRole(
+  admin: boolean,
+  decisionPolicy = false,
+  incidentAccess = false,
+  user?: Principal | null,
+) {
   return navigationGroups.flatMap(group => {
     const children = navigationWorkspaces
       .filter(workspace => workspace.group === group.id)
@@ -142,10 +182,12 @@ export function navigationForRole(admin: boolean, decisionPolicy = false, incide
         const screen = platformScreens.find(
           item =>
             item.workspace === workspace.id &&
-            (!item.admin ||
-              admin ||
-              (decisionPolicy && decisionPolicyScreen(item)) ||
-              (incidentAccess && incidentScreen(item))),
+            (user?.access
+              ? allowedPlatformPage(user, { path: item.path, query: {}, meta: screenMeta(item) })
+              : !item.admin ||
+                admin ||
+                (decisionPolicy && decisionPolicyScreen(item)) ||
+                (incidentAccess && incidentScreen(item))),
         );
         return screen ? [{ key: workspace.id, label: workspace.title, path: screen.path }] : [];
       });

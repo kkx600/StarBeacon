@@ -26,7 +26,7 @@ func ObjectKey(m Manifest) string {
 }
 func validObjectKey(key string) bool {
 	parts := splitObjectKey(key)
-	if len(parts) == 4 && parts[0] == "pcap-analysis" {
+	if len(parts) == 4 && (parts[0] == "pcap-analysis" || parts[0] == "audit") {
 		return contract.ValidID(parts[1]) && contract.ValidID(parts[2]) && validDigest(parts[3])
 	}
 	return len(parts) == 6 && parts[0] == "pcap" && contract.ValidID(parts[1]) && contract.ValidID(parts[2]) && contract.ValidID(parts[3]) && contract.ValidID(parts[4]) && validDigest(parts[5])

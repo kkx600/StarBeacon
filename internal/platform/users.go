@@ -28,6 +28,8 @@ func userFailure(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.Fail(w, r, 403, "user_management_forbidden", "当前账号处于停用状态或缺少用户管理权限")
 	case errors.Is(err, accounts.ErrProtected):
 		httpapi.Fail(w, r, 409, "current_user_protected", "不能停用或降低当前登录账号的权限，请由其他管理员处理")
+	case errors.Is(err, accounts.ErrGovernanceAssigned):
+		httpapi.Fail(w, r, 409, "governance_role_assigned", err.Error())
 	case errors.Is(err, store.ErrConflict):
 		httpapi.Fail(w, r, 409, "user_conflict", "账号名称、当前修订或原请求已变化，请刷新并核对原提交")
 	case errors.Is(err, pgx.ErrNoRows):

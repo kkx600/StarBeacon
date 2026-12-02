@@ -26,6 +26,9 @@ watch(
 );
 const emit = defineEmits<{ close: []; changed: [] }>();
 const openAssistant = inject(openCopilotAlert, undefined);
+const assistantAvailable = computed(
+  () => !!openAssistant && (!session.current.value?.access || session.current.value.role === 'admin'),
+);
 function analyzeAlert() {
   const alert = props.alert;
   if (alert && !locked.value)
@@ -78,7 +81,7 @@ function startPlaybook() {
             @click="investigate"
             >{{ alert.workflow?.incident_id ? '查看关联事件' : '建立事件调查' }}</a-button
           >
-          <a-button v-if="openAssistant" class="section-gap" :disabled="locked" @click="analyzeAlert">
+          <a-button v-if="assistantAvailable" class="section-gap" :disabled="locked" @click="analyzeAlert">
             在 AI 助手中查看
           </a-button>
           <a-button
@@ -150,7 +153,7 @@ function startPlaybook() {
           :event-id="alert.event_id"
           :digest="alert.raw_sha256"
           @locked="locked = $event" /></TabPane
-      ><TabPane key="watchlist" tab="名单命中" :disabled="locked"
+      ><TabPane v-if="!session.current.value?.access?.asset_group_id" key="watchlist" tab="名单命中" :disabled="locked"
         ><AlertWatchlistHits
           v-if="active === 'watchlist'"
           :key="alert.event_id + alert.raw_sha256"

@@ -11,6 +11,7 @@ import InventoryMembership from './InventoryMembership.vue';
 import DiscoveryWorkspace from './DiscoveryWorkspace.vue';
 import { inventoryNames, type InventoryKind } from './inventory';
 const editable = computed(() => session.current.value?.role === 'admin');
+const assetScoped = computed(() => !!session.current.value?.access?.asset_group_id);
 const identity = computed(() => {
   const user = session.current.value;
   return user ? `${user.tenant_id}:${user.id}:${user.role}:${user.csrf_token}` : '';
@@ -31,7 +32,7 @@ const items = computed(() => [
 ]);
 </script>
 <template>
-  <WorkspaceTabs :active="view" :items="items" label="资产管理视图" @change="change" />
+  <WorkspaceTabs v-if="!assetScoped" :active="view" :items="items" label="资产管理视图" @change="change" />
   <template v-if="view === 'discovery'">
     <PageHeader
       :title="pageTitle"

@@ -3,7 +3,7 @@ import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('告警管理');
 import { computed, shallowRef, watch } from 'vue';
 import type { Alert } from '@starbeacon/shared/types.ts';
-import { canInvestigateIncidents, formatTime } from '@starbeacon/shared/types.ts';
+import { canInvestigateIncidents, formatTime, hasPlatformCapability } from '@starbeacon/shared/types.ts';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { Radio } from 'ant-design-vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -27,6 +27,10 @@ const applied = shallowRef<SavedDefinition>();
 const RadioGroup = Radio.Group,
   RadioButton = Radio.Button;
 const workflow = computed(() => canInvestigateIncidents(session.current.value));
+const scoped = computed(() => !!session.current.value?.access?.asset_group_id);
+const canExport = computed(
+  () => !session.current.value?.access || hasPlatformCapability(session.current.value, 'exports.run'),
+);
 const view = shallowRef('list'),
   checked = shallowRef<string[]>([]),
   batch = shallowRef<Alert[]>([]);
@@ -67,13 +71,14 @@ watch(
 <template>
   <PageHeader :title="pageTitle" description="检索原始检测事件，核对证据并跟进研判、分派与调查。">
     <SavedSearchTools
+      v-if="!scoped"
       dataset="alerts"
       :current="definition"
       :disabled="pending"
       :save-disabled="filtered"
       @apply="apply"
     />
-    <SearchExportButton dataset="alerts" :query="appliedQuery" :disabled="pending || !!error" />
+    <SearchExportButton v-if="canExport" dataset="alerts" :query="appliedQuery" :disabled="pending || !!error" />
     <a-button :loading="pending" @click="refresh">刷新</a-button>
   </PageHeader>
   <AlertFilters
