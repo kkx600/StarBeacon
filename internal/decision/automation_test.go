@@ -87,7 +87,8 @@ func TestPlanMetricsNaturalDayAndActivityCursor(t *testing.T) {
 		{"America/New_York", "2026-11-01T12:00:00Z", "2026-11-01T04:00:00Z", 25},
 		{"Africa/Cairo", "2026-04-24T12:00:00Z", "2026-04-23T22:00:00Z", 23},
 		{"America/Santiago", "2026-09-06T12:00:00Z", "2026-09-06T04:00:00Z", 23},
-		{"America/Havana", "2026-11-01T12:00:00Z", "2026-11-01T04:00:00Z", 25},
+		// 哈瓦那在这一天于午夜回拨，零点出现两次。
+		{"America/Havana", "2025-11-02T12:00:00Z", "2025-11-02T04:00:00Z", 25},
 		{"Pacific/Apia", "2011-12-29T20:00:00Z", "2011-12-29T10:00:00Z", 24},
 	} {
 		now, _ := time.Parse(time.RFC3339, tc.now)
