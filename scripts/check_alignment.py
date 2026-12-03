@@ -451,7 +451,7 @@ def render(root, registry, inventory, api, routes):
         "## 发布范围",
         "",
         f"v1.0 尚有 **{v1['partial'] + v1['missing']} 项需求需要补齐实现**。`later` 表示后续版本。"
-        "范围依据见[正式发布评估](正式发布评估.md#7-需求缺口明细)。",
+        "范围依据见[归档的正式发布评估](archive/正式发布评估.md#7-需求缺口明细)。发布条件见[v1.0.0 发布评估](v1.0.0发布评估.md)。",
         "",
         "| 范围 | 需求数 | 部分实现 | 待实现 | 完整实现待验收 |",
         "| --- | ---: | ---: | ---: | ---: |",
@@ -468,7 +468,7 @@ def render(root, registry, inventory, api, routes):
         lines += [f"### {cap['name']}", "", cap["boundary"], "", "代码：" + "、".join(f"[{path}](../{path})" for path in cap["code"]) + "。", "", "测试入口：" + "、".join(f"[{path}](../{path})" for path in cap["tests"]) + "。", ""]
         if cap["pages"]:
             lines += ["工程页面：" + "、".join(f"`{page}`" for page in cap["pages"]) + "。", ""]
-    lines += ["## 当前 HTTP 与工程页面", "", f"[平台 OpenAPI](../api/openapi/platform.json) 包含 {len(api['platform'])} 个业务操作；[采集器 OpenAPI](../api/openapi/collector.json) 包含 {len(api['collector'])} 个业务操作。注册方法与路径逐项比对，认证、CSRF、写入只读凭据、修订冲突和未知结果见接口契约。`/healthz`、`/readyz`、`/metrics` 属于独立运维入口。", "", "[工程验收路由](../tests/acceptance/routes.json) 包含平台 " + str(len(routes["platform"])) + " 个路由/页签状态和采集器 " + str(len(routes["collector"])) + " 个，其中包括登录与 404；列入清单不表示七档 PC 宽度与全部交互已经通过真实浏览器验收。", "", "## 逐项需求", "", "以下均为未完整验收。实现内容和缺口分别记录，不以一个已运行子流程代替整项复合需求。", "", "| 需求 ID／名称 | 范围 | 工程状态 | 实际子流程／能力引用 | 仍需交付和验收 |", "| --- | --- | --- | --- | --- |"]
+    lines += ["## 当前 HTTP 与工程页面", "", f"[平台 OpenAPI](../api/openapi/platform.json) 包含 {len(api['platform'])} 个业务操作；[采集器 OpenAPI](../api/openapi/collector.json) 包含 {len(api['collector'])} 个业务操作。注册方法与路径逐项比对，认证、CSRF、写入只读凭据、修订冲突和未知结果见接口契约。`/healthz`、`/readyz`、`/metrics` 属于独立运维入口。", "", "[工程验收路由](../tests/acceptance/routes.json) 包含平台 " + str(len(routes["platform"])) + " 个路由/页签状态和采集器 " + str(len(routes["collector"])) + " 个，其中包括登录与 404。七档宽度和必要操作的逐路由证据见[PC 全路由验收](PC全路由验收.md)。", "", "## 逐项需求", "", "以下均为未完整验收。实现内容和缺口分别记录，不以一个已运行子流程代替整项复合需求。", "", "| 需求 ID／名称 | 范围 | 工程状态 | 实际子流程／能力引用 | 仍需交付和验收 |", "| --- | --- | --- | --- | --- |"]
     cap_names = {item["id"]: item["name"] for item in inventory["capabilities"]}
     for requirement in registry["requirements"]:
         item = by_id[requirement["id"]]
@@ -487,7 +487,7 @@ def render(root, registry, inventory, api, routes):
     for name, version in direct_modules(root):
         lines.append(f"| `{name}` | `{version}` |")
     lines += ["", "## 发布阻塞项", ""] + ["- " + text for text in inventory["release_blockers"]]
-    lines += ["", "真实验收必须使用同一源码快照/提交，保留原始测试日志和摘要。本轮远程运行属于独立 Docker 开发模式；后端测试通过不等同生产 TLS/R3/HA、全功能、全屏幕交互或发行包验收。历史覆盖率不能与当前代码混算，原生离线重放时延不能作为在线大流量承诺。", ""]
+    lines += ["", "真实验收必须使用同一源码快照/提交，保留原始测试日志和摘要。工程回归、生产形态部署和发行包验收各自保留证据。历史覆盖率不能与当前代码混算，原生离线重放时延不能作为在线大流量承诺。", ""]
     return "\n".join(lines)
 
 

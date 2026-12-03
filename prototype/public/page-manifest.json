@@ -2517,37 +2517,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/applications?state=data",
+          "url": "/traffic/applications?state=data",
           "image": "applications/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/applications?state=empty",
+          "url": "/traffic/applications?state=empty",
           "image": "applications/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/applications?state=detail",
+          "url": "/traffic/applications?state=detail",
           "image": "applications/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/applications?state=action",
+          "url": "/traffic/applications?state=action",
           "image": "applications/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/applications?state=loading",
+          "url": "/traffic/applications?state=loading",
           "image": "applications/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/applications?state=error",
+          "url": "/traffic/applications?state=error",
           "image": "applications/error.jpg"
         }
       ]
@@ -2812,37 +2812,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/pcap-tasks?state=data",
+          "url": "/traffic/packet-analysis?state=data",
           "image": "pcap-tasks/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/pcap-tasks?state=empty",
+          "url": "/traffic/packet-analysis?state=empty",
           "image": "pcap-tasks/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/pcap-tasks?state=detail",
+          "url": "/traffic/packet-analysis?state=detail",
           "image": "pcap-tasks/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/pcap-tasks?state=action",
+          "url": "/traffic/packet-analysis?state=action",
           "image": "pcap-tasks/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/pcap-tasks?state=loading",
+          "url": "/traffic/packet-analysis?state=loading",
           "image": "pcap-tasks/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/pcap-tasks?state=error",
+          "url": "/traffic/packet-analysis?state=error",
           "image": "pcap-tasks/error.jpg"
         }
       ]
@@ -3254,37 +3254,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/pipeline-latency?state=data",
+          "url": "/traffic/pipeline-latency?state=data",
           "image": "pipeline-latency/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/pipeline-latency?state=empty",
+          "url": "/traffic/pipeline-latency?state=empty",
           "image": "pipeline-latency/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/pipeline-latency?state=detail",
+          "url": "/traffic/pipeline-latency?state=detail",
           "image": "pipeline-latency/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/pipeline-latency?state=action",
+          "url": "/traffic/pipeline-latency?state=action",
           "image": "pipeline-latency/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/pipeline-latency?state=loading",
+          "url": "/traffic/pipeline-latency?state=loading",
           "image": "pipeline-latency/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/pipeline-latency?state=error",
+          "url": "/traffic/pipeline-latency?state=error",
           "image": "pipeline-latency/error.jpg"
         }
       ]
@@ -4871,37 +4871,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/syslog-output?state=data",
+          "url": "/notifications/raw-archives?state=data",
           "image": "syslog-output/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/syslog-output?state=empty",
+          "url": "/notifications/raw-archives?state=empty",
           "image": "syslog-output/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/syslog-output?state=detail",
+          "url": "/notifications/raw-archives?state=detail",
           "image": "syslog-output/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/syslog-output?state=action",
+          "url": "/notifications/raw-archives?state=action",
           "image": "syslog-output/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/syslog-output?state=loading",
+          "url": "/notifications/raw-archives?state=loading",
           "image": "syslog-output/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/syslog-output?state=error",
+          "url": "/notifications/raw-archives?state=error",
           "image": "syslog-output/error.jpg"
         }
       ]
@@ -5313,37 +5313,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/releases?state=data",
+          "url": "/sensors/releases?state=data",
           "image": "releases/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/releases?state=empty",
+          "url": "/sensors/releases?state=empty",
           "image": "releases/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/releases?state=detail",
+          "url": "/sensors/releases?state=detail",
           "image": "releases/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/releases?state=action",
+          "url": "/sensors/releases?state=action",
           "image": "releases/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/releases?state=loading",
+          "url": "/sensors/releases?state=loading",
           "image": "releases/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/releases?state=error",
+          "url": "/sensors/releases?state=error",
           "image": "releases/error.jpg"
         }
       ]
@@ -5901,37 +5901,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/authentication?state=data",
+          "url": "/system/identity/authentication?state=data",
           "image": "authentication/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/authentication?state=empty",
+          "url": "/system/identity/authentication?state=empty",
           "image": "authentication/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/authentication?state=detail",
+          "url": "/system/identity/authentication?state=detail",
           "image": "authentication/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/authentication?state=action",
+          "url": "/system/identity/authentication?state=action",
           "image": "authentication/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/authentication?state=loading",
+          "url": "/system/identity/authentication?state=loading",
           "image": "authentication/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/authentication?state=error",
+          "url": "/system/identity/authentication?state=error",
           "image": "authentication/error.jpg"
         }
       ]
@@ -5950,37 +5950,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/roles?state=data",
+          "url": "/system/identity/roles?state=data",
           "image": "roles/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/roles?state=empty",
+          "url": "/system/identity/roles?state=empty",
           "image": "roles/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/roles?state=detail",
+          "url": "/system/identity/roles?state=detail",
           "image": "roles/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/roles?state=action",
+          "url": "/system/identity/roles?state=action",
           "image": "roles/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/roles?state=loading",
+          "url": "/system/identity/roles?state=loading",
           "image": "roles/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/roles?state=error",
+          "url": "/system/identity/roles?state=error",
           "image": "roles/error.jpg"
         }
       ]
@@ -6048,37 +6048,37 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/api-keys?state=data",
+          "url": "/system/identity/services?state=data",
           "image": "api-keys/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/page/api-keys?state=empty",
+          "url": "/system/identity/services?state=empty",
           "image": "api-keys/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/page/api-keys?state=detail",
+          "url": "/system/identity/services?state=detail",
           "image": "api-keys/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/page/api-keys?state=action",
+          "url": "/system/identity/services?state=action",
           "image": "api-keys/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/page/api-keys?state=loading",
+          "url": "/system/identity/services?state=loading",
           "image": "api-keys/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/page/api-keys?state=error",
+          "url": "/system/identity/services?state=error",
           "image": "api-keys/error.jpg"
         }
       ]

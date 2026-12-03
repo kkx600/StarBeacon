@@ -773,7 +773,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/applications?state=data",
+          "url": "/traffic/applications?state=data",
           "image": "applications/data.jpg"
         }
       ]
@@ -876,7 +876,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/pcap-tasks?state=data",
+          "url": "/traffic/packet-analysis?state=data",
           "image": "pcap-tasks/data.jpg"
         }
       ]
@@ -1030,7 +1030,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/pipeline-latency?state=data",
+          "url": "/traffic/pipeline-latency?state=data",
           "image": "pipeline-latency/data.jpg"
         }
       ]
@@ -1621,7 +1621,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/syslog-output?state=data",
+          "url": "/notifications/raw-archives?state=data",
           "image": "syslog-output/data.jpg"
         }
       ]
@@ -1835,7 +1835,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/releases?state=data",
+          "url": "/sensors/releases?state=data",
           "image": "releases/data.jpg"
         }
       ]
@@ -2039,7 +2039,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/authentication?state=data",
+          "url": "/system/identity/authentication?state=data",
           "image": "authentication/data.jpg"
         }
       ]
@@ -2056,7 +2056,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/roles?state=data",
+          "url": "/system/identity/roles?state=data",
           "image": "roles/data.jpg"
         }
       ]
@@ -2090,7 +2090,7 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/page/api-keys?state=data",
+          "url": "/system/identity/services?state=data",
           "image": "api-keys/data.jpg"
         }
       ]

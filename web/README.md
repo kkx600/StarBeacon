@@ -32,7 +32,7 @@
 | ModelsWorkspace / useModels | 加密配置、凭据保留／替换／清除、成本提示及有限连接验证；用量缺失不补零。 |
 | OverviewWorkspace / useOverview | 完整统计、固定窗口下钻、有界刷新与全屏，失败不补零。 |
 | AssistantWorkspace / useAnalysis | 私有对话、冻结统计来源、精确幂等确认、取消与未知结果反馈。 |
-| ReportsWorkspace / ReportPlansWorkspace / AnalysisDetail | 报告记录、计划和运行记录独立单表视图，周期生成和配置弹窗、统计与模型结果分离、结果刷新及认证 HTML 下载。 |
+| ReportsWorkspace / ReportPlansWorkspace / AnalysisDetail | 报告记录、计划和运行记录独立单表视图，周期生成和配置弹窗、统计与模型结果分离、结果刷新及服务端 PDF 下载。 |
 | IncidentsWorkspace / useIncidents | 单事件列表、来源核验、责任分派、修订调查、结构化结案、重开及原提交核对。 |
 | UsersWorkspace / useUsers | 本租户单表目录、创建、公开详情、权限编辑与独立成员密码重置。 |
 | PasswordDialog / usePasswordChange / PasswordForm | 读取公开修订、校验操作者原密码与新密码字节、冻结原提交、明确确认未知结果；身份变化清理内存凭据。 |

@@ -45,7 +45,11 @@ async function openState(page, origin, entry, state) {
       await surface.getByRole('heading', { level: 1, name: entry.title, exact: true }).waitFor({ state: 'visible' });
     }
     if (state.state === 'detail' || state.state === 'action') {
-      await page.getByRole('dialog').first().waitFor({ state: 'visible' });
+      const preview =
+        entry.id === 'playbooks'
+          ? surface.getByRole('heading', { name: '多人顺序确认', exact: true })
+          : page.getByRole('dialog').first();
+      await preview.waitFor({ state: 'visible' });
     }
   }
   await page.evaluate(async () => {
