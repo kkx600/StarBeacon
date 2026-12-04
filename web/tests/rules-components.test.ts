@@ -5,7 +5,9 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { message, Select } from 'ant-design-vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import type { Principal } from '../packages/shared/src/types';
+import App from '../platform/src/App.vue';
 import RulesWorkspace from '../platform/src/features/rules/RulesWorkspace.vue';
+import { platformRoutes } from '../platform/src/navigation';
 import RuleEditor from '../packages/shared/src/components/RuleEditor.vue';
 import { session } from '../platform/src/session';
 import {
@@ -54,21 +56,37 @@ async function name(value: string) {
 
 describe('规则包编辑', () => {
   it('切换历史视图后返回时保留未保存的名称和规则草稿', async () => {
-    const { wrapper, router } = await workspace('/detection/rules/packages', { ApplicationRulesWorkspace: true });
-    await click('创建规则包');
-    await name('尚未保存的规则草稿');
-    await writeRule(wrapper.getComponent(RuleEditor), rules);
-    request.mockResolvedValue({ items: [], next_cursor: '' });
-    await router.push('/detection/rules/applications');
-    await flushPromises();
-    expect(document.body.querySelectorAll('[role=dialog]')).toHaveLength(0);
-    expect(router.currentRoute.value.meta.workspaceView).toBe('applications');
+    const router = createRouter({ history: createMemoryHistory(), routes: platformRoutes() });
     await router.push('/detection/rules/packages');
-    await flushPromises();
-    expect(document.body.querySelectorAll('[role=dialog]')).toHaveLength(1);
-    expect(document.body.querySelector<HTMLInputElement>('#rule-package_name')?.value).toBe('尚未保存的规则草稿');
-    expect(document.body.textContent).not.toContain('创建应用识别规则');
-    expect(wrapper.getComponent(RuleEditor).get('.cm-content').text()).toBe(rules);
+    await router.isReady();
+    const wrapper = mount(App, {
+      attachTo: document.body,
+      global: {
+        plugins: [registerAnt, router],
+        stubs: { AppShell: { template: '<main><slot /></main>' }, ApplicationRulesWorkspace: true },
+      },
+    });
+    try {
+      await flushPromises();
+      await click('创建规则包');
+      await name('尚未保存的规则草稿');
+      await writeRule(wrapper.getComponent(RuleEditor), rules);
+      request.mockResolvedValue({ items: [], next_cursor: '' });
+      await router.push('/detection/rules/applications');
+      await flushPromises();
+      expect(document.body.querySelectorAll('[role=dialog]')).toHaveLength(0);
+      expect(router.currentRoute.value.meta.workspaceView).toBe('applications');
+      request.mockClear();
+      await router.push('/detection/rules/packages');
+      await flushPromises();
+      expect(request).toHaveBeenCalledWith('/rule-packages', { signal: expect.any(AbortSignal) });
+      expect(document.body.querySelectorAll('[role=dialog]')).toHaveLength(1);
+      expect(document.body.querySelector<HTMLInputElement>('#rule-package_name')?.value).toBe('尚未保存的规则草稿');
+      expect(document.body.textContent).not.toContain('创建应用识别规则');
+      expect(wrapper.getComponent(RuleEditor).get('.cm-content').text()).toBe(rules);
+    } finally {
+      wrapper.unmount();
+    }
   });
   it('跨规则工作区切换时只保留当前业务的弹窗', async () => {
     const { router } = await workspace();

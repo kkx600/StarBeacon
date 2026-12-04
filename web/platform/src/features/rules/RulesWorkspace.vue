@@ -2,7 +2,7 @@
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('规则管理');
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
-import { computed, onMounted, onScopeDispose, reactive, shallowRef } from 'vue';
+import { computed, onMounted, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { Modal as AModal, Select as ASelect } from 'ant-design-vue';
 import type { RulePackage, Sensor } from '@starbeacon/shared/types.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -233,6 +233,9 @@ const columns = [
   { title: '操作', key: 'action', width: 325, fixed: 'right' as const },
 ];
 onMounted(refresh);
+watch(view, (next, previous) => {
+  if (previous === 'applications' && next === 'packages') void refresh();
+});
 onScopeDispose(() => {
   stopped = true;
   controller?.abort();

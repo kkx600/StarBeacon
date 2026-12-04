@@ -82,6 +82,13 @@ const items = computed(() =>
   }),
 );
 const workspace = computed(() => navigationWorkspaces.find(item => item.id === route.meta.navWorkspace));
+// 规则包与应用识别共用编辑工作区，浏览器前进、后退时保留当前账号的未保存草稿。
+const pageKey = computed(() =>
+  route.meta.navWorkspace === 'rules' &&
+  (route.meta.workspaceView === 'packages' || route.meta.workspaceView === 'applications')
+    ? 'rule-package-workspace'
+    : route.path,
+);
 const activeWorkspace = computed(() => {
   const item = workspace.value;
   if (!item || !user.value || !allowedPlatformPage(user.value, route)) return;
@@ -168,7 +175,7 @@ async function logout() {
         @password="passwordOpen = true"
         @navigate="navigate"
         @logout="logout"
-        ><RouterView :key="route.path"
+        ><RouterView :key="pageKey"
       /></AppShell>
       <CopilotDrawer
         v-if="assistantOpen && user && route.path !== '/login'"
