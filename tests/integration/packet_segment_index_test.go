@@ -59,6 +59,15 @@ func (s *segmentRangeLog) take() []archiveRange {
 }
 
 func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
+	checkPackedPacketArchive(t, "filesystem", func(_ context.Context, dir, tier string) packetarchive.ObjectStorage {
+		objects, err := packetarchive.NewLocalObjects(filepath.Join(dir, tier))
+		require(t, err)
+		return objects
+	})
+}
+
+func checkPackedPacketArchive(t *testing.T, backend string, open func(context.Context, string, string) packetarchive.ObjectStorage) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	f := newIsolatedDatabase(t, ctx)
@@ -72,11 +81,9 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 	require(t, admin.DevPKI(pki, nil))
 	id, err := admin.Provision(ctx, f.Owner, tenant, "sensor_owned", "温层归档采集器", pki, sensor)
 	require(t, err)
-	objects, err := packetarchive.NewLocalObjects(filepath.Join(root, "objects"))
-	require(t, err)
+	objects := open(ctx, root, "warm")
 	ranges := &segmentRangeLog{ObjectStorage: objects}
-	coldObjects, err := packetarchive.NewLocalObjects(filepath.Join(root, "cold"))
-	require(t, err)
+	coldObjects := open(ctx, root, "cold")
 	coldRanges := &segmentRangeLog{ObjectStorage: coldObjects}
 	tls, err := transport.TLS(filepath.Join(pki, "ca.crt"), filepath.Join(pki, "server.crt"), filepath.Join(pki, "server.key"), true)
 	require(t, err)
@@ -121,7 +128,12 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 	client := packetClient(t, listener.Addr().String(), pki, sensor)
 	ack, err := sendPacket(t, ctx, client, manifest, stored, 0)
 	require(t, err)
-	if ack.ManifestSha256 != manifestSHA || ack.ObjectVersion != row.Manifest.Encoding.StoredSHA256 {
+	var key string
+	require(t, f.Owner.Pool.QueryRow(ctx, "SELECT object_key FROM packet_archives WHERE tenant_id=$1 AND id=$2", tenant, row.ID).Scan(&key))
+	warmVersion, exists, err := objects.Locate(ctx, key, row.Manifest.Encoding.StoredBytes, row.Manifest.Encoding.StoredSHA256)
+	require(t, err)
+	if ack.ManifestSha256 != manifestSHA || !exists || !packetarchive.ValidObjectVersion(warmVersion) ||
+		ack.ObjectVersion != warmVersion || backend == "filesystem" && warmVersion != row.Manifest.Encoding.StoredSHA256 {
 		t.Fatal("上传确认未绑定分段清单和对象版本")
 	}
 	loadIndex := func() packetarchive.IndexRecord {
@@ -149,7 +161,7 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 		return err
 	}))
 
-	httpA := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime, Packets: ranges, ColdPackets: coldRanges, PacketStaging: staging, PacketBackend: "filesystem"}, username, password)
+	httpA := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime, Packets: ranges, ColdPackets: coldRanges, PacketStaging: staging, PacketBackend: backend}, username, password)
 	httpB := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime, Packets: ranges, PacketStaging: staging}, other, password)
 	query := packetarchive.SessionRequest{ArchiveIDs: []string{row.ID}, Mode: "full_session", ClientIP: "192.0.2.10", ClientPort: 40000, ServerIP: "198.51.100.20", ServerPort: 80, ClientMAC: "02:00:00:00:00:01", ServerMAC: "02:00:00:00:00:02", VLANs: []uint16{}}
 	httpB.request("POST", "/packet-archives/session-export", "", query, nil, 404)
@@ -407,6 +419,11 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 		if _, exists, err := objects.Locate(ctx, item.ObjectKey, encoding.StoredBytes, encoding.StoredSHA256); err != nil || exists {
 			t.Fatal("温层对象仍在", err)
 		}
+		coldVersion, exists, err := coldObjects.Locate(ctx, active.Key, active.Encoding.StoredBytes, active.Encoding.StoredSHA256)
+		require(t, err)
+		if !exists || !packetarchive.ValidObjectVersion(coldVersion) || coldVersion != active.Version {
+			t.Fatal("冷层服务端回读版本与切换记录不一致")
+		}
 		expectedSourceVersion = active.Version
 		coldRanges.take()
 		download()
@@ -439,6 +456,8 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 			int64(len(raw)) != encoding.RawBytes || packetarchive.Digest(raw) != encoding.RawSHA256 {
 			t.Fatal("冷层整段下载未返回原始证据", response.StatusCode)
 		}
+		t.Logf("原包独立回读 backend=%s warm_version=%s cold_version=%s manifest_sha256=%s raw_sha256=%s",
+			backend, warmVersion, coldVersion, manifestSHA, packetarchive.Digest(raw))
 		flowRequest := map[string]string{"endpoint_a": "192.0.2.10:40000", "endpoint_b": "198.51.100.20:80",
 			"transport": "tcp", "vlan": "", "manifest_sha256": manifestSHA, "archive_raw_sha256": encoding.RawSHA256}
 		var flowPacket packetarchive.SegmentFlowInspection
@@ -456,7 +475,7 @@ func TestPackedPacketArchiveWarmHTTPRangeLatencyAndIndexRecovery(t *testing.T) {
 			settings.Cold.StoredBytes != strconv.FormatInt(active.Encoding.StoredBytes, 10) || settings.Warm.Archives != "2" {
 			t.Fatal("冷暖层使用量未隔离", settings)
 		}
-		allStorage, err := f.Runtime.PacketStorageStatus(ctx, caller, "filesystem", objects, packetarchive.Pool{}, true)
+		allStorage, err := f.Runtime.PacketStorageStatus(ctx, caller, backend, objects, packetarchive.Pool{}, true)
 		require(t, err)
 		if allStorage.Archives != "3" || allStorage.Oldest == nil || !allStorage.Oldest.Equal(item.CreatedAt) {
 			t.Fatal("运行状态回溯范围遗漏冷层归档", allStorage)

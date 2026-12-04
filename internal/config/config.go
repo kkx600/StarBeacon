@@ -160,6 +160,13 @@ func Load(role string) (Config, error) {
 		ProbeCAURL:             env("PROBE_CA_URL", ""), ProbeCARoot: env("PROBE_CA_ROOT", ""), ProbeCAProvisioner: env("PROBE_CA_PROVISIONER", ""), ProbeCAJWK: env("PROBE_CA_JWK", ""),
 		IdentityDir: env("IDENTITY_DIR", ""), IdentityRoot: env("IDENTITY_ROOT", ""), HTTPTLSCert: env("HTTP_TLS_CERT", ""), HTTPTLSKey: env("HTTP_TLS_KEY", ""),
 	}
+	if raw := env("HEARTBEAT_SECONDS", ""); role == "agent" && raw != "" {
+		seconds, err := strconv.Atoi(raw)
+		if err != nil || seconds < 1 || seconds > 10 {
+			return c, fmt.Errorf("SB_HEARTBEAT_SECONDS 须为 1 至 10 的整数秒")
+		}
+		c.HeartbeatInterval = time.Duration(seconds) * time.Second
+	}
 	certSeconds, certErr := strconv.Atoi(env("PROBE_CERTIFICATE_SECONDS", "86400"))
 	if certErr != nil || certSeconds < 300 || certSeconds > 604800 {
 		return c, fmt.Errorf("探针证书有效期须为 300–604800 秒")

@@ -265,6 +265,9 @@ func roleEnvironment(c config.Config) []string {
 	if c.AllowRuleApply {
 		environment = append(environment, "SB_ALLOW_RULE_APPLY=true")
 	}
+	if c.HeartbeatInterval > 0 {
+		environment = append(environment, fmt.Sprintf("SB_HEARTBEAT_SECONDS=%d", c.HeartbeatInterval/time.Second))
+	}
 	for key, value := range map[string]int64{"NATS_REPLICAS": int64(c.Replicas), "STREAM_BYTES": c.StreamBytes, "WAL_BYTES": int64(c.WALBytes), "REPLAY_BYTES": c.ReplayBytes, "REPLAY_RETENTION_DAYS": int64(c.ReplayRetentionDays), "CAPTURE_SPOOL_BYTES": c.CaptureSpoolBytes, "CAPTURE_ROTATE_BYTES": c.CaptureRotateBytes, "PACKET_ROTATE_SECONDS": int64(c.PacketRotateInterval / time.Second), "PACKET_SPOOL_BYTES": c.PacketSpoolBytes, "PACKET_SEGMENT_BYTES": c.PacketSegmentBytes, "PACKET_POOL_BYTES": c.PacketPoolBytes} {
 		if value > 0 {
 			environment = append(environment, fmt.Sprintf("SB_%s=%d", key, value))

@@ -14,6 +14,7 @@ func completeDevelopment(t *testing.T) {
 		t.Setenv("SB_"+k, "")
 	}
 	t.Setenv("SB_TRUSTED_PROXY_CIDRS", "")
+	t.Setenv("SB_HEARTBEAT_SECONDS", "")
 	t.Setenv("SB_MCP_CLIENT_SECRET_FILE", "")
 	t.Setenv("SB_TENANT_ID", "tenant_bound")
 	t.Setenv("SB_SENSOR_ID", "sensor_bound")
@@ -26,6 +27,26 @@ func completeProduction(t *testing.T) {
 	completeDevelopment(t)
 	for k, v := range map[string]string{"MODE": "production", "NATS_REPLICAS": "3", "DATABASE_URL": "postgres://app@db/db?sslmode=verify-full", "NATS_URL": "tls://bus:4222", "REDIS_URL": "rediss://cache:6379", "ES_URL": "https://search:9200", "ES_API_KEY": "test-api-key-only", "ALLOWED_ORIGIN": "https://console.example"} {
 		t.Setenv("SB_"+k, v)
+	}
+}
+
+func TestAgentHeartbeatIntervalConfiguration(t *testing.T) {
+	completeDevelopment(t)
+	for _, tc := range []struct {
+		value string
+		want  time.Duration
+	}{{"", 10 * time.Second}, {"1", time.Second}, {"4", 4 * time.Second}, {"10", 10 * time.Second}} {
+		t.Setenv("SB_HEARTBEAT_SECONDS", tc.value)
+		c, err := Load("agent")
+		if err != nil || c.HeartbeatInterval != tc.want {
+			t.Fatalf("心跳配置 %q 得到 %s，预期 %s，错误 %v", tc.value, c.HeartbeatInterval, tc.want, err)
+		}
+	}
+	for _, raw := range []string{"0", "11", "0.5"} {
+		t.Setenv("SB_HEARTBEAT_SECONDS", raw)
+		if _, err := Load("agent"); err == nil || !strings.Contains(err.Error(), "SB_HEARTBEAT_SECONDS") {
+			t.Fatalf("未拒绝无效心跳周期 %q", raw)
+		}
 	}
 }
 

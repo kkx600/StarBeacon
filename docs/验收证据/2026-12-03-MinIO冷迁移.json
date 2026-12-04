@@ -1,0 +1,46 @@
+{
+  "验证项": "T62 / RV5",
+  "执行日期": "2026-12-03",
+  "服务": "自建 MinIO Community RELEASE.2025-10-15T17-29-55Z",
+  "环境": "home_dev 专属隔离网络、TLS、合成 PCAP",
+  "提交基线": "57b22880",
+  "运行源码SHA256": {
+    "tests/integration/packet_segment_index_test.go": "e672333959ac7a3557aebe33cc0ae62991496bc550c145852e942987743a297c",
+    "tests/integration/packet_segment_minio_live_test.go": "4bf1d220f2abe2fcbec227122308cb90b1d399bec72bad73d394abc0667ce745",
+    "internal/packetarchive/object_s3.go": "87f985ec029edd02a776875711417e33d7345184eec07812be0b6bf1c683485d",
+    "internal/store/packet_cold.go": "de5fb92795df9dce70ea913341435031f5a6b0090d471b8f9fa70163d86d133a"
+  },
+  "入口": "go test -count=1 -tags=integration,minio_live -run ^TestMinIOPacketArchiveColdMigration$ ./tests/integration",
+  "复验条件": "在 home_dev 验收运行器使用基线组的 PostgreSQL、索引服务和测试程序。独立私有环境提供 SB_EVAL_S3_ENDPOINT、MINIO_ROOT_USER、MINIO_ROOT_PASSWORD，信任服务端证书，并具有创建与回收本轮临时版本桶的权限。",
+  "原始JSONL摘要": "caeac0d67db51b9ac35c3f96fd71345846d073670e21aee02cc18a0689257af3",
+  "原始回执": "design-audit-SDTKfLwF/minio.jsonl",
+  "温层": {
+    "版本控制": "Enabled",
+    "对象锁定": "Enabled",
+    "读回版本": "c0f6ae74-45fd-49ec-ae6d-87f78ed7950f"
+  },
+  "冷层": {
+    "版本控制": "Enabled",
+    "对象锁定": "Enabled",
+    "读回版本": "0b691cbb-93a8-4647-855e-6df5c7ce01a6"
+  },
+  "归档清单SHA256": "be217263b0004d125f9e2e33db8c17343bc517f1e40c1dc4369fb4c331f80817",
+  "下载原包SHA256": "f7689338a0988eb6e7f0b077c6938b973ffc4147c029bd100574bfa71dd7a041",
+  "温层完整HTTP导出次数": 40,
+  "温层完整HTTP导出P95": "1.90304572 秒",
+  "测试结果": [
+    {
+      "用例": "TestMinIOPacketArchiveColdMigration/定稿窗口会话追加与未知提交恢复",
+      "耗时秒": 2.38
+    },
+    {
+      "用例": "TestMinIOPacketArchiveColdMigration/冷层核验切换、失败重试及原证据读取",
+      "耗时秒": 3.47
+    },
+    {
+      "用例": "TestMinIOPacketArchiveColdMigration",
+      "耗时秒": 35.72
+    }
+  ],
+  "范围": "上传确认绑定温对象独立版本、冷对象核验失败重试、切换后按版本导出、整段原包摘要、回收后重投。仅删除本轮创建的两个临时桶及其版本。业务保留锁拒删另见 T59，自建环境未测客户存储容量和灾备。"
+}

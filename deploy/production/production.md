@@ -142,6 +142,8 @@ runuser -u starbeacon-collector -- /opt/starbeacon/enroll/starbeaconctl enroll-a
 
 把返回的 `registration_id` 写入私有 `registration-id` 凭据文件，`collector.env` 的租户及探针编号须与注册记录一致。设置私有 `local-password`。采集器生成并持有本地私钥，后续自动续签，管理员在平台核对指纹、证书状态和心跳。注册完成后由部署方清理本次临时令牌。
 
+采集器从 `collector.env` 读取 `SB_HEARTBEAT_SECONDS`。默认每 10 秒上报一次，可设为 1 至 10 的整数秒。修改后重启采集器服务，使新的周期生效。
+
 ## 采集与网关前置条件
 
 在实际探针主机安装 Suricata、tcpdump、bubblewrap 和受信任的检测规则。`SB_SURICATA_BINARY` 指向实际的 Suricata 可执行文件，动态库安装到隔离环境可读的系统目录，例如 `/usr/lib`。用 `command -v tcpdump` 核对 `SB_BPF_COMPILER` 路径。将 Suricata 配置模板放在 `SB_SURICATA_CONFIG` 指定的位置，规则、日志和数据目录使用实际路径。确认服务账号可读模板、可写本机状态及原包盘，按配置使用 `suricata -T -c /etc/starbeacon/suricata.yaml` 核对语法。托管模式从采集器管理端选定实际 Ethernet 网卡和待采集方向。按网络速率预留原包盘和 64 MiB／接口的归档抓包环。较高并发的规则回放需另配 CPU 和暂存。
