@@ -144,8 +144,9 @@ describe('态势数据范围与交互', () => {
     expect(wrapper.text()).toContain('9007.19 万亿');
     expect(wrapper.text()).toContain('登记资产');
     expect(wrapper.text()).toContain('按小时');
+    await vi.waitFor(() => expect(wrapper.findAllComponents(OverviewChart)).toHaveLength(3));
     const charts = wrapper.findAllComponents(OverviewChart);
-    expect(charts[0]!.props('option')).toMatchObject({ yAxis: { minInterval: 1 } });
+    expect(charts[0]!.props('option')).toMatchObject({ yAxis: { minInterval: 1 }, series: [{ showSymbol: true }] });
     expect(charts[0]!.props('label')).toContain('9007199254740993');
     expect(charts[1]!.props('option')).toMatchObject({ xAxis: { minInterval: 1 } });
     expect(charts[1]!.props('label')).toContain('http：10 条');
@@ -171,7 +172,7 @@ describe('态势数据范围与交互', () => {
     const empty: Overview = structuredClone(overview);
     empty.events.total = '0';
     empty.events.interval = 'day';
-    empty.events.trend = [];
+    empty.events.trend = [{ key: empty.window.start, count: '0' }];
     for (const name of ['severity', 'protocols', 'rules', 'sensors'] as const) empty.events[name].buckets = [];
     request.mockResolvedValue(empty);
     const router = createRouter({
@@ -186,6 +187,8 @@ describe('态势数据范围与交互', () => {
     await flushPromises();
     expect(wrapper.text()).toContain('态势大屏');
     expect(wrapper.text()).toContain('暂无已索引告警');
+    expect(wrapper.text()).toContain('暂无告警趋势数据');
+    expect(chartInit).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('暂无协议数据');
     expect(wrapper.text()).toContain('暂无规则命中数据');
     expect(wrapper.text()).toContain('暂无告警级别数据');

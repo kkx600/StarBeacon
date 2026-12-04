@@ -22,10 +22,10 @@ import zhCN from 'ant-design-vue/es/locale/zh_CN';
 import { appTheme } from '@starbeacon/shared/theme.ts';
 import AppShell from '@starbeacon/shared/components/AppShell.vue';
 import { session } from './session';
-import PasswordDialog from './features/users/PasswordDialog.vue';
 import { openCopilotAlert, updateCopilotOverview, type CopilotAlert } from './features/copilot/context';
 import type { Overview } from './features/overview/overview';
 const CopilotDrawer = defineAsyncComponent(() => import('./features/copilot/CopilotDrawer.vue'));
+const PasswordDialog = defineAsyncComponent(() => import('./features/users/PasswordDialog.vue'));
 const [message, MessageContextHolder] = antMessage.useMessage();
 const route = useRoute(),
   router = useRouter();

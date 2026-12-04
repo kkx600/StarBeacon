@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
-import { computed, onMounted, onScopeDispose, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   Modal as AModal,
@@ -16,7 +16,7 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import { palette } from '@starbeacon/shared/theme.ts';
 import { countText, percentage, severityName, type Bucket, type Distribution } from './overview';
 import { useOverview } from './useOverview';
-import OverviewChart from './OverviewChart.vue';
+const OverviewChart = defineAsyncComponent(() => import('./OverviewChart.vue'));
 const message = useFeedback();
 const props = withDefaults(defineProps<{ screen?: boolean }>(), { screen: false });
 const ACollapsePanel = ACollapse.Panel;
@@ -49,7 +49,7 @@ const trend = computed<EChartsCoreOption>(() => ({
     {
       type: 'line',
       data: data.value?.events.trend.map(b => Number(b.count)) ?? [],
-      showSymbol: false,
+      showSymbol: data.value?.events.trend.length === 1,
       lineStyle: { color: palette.primary, width: 3 },
       itemStyle: { color: palette.primary },
       areaStyle: { color: palette.primary, opacity: 0.08 },
@@ -182,7 +182,12 @@ function alerts() {
               <h2>告警趋势</h2>
               <span>{{ data.events.interval === 'day' ? '按天' : '按小时' }} · UTC</span>
             </div>
-            <OverviewChart :option="trend" :label="trendLabel" />
+            <OverviewChart
+              v-if="data.events.total !== '0' && data.events.trend.length"
+              :option="trend"
+              :label="trendLabel"
+            />
+            <p v-else class="muted overview-empty">暂无告警趋势数据</p>
           </section>
           <section class="panel">
             <div class="panel-header">
@@ -219,7 +224,7 @@ function alerts() {
               <a-button type="link" size="small" @click="show('协议分布', data.events.protocols)">查看分布</a-button>
             </div>
             <OverviewChart
-              v-if="data.events.protocols.buckets.length"
+              v-if="data.events.total !== '0' && data.events.protocols.buckets.length"
               :option="protocolOption"
               :label="distributionLabel('协议 Top 10 分布', data.events.protocols)"
             />
@@ -231,7 +236,7 @@ function alerts() {
               <a-button type="link" size="small" @click="show('规则命中分布', data.events.rules)">查看分布</a-button>
             </div>
             <OverviewChart
-              v-if="data.events.rules.buckets.length"
+              v-if="data.events.total !== '0' && data.events.rules.buckets.length"
               :option="ruleOption"
               :label="distributionLabel('规则 Top 10 分布', data.events.rules)"
             />
