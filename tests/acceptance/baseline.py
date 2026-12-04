@@ -56,7 +56,7 @@ def main():
         if result["status"] != "passed":
             break
     if all(item["status"] == "passed" for item in results):
-        results.append(execute(["go", "test", "-race", "-json", "-count=1", "-timeout=240s", "-coverpkg=./cmd/...,./internal/...", "-coverprofile=/reports/go-unit.cover", "./cmd/...", "./internal/..."], environment, "go-unit"))
+        results.append(execute(["go", "test", "-race", "-json", "-count=1", "-timeout=240s", "-coverpkg=./cmd/...,./internal/...", "-coverprofile=/reports/go-unit.cover", "./cmd/...", "./internal/...", "./tests/acceptance/model_eval"], environment, "go-unit"))
         # 包级预算覆盖顺序执行的整套集成用例；HTTP、上下文与子进程仍受各自期限约束。
         # 外层预算保留编译与退出整理时间，不将整套耗时解释为业务响应时限。
         if results[-1]["status"] == "passed":

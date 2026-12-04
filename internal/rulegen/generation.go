@@ -195,14 +195,16 @@ func Prompt(request Request, evidence Evidence, sids []uint32) (string, error) {
 	return string(raw), nil
 }
 
-// ruleOptions 仅定位受限规则中的 SID/rev；完整语法仍由目标原生引擎验证。
-func ruleOptions(rule string) (map[string][]string, error) {
+// RuleOption 保留规则选项的顺序，供离线评测区分检测缓冲区和说明文字。
+type RuleOption struct{ Key, Value string }
+
+func OrderedRuleOptions(rule string) ([]RuleOption, error) {
 	start := strings.IndexByte(rule, '(')
 	if start < 0 || !strings.HasSuffix(strings.TrimSpace(rule), ")") {
 		return nil, ErrOutput
 	}
 	body := rule[start+1 : strings.LastIndexByte(rule, ')')]
-	items := map[string][]string{}
+	var items []RuleOption
 	quoted, escaped := false, false
 	begin := 0
 	for i, r := range body {
@@ -226,11 +228,24 @@ func ruleOptions(rule string) (map[string][]string, error) {
 			if !has {
 				value = ""
 			}
-			items[key] = append(items[key], strings.TrimSpace(value))
+			items = append(items, RuleOption{key, strings.TrimSpace(value)})
 		}
 	}
 	if quoted || escaped || strings.TrimSpace(body[begin:]) != "" {
 		return nil, ErrOutput
+	}
+	return items, nil
+}
+
+// 完整语法仍由目标原生引擎验证。
+func ruleOptions(rule string) (map[string][]string, error) {
+	options, err := OrderedRuleOptions(rule)
+	if err != nil {
+		return nil, err
+	}
+	items := make(map[string][]string, len(options))
+	for _, option := range options {
+		items[option.Key] = append(items[option.Key], option.Value)
 	}
 	return items, nil
 }

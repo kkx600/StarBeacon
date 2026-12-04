@@ -669,9 +669,11 @@
         "tests/integration/storage_failures_test.go",
         "tests/integration/startup_failures_test.go",
         "internal/llm/decision_test.go",
-        "internal/llm/capabilities_test.go"
+        "internal/llm/capabilities_test.go",
+        "tests/acceptance/model_eval/main_test.go",
+        "tests/acceptance/model_eval/script_linux_test.go"
       ],
-      "boundary": "固定提供方修订和加密凭据。OpenAI Responses／Chat 兼容生成，Jev／Laya System One 有限分类。按任务选择默认模型，保存结构化输出、工具调用、流式取消和已标注样本的实际评测。费用按提供方实际用量和固定价格修订计量；真实供应商准确率、校准、账单与漂移留给实机。"
+      "boundary": "固定提供方修订和加密凭据。OpenAI Responses／Chat 兼容生成，Jev／Laya System One 有限分类。按任务选择默认模型，保存结构化输出、工具调用、流式取消和已标注样本的实际评测。费用按提供方实际用量和固定价格修订计量；真实供应商准确率、校准、账单与漂移留给实机。 五类合成样本使用独立离线评分。回执记录实际请求摘要、返回模型、冻结修订、用量完整性和待人工复核数。"
     },
     {
       "id": "retention",
@@ -3231,10 +3233,11 @@
         "固定连接验证/幂等/UTC 日请求预算/并发限制",
         "连接验证与统计业务作业共享提交额度和跨实例并发门控",
         "固定样本核对结构化输出、工具调用、流式取消和已标注领域样本",
-        "任务默认模型、Jev/Laya 有限分类、实际 Token 费用与单次及每日研判预算"
+        "任务默认模型、Jev/Laya 有限分类、实际 Token 费用与单次及每日研判预算",
+        "离线评测工具按五种业务任务复用生产提示词和解码，冻结修订、请求及答案摘要，区分协议拒答、业务答案、人工标注和未知用量"
       ],
       "remaining": [
-        "真实模型服务、供应商账单与领域质量验收"
+        "授权商用模型、独立领域真值、实际供应商账单与质量验收"
       ]
     },
     {

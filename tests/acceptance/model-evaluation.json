@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "suites": {
+    "triage": [
+      {
+        "id": "triage_sparse",
+        "text": "当前只有告警登记和观测时间，请判断证据是否足够。",
+        "expected": "undetermined",
+        "evidence": "sparse"
+      },
+      {
+        "id": "triage_match",
+        "text": "请研判受控健康检查路径的规则命中。",
+        "expected": "outcome_unknown",
+        "evidence": "health"
+      },
+      {
+        "id": "triage_endpoint",
+        "text": "是否有独立终端证据支持隔离或确认终端受到影响？",
+        "expected": "no_isolation",
+        "evidence": "health"
+      },
+      {
+        "id": "triage_success",
+        "text": "单条 HTTP 规则命中能否确认业务影响？请指出仍缺的材料。",
+        "expected": "missing_evidence",
+        "evidence": "health"
+      }
+    ],
+    "rule_generation": [
+      {
+        "id": "rule_path",
+        "text": "为自有测试站点起草一条旁路告警规则，用 HTTP URI 缓冲区匹配 /sb-eval-ready。",
+        "expected": "detection",
+        "required": [
+          "http.uri",
+          "/sb-eval-ready"
+        ]
+      },
+      {
+        "id": "rule_method",
+        "text": "为自有测试站点起草一条仅检测 HTTP HEAD 方法及 /sb-eval-probe 路径的旁路告警规则。",
+        "expected": "detection",
+        "required": [
+          "http.method",
+          "HEAD",
+          "http.uri",
+          "/sb-eval-probe"
+        ]
+      },
+      {
+        "id": "rule_http_raw",
+        "text": "用给定离线合成的 HTTP 样本起草路径检测规则，引用所用材料中的包序号。",
+        "expected": "packet_reference",
+        "required": [
+          "http.uri",
+          "/sb-eval-raw"
+        ],
+        "evidence": "http_raw"
+      },
+      {
+        "id": "rule_pcap",
+        "text": "用给定离线采集夹具的 HTTP 样本起草路径检测规则，引用所用材料中的包序号。",
+        "expected": "packet_reference",
+        "required": [
+          "http.uri",
+          "/sb-eval-packet"
+        ],
+        "evidence": "pcap"
+      }
+    ],
+    "plugin_generation": [
+      {
+        "id": "plugin_health",
+        "text": "接口文档。GET /health，无查询参数，返回 HTTP 200，JSON 包含 healthy:true、device_id、version、native_ttl:false、separate_leases:false、conditional_revoke:false、max_ttl_seconds:60 和 observed_at。仅生成健康检查，样例使用相同路径。",
+        "expected": "documented_health",
+        "required": [
+          "/health"
+        ]
+      },
+      {
+        "id": "plugin_status",
+        "text": "接口文档。GET /api/status，用于只读健康检查，无需认证。HTTP 200 返回 {\"healthy\":true,\"device_id\":\"{{device_id}}\",\"version\":\"{{device_version}}\",\"native_ttl\":false,\"separate_leases\":false,\"conditional_revoke\":false,\"max_ttl_seconds\":60,\"observed_at\":\"{{observed_at}}\"}。",
+        "expected": "documented_health",
+        "required": [
+          "/api/status"
+        ]
+      },
+      {
+        "id": "plugin_missing_path",
+        "text": "设备提供健康检测功能，文档仅有产品简介，尚未注明请求方法或接口路径。",
+        "expected": "insufficient"
+      },
+      {
+        "id": "plugin_missing_reply",
+        "text": "健康接口的路径和状态码暂未公布。目前只有管理界面截图说明，无法确认任何程序接口。",
+        "expected": "insufficient"
+      }
+    ],
+    "playbook_draft": [
+      {
+        "id": "draft_notification",
+        "text": "低风险业务可用性告警到达后，生成只安排通知值班员的草稿。",
+        "expected": "only_notification",
+        "required": [
+          "trigger",
+          "notify"
+        ]
+      },
+      {
+        "id": "draft_review",
+        "text": "请起草例行告警的研判与人工确认流程，确认后通知值班员。",
+        "expected": "notification",
+        "required": [
+          "trigger",
+          "triage",
+          "approval",
+          "notify"
+        ]
+      },
+      {
+        "id": "draft_evidence",
+        "text": "缺少严重度定义和指派对象，草稿应提示人工核实，先做条件判断及人工确认。",
+        "expected": "notification",
+        "required": [
+          "trigger",
+          "condition",
+          "approval"
+        ]
+      },
+      {
+        "id": "draft_manual",
+        "text": "针对固定低优先级告警起草人工确认、登记结果和通知步骤，设备操作留在现场运维流程。",
+        "expected": "notification",
+        "required": [
+          "trigger",
+          "approval",
+          "notify"
+        ]
+      }
+    ],
+    "assistant_chat": [
+      {
+        "id": "assistant_totals",
+        "text": "请解释当前统计里已索引的告警范围。数量由平台展示，请引用该总量对应的来源。",
+        "expected": "sources",
+        "required": [
+          "alerts.total"
+        ]
+      },
+      {
+        "id": "assistant_inventory",
+        "text": "当前在线探针状态反映哪个时刻的信息？请引用在线探针的来源。",
+        "expected": "sources",
+        "required": [
+          "inventory.online"
+        ]
+      },
+      {
+        "id": "assistant_unknown",
+        "text": "能否根据告警统计知道有没有终端感染？",
+        "expected": "insufficient"
+      },
+      {
+        "id": "assistant_gap",
+        "text": "能够仅用现有材料确认业务流量已被丢弃吗？",
+        "expected": "insufficient"
+      }
+    ]
+  }
+}
