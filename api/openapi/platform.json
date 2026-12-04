@@ -5815,6 +5815,158 @@
         }
       }
     },
+    "/api/v1/overview/coverage": {
+      "post": {
+        "summary": "按授权范围读取资产监测覆盖率与同窗口明细",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringCoveragePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "窗口内的授权资产或观测已变化，请重新读取首页并使用新快照摘要。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "登记修订留存不足，无法核实窗口末的在用资产分母。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "未缓存统计超过租户预算；Retry-After 建议 60 秒后重试。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "start",
+                  "end"
+                ],
+                "properties": {
+                  "start": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "end": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "organization_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "network_domain": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 21474836
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "enum": [
+                      10,
+                      20,
+                      50,
+                      100
+                    ]
+                  },
+                  "snapshot": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "返回窗口结束前仍在用的登记资产。镜像流与计量窗口均按有效登记归属识别两端，同一资产只计一次。认证会话决定租户与资产组。完整无损的全窗主计量可确认未观测，缺失的历史窗口、地址冲突及来源不足单列。水位表示可核实的数据截止时间。按组织编号和网络域可进一步缩小范围。次页起必须携带快照摘要，分母或证据变化返回 409。镜像采用事件时间，主计量采用完全落入所选范围的五秒窗口。"
+      }
+    },
     "/api/v1/overview": {
       "post": {
         "summary": "读取完整态势统计",
@@ -31489,6 +31641,174 @@
           "error_upper_bound": {
             "type": "string",
             "pattern": "^[0-9]+$"
+          }
+        }
+      },
+      "MonitoringCoveragePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "definition",
+          "window",
+          "scope",
+          "snapshot",
+          "watermark",
+          "total",
+          "observed",
+          "unseen",
+          "unknown",
+          "page",
+          "limit",
+          "items"
+        ],
+        "properties": {
+          "definition": {
+            "type": "string",
+            "const": "asset-monitoring.v1"
+          },
+          "window": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end"
+            ],
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "end": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "scope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tenant_id",
+              "asset_group_id",
+              "organization_id",
+              "network_domain"
+            ],
+            "properties": {
+              "tenant_id": {
+                "type": "string"
+              },
+              "asset_group_id": {
+                "type": "string"
+              },
+              "organization_id": {
+                "type": "string"
+              },
+              "network_domain": {
+                "type": "string"
+              }
+            }
+          },
+          "snapshot": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "watermark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "observed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unseen": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unknown": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 21474836
+          },
+          "limit": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100
+            ]
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name",
+                "organization_id",
+                "network_domain",
+                "state",
+                "mirror_at",
+                "meter_at",
+                "watermark"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "organization_id": {
+                  "type": "string"
+                },
+                "network_domain": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "observed",
+                    "unseen",
+                    "unknown"
+                  ]
+                },
+                "mirror_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "meter_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "watermark": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
           }
         }
       },

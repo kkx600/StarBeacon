@@ -15,12 +15,17 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/discovery"
 	"github.com/kkx600/StarBeacon/internal/flowmeter"
 )
 
 const flowMetricsIndex = contract.SharedIndexPrefix + "app-metrics-5s-"
 
-type meteredAsset struct{ ID, Name string }
+type meteredAsset struct {
+	ID, Name string
+	// ObservedID 只有同一个登记身份独占该地址整个五秒窗口时才填写。
+	ObservedID string
+}
 
 type metricRow struct {
 	flowmeter.Label
@@ -35,21 +40,23 @@ type metricRow struct {
 }
 
 type metricDocument struct {
-	Tenant     string      `json:"tenant_id"`
-	Sensor     string      `json:"sensor_id"`
-	Domain     string      `json:"network_domain"`
-	Assignment int64       `json:"assignment_revision"`
-	Start      time.Time   `json:"start"`
-	Revision   int64       `json:"revision"`
-	Bytes      uint64      `json:"bytes"`
-	AToB       uint64      `json:"a_to_b"`
-	BToA       uint64      `json:"b_to_a"`
-	Packets    uint64      `json:"packets"`
-	Active     uint64      `json:"active"`
-	New        uint64      `json:"new"`
-	Limited    bool        `json:"limited"`
-	Drops      *uint64     `json:"drops"`
-	Rows       []metricRow `json:"rows"`
+	Tenant           string      `json:"tenant_id"`
+	Sensor           string      `json:"sensor_id"`
+	Domain           string      `json:"network_domain"`
+	Assignment       int64       `json:"assignment_revision"`
+	Start            time.Time   `json:"start"`
+	Revision         int64       `json:"revision"`
+	Bytes            uint64      `json:"bytes"`
+	AToB             uint64      `json:"a_to_b"`
+	BToA             uint64      `json:"b_to_a"`
+	Packets          uint64      `json:"packets"`
+	Active           uint64      `json:"active"`
+	New              uint64      `json:"new"`
+	Limited          bool        `json:"limited"`
+	Drops            *uint64     `json:"drops"`
+	Rows             []metricRow `json:"rows"`
+	ObservedAssets   []string    `json:"observed_assets,omitempty"`
+	CoverageComplete bool        `json:"coverage_complete"`
 }
 
 func (p *Postgres) meteredAssets(ctx context.Context, window flowmeter.Envelope) (map[string]meteredAsset, error) {
@@ -66,11 +73,15 @@ func (p *Postgres) meteredAssets(ctx context.Context, window flowmeter.Envelope)
 	addresses = slices.Compact(addresses)
 	result := make(map[string]meteredAsset)
 	err := p.TenantTx(ctx, window.Tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT o.id,o.data->>'name',p.ip FROM (`+inventoryAt+`) o
-		 CROSS JOIN LATERAL jsonb_array_elements(o.data->'interfaces') i
+		rows, err := tx.Query(ctx, `WITH versions AS (`+coverageVersions+`), owners AS (
+		 SELECT DISTINCT v.id,v.data->>'name' AS name,p.ip,v.period
+		 FROM versions v CROSS JOIN LATERAL jsonb_array_elements(v.data->'interfaces') i
 		 CROSS JOIN LATERAL jsonb_array_elements_text(i->'ips') p(ip)
-		 WHERE o.active AND o.data->>'network_domain'=$4 AND p.ip=ANY($5::text[])`,
-			window.Tenant, "assets", window.Window.Start, window.Domain, addresses)
+		 WHERE v.data->>'network_domain'=$4 AND p.ip=ANY($5::text[]))
+		 SELECT ip,CASE WHEN count(*) FILTER(WHERE lower(period)=$2)=1 THEN min(id) FILTER(WHERE lower(period)=$2) ELSE '' END,
+		 CASE WHEN count(*) FILTER(WHERE lower(period)=$2)=1 THEN min(name) FILTER(WHERE lower(period)=$2) ELSE '' END,
+		 CASE WHEN min(id)=max(id) AND range_agg(period) @> tstzrange($2,$3,'[)') THEN min(id) ELSE '' END
+		 FROM owners GROUP BY ip`, window.Tenant, window.Window.Start, window.Window.End(), window.Domain, addresses)
 		if err != nil {
 			return err
 		}
@@ -78,15 +89,10 @@ func (p *Postgres) meteredAssets(ctx context.Context, window flowmeter.Envelope)
 		for rows.Next() {
 			var asset meteredAsset
 			var address string
-			if err := rows.Scan(&asset.ID, &asset.Name, &address); err != nil {
+			if err := rows.Scan(&address, &asset.ID, &asset.Name, &asset.ObservedID); err != nil {
 				return err
 			}
-			if _, found := result[address]; found {
-				// 当前观测域内的同址冲突不能计入某一个资产。
-				result[address] = meteredAsset{}
-			} else {
-				result[address] = asset
-			}
+			result[address] = asset
 		}
 		return rows.Err()
 	})
@@ -115,11 +121,26 @@ func (s *Elasticsearch) UpsertFlowMetrics(ctx context.Context, db *Postgres, inp
 	document := metricDocument{Tenant: input.Tenant, Sensor: input.Sensor, Domain: input.Domain, Assignment: input.Assignment,
 		Start: window.Start.UTC(), Revision: window.Revision, Bytes: totals.AToB + totals.BToA, AToB: totals.AToB, BToA: totals.BToA,
 		Packets: totals.Packets, Active: totals.Active, New: totals.New, Limited: window.Limited, Drops: window.Drops, Rows: make([]metricRow, 0, len(window.Rows))}
+	document.CoverageComplete = !window.Limited && window.Drops != nil && *window.Drops == 0
+	observed := make(map[string]bool)
 	for _, row := range window.Rows {
+		for _, ip := range []netip.Addr{row.A, row.B} {
+			if owner, exists := assets[ip.String()]; exists && discovery.EligibleAddress(ip.String()) {
+				if owner.ObservedID == "" {
+					document.CoverageComplete = false
+				} else {
+					observed[owner.ObservedID] = true
+				}
+			}
+		}
 		asset := chooseMeteredAsset(assets, row.A, row.B)
 		document.Rows = append(document.Rows, metricRow{Label: row.Label, AssetID: asset.ID, AssetName: asset.Name,
 			AToB: row.AToB, BToA: row.BToA, Bytes: row.AToB + row.BToA, Packets: row.Packets, Active: row.Active, New: row.New})
 	}
+	for id := range observed {
+		document.ObservedAssets = append(document.ObservedAssets, id)
+	}
+	slices.Sort(document.ObservedAssets)
 	start := document.Start.Truncate(24 * time.Hour)
 	index := fmt.Sprintf("%sr%d-d%s", flowMetricsIndex, input.Retention, start.Format("2006.01.02"))
 	if err := s.ensureFlowMetricsIndex(ctx, index, start, input.Retention+1); err != nil {
@@ -146,6 +167,7 @@ func (s *Elasticsearch) UpsertFlowMetrics(ctx context.Context, db *Postgres, inp
 
 const flowMetricMapping = `{"dynamic":"strict","properties":{
 	"tenant_id":{"type":"keyword"},"sensor_id":{"type":"keyword"},"network_domain":{"type":"keyword"},
+	"observed_assets":{"type":"keyword"},"coverage_complete":{"type":"boolean"},
 	"assignment_revision":{"type":"long"},"start":{"type":"date"},"revision":{"type":"long"},
 	"bytes":{"type":"long"},"a_to_b":{"type":"long"},"b_to_a":{"type":"long"},
 	"packets":{"type":"long"},"active":{"type":"long"},"new":{"type":"long"},"limited":{"type":"boolean"},"drops":{"type":"long"},
@@ -180,6 +202,11 @@ func (s *Elasticsearch) ensureFlowMetricsIndex(ctx context.Context, index string
 			_ = json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&failure)
 			if res.StatusCode != http.StatusBadRequest || failure.Error.Type != "resource_already_exists_exception" {
 				return nil, &IndexCreateError{Status: res.StatusCode}
+			}
+			// 旧日分区使用严格映射。只补字段映射，已有字节归属不能还原另一端资产。
+			mapped, err := s.API.Indices.PutMapping([]string{index}, strings.NewReader(`{"properties":{"observed_assets":{"type":"keyword"},"coverage_complete":{"type":"boolean"}}}`), s.API.Indices.PutMapping.WithContext(ctx))
+			if err := response(mapped, err, nil); err != nil {
+				return nil, err
 			}
 		}
 		s.mu.Lock()

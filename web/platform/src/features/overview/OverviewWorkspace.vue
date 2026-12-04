@@ -16,6 +16,7 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import { palette } from '@starbeacon/shared/theme.ts';
 import { countText, percentage, severityName, type Bucket, type Distribution } from './overview';
 import { useOverview } from './useOverview';
+const MonitoringCoverage = defineAsyncComponent(() => import('./MonitoringCoverage.vue'));
 const OverviewChart = defineAsyncComponent(() => import('./OverviewChart.vue'));
 const message = useFeedback();
 const props = withDefaults(defineProps<{ screen?: boolean }>(), { screen: false });
@@ -269,6 +270,7 @@ function alerts() {
             </dl>
           </section>
         </div>
+        <MonitoringCoverage :window="data.window" />
         <a-collapse class="section-gap"
           ><a-collapse-panel key="limits" header="统计口径与观测限制"
             ><ul>

@@ -99,7 +99,8 @@ type Result struct {
 	PartitionStatus     string    `json:"partition_status"`
 }
 
-func endpoint(ip string) bool {
+// EligibleAddress 判断流量端点能否作为单个资产的观测证据。
+func EligibleAddress(ip string) bool {
 	value, err := netip.ParseAddr(ip)
 	return err == nil && value.Zone() == "" && !value.Is4In6() && value.String() == ip && !value.IsUnspecified() && !value.IsMulticast() && ip != "255.255.255.255"
 }
@@ -261,7 +262,7 @@ func Decode(raw []byte, tenant string, q Query) (Result, error) {
 		for _, bucket := range group.Eligible.Addresses.Buckets {
 			ip := bucket.Key["address"]
 			addr, err := netip.ParseAddr(ip)
-			if err != nil || !endpoint(ip) || !prefix.Contains(addr) || len(bucket.Key) != 1 || seen[ip] || bucket.Count == nil || *bucket.Count < 1 || *bucket.Count > math.MaxInt64-total {
+			if err != nil || !EligibleAddress(ip) || !prefix.Contains(addr) || len(bucket.Key) != 1 || seen[ip] || bucket.Count == nil || *bucket.Count < 1 || *bucket.Count > math.MaxInt64-total {
 				return Result{}, ErrIncomplete
 			}
 			seen[ip], total = true, total+*bucket.Count

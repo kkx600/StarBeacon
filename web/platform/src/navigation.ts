@@ -142,7 +142,7 @@ export function platformRoutes(): RouteRecordRaw[] {
   return routes;
 }
 
-const scopedScreens = new Set(['assets', 'alerts', 'search', 'packets']);
+const scopedScreens = new Set(['overview', 'assets', 'alerts', 'search', 'packets']);
 
 export function allowedPlatformPage(user: Principal, route: Pick<RouteLocationNormalized, 'path' | 'query' | 'meta'>) {
   if (user.role === 'admin') return true;

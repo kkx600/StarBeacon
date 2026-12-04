@@ -1,6 +1,6 @@
 import { inject, onBeforeUnmount, onMounted, readonly, shallowRef } from 'vue';
 import { session } from '../../session';
-import { validOverview, type Overview } from './overview';
+import { overviewWindow, validOverview, type Overview } from './overview';
 import { updateCopilotOverview } from '../copilot/context';
 export function useOverview() {
   const updateAssistant = inject(updateCopilotOverview, undefined);
@@ -19,12 +19,11 @@ export function useOverview() {
     controller = new AbortController();
     pending.value = true;
     error.value = '';
-    const end = new Date(Math.floor(Date.now() / 60000) * 60000),
-      start = new Date(end.getTime() - hours.value * 3600000);
+    const window = overviewWindow(hours.value);
     try {
       const value = await session.api.request<Overview>('/overview', {
         method: 'POST',
-        body: { start: start.toISOString(), end: end.toISOString() },
+        body: window,
         signal: controller.signal,
       });
       if (current === generation) {

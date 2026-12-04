@@ -807,7 +807,13 @@
         "internal/platform/overview.go",
         "web/platform/src/features/overview/OverviewWorkspace.vue",
         "web/platform/src/features/overview/useOverview.ts",
-        "web/platform/src/App.vue"
+        "web/platform/src/App.vue",
+        "internal/analytics/coverage.go",
+        "internal/platform/overview_coverage.go",
+        "internal/store/coverage_inventory.go",
+        "internal/store/coverage_observations.go",
+        "internal/store/flow_metrics.go",
+        "web/platform/src/features/overview/MonitoringCoverage.vue"
       ],
       "pages": [
         "platform:/overview",
@@ -817,9 +823,13 @@
         "internal/analytics/overview_test.go",
         "internal/platform/overview_test.go",
         "tests/integration/overview_test.go",
-        "web/tests/overview.test.ts"
+        "web/tests/overview.test.ts",
+        "internal/analytics/coverage_test.go",
+        "internal/store/coverage_observations_test.go",
+        "tests/integration/overview_coverage_test.go",
+        "web/tests/overviewCoverage.test.ts"
       ],
-      "boundary": "授权租户内告警趋势、级别、协议、规则、探针分布与登记资产/探针状态；真实 ES 聚合、PG 读取、Redis 缓存/跨实例锁/预算。全屏展示、隐藏页面停止自动刷新、失败保留明确标记的历史观测。没有风险/处置/应用推断、投屏令牌、模板或离线报告；真实 PG/Redis/ES 验证了窗口、租户、缓存、额度和异常结果。 总览按实际数据加载图表，空窗口展示计数与空态，单个趋势时间桶保留可见数据点。"
+      "boundary": "授权租户内告警趋势、级别、协议、规则、探针分布与登记资产/探针状态；真实 ES 聚合、PG 读取、Redis 缓存/跨实例锁/预算。全屏展示、隐藏页面停止自动刷新、失败保留明确标记的历史观测。没有风险/处置/应用推断、投屏令牌、模板或离线报告；真实 PG/Redis/ES 验证了窗口、租户、缓存、额度和异常结果。 总览按实际数据加载图表，空窗口展示计数与空态，单个趋势时间桶保留可见数据点。 资产监测覆盖率按窗口末授权在用资产、实际镜像流与主计量双端身份按资产去重；缺测、地址冲突及旧计量窗口保留证据不足，资产明细继承组织、网络域、时间窗与快照。"
     },
     {
       "id": "analysis",
@@ -3376,10 +3386,11 @@
         "已索引告警趋势/级别/协议/规则/探针分布",
         "登记资产与在线/离线/停用探针统计；告警下钻继承固定窗口",
         "整数精度、Top 尾部/误差上界、完整响应校验",
-        "总览先展示统计，空数据无需加载图表，有数据按需渲染，单个时间桶显示数据点"
+        "总览先展示统计，空数据无需加载图表，有数据按需渲染，单个时间桶显示数据点",
+        "授权在用资产监测覆盖率、双来源证据、主计量缺口、水位与同范围资产明细；支持资产组受限账号"
       ],
       "remaining": [
-        "风险/威胁/处置/监测覆盖闭环与统计水位",
+        "风险与处置指标、全指标统一统计水位及生产容量验证",
         "所有指标按范围下钻、集团授权聚合与完整质量验收"
       ]
     },

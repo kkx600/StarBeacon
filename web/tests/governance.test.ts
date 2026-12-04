@@ -74,7 +74,13 @@ describe('认证与授权', () => {
     expect(platformHome(auditor)).toBe('/system/audit/operations');
     expect(allows(auditor, '/system/operations/health')).toBe(false);
     expect(allows(auditor, '/reports/plans')).toBe(false);
-    expect(paths(scoped).sort()).toEqual(['/alerts/list', '/alerts/search', '/inventory/list', '/traffic/events']);
+    expect(paths(scoped).sort()).toEqual([
+      '/alerts/list',
+      '/alerts/search',
+      '/inventory/list',
+      '/overview/dashboard',
+      '/traffic/events',
+    ]);
     expect(platformHome(scoped)).toBe('/inventory/list');
     expect(allows(scoped, '/inventory/groups')).toBe(false);
     expect(allows(scoped, '/traffic/applications')).toBe(false);

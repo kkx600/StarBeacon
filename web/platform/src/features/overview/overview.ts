@@ -94,3 +94,8 @@ export function percentage(count: string, total: string): number {
   if (!/^\d+$/.test(count) || !/^\d+$/.test(total) || BigInt(total) === 0n) return 0;
   return Math.min(100, Number((BigInt(count) * 10000n) / BigInt(total)) / 100);
 }
+
+export function overviewWindow(hours: number): Overview['window'] {
+  const end = new Date(Math.floor(Date.now() / 60000) * 60000);
+  return { start: new Date(end.getTime() - hours * 3600000).toISOString(), end: end.toISOString() };
+}
