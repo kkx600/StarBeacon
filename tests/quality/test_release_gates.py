@@ -196,6 +196,12 @@ class FakeGitHub:
 
 
 class ReleaseIdentityTests(unittest.TestCase):
+    def test_local_module_and_release_build_use_same_go_toolchain(self):
+        tools = dict(line.split() for line in (packager.ROOT / ".tool-versions").read_text().splitlines() if line.strip())
+        module = (packager.ROOT / "go.mod").read_text().splitlines()
+        self.assertEqual(tools["golang"], packager.GO_VERSION)
+        self.assertIn("toolchain go" + tools["golang"], module)
+
     def test_version_format_and_prerelease(self):
         for version, prerelease in (("v0.1.0", False), ("v12.0.3", False), ("v1.2.3-rc.1", True), ("v0.2.0-beta-2", True)):
             with self.subTest(version=version):

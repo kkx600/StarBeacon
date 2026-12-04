@@ -14,7 +14,7 @@
 web
 
 ## Stack
-Vue 3、TypeScript、Ant Design Vue 与共享 CodeMirror 规则编辑器。可运行工程采用 Go 1.26.8、PostgreSQL、Elasticsearch、Redis 与 NATS JetStream，包含平台、事件接入、索引 Worker、采集器及独立运维 CLI。交互原型保存在 `prototype/`，工程入口位于 `cmd/`、`internal/` 与 `web/`；实际完成范围以 [工程实现与开发](docs/工程实现与开发.md) 为准。
+Vue 3、TypeScript、Ant Design Vue 与共享 CodeMirror 规则编辑器。可运行工程采用 Go 1.27.4、PostgreSQL、Elasticsearch、Redis 与 NATS JetStream，包含平台、事件接入、索引 Worker、采集器及独立运维 CLI。交互原型保存在 `prototype/`，工程入口位于 `cmd/`、`internal/` 与 `web/`；实际完成范围以 [工程实现与开发](docs/工程实现与开发.md) 为准。
 
 ## Constraints
 - 以仓库产品设计及 107 项功能覆盖矩阵为页面内容依据。
