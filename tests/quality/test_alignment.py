@@ -79,7 +79,7 @@ class AlignmentTests(unittest.TestCase):
         self.assertIn("| 需求 ID／名称 | 范围 | 工程状态 |", document)
         for requirement, (scope, state) in zip(registry["requirements"], cases):
             self.assertIn(f"| {requirement['id']} {requirement['name']} | {scope} | {alignment.STATES[state]} |", document)
-        self.assertIn("v1.0 尚有 **2 项需求需要补齐实现**", document)
+        self.assertIn("v1.0 有 **1 项部分实现、1 项待实现**", document)
         self.assertIn("| v1.0 | 3 | 1 | 1 | 1 |", document)
         self.assertIn("| later | 1 | 1 | 0 | 0 |", document)
 
