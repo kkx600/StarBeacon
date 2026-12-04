@@ -37,6 +37,7 @@ export const states: Record<string, StatusTerm> = {
   failed: '失败',
 };
 export const reports: Record<string, string> = {
+  more_available: '本批已保存，可继续增量同步',
   document_limit: '来源文档超过同步上限',
   invalid_document: '来源返回了无效文档',
   source_unavailable: '来源响应不可用或分页不完整',

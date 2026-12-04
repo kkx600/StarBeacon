@@ -15,7 +15,7 @@ import (
 )
 
 type IntelligenceSource interface {
-	ScanIntelligenceEvents(context.Context, string, intelligence.HistoryInput, func(context.Context) error, func(model.Alert) error) (int, error)
+	ScanIntelligenceEvents(context.Context, string, intelligence.HistoryInput, func(context.Context) error, func([]model.Alert) error) (int, error)
 }
 
 type IntelligenceWorker struct {
@@ -32,7 +32,7 @@ func (w *IntelligenceWorker) Work(ctx context.Context, job *river.Job[intelligen
 	if err != nil {
 		return err
 	}
-	matcher, retentionDays, err := w.DB.IntelHistoryMatcher(ctx, lease)
+	retentionDays, err := w.DB.IntelHistoryRetentionDays(ctx, lease)
 	if err != nil && !errors.Is(err, model.ErrUnauthenticated) {
 		return err
 	}
@@ -50,17 +50,26 @@ func (w *IntelligenceWorker) Work(ctx context.Context, job *river.Job[intelligen
 	default:
 		count, err = w.Source.ScanIntelligenceEvents(ctx, lease.Actor.TenantID, lease.Input, func(scan context.Context) error {
 			return w.DB.CheckIntelHistory(scan, lease)
-		}, func(doc model.Alert) error {
-			if doc.ObservedAt.IsZero() || !assessment.ValidDigest(doc.RawSHA256) {
-				return intelligence.ErrInput
+		}, func(docs []model.Alert) error {
+			observed := make([][]intelligence.Observed, len(docs))
+			for i, doc := range docs {
+				if doc.ObservedAt.IsZero() || !assessment.ValidDigest(doc.RawSHA256) {
+					return intelligence.ErrInput
+				}
+				observed[i] = intelligence.Observations(doc)
+				addIntelligenceCoverage(coverage, observed[i], doc.Event.Original == "")
 			}
-			values := intelligence.Observations(doc)
-			addIntelligenceCoverage(coverage, values, doc.Event.Original == "")
-			matched, truncated := matcher.Match(doc, lease.Input.Dataset, values, nil)
-			if truncated || len(matched)+len(found) > intelligence.MaxHistoryHits {
-				return intelligence.ErrLimit
+			matcher, err := w.DB.IntelHistoryCandidates(ctx, lease, docs, observed)
+			if err != nil {
+				return err
 			}
-			found = append(found, matched...)
+			for i, doc := range docs {
+				matched, truncated := matcher.Match(doc, lease.Input.Dataset, observed[i], nil)
+				if truncated || len(matched)+len(found) > intelligence.MaxHistoryHits {
+					return intelligence.ErrLimit
+				}
+				found = append(found, matched...)
+			}
 			return nil
 		})
 		if ctx.Err() != nil {

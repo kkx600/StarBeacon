@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -25,11 +26,14 @@ import (
 	"github.com/kkx600/StarBeacon/internal/intelligence"
 	"github.com/kkx600/StarBeacon/internal/inventory"
 	"github.com/kkx600/StarBeacon/internal/jobs"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/outbound"
 	"github.com/kkx600/StarBeacon/internal/platform"
 	"github.com/kkx600/StarBeacon/internal/secrets"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/worker"
+	"github.com/kkx600/StarBeacon/migrations"
+	"github.com/pressly/goose/v3"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -270,5 +274,85 @@ func TestIntelligenceHTTPFeedsLiveAndFrozenBackfill(t *testing.T) {
 	a.request("GET", "/intelligence/indicators?source_id="+source.ID, "", nil, &indicators, 200)
 	if indicators.Total != 1 || indicators.Items[0].CurrentState != intelligence.Withdrawn {
 		t.Fatal("全量替换丢失原版本或继续有效", indicators)
+	}
+	var stored, current int
+	require(t, db.Runtime.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT stored_versions,current_members FROM intelligence_sources WHERE tenant_id=$1 AND id=$2`, tenant, source.ID).Scan(&stored, &current)
+	}))
+	if stored != 1 || current != 0 {
+		t.Fatalf("全量替换后的版本数 %d，当前成员数 %d", stored, current)
+	}
+}
+
+func TestIntelligenceCandidateLimitAfterVersionAndDirection(t *testing.T) {
+	ctx := t.Context()
+	db := newIsolatedDatabase(t, ctx)
+	tenant := store.RandomID("it_intel_candidates_")
+	require(t, admin.Bootstrap(ctx, db.Owner, tenant, "情报命中上限夹具", tenant, store.Token(), "admin"))
+	user, _, err := db.Runtime.Password(ctx, tenant)
+	require(t, err)
+	spec := intelligence.SourceSpec{Name: "匹配边界", Owner: "运营组", License: "验收授权", Residency: "隔离环境", Sharing: "tenant", Trust: "trusted", Format: intelligence.MISP}
+	source, err := db.Runtime.CreateIntelSource(ctx, user, "candidate_limits", intelligence.NewSource{SourceSpec: spec}, outbound.Policy{}, nil)
+	require(t, err)
+	// 使用上一版的库存建立夹具，再确认新迁移能在行级隔离下还原当前和历史计数。
+	owner, err := sql.Open("pgx", db.OwnerDSN)
+	require(t, err)
+	defer owner.Close()
+	provider, err := goose.NewProvider(goose.DialectPostgres, owner, migrations.FS)
+	require(t, err)
+	_, err = provider.DownTo(ctx, 100)
+	require(t, err)
+	// 第 2 个来源修订中只有一条可匹配。排在它前面的记录方向错误或已经失效。
+	// 第 3 个修订加入足够多的有效值，实时及回溯都应能识别超限。
+	require(t, db.Runtime.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `WITH inserted AS (
+			INSERT INTO intelligence_versions(tenant_id,source_id,upstream_id,version,kind,value,direction,state,valid_from,valid_until,evidence_ref,fingerprint)
+			SELECT $1,$2,lpad(i::text,3,'0'),'1','ip','192.0.2.42',CASE WHEN i<=40 THEN 'src' ELSE 'dst' END,'active',
+				now()-interval '1 day',CASE WHEN i BETWEEN 41 AND 80 THEN now()-interval '1 hour' END,'fixture',repeat('b',64)
+			FROM generate_series(1,115) i RETURNING tenant_id,source_id,upstream_id,version
+		) INSERT INTO intelligence_memberships(tenant_id,source_id,upstream_id,version,admitted)
+		SELECT tenant_id,source_id,upstream_id,version,CASE WHEN upstream_id::int<=81 THEN 2 ELSE 3 END FROM inserted`, tenant, source.ID)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE intelligence_memberships SET retired=4 WHERE tenant_id=$1 AND source_id=$2 AND upstream_id='115'`, tenant, source.ID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE intelligence_sources SET revision=4 WHERE tenant_id=$1 AND id=$2`, tenant, source.ID)
+		return err
+	}))
+	_, err = provider.Up(ctx)
+	require(t, err)
+	var stored, current int
+	require(t, db.Runtime.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT stored_versions,current_members FROM intelligence_sources WHERE tenant_id=$1 AND id=$2`, tenant, source.ID).Scan(&stored, &current)
+	}))
+	if stored != 115 || current != 114 {
+		t.Fatalf("迁移后的版本数 %d，当前成员数 %d", stored, current)
+	}
+	now := time.Now().UTC()
+	event := model.Alert{TenantID: tenant, EventID: "candidate_limits", RawSHA256: strings.Repeat("a", 64), ObservedAt: now, ReceivedAt: now, Destination: model.Endpoint{IP: "192.0.2.42"}}
+	event.Event.Kind = "alert"
+	batch := []model.Alert{event}
+	observations := [][]intelligence.Observed{intelligence.Observations(event)}
+	for _, tc := range []struct {
+		rev      int64
+		count    int
+		overflow bool
+	}{{2, 1, false}, {3, intelligence.MaxEventHits, true}} {
+		matcher, err := db.Runtime.IntelHistoryCandidates(ctx, store.IntelHistoryLease{Actor: user, Snapshot: map[string]int64{source.ID: tc.rev}}, batch, observations)
+		require(t, err)
+		hits, overflow := matcher.Match(event, "alerts", observations[0], nil)
+		if len(hits) != tc.count || overflow != tc.overflow || hits[0].UpstreamID != "081" {
+			t.Fatalf("冻结修订 %d 的有效命中或截断状态错误，数量 %d，截断 %v", tc.rev, len(hits), overflow)
+		}
+	}
+	require(t, db.Runtime.RecordIntelHits(ctx, tenant, "alerts", batch))
+	page, err := db.Runtime.IntelHits(ctx, user, intelligence.Query{Limit: 100})
+	require(t, err)
+	gap, err := db.Runtime.IntelGap(ctx, user)
+	require(t, err)
+	if page.Total != intelligence.MaxEventHits || gap == nil {
+		t.Fatalf("实时超额命中缺少有界记录或缺口说明，数量 %d，缺口 %v", page.Total, gap)
 	}
 }

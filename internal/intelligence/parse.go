@@ -18,6 +18,7 @@ const versionLayout = "2006-01-02T15:04:05.000000000Z"
 
 var uuidPattern = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 var atomicPattern = regexp.MustCompile(`^\[\s*([a-z0-9-]+):([a-z.0-9-]+(?:'[A-Za-z0-9-]+')?)\s*=\s*'((?:[^'\\]|\\['\\])*)'\s*\]$`)
+var suffixPattern = regexp.MustCompile(`^\[\s*domain-name:value\s+LIKE\s+'%\.([A-Za-z0-9.-]+)'\s*\]$`)
 
 func Parse(format string, raw []byte) (Feed, error) {
 	if len(raw) == 0 || len(raw) > MaxBytes {
@@ -119,6 +120,51 @@ func parseSTIXObjects(objects []json.RawMessage) (Feed, error) {
 	return out, nil
 }
 
+// STIXEvidence 将规范化结果绑定到一份完整的上游指标对象。
+type STIXEvidence struct {
+	Rule   Version
+	Digest string
+}
+
+// ArchivedSTIXObjects 同时读取 STIX 文件和 TAXII 信封，允许同一对象在不同页次或键顺序重传。
+func ArchivedSTIXObjects(pages [][]byte) (map[[2]string]STIXEvidence, error) {
+	records := make(map[[2]string]STIXEvidence)
+	for _, raw := range pages {
+		var envelope struct {
+			Objects []json.RawMessage `json:"objects"`
+		}
+		if !validDocument(raw) || json.Unmarshal(raw, &envelope) != nil || envelope.Objects == nil {
+			return nil, ErrInput
+		}
+		for _, object := range envelope.Objects {
+			var metadata stixObject
+			if err := json.Unmarshal(object, &metadata); err != nil {
+				return nil, ErrInput
+			}
+			if metadata.Type != "indicator" {
+				continue
+			}
+			rule, err := metadata.version()
+			if err != nil {
+				return nil, err
+			}
+			var fields map[string]any
+			decoder := json.NewDecoder(bytes.NewReader(object))
+			decoder.UseNumber()
+			if err := decoder.Decode(&fields); err != nil {
+				return nil, ErrInput
+			}
+			key := [2]string{rule.UpstreamID, rule.Version}
+			item := STIXEvidence{Rule: rule, Digest: Hash(fields)}
+			if previous, ok := records[key]; ok && previous.Digest != item.Digest {
+				return nil, ErrInput
+			}
+			records[key] = item
+		}
+	}
+	return records, nil
+}
+
 func (o stixObject) version() (Version, error) {
 	v := Version{UpstreamID: o.ID, Version: o.Modified.UTC().Format(versionLayout), ValidFrom: o.From.UTC(), State: "unsupported"}
 	if !strings.HasPrefix(o.ID, "indicator--") || !uuidPattern.MatchString(strings.TrimPrefix(o.ID, "indicator--")) ||
@@ -139,6 +185,11 @@ func (o stixObject) version() (Version, error) {
 	}
 	m := atomicPattern.FindStringSubmatch(o.Pattern)
 	if m == nil {
+		if suffix := suffixPattern.FindStringSubmatch(o.Pattern); suffix != nil {
+			if name := domainName(suffix[1]); name != "" {
+				v.Kind, v.Value, v.State = "domain_suffix", name, Active
+			}
+		}
 		return v, nil
 	}
 	value := strings.NewReplacer(`\\`, `\`, `\'`, `'`).Replace(m[3])

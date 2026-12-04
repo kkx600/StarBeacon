@@ -34,8 +34,11 @@ func (p *Postgres) ApplyIntelFeed(ctx context.Context, user model.Principal, id,
 			}
 			return err
 		}
+		if feed.More && (source.Format != intelligence.STIX || input.Mode != "incremental" || len(input.Document) != 0 || feed.Cursor == "") {
+			return intelligence.ErrInput
+		}
 		next := source.Revision + 1
-		changed, retired, err := applyIntelVersions(ctx, tx, tenant, source, next, input.Mode == "full", evidence, versions, latest)
+		changed, retired, err := applyIntelVersions(ctx, tx, tenant, source, next, input.Mode == "full", evidence, versions, latest, es, feed.Pages)
 		if err != nil {
 			return err
 		}
@@ -52,7 +55,11 @@ func (p *Postgres) ApplyIntelFeed(ctx context.Context, user model.Principal, id,
 		if archive {
 			archiveDigest = digest
 		}
-		out, err = writeIntelReceipt(ctx, tx, user, id, key, input, intelligence.Sync{Revision: next, State: "succeeded", EvidenceSHA256: archiveDigest,
+		code := ""
+		if feed.More {
+			code = "more_available"
+		}
+		out, err = writeIntelReceipt(ctx, tx, user, id, key, input, intelligence.Sync{Revision: next, State: "succeeded", Code: code, EvidenceSHA256: archiveDigest,
 			Supported: preview.Supported, Skipped: preview.Skipped, Withdrawn: retired})
 		if err != nil || !archive {
 			return err
@@ -124,7 +131,7 @@ func intelBatchVersions(feed intelligence.Feed) ([]intelligence.Version, map[str
 	return items, latest, nil
 }
 
-func applyIntelVersions(ctx context.Context, tx pgx.Tx, tenant string, source intelSource, next int64, full bool, evidence string, versions []intelligence.Version, latest map[string]intelligence.Version) (bool, int, error) {
+func applyIntelVersions(ctx context.Context, tx pgx.Tx, tenant string, source intelSource, next int64, full bool, evidence string, versions []intelligence.Version, latest map[string]intelligence.Version, es *Elasticsearch, pages [][]byte) (bool, int, error) {
 	ids := make([]string, 0, len(latest))
 	for id := range latest {
 		ids = append(ids, id)
@@ -141,7 +148,7 @@ func applyIntelVersions(ctx context.Context, tx pgx.Tx, tenant string, source in
 			return false, 0, ErrConflict
 		}
 	}
-	changed, err := insertIntelVersions(ctx, tx, tenant, source.ID, evidence, versions)
+	changed, err := insertIntelVersions(ctx, tx, tenant, source, evidence, versions, es, pages)
 	if err != nil {
 		return false, 0, err
 	}
@@ -169,8 +176,8 @@ func applyIntelVersions(ctx context.Context, tx pgx.Tx, tenant string, source in
 		return false, 0, err
 	}
 	var total, active int
-	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM intelligence_versions WHERE tenant_id=$1),
-	 (SELECT count(*) FROM intelligence_memberships WHERE tenant_id=$1 AND retired IS NULL)`, tenant).Scan(&total, &active); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(sum(stored_versions),0)::bigint,COALESCE(sum(current_members),0)::bigint
+	 FROM intelligence_sources WHERE tenant_id=$1`, tenant).Scan(&total, &active); err != nil {
 		return false, 0, err
 	}
 	if total > intelligence.MaxVersions || active > intelligence.MaxCurrent {
@@ -197,42 +204,35 @@ func latestIntelVersions(ctx context.Context, tx pgx.Tx, tenant, source string, 
 	return result, rows.Err()
 }
 
-func insertIntelVersions(ctx context.Context, tx pgx.Tx, tenant, source, evidence string, versions []intelligence.Version) (bool, error) {
+func insertIntelVersions(ctx context.Context, tx pgx.Tx, tenant string, source intelSource, evidence string, versions []intelligence.Version, es *Elasticsearch, pages [][]byte) (bool, error) {
 	if len(versions) == 0 {
 		return false, nil
 	}
-	var batch pgx.Batch
-	ids, numbers, hashes := []string{}, []string{}, []string{}
-	for _, v := range versions {
-		fingerprint := intelligence.Hash(v)
-		batch.Queue(`INSERT INTO intelligence_versions(tenant_id,source_id,upstream_id,version,kind,value,direction,state,valid_from,valid_until,evidence_ref,fingerprint,network)
-		 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CASE WHEN $5='cidr' THEN $6::text::inet END) ON CONFLICT DO NOTHING`,
-			tenant, source, v.UpstreamID, v.Version, v.Kind, v.Value, v.Direction, v.State, v.ValidFrom, v.ValidUntil, intelEvidenceIndex+"/"+evidence, fingerprint)
-		ids, numbers, hashes = append(ids, v.UpstreamID), append(numbers, v.Version), append(hashes, fingerprint)
+	type versionRow struct {
+		intelligence.Version
+		Fingerprint string `json:"fingerprint"`
 	}
-	results := tx.SendBatch(ctx, &batch)
-	changed := false
-	for range versions {
-		tag, err := results.Exec()
-		if err != nil {
-			_ = results.Close()
-			return false, err
-		}
-		changed = changed || tag.RowsAffected() == 1
+	batch := make([]versionRow, len(versions))
+	for i, v := range versions {
+		batch[i] = versionRow{Version: v, Fingerprint: intelligence.Hash(v)}
 	}
-	if err := results.Close(); err != nil {
+	data, err := json.Marshal(batch)
+	if err != nil {
 		return false, err
 	}
-	var identical int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM unnest($3::text[],$4::text[],$5::text[]) f(upstream_id,version,fingerprint)
-	 JOIN intelligence_versions v ON v.tenant_id=$1 AND v.source_id=$2 AND v.upstream_id=f.upstream_id AND v.version=f.version AND v.fingerprint=f.fingerprint`,
-		tenant, source, ids, numbers, hashes).Scan(&identical); err != nil {
+	tag, err := tx.Exec(ctx, `INSERT INTO intelligence_versions(tenant_id,source_id,upstream_id,version,kind,value,direction,state,valid_from,valid_until,evidence_ref,fingerprint,network)
+		SELECT $1,$2,v.upstream_id,v.version,v.kind,v.value,COALESCE(v.direction,''),v.state,v.valid_from,v.valid_until,$3,v.fingerprint,
+			CASE WHEN v.kind='cidr' THEN v.value::inet END
+		FROM jsonb_to_recordset($4::jsonb) v(upstream_id text,version text,kind text,value text,direction text,state text,
+			valid_from timestamptz,valid_until timestamptz,fingerprint text) ON CONFLICT DO NOTHING`, tenant, source.ID, intelEvidenceIndex+"/"+evidence, data)
+	if err != nil {
 		return false, err
 	}
-	if identical != len(versions) {
-		return false, ErrConflict
+	if tag.RowsAffected() == int64(len(versions)) {
+		return true, nil
 	}
-	return changed, nil
+	reparsed, err := verifyIntelVersions(ctx, tx, tenant, source, data, es, pages)
+	return tag.RowsAffected() > 0 || reparsed, err
 }
 
 func moveIntelMemberships(ctx context.Context, tx pgx.Tx, tenant, source string, next int64, eligible []intelligence.Version) (int, error) {
@@ -285,18 +285,30 @@ func (s *Elasticsearch) archiveIntel(ctx context.Context, tenant, source, id str
 	if res.StatusCode != http.StatusConflict {
 		return intelligence.ErrUpstream
 	}
-	var prior struct {
-		Source json.RawMessage `json:"_source"`
+	stored, err := s.readIntelArchive(ctx, tenant, source, id)
+	if err != nil {
+		return err
 	}
-	res, err = s.API.Get(intelEvidenceIndex, id, s.API.Get.WithContext(ctx))
-	if err := response(res, err, &prior); err != nil {
-		return intelligence.ErrUpstream
-	}
-	var stored intelArchive
-	if json.Unmarshal(prior.Source, &stored) != nil || stored.Tenant != tenant || stored.Source != source || stored.Digest != value.Digest || intelligence.Hash(stored.Pages) != value.Digest {
+	if stored.Digest != value.Digest {
 		return errors.New("情报接入制品摘要冲突")
 	}
 	return nil
+}
+
+func (s *Elasticsearch) readIntelArchive(ctx context.Context, tenant, source, id string) (intelArchive, error) {
+	var doc struct {
+		Source intelArchive `json:"_source"`
+	}
+	res, err := s.API.Get(intelEvidenceIndex, id, s.API.Get.WithContext(ctx))
+	if err := response(res, err, &doc); err != nil {
+		return intelArchive{}, intelligence.ErrUpstream
+	}
+	stored := doc.Source
+	if stored.Tenant != tenant || stored.Source != source || intelligence.Hash(stored.Pages) != stored.Digest ||
+		intelligence.ID("feedraw_", tenant, source, stored.Digest) != id {
+		return intelArchive{}, errors.New("情报接入制品摘要冲突")
+	}
+	return stored, nil
 }
 
 func (s *Elasticsearch) ensureIntelEvidence(ctx context.Context) error {

@@ -25162,7 +25162,7 @@
     "/api/v1/intelligence/sources/{id}/sync": {
       "post": {
         "summary": "同步情报源",
-        "description": "省略 document 时读取服务器登记的源。写入不可变版本并返回同步回执。全量替换会退出本次未包含的指标，MISP 属性查询只支持增量。",
+        "description": "省略 document 时读取服务器登记的源。写入不可变版本并返回同步回执。全量替换会退出本次未包含的指标，MISP 属性查询只支持增量。 STIX 显式域名后缀命中子域。旧版未支持的同一版本重新同步时，核对归档原文后从新的来源修订启用。",
         "tags": ["威胁情报"],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntelligenceSyncRequest"}}}},
         "parameters": [
@@ -49531,7 +49531,7 @@
         "properties": {
           "upstream_id": {"type": "string"},
           "version": {"type": "string", "format": "date-time"},
-          "kind": {"type": "string"},
+          "kind": {"type": "string", "description": "domain 精确匹配域名。domain_suffix 对应 STIX 的显式 %. 后缀，匹配一个或多个完整的前置标签。"},
           "value": {"type": "string"},
           "direction": {"type": "string", "enum": ["src", "dst"]},
           "valid_from": {"type": "string", "format": "date-time"},
@@ -49546,7 +49546,7 @@
         "properties": {
           "upstream_id": {"type": "string"},
           "version": {"type": "string", "format": "date-time"},
-          "kind": {"type": "string"},
+          "kind": {"type": "string", "description": "domain 精确匹配域名。domain_suffix 对应 STIX 的显式 %. 后缀，匹配一个或多个完整的前置标签。"},
           "value": {"type": "string"},
           "direction": {"type": "string", "enum": ["src", "dst"]},
           "valid_from": {"type": "string", "format": "date-time"},
@@ -49577,7 +49577,7 @@
           "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
           "mode": {"type": "string", "enum": ["incremental", "full"]},
           "state": {"type": "string", "enum": ["succeeded", "failed"]},
-          "code": {"type": "string"},
+          "code": {"type": "string", "description": "增量回执 more_available 表示本批已保存。再次增量同步将从上游续页位置继续。失败回执给出对应的失败原因。"},
           "evidence_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "supported": {"type": "integer", "minimum": 0},
           "skipped": {"type": "integer", "minimum": 0},

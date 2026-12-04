@@ -87,6 +87,43 @@ func TestIntelMISPAndObservationEvidence(t *testing.T) {
 	}
 }
 
+func TestIntelDomainSuffixMatchesOnlyCompleteChildLabels(t *testing.T) {
+	raw := indicator(70, "[domain-name:value LIKE '%.Example.Org']")
+	bundle := []byte(`{"type":"bundle","objects":[` + raw + `]}`)
+	feed, err := Parse(STIX, bundle)
+	if err != nil || len(feed.Versions) != 1 || feed.Versions[0].Value != "example.org" || feed.Versions[0].Kind != "domain_suffix" {
+		t.Fatal("显式后缀解析错误", feed, err)
+	}
+	matcher := NewMatcher([]Indicator{{Version: feed.Versions[0], SourceID: "feed"}})
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"Child.Example.ORG.", true}, {"a.b.example.org", true}, {"example.org", false},
+		{"notexample.org", false}, {"example.org.other", false},
+	} {
+		alert := model.Alert{ObservedAt: feed.Versions[0].ValidFrom}
+		alert.HTTP.Hostname = tc.name
+		hits, overflow := matcher.Match(alert, "alerts", Observations(alert), nil)
+		if overflow || (len(hits) == 1) != tc.want || len(hits) > 1 {
+			t.Fatalf("域名 %s 的命中为 %+v", tc.name, hits)
+		}
+		if tc.want && (hits[0].IndicatorValue != "example.org" || hits[0].Field != "http.hostname" || hits[0].Value == hits[0].IndicatorValue) {
+			t.Fatal("命中未保留观测域名和后缀", hits)
+		}
+	}
+	for _, pattern := range []string{"[domain-name:value LIKE '%example.org']", "[domain-name:value LIKE '%.a_b.org']", "[url:value LIKE '%.example.org']"} {
+		page, err := Parse(STIX, []byte(`{"type":"bundle","objects":[`+indicator(71, pattern)+`]}`))
+		if err != nil || page.Preview().Skipped != 1 {
+			t.Fatal("其他通配表达式应留在预览", pattern, err)
+		}
+	}
+	changed := strings.Replace(raw, `"type":"indicator"`, `"type":"indicator","description":"重传不同对象"`, 1)
+	if _, err := ArchivedSTIXObjects([][]byte{bundle, []byte(`{"objects":[` + changed + `]}`)}); !errors.Is(err, ErrInput) {
+		t.Fatal("同一上游版本出现不同原文", err)
+	}
+}
+
 func TestIntelFetchTAXIICursorAndMISPJSON(t *testing.T) {
 	const second = "2026-01-01T00:00:02Z"
 	secret := "controlled_fixture_token"
@@ -147,5 +184,85 @@ func TestIntelFetchTAXIICursorAndMISPJSON(t *testing.T) {
 	source.Method, source.Endpoint = "get", srv.URL+"/redirect"
 	if _, err := Fetch(context.Background(), policy, source, secret, "incremental", ""); !errors.Is(err, ErrUpstream) {
 		t.Fatal("来源连接器跟随了重定向", err)
+	}
+}
+
+func TestTAXIIIncrementalBatchResumesOriginalFilter(t *testing.T) {
+	for _, tc := range []struct {
+		name                                string
+		pages, perPage, padding, firstBatch int
+	}{
+		{"页数", 17, 1, 0, 16},
+		{"条数", 5, 500, 0, MaxItems},
+		{"字节", 2, 1, MaxBytes / 2, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const start = "2026-01-01T00:00:00Z"
+			const stamp = "2026-01-01T00:00:01Z"
+			var failOnce, checkFilter atomic.Bool
+			checkFilter.Store(true)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query := r.URL.Query()
+				if after := query.Get("added_after"); checkFilter.Load() && after != "2025-12-31T23:59:59.999999999Z" {
+					t.Errorf("续页改变了原日期条件 %q", after)
+				}
+				page := 1
+				if token := query.Get("next"); token != "" {
+					if _, err := fmt.Sscanf(token, "offset+/%d", &page); err != nil || page < 2 || page > tc.pages {
+						t.Errorf("续页令牌错误 %q", token)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+				}
+				if page == tc.pages && failOnce.Swap(false) {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				w.Header().Set("Content-Type", taxiiMedia)
+				w.Header().Set("X-TAXII-Date-Added-First", stamp)
+				w.Header().Set("X-TAXII-Date-Added-Last", stamp)
+				var objects []string
+				for i := 0; i < tc.perPage; i++ {
+					objects = append(objects, indicator((page-1)*tc.perPage+i+1, "[domain-name:value = 'batch.example.test']"))
+				}
+				tail := ""
+				if page < tc.pages {
+					tail = fmt.Sprintf(`,"more":true,"next":"offset+/%d"`, page+1)
+				}
+				fmt.Fprintf(w, `{"objects":[%s]%s}%s`, strings.Join(objects, ","), tail, strings.Repeat(" ", tc.padding))
+			}))
+			defer server.Close()
+			source := SourceSpec{Name: "分页夹具", Owner: "验收", License: "测试授权", Residency: "隔离环境", Sharing: "tenant", Trust: "trusted", Format: STIX, Endpoint: server.URL + "/objects/", Auth: "none", Method: "get"}
+			policy := outbound.Policy{Development: true, PrivateNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
+			first, err := Fetch(t.Context(), policy, source, "", "incremental", start)
+			if err != nil || len(first.Versions) != tc.firstBatch || !first.More || first.Cursor == "" {
+				t.Fatalf("首批进度不符，%d 条，尚有下一页 %t，错误 %v", len(first.Versions), first.More, err)
+			}
+			position, err := readTAXIIPosition(first.Cursor)
+			if err != nil || position.Next == "" || position.After != "2025-12-31T23:59:59.999999999Z" {
+				t.Fatal("首批回执没有保留原查询位置", err)
+			}
+			failOnce.Store(true)
+			if _, err := Fetch(t.Context(), policy, source, "", "incremental", first.Cursor); !errors.Is(err, ErrUpstream) {
+				t.Fatal("服务错误被写成同步成功", err)
+			}
+			next, err := Fetch(t.Context(), policy, source, "", "incremental", first.Cursor)
+			if err != nil || next.More || next.Cursor != stamp {
+				t.Fatal("重试未完成末批或未恢复日期游标", err)
+			}
+			ids := map[string]bool{}
+			for _, group := range [][]Version{first.Versions, next.Versions} {
+				for _, v := range group {
+					ids[v.UpstreamID] = true
+				}
+			}
+			if len(ids) != tc.pages*tc.perPage || len(first.Versions)+len(next.Versions) != len(ids) {
+				t.Fatal("跨批丢失或重复指标", len(ids))
+			}
+			checkFilter.Store(false)
+			if _, err := Fetch(t.Context(), policy, source, "", "full", ""); !errors.Is(err, ErrLimit) {
+				t.Fatal("不完整的全量快照得到接纳", err)
+			}
+		})
 	}
 }

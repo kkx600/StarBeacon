@@ -129,6 +129,47 @@ describe('威胁情报工程工作区', () => {
     );
   }, 15000);
 
+  it('同步记录显示本批计数并提示操作员继续增量同步', async () => {
+    const receipt: Sync = {
+      id: 'sync_batch',
+      source_id: source.id,
+      mode: 'incremental',
+      revision: 3,
+      state: 'succeeded',
+      code: 'more_available',
+      supported: 2000,
+      skipped: 0,
+      withdrawn: 0,
+      created_at: source.updated_at,
+    };
+    request.mockImplementation(async (url: string) => {
+      if (url.startsWith('/intelligence/syncs?')) return { items: [receipt], total: 1 };
+      return { items: [source], total: 1 };
+    });
+    const { component } = await start('/detection/intelligence/syncs');
+    await vi.waitFor(() => expect(component.text()).toContain('2000 / 0 / 0 · 本批已保存，可继续增量同步'));
+  });
+
+  it('在指标目录和详情区分显式后缀', async () => {
+    const indicator = {
+      upstream_id: 'upstream_suffix',
+      source_id: source.id,
+      version: source.updated_at,
+      valid_from: source.updated_at,
+      current_state: 'active',
+      state: 'active',
+      kind: 'domain_suffix',
+      value: 'example.test',
+    };
+    request.mockImplementation(async (url: string) =>
+      url.startsWith('/intelligence/indicators?') ? { items: [indicator], total: 1 } : { items: [source], total: 1 },
+    );
+    const { component } = await start('/detection/intelligence/indicators');
+    await vi.waitFor(() => expect(component.get('tbody').text()).toContain('域名后缀'));
+    await click('查看');
+    expect(body().get('.ant-modal').text()).toContain('域名后缀');
+  });
+
   it('回溯命中只加载该任务的结果并显示证据和案件入口', async () => {
     request.mockImplementation(async (url: string) => {
       if (url.startsWith('/intelligence/history?')) return { items: [job], total: 1 };
@@ -143,6 +184,7 @@ describe('威胁情报工程工作区', () => {
     expect(component.get('tr[data-row-key="ioc_fixture"]').text()).toContain('已撤销');
     await click('查看');
     expect(body().get('.ant-modal').text()).toContain('asset_intel · 修订 4');
+    expect(body().get('.ant-modal').text()).toContain('CDN 和共享出口可能由多个业务共用同一 IP');
     expect(body().get('.ant-modal').text()).toContain(hit.raw_sha256);
     expect(body().get('.ant-modal a').attributes('href')).toBe('/incidents/investigation?incident_id=case_intel');
   }, 15000);

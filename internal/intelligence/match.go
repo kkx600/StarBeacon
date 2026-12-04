@@ -124,6 +124,19 @@ type Matcher struct {
 	widths6 []int
 }
 
+// DomainParents 返回规范域名的上级标签。STIX 的 %.example.org 只匹配其子域。
+func DomainParents(name string) []string {
+	var parents []string
+	for {
+		_, parent, ok := strings.Cut(name, ".")
+		if !ok {
+			return parents
+		}
+		parents = append(parents, parent)
+		name = parent
+	}
+}
+
 func NewMatcher(items []Indicator) Matcher {
 	m := Matcher{exact: map[string][]Indicator{}, prefix: map[netip.Prefix][]Indicator{}}
 	for _, i := range items {
@@ -153,6 +166,11 @@ func (m Matcher) Match(a model.Alert, dataset string, values []Observed, current
 	for _, o := range values {
 		var lists [][]Indicator
 		lists = append(lists, m.exact[o.Kind+":"+o.Value])
+		if o.Kind == "domain" {
+			for _, parent := range DomainParents(o.Value) {
+				lists = append(lists, m.exact["domain_suffix:"+parent])
+			}
+		}
 		if o.Kind == "ip" {
 			ip, err := netip.ParseAddr(o.Value)
 			if err == nil {

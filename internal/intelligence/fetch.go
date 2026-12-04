@@ -3,6 +3,7 @@ package intelligence
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -35,25 +36,76 @@ func Fetch(ctx context.Context, policy outbound.Policy, source SourceSpec, secre
 	return Parse(MISP, raw)
 }
 
-func fetchTAXII(ctx context.Context, client *http.Client, u *url.URL, source SourceSpec, secret, mode, cursor string) (Feed, error) {
-	query := url.Values{"limit": {"500"}, "match[type]": {"indicator"}, "match[spec_version]": {"2.1"}}
-	var watermark time.Time
-	if mode == "incremental" && cursor != "" {
-		var err error
-		watermark, err = time.Parse(time.RFC3339Nano, cursor)
-		if err != nil || !validTime(watermark) {
-			return Feed{}, ErrInput
-		}
-		// 同一加入时刻的记录在后续同步中可能增加，重叠一个最小精度并按版本去重。
-		query.Set("added_after", watermark.Add(-time.Nanosecond).UTC().Format(time.RFC3339Nano))
+// 完整同步保留原有日期游标。未结束的增量批次同时保存供应方位置和原查询的时间条件。
+type taxiiPosition struct {
+	After string    `json:"added_after,omitempty"`
+	Next  string    `json:"next,omitempty"`
+	Last  time.Time `json:"last"`
+}
+
+func readTAXIIPosition(cursor string) (p taxiiPosition, err error) {
+	if cursor == "" {
+		return p, nil
 	}
-	seen := map[string]bool{}
+	if !strings.HasPrefix(cursor, "{") {
+		p.Last, err = time.Parse(time.RFC3339Nano, cursor)
+		if err != nil || !validTime(p.Last) {
+			return p, ErrInput
+		}
+		// 边界可能增加同一加入时刻的记录，重复版本由写入事务识别。
+		p.After = p.Last.Add(-time.Nanosecond).UTC().Format(time.RFC3339Nano)
+		return p, nil
+	}
+	if len(cursor) > 8192 || json.Unmarshal([]byte(cursor), &p) != nil || !validTime(p.Last) ||
+		(p.Next == "" && p.After == "") || (p.Next != "" && !textValid(p.Next, 1024)) {
+		return p, ErrInput
+	}
+	if p.After != "" {
+		after, err := time.Parse(time.RFC3339Nano, p.After)
+		if err != nil || after.After(p.Last) {
+			return p, ErrInput
+		}
+	}
+	return p, nil
+}
+
+func nextTAXIIBatch(out Feed, mode string, position taxiiPosition) (Feed, error) {
+	if mode != "incremental" || len(out.Pages) == 0 {
+		return Feed{}, ErrLimit
+	}
+	cursor, err := json.Marshal(position)
+	if err != nil {
+		return Feed{}, err
+	}
+	out.Cursor, out.More = string(cursor), true
+	return out, nil
+}
+
+func fetchTAXII(ctx context.Context, client *http.Client, u *url.URL, source SourceSpec, secret, mode, cursor string) (Feed, error) {
+	var position taxiiPosition
+	if mode == "incremental" {
+		var err error
+		position, err = readTAXIIPosition(cursor)
+		if err != nil {
+			return Feed{}, err
+		}
+	}
+	query := url.Values{"limit": {"500"}, "match[type]": {"indicator"}, "match[spec_version]": {"2.1"}}
+	if position.After != "" {
+		query.Set("added_after", position.After)
+	}
+	if position.Next != "" {
+		query.Set("next", position.Next)
+	}
+	seen := map[string]bool{position.Next: true}
 	left := MaxBytes
 	var out Feed
-	var previous time.Time
 	for range 16 {
 		u.RawQuery = query.Encode()
 		raw, headers, err := fetchPage(ctx, client, u, source, secret, left)
+		if errors.Is(err, ErrLimit) {
+			return nextTAXIIBatch(out, mode, position)
+		}
 		if err != nil {
 			return Feed{}, err
 		}
@@ -66,17 +118,16 @@ func fetchTAXII(ctx context.Context, client *http.Client, u *url.URL, source Sou
 			(page.More && len(page.Objects) == 0) || (!page.More && page.Next != "") {
 			return Feed{}, ErrUpstream
 		}
+		if len(out.Versions)+out.Skipped+len(page.Objects) > MaxItems {
+			return nextTAXIIBatch(out, mode, position)
+		}
 		if len(page.Objects) > 0 {
 			first, e1 := time.Parse(time.RFC3339Nano, headers.Get("X-TAXII-Date-Added-First"))
 			last, e2 := time.Parse(time.RFC3339Nano, headers.Get("X-TAXII-Date-Added-Last"))
-			if e1 != nil || e2 != nil || !validTime(first) || !validTime(last) || last.Before(first) || first.Before(previous) ||
-				(!watermark.IsZero() && previous.IsZero() && first.Before(watermark)) {
+			if e1 != nil || e2 != nil || !validTime(first) || !validTime(last) || last.Before(first) || first.Before(position.Last) {
 				return Feed{}, ErrUpstream
 			}
-			previous = last
-			if last.After(watermark) {
-				watermark = last
-			}
+			position.Last = last.UTC()
 		}
 		parsed, err := parseSTIXObjects(page.Objects)
 		if err != nil {
@@ -84,34 +135,35 @@ func fetchTAXII(ctx context.Context, client *http.Client, u *url.URL, source Sou
 		}
 		out.Versions = append(out.Versions, parsed.Versions...)
 		out.Skipped += parsed.Skipped
-		if len(out.Versions)+out.Skipped > MaxItems {
-			return Feed{}, ErrLimit
-		}
 		out.Pages = append(out.Pages, raw)
 		left -= len(raw)
 		if !page.More {
-			if !watermark.IsZero() {
-				out.Cursor = watermark.UTC().Format(time.RFC3339Nano)
+			if !position.Last.IsZero() {
+				out.Cursor = position.Last.Format(time.RFC3339Nano)
 			}
 			return out, nil
 		}
+		position.Next = page.Next
 		if page.Next != "" {
 			if !textValid(page.Next, 1024) || seen[page.Next] {
 				return Feed{}, ErrUpstream
 			}
 			seen[page.Next] = true
 			query.Set("next", page.Next)
-			continue
+		} else {
+			after := position.Last.Add(-time.Nanosecond).Format(time.RFC3339Nano)
+			if position.After == after {
+				return Feed{}, ErrUpstream
+			}
+			position.After = after
+			query.Del("next")
+			query.Set("added_after", after)
 		}
-		// 部分标准服务用日期回退分页，无对象位置时只按严格前移的日期继续。
-		after := previous.Add(-time.Nanosecond).UTC().Format(time.RFC3339Nano)
-		if query.Get("added_after") == after {
-			return Feed{}, ErrUpstream
+		if len(out.Versions)+out.Skipped == MaxItems || left == 0 {
+			break
 		}
-		query.Del("next")
-		query.Set("added_after", after)
 	}
-	return Feed{}, ErrLimit
+	return nextTAXIIBatch(out, mode, position)
 }
 
 func fetchPage(ctx context.Context, client *http.Client, u *url.URL, source SourceSpec, secret string, limit int) ([]byte, http.Header, error) {

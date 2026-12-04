@@ -1,0 +1,130 @@
+{
+  "日期": "2026-12-04",
+  "环境": "home_dev 专属隔离数据库与 Elasticsearch，合成情报夹具",
+  "需求": "SB-TI-004",
+  "当前成员": 1000000,
+  "建立方式": "SQL 分批生成 999999 个库存成员，最后一条通过 MISP 解析和生产写入路径补齐。",
+  "边界": "超额一条触发事务回滚，重复批次返回原回执。独立库表计数与来源配额计数核对相等。",
+  "冻结修订": [
+    {
+      "修订": 2,
+      "预期命中": 0
+    },
+    {
+      "修订": 3,
+      "预期命中": 1
+    }
+  ],
+  "覆盖范围": "库存容量、有限批次写入、实时匹配和冻结修订回读。端到端 HTTP 及工作队列使用小型受控来源和实际存储。",
+  "待验": "整个百万来源从供应端逐页同步的持续吞吐、生产告警并发和外部服务兼容性。",
+  "定向检查": [
+    {
+      "用例": "TestIntelligenceMillionIndicatorBackfill",
+      "耗时秒": 179.04
+    },
+    {
+      "用例": "TestIntelligenceHTTPFeedsLiveAndFrozenBackfill",
+      "耗时秒": 3.84
+    },
+    {
+      "用例": "TestIntelligenceCandidateLimitAfterVersionAndDirection",
+      "耗时秒": 2.28
+    }
+  ],
+  "情报与存储单元用例": 59,
+  "阶段用时": [
+    "隔离库已生成 999999 条有效成员，用时 2m39.800391441s",
+    "百万边界写入、幂等重试、超额回滚及库存核对用时 14.907411019s",
+    "库存 1000000，实时匹配和两个冻结快照回读用时 955.38216ms"
+  ],
+  "原始日志摘要": {
+    "unit-verified.jsonl": "89a4cf8791c6dd512221d7901dee39b2e524f41982933e63430639b12eb0182f",
+    "verified.jsonl": "1ca453a665591910f5f7bc8affde7e2268275a46be6e808f5fc115c2f7c89211"
+  },
+  "核对的源码摘要": {
+    "migrations/00101_intelligence_source_usage.sql": "834758a92bd4fc83e7c1e50586ff6348ca169961c71e40ac3d8d03c9ec2ef033",
+    "internal/intelligence/fetch.go": "44bb8f3b24fe70cf17d2a780fb034594d14291798485900216e5d67b993deb23",
+    "internal/intelligence/intelligence.go": "6860d0cacbf9e8df0471d80a919b5a2575f7917e6ddfb3fae88beb063552cfc1",
+    "internal/store/intelligence_import.go": "e0c5780fc85a2a3883dacfa5538c6e0f8b22c523407bea92fcba486235405a7c",
+    "internal/store/intelligence_hits.go": "cb01308730693617a42e1efcbf545d9ed6d314961ec8b8a53b408ac87ddfd2aa",
+    "internal/store/intelligence_history.go": "c280bbe9d663f9a7d847c1430b26044cef83ef2fe714f0e2f723220459862819",
+    "internal/store/search_snapshot.go": "f492c9e467839357db7b3cb77dc03196602d8c904bd3d577f2e39e24e2a680ac",
+    "internal/jobs/intelligence.go": "9644f2aff08a8aa6af3e2ff99b13ec994655865a1efb5edfc8462fa7af804b28",
+    "tests/integration/intelligence_test.go": "f48cfe94fde481383b51feb01f1b45065b3bf059c48ba30289d2ec9e2702da88",
+    "tests/integration/intelligence_capacity_test.go": "1e217e8f9f6105d28aef401cc4b2ac0cc6c5be893a256d04955edfbe467b51fd",
+    "internal/intelligence/intelligence_test.go": "c02b67d51632b026ae9407bd50a2045bc7084fb253f379ba17a23cd5c891fa27"
+  },
+  "后缀和冻结修订复验": {
+    "范围": "同一隔离环境，STIX 和 MISP 受控夹具，实际 PostgreSQL 和 Elasticsearch。",
+    "重同步": "旧的不支持记录首次重同步时比对原始归档对象，允许重分批和 JSON 排版变化。原文缺失或内容变化时回滚。",
+    "修订与证据": "旧修订只命中精确域名，新修订同时命中明确声明的子域后缀。相似字符串、根域和非 DNS 标签边界不匹配。已存告警命中及版本原文指纹保持原值。",
+    "权限": "运行角色仅获得两个重新解析字段的列级更新权。复验覆盖使用运行角色重同步，以及尝试修改原始指纹被拒绝。",
+    "先前失败": "首次旧版本重同步因运行角色缺少两个派生字段的列级更新权限失败，修复后重跑。",
+    "情报与存储顶层单元": 60,
+    "集成回归": [
+      {
+        "用例": "TestIntelligenceMillionIndicatorBackfill",
+        "耗时秒": 203.17
+      },
+      {
+        "用例": "TestIntelligenceSuffixResyncPreservesFrozenEvidence",
+        "耗时秒": 2.44
+      },
+      {
+        "用例": "TestIntelligenceHTTPFeedsLiveAndFrozenBackfill",
+        "耗时秒": 3.88
+      },
+      {
+        "用例": "TestIntelligenceCandidateLimitAfterVersionAndDirection",
+        "耗时秒": 2.52
+      }
+    ],
+    "百万条实时匹配与两个冻结回读秒": 5.491435787,
+    "阶段用时": [
+      "隔离库已生成 999999 条有效成员，用时 3m6.570561508s",
+      "百万边界写入、幂等重试、超额回滚及库存核对用时 8.209918965s",
+      "库存 1000000，实时匹配和两个冻结快照回读用时 5.491435787s"
+    ],
+    "原始日志摘要": {
+      "reparse.jsonl": "87bdf945a4bf709285162a02456738ea17ade38eede913fe4516652c96e9d2bd",
+      "final-suffix.jsonl": "8d616cd03a4fee7b669ebcd25caba54ee7c4ed968c0cc8c0e16a697f26bb9a19",
+      "unit-final-suffix.jsonl": "e1927754963ceb9cfc1c5b59010757e651c8eed7d799be3cd42b1127be788546"
+    },
+    "本轮源码摘要": {
+      "migrations/00101_intelligence_source_usage.sql": "834758a92bd4fc83e7c1e50586ff6348ca169961c71e40ac3d8d03c9ec2ef033",
+      "migrations/00102_intelligence_domain_suffix.sql": "a65e9910432254a42a1d6e762683c6965e6ad0be9869bbf1a585035799f0d772",
+      "internal/intelligence/parse.go": "c2c746adbcca208f361bb70bd287185dfd2b5c66bf1f0edefef439d5efcc032b",
+      "internal/intelligence/match.go": "682c1e9b567112984fddaba7ed886617d69864f4fefc767f6188506dbfd3ffbd",
+      "internal/intelligence/fetch.go": "44bb8f3b24fe70cf17d2a780fb034594d14291798485900216e5d67b993deb23",
+      "internal/intelligence/intelligence.go": "6860d0cacbf9e8df0471d80a919b5a2575f7917e6ddfb3fae88beb063552cfc1",
+      "internal/intelligence/intelligence_test.go": "1e3a559c234a70d4ffae44b42b56d61d7999a7870ed588b6753b1ba96ddcb728",
+      "internal/store/intelligence_hits.go": "b6bb21314d12d35662913870bfa2a318d38139e9daccd259b8e7ea550d875693",
+      "internal/store/intelligence_import.go": "97a02587c2c267ce2717577b515558ad9cddb3c59de2eeaaae15b82ab502a0cd",
+      "internal/store/intelligence_reparse.go": "764845844160b3e59c20303fbf7f63d6d484c585cdabb6a1d7eb0b5c7beca0f0",
+      "internal/store/intelligence_history.go": "c280bbe9d663f9a7d847c1430b26044cef83ef2fe714f0e2f723220459862819",
+      "internal/store/search_snapshot.go": "f492c9e467839357db7b3cb77dc03196602d8c904bd3d577f2e39e24e2a680ac",
+      "internal/admin/bootstrap.go": "a69f2f19f75eac53777ecf58fac5e18c137f3f95ab5ad5bfec87749e00593982",
+      "internal/jobs/intelligence.go": "9644f2aff08a8aa6af3e2ff99b13ec994655865a1efb5edfc8462fa7af804b28",
+      "tests/integration/intelligence_test.go": "f48cfe94fde481383b51feb01f1b45065b3bf059c48ba30289d2ec9e2702da88",
+      "tests/integration/intelligence_suffix_test.go": "20d910a5e4f4dee803ef975f7090332c0df1049e509c71cd1a6250e372e63967",
+      "tests/integration/intelligence_capacity_test.go": "1e217e8f9f6105d28aef401cc4b2ac0cc6c5be893a256d04955edfbe467b51fd"
+    }
+  },
+  "后端全量工程复验": {
+    "源码摘要": "1affb0e7c6b3e00285c1966eabd210163c8d4ea7f5517c8ad36deeb30f49d4dd",
+    "Go单元": 789,
+    "集成": 209,
+    "原生网卡": 1,
+    "原生网卡秒": 94.44,
+    "合并覆盖语句": 40342,
+    "合并总语句": 47571,
+    "覆盖百分比": 84.8038,
+    "门槛百分比": 80,
+    "回执SHA256": {
+      "baseline.json": "3e7d8962372282d3526e280bdc137f7c65d3146f4842a6badd530411e3b0de02",
+      "capture/capture.json": "5128a987caa6ad2f107668f456def8ad442ef9dd76d9c1555d13029b9ec6e549",
+      "backend.json": "e20eef0043c5b018d508ea6626cff890efa8b5833750e94fff4521800ad556f9"
+    },
+    "执行": "标准入口在等待 3,000 秒后超时。原容器继续完成基线，同一镜像运行原生网卡并合并原始证据。1,094 个后端输入与最终工程逐一对比，957 个 Go 文件全部相同。唯一变化是已由远程契约验证的功能实现清单。"
+  }
+}

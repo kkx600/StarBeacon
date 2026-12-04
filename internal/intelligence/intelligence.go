@@ -26,8 +26,8 @@ const (
 	MaxBytes         = 1536 * 1024
 	MaxItems         = 2000
 	MaxSources       = 64
-	MaxCurrent       = 20000
-	MaxVersions      = 100000
+	MaxCurrent       = 1_000_000
+	MaxVersions      = 5 * MaxCurrent
 	MaxHistoryEvents = 5000
 	MaxHistoryHits   = 5000
 	Queue            = "intelligence"
@@ -138,6 +138,7 @@ type Feed struct {
 	Skipped  int
 	Pages    [][]byte
 	Cursor   string
+	More     bool
 }
 
 func (f Feed) Preview() Preview {

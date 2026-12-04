@@ -20,6 +20,7 @@ import (
 )
 
 const snapshotPageSize = 500
+const intelligenceSnapshotPageSize = 16
 
 type snapshotShards struct {
 	Total      *int `json:"total"`
@@ -91,14 +92,31 @@ func (s *Elasticsearch) scanSnapshot(ctx context.Context, tenant, dataset string
 }
 
 // ScanIntelligenceEvents 只在内部匹配器读取原文，沿用导出的租户、来源、时间与快照完整性核对。
-func (s *Elasticsearch) ScanIntelligenceEvents(ctx context.Context, tenant string, input intelligence.HistoryInput, authorize func(context.Context) error, visit func(model.Alert) error) (int, error) {
+func (s *Elasticsearch) ScanIntelligenceEvents(ctx context.Context, tenant string, input intelligence.HistoryInput, authorize func(context.Context) error, visit func([]model.Alert) error) (int, error) {
 	q := model.TrafficSearchRequest{SearchRequest: model.SearchRequest{Start: input.Start, End: input.End}, SensorID: input.SensorID}
-	return s.scanSnapshotProjection(ctx, tenant, input.Dataset, q, intelligence.MaxHistoryEvents, authorize, func(item model.Alert) error {
+	page := make([]model.Alert, 0, intelligenceSnapshotPageSize)
+	count, err := s.scanSnapshotProjection(ctx, tenant, input.Dataset, q, intelligence.MaxHistoryEvents, authorize, func(item model.Alert) error {
 		if err := verifyIntelligenceOriginal(item); err != nil {
 			return err
 		}
-		return visit(item)
+		page = append(page, item)
+		if len(page) == intelligenceSnapshotPageSize {
+			if err := visit(page); err != nil {
+				return err
+			}
+			page = page[:0]
+		}
+		return nil
 	}, true)
+	if err != nil {
+		return 0, err
+	}
+	if len(page) > 0 {
+		if err := visit(page); err != nil {
+			return 0, err
+		}
+	}
+	return count, nil
 }
 
 func verifyIntelligenceOriginal(item model.Alert) error {
@@ -183,7 +201,7 @@ func (s *Elasticsearch) scanSnapshotProjection(ctx context.Context, tenant, data
 	activeShards := *opened.Shards.Total - *opened.Shards.Skipped
 	fields, pageSize := snapshotFields, snapshotPageSize
 	if withOriginal {
-		fields, pageSize = append(slices.Clone(fields), "event.dataset", "event.original"), 16
+		fields, pageSize = append(slices.Clone(fields), "event.dataset", "event.original"), intelligenceSnapshotPageSize
 	}
 	seen := make(map[string]bool)
 	var after json.Number

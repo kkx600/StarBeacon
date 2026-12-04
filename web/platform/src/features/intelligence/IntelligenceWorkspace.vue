@@ -98,6 +98,7 @@ const column = (title: string, key: string, width?: number): TableColumnType<Row
 const status = column('状态', 'status', 86),
   time = (name: string) => column(name, 'time', 164);
 const operations = (width: number) => ({ title: '操作', key: 'action', width });
+const indicatorType = (kind: string) => (kind === 'domain_suffix' ? '域名后缀' : kind.toUpperCase() || '—');
 const columns: Record<IntelView, TableColumnType<Row>[]> = {
   sources: [
     number('来源编号'),
@@ -172,7 +173,7 @@ const rows = computed<Row[]>(() =>
         id: `${data.source_id}:${data.upstream_id}`,
         number: data.upstream_id,
         name: data.value || '—',
-        type: data.kind.toUpperCase() || '—',
+        type: indicatorType(data.kind),
         status: data.current_state,
         time: data.valid_from,
         note: sourceName(data.source_id),
@@ -200,6 +201,7 @@ const rows = computed<Row[]>(() =>
         note: report(data.code) || `${formatTime(data.start)} 至 ${formatTime(data.end)}`,
         data,
       };
+    const counts = `${data.supported} / ${data.skipped} / ${data.withdrawn}`;
     return {
       id: data.id,
       number: data.id,
@@ -207,7 +209,7 @@ const rows = computed<Row[]>(() =>
       type: data.mode === 'full' ? '全量' : '增量',
       status: data.state,
       time: data.created_at,
-      note: `${data.supported} / ${data.skipped} / ${data.withdrawn}`,
+      note: data.code ? `${counts} · ${report(data.code)}` : counts,
       data,
     };
   }),
@@ -300,7 +302,9 @@ function saved() {
 }
 function synced(receipt: Sync) {
   sourceDialog.value = undefined;
-  feedback.success(`同步完成，支持 ${receipt.supported} 项`);
+  feedback.success(
+    receipt.code === 'more_available' ? reports.more_available : `同步完成，支持 ${receipt.supported} 项`,
+  );
   void router.push({ path: base + '/syncs', query: { source_id: receipt.source_id } });
   reload();
 }
@@ -360,6 +364,9 @@ const fieldCoverage = {
             :tone="statusTerms[label(record.status)]"
           />
           <template v-else-if="cell.key === 'time'">{{ formatTime(record.time) }}</template>
+          <span v-else-if="cell.key === 'note' && view === 'syncs'" class="sync-result">
+            {{ record.note }}
+          </span>
           <div v-else-if="cell.key === 'action'" class="table-row-actions">
             <button class="record-link" type="button" @click="open(record.data)">查看</button>
             <template v-if="'format' in record.data && record.data.state === 'active'">
@@ -421,6 +428,10 @@ const fieldCoverage = {
       <dd>{{ focus.indicator_value }}</dd>
       <dt>匹配字段</dt>
       <dd>{{ fields[focus.field] ?? focus.field }} · {{ focus.value }}</dd>
+      <template v-if="focus.kind === 'ip' || focus.kind === 'cidr'">
+        <dt>共享地址风险</dt>
+        <dd>CDN 和共享出口可能由多个业务共用同一 IP。请结合事件时间、域名和资产登记核对归属。</dd>
+      </template>
       <dt>指标当前状态</dt>
       <dd>{{ label(focus.current_state) }}</dd>
       <dt>事件编号</dt>
@@ -483,7 +494,7 @@ const fieldCoverage = {
       <dt>规范值</dt>
       <dd>{{ indicator.value || '—' }}</dd>
       <dt>类型</dt>
-      <dd>{{ indicator.kind.toUpperCase() || '—' }}</dd>
+      <dd>{{ indicatorType(indicator.kind) }}</dd>
       <dt>匹配方向</dt>
       <dd>{{ indicator.direction ? (indicator.direction === 'src' ? '源 IP' : '目的 IP') : '按匹配字段' }}</dd>
       <dt>有效期间</dt>
@@ -529,6 +540,9 @@ const fieldCoverage = {
 }
 .intel-notice {
   margin-bottom: var(--related-gap);
+}
+.sync-result {
+  white-space: normal;
 }
 .intel-id {
   font-size: 12px;

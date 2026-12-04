@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,6 +14,13 @@ import (
 )
 
 const intelVersionColumns = `v.source_id,v.upstream_id,v.version,v.kind,v.value,v.direction,v.state,v.valid_from,v.valid_until`
+
+// 两个分支分别使用原值和重新解释的标签索引。版本何时参与匹配仍由成员修订决定。
+const intelResolvedVersions = `(SELECT tenant_id,source_id,upstream_id,version,kind,value,direction,state,valid_from,valid_until,network
+ FROM intelligence_versions WHERE tenant_id=$1 AND reparsed_suffix IS NULL
+ UNION ALL
+ SELECT tenant_id,source_id,upstream_id,version,'domain_suffix'::text AS kind,reparsed_suffix AS value,direction,
+  'active'::text AS state,valid_from,valid_until,network FROM intelligence_versions WHERE tenant_id=$1 AND reparsed_suffix IS NOT NULL)`
 const intelActiveMembership = `m.tenant_id=v.tenant_id AND m.source_id=v.source_id AND m.upstream_id=v.upstream_id AND m.version=v.version AND m.retired IS NULL`
 const intelCurrentState = `CASE WHEN s.state='withdrawn' OR v.state='withdrawn' THEN 'withdrawn'
  WHEN v.state='unsupported' THEN 'unsupported' WHEN m.admitted IS NULL THEN 'withdrawn'
@@ -27,7 +35,7 @@ func readIntelIndicator(row intelScanner, extra ...any) (out intelligence.Indica
 
 func (p *Postgres) IntelIndicators(ctx context.Context, user model.Principal, q intelligence.Query) (intelligence.Page[intelligence.Indicator], error) {
 	return intelPage(ctx, p, user, q, `FROM (
-	 SELECT DISTINCT ON(source_id,upstream_id) * FROM intelligence_versions
+	 SELECT DISTINCT ON(source_id,upstream_id) * FROM `+intelResolvedVersions+` resolved
 	 WHERE tenant_id=$1 AND ($2='' OR source_id=$2) ORDER BY source_id,upstream_id,version DESC
 	) v JOIN intelligence_sources s ON s.tenant_id=$1 AND s.id=v.source_id
 	 LEFT JOIN intelligence_memberships m ON `+intelActiveMembership, intelVersionColumns+","+intelCurrentState,
@@ -40,7 +48,7 @@ func (p *Postgres) IntelIndicators(ctx context.Context, user model.Principal, q 
 }
 
 func (p *Postgres) IntelHits(ctx context.Context, user model.Principal, q intelligence.Query) (intelligence.Page[intelligence.Hit], error) {
-	scope := `FROM intelligence_hits h JOIN intelligence_versions v ON v.tenant_id=$1 AND v.source_id=h.source_id AND v.upstream_id=h.upstream_id AND v.version=h.version
+	scope := `FROM intelligence_hits h JOIN ` + intelResolvedVersions + ` v ON v.tenant_id=$1 AND v.source_id=h.source_id AND v.upstream_id=h.upstream_id AND v.version=h.version
 	 JOIN intelligence_sources s ON s.tenant_id=$1 AND s.id=h.source_id
 	 LEFT JOIN intelligence_memberships m ON ` + intelActiveMembership + `
 	 LEFT JOIN incident_alert_links l ON l.tenant_id=$1 AND l.event_id=h.event_id AND l.raw_sha256=h.raw_sha256
@@ -98,12 +106,12 @@ func (p *Postgres) RecordIntelHits(ctx context.Context, tenant, dataset string, 
 			}
 			observations[i] = intelligence.Observations(doc)
 		}
-		matcher, err := loadIntelCandidates(ctx, tx, tenant, observations)
-		if err != nil {
-			return err
-		}
 		var now time.Time
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return err
+		}
+		matcher, err := loadIntelCandidates(ctx, tx, tenant, docs, observations, nil, now)
+		if err != nil {
 			return err
 		}
 		hits := []intelligence.HitCandidate{}
@@ -130,32 +138,56 @@ func (p *Postgres) RecordIntelHits(ctx context.Context, tenant, dataset string, 
 	})
 }
 
-func loadIntelCandidates(ctx context.Context, tx pgx.Tx, tenant string, observed [][]intelligence.Observed) (intelligence.Matcher, error) {
-	kinds, values, ips := []string{}, []string{}, []string{}
-	seen := map[[2]string]bool{}
-	for _, entries := range observed {
+// 按一批实际观测取候选。每个观测先核对版本、有效期和方向，再多取一条以识别命中超限。
+func loadIntelCandidates(ctx context.Context, tx pgx.Tx, tenant string, docs []model.Alert, observed [][]intelligence.Observed, snapshot map[string]int64, now time.Time) (intelligence.Matcher, error) {
+	kinds, values, directions := []string{}, []string{}, []string{}
+	var parents []string
+	var observedAt, receivedAt []time.Time
+	for i, entries := range observed {
 		for _, o := range entries {
-			key := [2]string{o.Kind, o.Value}
-			if seen[key] {
-				continue
+			kinds = append(kinds, o.Kind)
+			values = append(values, o.Value)
+			directions = append(directions, o.Direction)
+			var suffixes string
+			if o.Kind == "domain" {
+				// 规范域名只含 ASCII 标签和点，空格可以分隔长短不同的父域列表。
+				suffixes = strings.Join(intelligence.DomainParents(o.Value), " ")
 			}
-			seen[key] = true
-			kinds, values = append(kinds, o.Kind), append(values, o.Value)
-			if o.Kind == "ip" {
-				ips = append(ips, o.Value)
-			}
+			parents = append(parents, suffixes)
+			observedAt = append(observedAt, docs[i].ObservedAt)
+			receivedAt = append(receivedAt, docs[i].ReceivedAt)
 		}
 	}
-	rows, err := tx.Query(ctx, `WITH candidates AS (
-	 SELECT v.* FROM unnest($2::text[],$3::text[]) o(kind,value)
-	 JOIN intelligence_versions v ON v.tenant_id=$1 AND v.state='active' AND v.kind<>'cidr' AND v.kind=o.kind AND v.value=o.value
-	 UNION ALL
-	 SELECT v.* FROM intelligence_versions v WHERE v.tenant_id=$1 AND v.state='active' AND v.kind='cidr'
-	 AND EXISTS(SELECT 1 FROM unnest($4::text[]) addr WHERE v.network >>= addr::inet)
-	) SELECT `+intelVersionColumns+`,GREATEST(m.admitted_at,s.active_since)
-	 FROM candidates v JOIN intelligence_memberships m ON `+intelActiveMembership+`
-	 JOIN intelligence_sources s ON s.tenant_id=$1 AND s.id=v.source_id AND s.state='active'
-	 ORDER BY v.source_id,v.upstream_id,v.version`, tenant, kinds, values, ips)
+	if len(kinds) == 0 {
+		return intelligence.Matcher{}, nil
+	}
+	var scope any = now
+	qualification := `m.retired IS NULL AND s.state='active' AND GREATEST(m.admitted_at,s.active_since)<=o.received_at
+		AND v.valid_from<=$7::timestamptz AND (v.valid_until IS NULL OR $7::timestamptz<v.valid_until)`
+	if snapshot != nil {
+		encoded, err := json.Marshal(snapshot)
+		if err != nil {
+			return intelligence.Matcher{}, err
+		}
+		scope = encoded
+		qualification = `m.admitted<=($7::jsonb->>m.source_id)::bigint AND (m.retired IS NULL OR m.retired>($7::jsonb->>m.source_id)::bigint)`
+	}
+	rows, err := tx.Query(ctx, `WITH observations AS (
+		SELECT DISTINCT * FROM unnest($2::text[],$3::text[],$4::text[],$5::timestamptz[],$6::timestamptz[],$9::text[]) a(kind,value,direction,observed_at,received_at,parents)
+	) SELECT DISTINCT ON (v.source_id,v.upstream_id,v.version) `+intelVersionColumns+`,v.admitted_at
+	FROM observations o CROSS JOIN LATERAL (
+		SELECT `+intelVersionColumns+`,GREATEST(m.admitted_at,s.active_since) AS admitted_at
+		FROM `+intelResolvedVersions+` v JOIN intelligence_memberships m ON m.tenant_id=$1 AND m.source_id=v.source_id
+			AND m.upstream_id=v.upstream_id AND m.version=v.version
+		JOIN intelligence_sources s ON s.tenant_id=$1 AND s.id=v.source_id
+		WHERE v.tenant_id=$1 AND v.state='active' AND (
+			(v.kind<>'cidr' AND v.kind=o.kind AND v.value=o.value) OR
+			(v.kind='domain_suffix' AND o.kind='domain' AND v.value=ANY(string_to_array(o.parents,' '))) OR
+			(v.kind='cidr' AND v.network >>= CASE WHEN o.kind='ip' THEN o.value::inet END))
+		AND (v.direction='' OR v.direction=o.direction)
+		AND v.valid_from<=o.observed_at AND (v.valid_until IS NULL OR o.observed_at<v.valid_until) AND `+qualification+`
+		ORDER BY (v.kind='cidr'),v.source_id,v.upstream_id,v.version LIMIT $8
+	) v ORDER BY v.source_id,v.upstream_id,v.version`, tenant, kinds, values, directions, observedAt, receivedAt, scope, intelligence.MaxEventHits+1, parents)
 	if err != nil {
 		return intelligence.Matcher{}, err
 	}

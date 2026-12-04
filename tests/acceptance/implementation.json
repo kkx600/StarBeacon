@@ -2081,9 +2081,13 @@
         "internal/platform/intelligence.go",
         "internal/store/intelligence_import.go",
         "internal/store/intelligence_hits.go",
+        "internal/store/intelligence_reparse.go",
+        "internal/admin/bootstrap.go",
         "internal/store/intelligence_history.go",
         "internal/jobs/intelligence.go",
         "migrations/00079_threat_intelligence.sql",
+        "migrations/00101_intelligence_source_usage.sql",
+        "migrations/00102_intelligence_domain_suffix.sql",
         "web/platform/src/features/intelligence/IntelligenceWorkspace.vue"
       ],
       "pages": [
@@ -2096,9 +2100,11 @@
       "tests": [
         "internal/intelligence/intelligence_test.go",
         "tests/integration/intelligence_test.go",
+        "tests/integration/intelligence_suffix_test.go",
+        "tests/integration/intelligence_capacity_test.go",
         "web/tests/intelligence.test.ts"
       ],
-      "boundary": "同租户管理员登记许可、驻留、分享限制和连接身份。TAXII 2.1 按集合分页并保留增量游标，MISP 接受离线 JSON、直接 JSON 地址或增量属性查询。STIX 支持单字段等值指标，MISP 支持可用于检测的原子属性，其他表达式计入预览。单次最多 2,000 条、1.5 MiB。凭据单独加密，原始材料在 Elasticsearch 留存，业务状态与审计原子提交。实时匹配从规范 IP／网段、精确域名、已观测绝对 URL 和文件哈希登记不可变证据。案件以事件编号和摘要关联，资产以观测时刻唯一登记地址及修订关联。历史任务固定来源修订与范围，在 PIT 中核对分片与证据，最多扫描 5,000 条并记录字段覆盖和缺口。百万指标容量验收留在 6C。"
+      "boundary": "同租户管理员登记许可、驻留、分享限制和连接身份。TAXII 2.1 增量同步按批保留原筛选条件、服务端续页位置和时间水位，超出单批限额的全量快照保持原修订，MISP 接受离线 JSON、直接 JSON 地址或增量属性查询。STIX 支持单字段等值指标和显式子域后缀，MISP 支持可用于检测的原子属性，其他表达式计入预览。单次最多 2,000 条、1.5 MiB。凭据单独加密，原始材料在 Elasticsearch 留存，业务状态与审计原子提交。实时匹配从规范 IP／网段、精确域名与按标签区别的子域后缀、已观测绝对 URL 和文件哈希登记不可变证据。IP 与网段命中详情提示 CDN 或出口共用风险，供核对事件时点的归属。案件以事件编号和摘要关联，资产以观测时刻唯一登记地址及修订关联。历史任务固定来源修订与范围，在 PIT 中核对分片与证据，最多扫描 5,000 条并记录字段覆盖和缺口。隔离夹具验证单租户 100 万当前成员的边界写入、回滚、实时和冻结修订回读。供应端百万条持续同步与生产并发留在 6C。"
     },
     {
       "id": "data_source_center",
@@ -2729,10 +2735,13 @@
       ],
       "implemented": [
         "告警与网络事件实时 IOC 命中按源和上游版本登记；案件按事件身份和原文摘要、资产按观测时刻唯一登记地址关联",
-        "历史回溯使用固定情报快照、时间和数据集，报告实际扫描量、命中量、字段覆盖及缺口；暂停与撤回保留原有证据"
+        "历史回溯使用固定情报快照、时间和数据集，报告实际扫描量、命中量、字段覆盖及缺口；暂停与撤回保留原有证据",
+        "按每页实际观测检索候选并核对冻结修订，每租户支持 100 万条当前成员，单批最多 2,000 条。实时与回溯均对有效命中设限并报告缺口",
+        "显式 STIX 后缀逐级匹配完整 DNS 标签。旧版未支持的规则在重新同步并核对归档原文后，从新来源修订启用，旧告警和冻结回溯沿用原证据",
+        "IP 与网段命中详情显示共享出口和 CDN 地址的归属风险，并保留观测与资产登记依据"
       ],
       "remaining": [
-        "〔容量〕百万指标限额回溯"
+        "〔容量〕大来源持续同步及生产告警吞吐量验收"
       ]
     },
     {

@@ -148,7 +148,11 @@ func TestIntelSnapshotUsesRegisteredDeviceOriginalDigest(t *testing.T) {
 			}
 			input := intelligence.HistoryInput{Dataset: "alerts", Start: snapshotStart, End: snapshotStart.Add(time.Hour)}
 			visited := false
-			count, err := es.ScanIntelligenceEvents(t.Context(), "tenant_owned", input, func(context.Context) error { return nil }, func(a model.Alert) error {
+			count, err := es.ScanIntelligenceEvents(t.Context(), "tenant_owned", input, func(context.Context) error { return nil }, func(page []model.Alert) error {
+				if len(page) != 1 {
+					t.Fatalf("尾页事件数为 %d，预期 1", len(page))
+				}
+				a := page[0]
 				visited = true
 				if a.EventID != id || a.Event.Original != string(device) {
 					t.Fatal("设备证据与匹配器读取的快照不一致", a.EventID)

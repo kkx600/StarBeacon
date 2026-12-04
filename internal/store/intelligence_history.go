@@ -141,8 +141,7 @@ func intelHistoryActor(ctx context.Context, tx pgx.Tx, actor model.Principal) er
 	}
 }
 
-func (p *Postgres) IntelHistoryMatcher(ctx context.Context, lease IntelHistoryLease) (matcher intelligence.Matcher, days int, err error) {
-	snapshot, _ := json.Marshal(lease.Snapshot)
+func (p *Postgres) IntelHistoryRetentionDays(ctx context.Context, lease IntelHistoryLease) (days int, err error) {
 	category := lease.Input.Dataset
 	if category == "context" {
 		category = "network"
@@ -151,32 +150,24 @@ func (p *Postgres) IntelHistoryMatcher(ctx context.Context, lease IntelHistoryLe
 		if err := intelHistoryActor(ctx, tx, lease.Actor); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category=$2),180)`, lease.Actor.TenantID, category).Scan(&days); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `SELECT `+intelVersionColumns+` FROM jsonb_each_text($2::jsonb) f(id,revision)
-		 JOIN intelligence_memberships m ON m.tenant_id=$1 AND m.source_id=f.id AND m.admitted<=f.revision::bigint AND (m.retired IS NULL OR m.retired>f.revision::bigint)
-		 JOIN intelligence_versions v ON v.tenant_id=$1 AND v.source_id=m.source_id AND v.upstream_id=m.upstream_id AND v.version=m.version
-		 ORDER BY v.source_id,v.upstream_id,v.version LIMIT $3`, lease.Actor.TenantID, snapshot, intelligence.MaxCurrent+1)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		found := []intelligence.Indicator{}
-		for rows.Next() {
-			item, err := readIntelIndicator(rows)
-			if err != nil {
-				return err
-			}
-			found = append(found, item)
-		}
-		if len(found) > intelligence.MaxCurrent {
-			return intelligence.ErrLimit
-		}
-		matcher = intelligence.NewMatcher(found)
-		return rows.Err()
+		return tx.QueryRow(ctx, `SELECT COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category=$2),180)`, lease.Actor.TenantID, category).Scan(&days)
 	})
-	return matcher, days, err
+	return days, err
+}
+
+func (p *Postgres) IntelHistoryCandidates(ctx context.Context, lease IntelHistoryLease, docs []model.Alert, observations [][]intelligence.Observed) (matcher intelligence.Matcher, err error) {
+	if len(lease.Snapshot) == 0 || len(docs) != len(observations) {
+		return matcher, intelligence.ErrInput
+	}
+	err = p.TenantTx(ctx, lease.Actor.TenantID, func(tx pgx.Tx) error {
+		if err := intelHistoryActor(ctx, tx, lease.Actor); err != nil {
+			return err
+		}
+		var err error
+		matcher, err = loadIntelCandidates(ctx, tx, lease.Actor.TenantID, docs, observations, lease.Snapshot, time.Time{})
+		return err
+	})
+	return matcher, err
 }
 
 func (p *Postgres) FinishIntelHistory(ctx context.Context, lease IntelHistoryLease, scanned int, hit []intelligence.HitCandidate, coverage map[string]int, code string, success bool) error {
