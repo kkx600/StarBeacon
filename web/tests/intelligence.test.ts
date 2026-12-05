@@ -83,7 +83,6 @@ afterEach(() => {
   wrapper?.unmount();
   wrapper = undefined;
   request.mockReset();
-  document.body.replaceChildren();
 });
 
 describe('威胁情报工程工作区', () => {

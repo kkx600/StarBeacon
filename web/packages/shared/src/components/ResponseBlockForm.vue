@@ -12,6 +12,10 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ submit: []; close: [] }>();
 const current = computed(() => props.connectors.find(v => v.connector_id === props.model.connector_id));
+const deviceOptions = computed(() =>
+  props.connectors.map(v => ({ value: v.connector_id, label: v.device_id + ' · ' + v.version })),
+);
+const reasonSize = { minRows: 2, maxRows: 4 };
 </script>
 <template>
   <a-form :model="model" layout="vertical" @finish="emit('submit')">
@@ -21,7 +25,7 @@ const current = computed(() => props.connectors.find(v => v.connector_id === pro
         v-model:value="model.connector_id"
         aria-label="联动设备"
         :disabled="locked || fixed"
-        :options="connectors.map(v => ({ value: v.connector_id, label: v.device_id + ' · ' + v.version }))"
+        :options="deviceOptions"
     /></a-form-item>
     <div class="response-form-grid">
       <a-form-item label="目标 IP" html-for="response-block-target" required
@@ -49,7 +53,7 @@ const current = computed(() => props.connectors.find(v => v.connector_id === pro
         v-model:value="model.reason"
         aria-label="联动操作依据"
         :maxlength="500"
-        :auto-size="{ minRows: 2, maxRows: 4 }"
+        :auto-size="reasonSize"
         :disabled="locked"
     /></a-form-item>
     <a-checkbox v-model:checked="model.confirmed" :disabled="locked">确认提交此 IP 的限时封禁配置</a-checkbox>

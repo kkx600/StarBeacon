@@ -12,7 +12,7 @@ import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import ReplayWorkspace from '@starbeacon/shared/components/ReplayWorkspace.vue';
-import RuleEditor from '@starbeacon/shared/components/RuleEditor.vue';
+import RuleEditorField from '@starbeacon/shared/components/RuleEditorField.vue';
 import WorkspaceTabs from '@starbeacon/shared/components/WorkspaceTabs.vue';
 import { useWorkspaceView } from '@starbeacon/shared/utils/useWorkspaceView.ts';
 import { inspectRules } from '@starbeacon/shared/utils/ruleSyntax.ts';
@@ -371,7 +371,7 @@ onScopeDispose(() => {
       ><a-form-item v-if="editing" label="当前修订"
         ><span>修订 {{ form.expected_revision }}，保存时生成下一修订并保留原内容。</span></a-form-item
       ><a-form-item label="规则文本" name="text" required
-        ><RuleEditor v-model="form.text" :disabled="saving" :readonly="!canEdit" /></a-form-item
+        ><RuleEditorField v-model="form.text" :disabled="saving" :readonly="!canEdit" /></a-form-item
     ></a-form>
   </a-modal>
   <a-modal

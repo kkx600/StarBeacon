@@ -67,7 +67,7 @@ async function logout() {
   <a-config-provider :theme="appTheme" :locale="zhCN"
     ><AApp
       ><MessageContextHolder /><RouterView v-if="route.path === '/login'" /><AppShell
-        v-else
+        v-else-if="user"
         :key="shellKey"
         title="采集器本地管理"
         brand-target="/overview/status"

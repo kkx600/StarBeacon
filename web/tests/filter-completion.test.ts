@@ -45,7 +45,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount();
-  document.body.innerHTML = '';
 });
 async function editor(value = '') {
   const wrapper = mount(AdvancedFilter, {

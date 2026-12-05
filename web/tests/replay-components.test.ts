@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Modal } from 'ant-design-vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { message, Select } from 'ant-design-vue';
 import { registerAnt } from '../packages/shared/src/ant';
@@ -71,7 +72,9 @@ describe('重放样本导入', () => {
   });
   it('先校验文件边界，失败保留文件，成功关闭弹窗并更新列表', async () => {
     const wrapper = await mountWorkspace(true);
+    expect(wrapper.findAllComponents(Modal)).toHaveLength(0);
     await click('导入样本');
+    expect(wrapper.findComponent(RuleEditor).exists()).toBe(false);
     await click('上传样本');
     expect(document.body.textContent).toContain('请选择 PCAP');
     await file(new File(['tiny'], 'small.pcap'));
@@ -122,7 +125,7 @@ describe('重放任务提交', () => {
     await click('重放测试');
     await click('执行重放');
     expect(document.body.textContent).toContain('请输入用于本次重放的规则');
-    const editor = wrapper.getComponent(RuleEditor);
+    const editor = await vi.waitFor(() => wrapper.getComponent(RuleEditor));
     await writeRule(editor, 'drop tcp any any -> any any (sid:1;)');
     await click('执行重放');
     expect(document.body.textContent).toContain('第 1 行');

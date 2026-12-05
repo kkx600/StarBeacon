@@ -24,6 +24,17 @@ const disabled = computed(() => props.pending || checking.value),
     { label: '全部协议记录', value: '' },
     ...Object.entries(trafficKinds).map(([value, label]) => ({ value, label })),
   ];
+const textFields: { key: keyof TrafficFilters; label: string; maxLength: number; placeholder?: string }[] = [
+  { key: 'source_ip', label: '源 IP', maxLength: 64 },
+  { key: 'destination_ip', label: '目的 IP', maxLength: 64 },
+  { key: 'protocol', label: '协议', maxLength: 32, placeholder: 'http、tls、tcp 等' },
+  { key: 'sensor_id', label: '探针标识', maxLength: 64 },
+  { key: 'sensor_registration_id', label: '探针注册标识', maxLength: 64 },
+  { key: 'source_generation_id', label: '采集实例标识', maxLength: 64 },
+  { key: 'flow_id', label: '流标识', maxLength: 20 },
+  { key: 'method', label: 'HTTP 方法', maxLength: 16, placeholder: 'GET、POST 等' },
+  { key: 'path', label: 'HTTP 路径前缀', maxLength: 1024 },
+];
 let controller: AbortController | undefined,
   stopped = false;
 watch(
@@ -75,76 +86,36 @@ onScopeDispose(() => {
 });
 </script>
 <template>
-  <a-form :model="form" layout="horizontal" @finish="submit">
+  <form @submit.prevent="submit">
     <ListFilters :columns="4" label="流量检索条件">
-      <a-form-item label="记录类型"
-        ><a-select v-model:value="form.event_kind" aria-label="记录类型" :disabled="disabled" :options="kindOptions"
-      /></a-form-item>
+      <div class="filter-field">
+        <label for="traffic-kind">记录类型</label>
+        <a-select
+          id="traffic-kind"
+          v-model:value="form.event_kind"
+          aria-label="记录类型"
+          :disabled="disabled"
+          :options="kindOptions"
+        />
+      </div>
       <TimeRangeField
         id-prefix="traffic-hours"
         v-model:preset="form.hours"
         :preset-options="timeOptions"
         :disabled="disabled"
       />
-      <a-form-item label="源 IP"
-        ><a-input v-model:value="form.source_ip" aria-label="源 IP" :disabled="disabled" :maxlength="64" allow-clear
-      /></a-form-item>
-      <a-form-item label="目的 IP"
-        ><a-input
-          v-model:value="form.destination_ip"
-          aria-label="目的 IP"
+      <div v-for="field in textFields" :key="field.key" class="filter-field">
+        <label :for="'traffic-filter-' + field.key">{{ field.label }}</label>
+        <a-input
+          :id="'traffic-filter-' + field.key"
+          v-model:value="form[field.key]"
+          :aria-label="field.label"
           :disabled="disabled"
-          :maxlength="64"
+          :maxlength="field.maxLength"
+          :placeholder="field.placeholder"
           allow-clear
-      /></a-form-item>
-      <a-form-item label="协议"
-        ><a-input
-          v-model:value="form.protocol"
-          aria-label="协议"
-          :disabled="disabled"
-          :maxlength="32"
-          placeholder="http、tls、tcp 等"
-          allow-clear
-      /></a-form-item>
-      <a-form-item label="探针标识"
-        ><a-input v-model:value="form.sensor_id" aria-label="探针标识" :disabled="disabled" :maxlength="64" allow-clear
-      /></a-form-item>
-      <a-form-item label="探针注册标识"
-        ><a-input
-          v-model:value="form.sensor_registration_id"
-          aria-label="探针注册标识"
-          :disabled="disabled"
-          :maxlength="64"
-          allow-clear
-      /></a-form-item>
-      <a-form-item label="采集实例标识"
-        ><a-input
-          v-model:value="form.source_generation_id"
-          aria-label="采集实例标识"
-          :disabled="disabled"
-          :maxlength="64"
-          allow-clear
-      /></a-form-item>
-      <a-form-item label="流标识"
-        ><a-input v-model:value="form.flow_id" aria-label="流标识" :disabled="disabled" :maxlength="20" allow-clear
-      /></a-form-item>
-      <a-form-item label="HTTP 方法"
-        ><a-input
-          v-model:value="form.method"
-          aria-label="HTTP 方法"
-          :disabled="disabled"
-          :maxlength="16"
-          placeholder="GET、POST 等"
-          allow-clear
-      /></a-form-item>
-      <a-form-item label="HTTP 路径前缀"
-        ><a-input
-          v-model:value="form.path"
-          aria-label="HTTP 路径前缀"
-          :disabled="disabled"
-          :maxlength="1024"
-          allow-clear
-      /></a-form-item>
+        />
+      </div>
       <AdvancedFilter
         v-if="advanced"
         v-model="form.filter"
@@ -161,7 +132,7 @@ onScopeDispose(() => {
         }}</a-button>
       </template>
     </ListFilters>
-  </a-form>
+  </form>
 </template>
 <style scoped>
 .filter-detail {

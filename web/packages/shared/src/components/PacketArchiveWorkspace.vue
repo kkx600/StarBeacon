@@ -55,6 +55,9 @@ const exportIDs = shallowRef<string[]>([]),
   exportOpen = shallowRef(false);
 const inspecting = shallowRef<PacketRecord | null>(null);
 const exportArchives = computed(() => page.value.items.filter(row => exportIDs.value.includes(row.id)));
+const tableReady = computed(() => !pending.value && !error.value && page.value.items.length > 0);
+const pagination = computed(() => (props.local ? tablePagination() : false));
+const tableScroll = computed(() => ({ x: props.local ? 1224 : 1400 }));
 const rowSelection = computed<TableRowSelection<PacketRecord> | undefined>(() =>
   props.local
     ? undefined
@@ -219,19 +222,23 @@ function inspect(row: PacketRecord) {
       ]"
     />
     <StatePanel
+      v-if="!tableReady"
       :loading="pending"
       :error="error"
       :empty="!page.items.length"
       description="暂无原包归档。请核对网卡、捕获过滤器、暂存额度和平台连接状态。"
       @retry="refresh"
-    >
+    />
+    <!-- 平台换页时将旧表移出页面；返回空目录或错误即释放。采集器刷新仍重置本机分页。 -->
+    <KeepAlive v-if="tableReady || (!local && pending && page.items.length)">
       <ListTable
+        v-if="tableReady"
         :columns="columns"
         :data-source="page.items"
         :row-selection="rowSelection"
         row-key="id"
-        :pagination="local ? tablePagination() : false"
-        :scroll="{ x: local ? 1224 : 1400 }"
+        :pagination="pagination"
+        :scroll="tableScroll"
         ><template #bodyCell="{ column, record }">
           <StatusTag
             v-if="column.key === 'state'"
@@ -282,7 +289,7 @@ function inspect(row: PacketRecord) {
           </div>
         </template></ListTable
       >
-    </StatePanel>
+    </KeepAlive>
     <ListPager
       v-if="!local"
       mode="cursor"

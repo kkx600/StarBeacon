@@ -45,6 +45,7 @@ const {
   resolve,
   canEdit,
 } = useSavedSearches(() => props.dataset);
+const directoryTitle = shallowRef<HTMLElement>();
 const library = shallowRef(false),
   detail = shallowRef<SavedQuery | null>(null),
   form = shallowRef<{ record: SavedQuery | null } | null>(null);
@@ -57,6 +58,17 @@ const savedStatus = {
   enabled: { value: '启用', tone: 'success' },
   disabled: { value: '停用', tone: 'neutral' },
 } as const;
+const visibilityOptions = [
+  { label: '全部可见查询', value: '' },
+  { label: '仅自己', value: 'personal' },
+  { label: '团队共享', value: 'team' },
+];
+const activeOptions = [
+  { label: '启用', value: 'true' },
+  { label: '停用', value: 'false' },
+  { label: '全部状态', value: '' },
+];
+const tableScroll = { x: 1120 };
 const columns = [
   { title: '查询编号', dataIndex: 'id', width: 144, ellipsis: true, className: 'technical' },
   { title: '查询名称', dataIndex: 'name', width: 150, ellipsis: true },
@@ -73,6 +85,11 @@ async function openLibrary() {
   library.value = true;
   await search({ ...listForm });
 }
+function closeDirectory() {
+  library.value = false;
+  detail.value = null;
+}
+watch(detail, () => directoryTitle.value?.focus(), { flush: 'post' });
 function openForm(record: SavedQuery | null) {
   if (locked.value || unconfirmed.value) return;
   clearError();
@@ -135,171 +152,163 @@ watch(
     ><a-button v-if="unconfirmed" :disabled="busy" @click="reopen">核对原提交</a-button>
   </div>
   <a-modal
-    v-if="library"
+    v-if="library || detail"
     :open="true"
-    :width="1168"
+    :width="detail ? 720 : 1168"
     :footer="null"
     :mask-closable="false"
     :closable="!locked"
     :keyboard="!locked"
-    @cancel="library = false"
+    @cancel="closeDirectory"
   >
     <template #title>
-      <span class="heading-with-help">
-        已保存查询
-        <PageHelp title="已保存查询">
+      <span ref="directoryTitle" class="heading-with-help" tabindex="-1">
+        {{ detail?.name ?? '已保存查询' }}
+        <PageHelp v-if="library" title="已保存查询">
           <p>{{ dataset === 'alerts' ? '告警' : '协议记录' }}查询。个人查询仅自己可见，团队查询按当前账号权限执行。</p>
         </PageHelp>
       </span>
     </template>
-    <a-form :model="listForm" layout="horizontal" @finish="search({ ...listForm })">
-      <ListFilters label="保存查询筛选" :columns="4">
-        <a-form-item label="查询名称" html-for="saved-library-keyword"
-          ><a-input
-            id="saved-library-keyword"
-            v-model:value="listForm.keyword"
-            :maxlength="128"
-            :disabled="loading || locked"
-            allow-clear /></a-form-item
-        ><a-form-item label="可见范围" html-for="saved-library-visibility"
-          ><a-select
-            id="saved-library-visibility"
-            v-model:value="listForm.visibility"
-            :disabled="loading || locked"
-            :options="[
-              { label: '全部可见查询', value: '' },
-              { label: '仅自己', value: 'personal' },
-              { label: '团队共享', value: 'team' },
-            ]"
-            @keydown.esc.stop /></a-form-item
-        ><a-form-item label="查询状态" html-for="saved-library-active"
-          ><a-select
-            id="saved-library-active"
-            v-model:value="listForm.active"
-            :disabled="loading || locked"
-            :options="[
-              { label: '启用', value: 'true' },
-              { label: '停用', value: 'false' },
-              { label: '全部状态', value: '' },
-            ]"
-            @keydown.esc.stop
-        /></a-form-item>
-        <template #actions>
-          <a-button type="primary" html-type="submit" :disabled="loading || locked">筛选</a-button>
-          <a-button :disabled="loading || locked" @click="resetFilter">重置</a-button>
-          <a-button :loading="loading" :disabled="locked" @click="load">刷新查询</a-button>
-        </template>
-      </ListFilters>
-    </a-form>
-    <StatePanel
-      :loading="loading"
-      :error="error"
-      :empty="!page.items.length"
-      description="当前条件下没有保存查询。完成检索后可保存常用条件。"
-      @retry="load"
-    >
-      <ListTable :columns="columns" :data-source="page.items" :scroll="{ x: 1120 }" aria-label="保存查询列表">
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'visibility'">{{
-            record.visibility === 'personal' ? '仅自己' : '团队共享'
-          }}</template>
-          <template v-else-if="column.key === 'status'">
-            <StatusTag v-bind="record.active ? savedStatus.enabled : savedStatus.disabled" />
-            <StatusTag
-              v-if="record.definition.parser_version !== parserVersion"
-              class="query-compatibility"
-              tone="warning"
-              value="解析器不兼容"
+    <template v-if="library">
+      <form @submit.prevent="search({ ...listForm })">
+        <ListFilters label="保存查询筛选" :columns="4">
+          <div class="filter-field">
+            <label for="saved-library-keyword">查询名称</label>
+            <a-input
+              id="saved-library-keyword"
+              v-model:value="listForm.keyword"
+              :maxlength="128"
+              :disabled="loading || locked"
+              allow-clear
             />
-          </template>
-          <span v-else-if="column.key === 'window'" :title="savedWindowLabel(record.definition.window)">{{
-            savedWindowLabel(record.definition.window)
-          }}</span>
-          <template v-else-if="column.key === 'updated'">{{ formatTime(record.updated_at) }}</template>
-          <div v-else-if="column.key === 'actions'" class="query-row-actions">
-            <a-button
-              size="small"
-              :disabled="locked"
-              @click="
-                detail = record;
-                library = false;
-              "
-              >查看</a-button
-            ><a-button
-              size="small"
-              type="primary"
-              :disabled="
-                props.disabled || locked || !record.active || record.definition.parser_version !== parserVersion
-              "
-              @click="apply(record)"
-              >应用</a-button
-            ><a-button v-if="canEdit(record)" size="small" :disabled="locked || unconfirmed" @click="openForm(record)"
-              >编辑</a-button
-            >
           </div>
-        </template>
-      </ListTable>
-    </StatePanel>
-    <ListPager
-      mode="cursor"
-      :page="cursors.length"
-      :page-size="pageSize"
-      :count="loading || error ? undefined : page.items.length"
-      :has-previous="cursors.length > 1"
-      :has-next="!error && !!page.next_cursor"
-      :disabled="loading || locked"
-      @previous="previous"
-      @next="next"
-      @update:page-size="changePageSize"
-    />
-  </a-modal>
-  <a-modal
-    v-if="detail"
-    :open="true"
-    :title="detail.name"
-    :width="720"
-    :footer="null"
-    :mask-closable="false"
-    :closable="!resolving"
-    :keyboard="!resolving"
-    @cancel="detail = null"
-  >
-    <p>{{ detail.description || '未填写用途说明' }}</p>
-    <QuerySummary :definition="detail.definition" /><a-alert
-      v-if="error"
-      type="error"
-      show-icon
-      :message="error"
-      class="section-gap"
-    /><a-alert
-      v-if="!detail.active"
-      type="warning"
-      show-icon
-      message="该查询处于停用状态，不能应用。"
-      class="section-gap"
-    /><a-alert
-      v-if="detail.definition.parser_version !== parserVersion"
-      type="warning"
-      show-icon
-      message="过滤语法版本不兼容。请核对当前字段与语法，再由所有者重新保存。"
-      class="section-gap"
-    />
-    <div class="query-actions">
-      <a-button
-        :disabled="resolving"
-        @click="
-          detail = null;
-          openLibrary();
-        "
-        >返回列表</a-button
-      ><a-button
-        type="primary"
-        :loading="resolving"
-        :disabled="props.disabled || !detail.active || detail.definition.parser_version !== parserVersion"
-        @click="apply(detail)"
-        >应用查询</a-button
+          <div class="filter-field">
+            <label for="saved-library-visibility">可见范围</label>
+            <a-select
+              id="saved-library-visibility"
+              v-model:value="listForm.visibility"
+              :disabled="loading || locked"
+              :options="visibilityOptions"
+              @keydown.esc.stop
+            />
+          </div>
+          <div class="filter-field">
+            <label for="saved-library-active">查询状态</label>
+            <a-select
+              id="saved-library-active"
+              v-model:value="listForm.active"
+              :disabled="loading || locked"
+              :options="activeOptions"
+              @keydown.esc.stop
+            />
+          </div>
+          <template #actions>
+            <a-button type="primary" html-type="submit" :disabled="loading || locked">筛选</a-button>
+            <a-button :disabled="loading || locked" @click="resetFilter">重置</a-button>
+            <a-button :loading="loading" :disabled="locked" @click="load">刷新查询</a-button>
+          </template>
+        </ListFilters>
+      </form>
+      <StatePanel
+        :loading="loading"
+        :error="error"
+        :empty="!page.items.length"
+        description="当前条件下没有保存查询。完成检索后可保存常用条件。"
+        @retry="load"
       >
-    </div>
+        <ListTable :columns="columns" :data-source="page.items" :scroll="tableScroll" aria-label="保存查询列表">
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'visibility'">{{
+              record.visibility === 'personal' ? '仅自己' : '团队共享'
+            }}</template>
+            <template v-else-if="column.key === 'status'">
+              <StatusTag v-bind="record.active ? savedStatus.enabled : savedStatus.disabled" />
+              <StatusTag
+                v-if="record.definition.parser_version !== parserVersion"
+                class="query-compatibility"
+                tone="warning"
+                value="解析器不兼容"
+              />
+            </template>
+            <span v-else-if="column.key === 'window'" :title="savedWindowLabel(record.definition.window)">{{
+              savedWindowLabel(record.definition.window)
+            }}</span>
+            <template v-else-if="column.key === 'updated'">{{ formatTime(record.updated_at) }}</template>
+            <div v-else-if="column.key === 'actions'" class="query-row-actions">
+              <a-button
+                size="small"
+                :disabled="locked"
+                @click="
+                  detail = record;
+                  library = false;
+                "
+                >查看</a-button
+              ><a-button
+                size="small"
+                type="primary"
+                :disabled="
+                  props.disabled || locked || !record.active || record.definition.parser_version !== parserVersion
+                "
+                @click="apply(record)"
+                >应用</a-button
+              ><a-button v-if="canEdit(record)" size="small" :disabled="locked || unconfirmed" @click="openForm(record)"
+                >编辑</a-button
+              >
+            </div>
+          </template>
+        </ListTable>
+      </StatePanel>
+      <ListPager
+        mode="cursor"
+        :page="cursors.length"
+        :page-size="pageSize"
+        :count="loading || error ? undefined : page.items.length"
+        :has-previous="cursors.length > 1"
+        :has-next="!error && !!page.next_cursor"
+        :disabled="loading || locked"
+        @previous="previous"
+        @next="next"
+        @update:page-size="changePageSize"
+      />
+    </template>
+    <template v-else-if="detail">
+      <p>{{ detail.description || '未填写用途说明' }}</p>
+      <QuerySummary :definition="detail.definition" /><a-alert
+        v-if="error"
+        type="error"
+        show-icon
+        :message="error"
+        class="section-gap"
+      /><a-alert
+        v-if="!detail.active"
+        type="warning"
+        show-icon
+        message="该查询处于停用状态，不能应用。"
+        class="section-gap"
+      /><a-alert
+        v-if="detail.definition.parser_version !== parserVersion"
+        type="warning"
+        show-icon
+        message="过滤语法版本不兼容。请核对当前字段与语法，再由所有者重新保存。"
+        class="section-gap"
+      />
+      <div class="query-actions">
+        <a-button
+          :disabled="resolving"
+          @click="
+            detail = null;
+            openLibrary();
+          "
+          >返回列表</a-button
+        ><a-button
+          type="primary"
+          :loading="resolving"
+          :disabled="props.disabled || !detail.active || detail.definition.parser_version !== parserVersion"
+          @click="apply(detail)"
+          >应用查询</a-button
+        >
+      </div>
+    </template>
   </a-modal>
   <SaveQueryForm
     v-if="form"

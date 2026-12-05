@@ -67,7 +67,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   wrappers.splice(0).forEach(w => w.unmount());
-  window.document.body.innerHTML = '';
   vi.useRealTimers();
 });
 

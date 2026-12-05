@@ -41,6 +41,16 @@ watch(
   },
 );
 const disabled = computed(() => pending.value || busy.value || unconfirmed.value || !!error.value || !current.value);
+const verdictOptions = Object.entries(assessmentVerdicts).map(([value, label]) => ({ value, label }));
+const outcomeOptions = Object.entries(assessmentOutcomes).map(([value, label]) => ({ value, label }));
+const statusOptions = computed(() => {
+  const canClose = form.verdict === 'false_positive' || form.verdict === 'confirmed';
+  return Object.entries(assessmentStatuses).map(([value, label]) => ({
+    value,
+    label,
+    disabled: value === 'closed' && !canClose,
+  }));
+});
 const verdictTones = {
   unreviewed: 'neutral',
   suspicious: statusTerms.可疑,
@@ -192,27 +202,21 @@ onMounted(() => {
                 v-model:value="form.status"
                 aria-label="处理状态"
                 :disabled="disabled"
-                :options="
-                  Object.entries(assessmentStatuses).map(([value, label]) => ({
-                    value,
-                    label,
-                    disabled: value === 'closed' && !['false_positive', 'confirmed'].includes(form.verdict),
-                  }))
-                "
+                :options="statusOptions"
             /></a-form-item>
             <a-form-item label="研判结论"
               ><a-select
                 v-model:value="form.verdict"
                 aria-label="研判结论"
                 :disabled="disabled"
-                :options="Object.entries(assessmentVerdicts).map(([value, label]) => ({ value, label }))"
+                :options="verdictOptions"
             /></a-form-item>
             <a-form-item label="攻击结果"
               ><a-select
                 v-model:value="form.outcome"
                 aria-label="攻击结果"
                 :disabled="disabled || form.verdict !== 'confirmed'"
-                :options="Object.entries(assessmentOutcomes).map(([value, label]) => ({ value, label }))"
+                :options="outcomeOptions"
             /></a-form-item>
           </div>
           <a-form-item label="研判说明" required

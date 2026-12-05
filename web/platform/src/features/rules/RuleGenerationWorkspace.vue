@@ -17,7 +17,7 @@ import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
-import RuleEditor from '@starbeacon/shared/components/RuleEditor.vue';
+import RuleEditorField from '@starbeacon/shared/components/RuleEditorField.vue';
 import { session } from '../../session';
 import { generativeProvider, resultNames, routedProvider, type ModelProvider, type ModelRoute } from '../models/models';
 import {
@@ -49,8 +49,9 @@ const {
   actionError,
   unconfirmed,
 } = generation;
-const creating = shallowRef(false),
-  viewing = shallowRef(false),
+const dialog = shallowRef<'create' | 'result'>(),
+  dialogOpen = shallowRef(false),
+  dialogTitle = shallowRef<HTMLElement>(),
   optionsPending = shallowRef(false),
   optionsError = shallowRef(''),
   formError = shallowRef(''),
@@ -95,6 +96,8 @@ const candidate = computed(
 const candidateOptions = computed(
   () => selected.value?.candidates.map(row => ({ value: row.sid, label: `SID ${row.sid} · ${row.title}` })) ?? [],
 );
+const tableScroll = { x: 1049 };
+const countOptions = [1, 2, 3].map(value => ({ value, label: `${value} 条` }));
 const columns = [
   { title: '作业编号', dataIndex: 'id', width: 148, className: 'technical', ellipsis: true },
   { title: '检测说明', dataIndex: 'title', width: 230, ellipsis: true },
@@ -162,7 +165,8 @@ function openCreate() {
     allow_context: false,
   });
   formError.value = '';
-  creating.value = true;
+  dialog.value = 'create';
+  dialogOpen.value = true;
   void readOptions();
 }
 function changeSource() {
@@ -203,25 +207,21 @@ async function submit() {
     candidate_count: form.candidate_count,
     allow_context: true,
   });
-  if (job) {
-    creating.value = false;
-    detailID.value = job.id;
-    viewing.value = true;
-  }
+  if (job) showResult(job.id);
 }
 async function confirm() {
   const job = await generation.confirm();
-  if (job) {
-    creating.value = false;
-    detailID.value = job.id;
-    viewing.value = true;
-  }
+  if (job) showResult(job.id);
+}
+function showResult(id: string) {
+  detailID.value = id;
+  dialog.value = 'result';
+  dialogOpen.value = true;
 }
 async function openDetail(id: string) {
   if (busy.value) return;
   generation.clear();
-  detailID.value = id;
-  viewing.value = true;
+  showResult(id);
   adopted.value = null;
   chosenSID.value = undefined;
   await generation.load(id);
@@ -238,12 +238,21 @@ async function adopt() {
     message.success('候选已保存为规则包，请完成装载检查与样本回放');
   }
 }
-function closeDetail() {
+function closeDialog() {
   if (busy.value) return;
-  viewing.value = false;
-  generation.clear();
-  adopted.value = null;
+  dialogOpen.value = false;
+  if (dialog.value === 'result') {
+    generation.clear();
+    adopted.value = null;
+  }
 }
+watch(
+  dialog,
+  (value, previous) => {
+    if (previous === 'create' && value === 'result' && dialogOpen.value) dialogTitle.value?.focus();
+  },
+  { flush: 'post' },
+);
 watch(
   () => selected.value?.id,
   () => {
@@ -301,7 +310,7 @@ onScopeDispose(() => {
       <div v-if="error" class="panel-body">
         <a-alert type="warning" show-icon :message="error + '。当前显示上次读取的记录，请刷新核对。'" />
       </div>
-      <ListTable :columns="columns" :data-source="items" :scroll="{ x: 1049 }">
+      <ListTable :columns="columns" :data-source="items" :scroll="tableScroll">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'source'">{{ sourceNames[record.source] }}</template>
           <StatusTag
@@ -339,133 +348,129 @@ onScopeDispose(() => {
     />
   </section>
   <a-modal
-    title="AI 规则生成"
-    :open="creating"
-    :width="760"
+    v-if="dialog"
+    :open="dialogOpen"
+    :width="dialog === 'create' ? 760 : 940"
     :footer="null"
     :closable="!busy"
     :keyboard="!busy"
     :mask-closable="!busy"
     :destroy-on-close="true"
-    @cancel="creating = false"
+    @cancel="closeDialog"
   >
-    <a-alert
-      v-if="formError || actionError"
-      type="error"
-      show-icon
-      :message="formError || actionError"
-      class="section-gap"
-    />
-    <a-alert
-      v-if="unconfirmed"
-      type="warning"
-      show-icon
-      message="提交结果尚未确认，输入已锁定"
-      description="请确认原请求；相同请求键不会生成第二个作业。"
-      class="section-gap"
-    />
-    <StatePanel :loading="optionsPending" :error="optionsError" @retry="readOptions">
-      <a-form layout="vertical" :model="form" name="rule-generation">
-        <a-form-item label="检测说明" name="description" required
-          ><a-textarea
-            v-model:value="form.description"
-            :disabled="frozen"
-            :rows="4"
-            :maxlength="4000"
-            show-count
-            placeholder="说明需要检测的协议、请求特征、适用资产范围及应排除的正常行为"
-        /></a-form-item>
-        <a-form-item label="材料来源" name="source" required
-          ><a-radio-group v-model:value="form.source" :disabled="frozen" @change="changeSource"
-            ><a-radio value="natural_language">自然语言</a-radio><a-radio value="pcap">PCAP 样本</a-radio
-            ><a-radio value="http_raw">HTTP Raw</a-radio></a-radio-group
-          ></a-form-item
-        >
-        <a-form-item v-if="form.source !== 'natural_language'" label="离线样本" name="sample_id" required
-          ><a-select
-            v-model:value="form.sample_id"
-            :options="sampleOptions"
-            :disabled="frozen"
-            @change="
-              form.allow_context = false;
-              formError = '';
-            "
-            placeholder="选择对应来源的样本"
-          />
-          <p class="page-description">
-            仅提取前 128 帧中最多 8 段 TCP / UDP 载荷，每段最多 256 字节；不进行流重组或 TLS 解密。
-          </p>
-          <a-button
-            v-if="!frozen"
-            type="link"
-            size="small"
-            @click="
-              creating = false;
-              emit('samples');
-            "
-            >管理与导入重放样本</a-button
+    <template #title
+      ><span ref="dialogTitle" tabindex="-1">{{ dialog === 'create' ? 'AI 规则生成' : '规则生成结果' }}</span></template
+    >
+    <template v-if="dialog === 'create'">
+      <a-alert
+        v-if="formError || actionError"
+        type="error"
+        show-icon
+        :message="formError || actionError"
+        class="section-gap"
+      />
+      <a-alert
+        v-if="unconfirmed"
+        type="warning"
+        show-icon
+        message="提交结果尚未确认，输入已锁定"
+        description="请确认原请求；相同请求键不会生成第二个作业。"
+        class="section-gap"
+      />
+      <StatePanel :loading="optionsPending" :error="optionsError" @retry="readOptions">
+        <a-form layout="vertical" :model="form" name="rule-generation">
+          <a-form-item label="检测说明" name="description" required
+            ><a-textarea
+              v-model:value="form.description"
+              :disabled="frozen"
+              :rows="4"
+              :maxlength="4000"
+              show-count
+              placeholder="说明需要检测的协议、请求特征、适用资产范围及应排除的正常行为"
+          /></a-form-item>
+          <a-form-item label="材料来源" name="source" required
+            ><a-radio-group v-model:value="form.source" :disabled="frozen" @change="changeSource"
+              ><a-radio value="natural_language">自然语言</a-radio><a-radio value="pcap">PCAP 样本</a-radio
+              ><a-radio value="http_raw">HTTP Raw</a-radio></a-radio-group
+            ></a-form-item
           >
-          <p v-if="sample" class="technical page-description">{{ sample.sha256 }}</p></a-form-item
-        >
-        <a-alert
-          v-if="form.source === 'http_raw'"
-          type="info"
-          show-icon
-          message="HTTP Raw 为合成样本"
-          description="原始请求字节封装为离线 TCP 流。握手、地址及时间不代表真实捕获证据，也没有服务器响应。"
-          class="section-gap"
-        />
-        <a-form-item label="生成模型" name="provider_id" required
-          ><a-select
-            v-model:value="form.provider_id"
-            :options="providerOptions"
-            :disabled="frozen"
-            placeholder="选择支持严格 JSON 输出的模型"
-            @change="changeProvider"
-          />
-          <p v-if="provider" class="page-description">
-            发送目标：<span class="technical">{{ provider.base_url }}</span> ·
-            {{ provider.allow_external ? '允许外部调用' : '内部模型' }} · 单次最长 {{ provider.timeout_seconds }} 秒
-          </p>
-          <p v-if="!providers.some(row => row.enabled && row.has_key)" class="page-description">
-            暂无可用模型，请前往 <router-link to="/ai/models">模型配置</router-link> 配置提供方。
-          </p></a-form-item
-        >
-        <a-form-item label="候选数量" name="candidate_count" required
-          ><a-select
-            v-model:value="form.candidate_count"
-            :disabled="frozen"
-            :options="[1, 2, 3].map(value => ({ value, label: `${value} 条` }))"
-        /></a-form-item>
-        <a-form-item
-          ><a-checkbox v-model:checked="form.allow_context" :disabled="frozen"
-            >允许将本次检测说明与所选样本的有界摘要发送至所选模型</a-checkbox
+          <a-form-item v-if="form.source !== 'natural_language'" label="离线样本" name="sample_id" required
+            ><a-select
+              v-model:value="form.sample_id"
+              :options="sampleOptions"
+              :disabled="frozen"
+              @change="
+                form.allow_context = false;
+                formError = '';
+              "
+              placeholder="选择对应来源的样本"
+            />
+            <p class="page-description">
+              仅提取前 128 帧中最多 8 段 TCP / UDP 载荷，每段最多 256 字节；不进行流重组或 TLS 解密。
+            </p>
+            <a-button
+              v-if="!frozen"
+              type="link"
+              size="small"
+              @click="
+                closeDialog();
+                emit('samples');
+              "
+              >管理与导入重放样本</a-button
+            >
+            <p v-if="sample" class="technical page-description">{{ sample.sha256 }}</p></a-form-item
           >
-          <p class="page-description">
-            共享模型的每日调用额度。未知结果不会自动重试，实际用量以提供方返回为准。
-          </p></a-form-item
-        >
-      </a-form>
-      <div class="filter-actions">
-        <a-button :disabled="busy" @click="creating = false">关闭</a-button
-        ><a-button v-if="unconfirmed" type="primary" :loading="busy" @click="confirm">确认原请求</a-button
-        ><a-button v-else type="primary" :loading="busy" :disabled="!available || optionsPending" @click="submit"
-          >提交生成</a-button
-        >
-      </div>
-    </StatePanel>
-  </a-modal>
-  <a-modal
-    title="规则生成结果"
-    :open="viewing"
-    :width="940"
-    :footer="null"
-    :closable="!busy"
-    :keyboard="!busy"
-    :mask-closable="!busy"
-    @cancel="closeDetail"
-  >
-    <StatePanel :loading="loading && !selected" :error="selected ? '' : detailError" @retry="generation.load(detailID)">
+          <a-alert
+            v-if="form.source === 'http_raw'"
+            type="info"
+            show-icon
+            message="HTTP Raw 为合成样本"
+            description="原始请求字节封装为离线 TCP 流。握手、地址及时间不代表真实捕获证据，也没有服务器响应。"
+            class="section-gap"
+          />
+          <a-form-item label="生成模型" name="provider_id" required
+            ><a-select
+              v-model:value="form.provider_id"
+              :options="providerOptions"
+              :disabled="frozen"
+              placeholder="选择支持严格 JSON 输出的模型"
+              @change="changeProvider"
+            />
+            <p v-if="provider" class="page-description">
+              发送目标：<span class="technical">{{ provider.base_url }}</span> ·
+              {{ provider.allow_external ? '允许外部调用' : '内部模型' }} · 单次最长 {{ provider.timeout_seconds }} 秒
+            </p>
+            <p v-if="!providers.some(row => row.enabled && row.has_key)" class="page-description">
+              暂无可用模型，请前往 <router-link to="/ai/models">模型配置</router-link> 配置提供方。
+            </p></a-form-item
+          >
+          <a-form-item label="候选数量" name="candidate_count" required
+            ><a-select v-model:value="form.candidate_count" :disabled="frozen" :options="countOptions"
+          /></a-form-item>
+          <a-form-item
+            ><a-checkbox v-model:checked="form.allow_context" :disabled="frozen"
+              >允许将本次检测说明与所选样本的有界摘要发送至所选模型</a-checkbox
+            >
+            <p class="page-description">
+              共享模型的每日调用额度。未知结果不会自动重试，实际用量以提供方返回为准。
+            </p></a-form-item
+          >
+        </a-form>
+        <div class="filter-actions">
+          <a-button :disabled="busy" @click="closeDialog">关闭</a-button
+          ><a-button v-if="unconfirmed" type="primary" :loading="busy" @click="confirm">确认原请求</a-button
+          ><a-button v-else type="primary" :loading="busy" :disabled="!available || optionsPending" @click="submit"
+            >提交生成</a-button
+          >
+        </div>
+      </StatePanel>
+    </template>
+    <StatePanel
+      v-else
+      :loading="loading && !selected"
+      :error="selected ? '' : detailError"
+      @retry="generation.load(detailID)"
+    >
       <template v-if="selected">
         <a-alert
           v-if="detailError || actionError"
@@ -541,7 +546,7 @@ onScopeDispose(() => {
           <p class="section-gap">
             {{ candidate.title }} · SID {{ candidate.sid }} · Suricata {{ candidate.engine_version }}
           </p>
-          <RuleEditor :model-value="candidate.rule" readonly />
+          <RuleEditorField :model-value="candidate.rule" readonly />
           <p class="section-gap">{{ candidate.explanation }}</p>
           <ul v-if="candidate.risks.length" class="section-gap">
             <li v-for="risk in candidate.risks" :key="risk">{{ risk }}</li>

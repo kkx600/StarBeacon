@@ -22,7 +22,7 @@ import type { SavedDefinition, SavedResolution } from '../search/savedSearch';
 const props = defineProps<{ window?: { start?: string; end?: string }; advanced?: boolean }>();
 const { result, pending, error, appliedQuery, inherited, range, definition, search, page, refresh, applyQuery } =
   useAlerts(props.window);
-const selected = shallowRef<Alert | null>(null);
+const selected = shallowRef<Alert | null>();
 const applied = shallowRef<SavedDefinition>();
 const RadioGroup = Radio.Group,
   RadioButton = Radio.Button;
@@ -61,7 +61,7 @@ watch(
       session.current.value?.incident_access,
     ].join('/'),
   () => {
-    selected.value = null;
+    selected.value = undefined;
     applied.value = undefined;
     view.value = 'list';
     batch.value = [];
@@ -130,7 +130,7 @@ watch(
         @page="page"
     /></StatePanel>
   </section>
-  <AlertDetail :alert="selected" @close="selected = null" @changed="refresh" />
+  <AlertDetail v-if="selected !== undefined" :alert="selected" @close="selected = null" @changed="refresh" />
   <AlertBatchAssign v-if="batch.length" :items="batch" @close="batch = []" @assigned="assigned" />
 </template>
 

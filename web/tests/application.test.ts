@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { h, type ShallowRef } from 'vue';
+import { h, nextTick, type App as VueApp, type ShallowRef } from 'vue';
 import { Menu } from 'ant-design-vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import { palette, appTheme, applyPalette } from '../packages/shared/src/theme';
@@ -38,6 +38,34 @@ vi.mock('../collector/src/session', async () => ({
   },
 }));
 const idleWork = { waiting: 0, running: 0, succeeded: 0, failed: 0, uncertain: 0, oldest_waiting_at: null };
+type EntryHost = HTMLDivElement & { __vue_app__?: VueApp };
+let disposeEntry: (() => Promise<void>) | undefined;
+
+async function mountBrowserEntry(signal: AbortSignal, load: () => Promise<unknown>) {
+  signal.throwIfAborted();
+  const host: EntryHost = document.createElement('div');
+  host.id = 'app';
+  document.body.append(host);
+  const ready = load();
+  // 真实入口直接调用 createApp。即使用例在导入期间超时，也要等它挂载后卸载。
+  disposeEntry = async () => {
+    try {
+      await ready;
+    } finally {
+      host.__vue_app__?.unmount();
+    }
+  };
+  await ready;
+  await flushPromises();
+  signal.throwIfAborted();
+  return host;
+}
+
+afterEach(async () => {
+  const dispose = disposeEntry;
+  disposeEntry = undefined;
+  await dispose?.();
+});
 beforeEach(() => {
   request.mockReset();
   restore.mockReset();
@@ -274,18 +302,17 @@ describe('应用入口、路由和登录', () => {
     expect(router.currentRoute.value.path).toBe('/login');
     wrapper.unmount();
   });
-  it('平台浏览器入口挂载登录页并可卸载应用', async () => {
+  it('平台浏览器入口挂载登录页并可卸载应用', async ({ signal }) => {
     const { session } = await import('../platform/src/session'),
       { router } = await import('../platform/src/router');
     const user = session.current as ShallowRef<Principal | null>;
     user.value = null;
     await router.push('/login');
-    document.body.innerHTML = '<div id="app"></div>';
-    await import('../platform/src/main');
-    await flushPromises();
-    expect(document.body.textContent).toContain('登录星烽');
-    const app = (document.getElementById('app') as HTMLElement & { __vue_app__: { unmount: () => void } }).__vue_app__;
-    app.unmount();
+    const host = await mountBrowserEntry(signal, () => import('../platform/src/main'));
+    expect(host.textContent).toContain('登录星烽');
+    expect(host.__vue_app__).toBeDefined();
+    host.__vue_app__!.unmount();
+    expect(host.childElementCount).toBe(0);
   });
   it('当前管理员权限撤回后，离开系统设置并清除管理员导航', async () => {
     const { session } = await import('../platform/src/session'),
@@ -341,7 +368,7 @@ describe('应用入口、路由和登录', () => {
     ]);
     wrapper.unmount();
   });
-  it('采集器实际路由保护本地管理，默认状态及登录回跳进入规范页面', async () => {
+  it('采集器实际路由保护本地管理，默认状态及登录回跳进入规范页面', async ({ signal, onTestFinished }) => {
     const { session } = await import('../collector/src/session'),
       user = session.current as ShallowRef<Principal | null>,
       { router } = await import('../collector/src/router');
@@ -373,6 +400,8 @@ describe('应用入口、路由和登录', () => {
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/network/capture?source=mirror');
     user.value = null;
+    await nextTick();
+    expect(wrapper.findComponent(AppShell).exists()).toBe(false);
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/login');
     user.value = principal;
@@ -384,11 +413,13 @@ describe('应用入口、路由和登录', () => {
     await chooseAccountAction('退出登录');
     expect(router.currentRoute.value.path).toBe('/login');
     wrapper.unmount();
-    document.body.innerHTML = '<div id="app"></div>';
-    await import('../collector/src/main');
-    await flushPromises();
-    expect(document.body.textContent).toContain('登录采集器');
-    const app = (document.getElementById('app') as HTMLElement & { __vue_app__: { unmount: () => void } }).__vue_app__;
-    app.unmount();
+    const host = await mountBrowserEntry(signal, () => import('../collector/src/main'));
+    expect(host.textContent).toContain('登录采集器');
+    expect(host.__vue_app__).toBeDefined();
+    onTestFinished(() => {
+      expect(host.__vue_app__).toBeUndefined();
+      expect(host.isConnected).toBe(false);
+      expect(router.currentRoute.value.matched).toHaveLength(0);
+    });
   });
 });

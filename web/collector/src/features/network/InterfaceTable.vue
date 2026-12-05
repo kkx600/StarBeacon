@@ -5,6 +5,8 @@ import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import type { NetworkInterface } from '@starbeacon/shared/types.ts';
 defineProps<{ items: NetworkInterface[] }>();
+const pagination = tablePagination();
+const scroll = { x: 880 };
 const columns = [
   { title: '网卡名称', dataIndex: 'name', width: 140, className: 'technical', ellipsis: true },
   { title: '状态', key: 'status', width: 100 },
@@ -15,13 +17,7 @@ const columns = [
 ];
 </script>
 <template>
-  <ListTable
-    :columns="columns"
-    :data-source="items"
-    row-key="name"
-    :pagination="tablePagination()"
-    :scroll="{ x: 880 }"
-  >
+  <ListTable :columns="columns" :data-source="items" row-key="name" :pagination="pagination" :scroll="scroll">
     <template #bodyCell="{ column, record }">
       <StatusTag
         v-if="column.key === 'status'"

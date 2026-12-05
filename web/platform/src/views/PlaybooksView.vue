@@ -37,11 +37,11 @@ const busy = ref(false),
   loading = ref(false),
   failure = ref(''),
   catalogError = ref('');
-const aiOpen = ref(false),
-  rehearsal = ref(false),
-  templateOpen = ref(false),
-  publication = ref<'publish' | 'unpublish'>(),
-  startOpen = ref(false);
+const aiOpen = ref<boolean>(),
+  rehearsal = ref<boolean>(),
+  templateOpen = ref<boolean>(),
+  publication = ref<'publish' | 'unpublish' | null>(),
+  startOpen = ref<boolean>();
 const templateText = ref('');
 const source = ref<AlertIdentity>({ event_id: '', raw_sha256: '' });
 let read: AbortController | undefined;
@@ -160,7 +160,7 @@ function changePublication() {
   if (!revision || !digest || (!unpublish && dirty.value)) return;
   void perform(async signal => {
     if (!unpublish && (!(await validate(signal)) || signal.aborted)) {
-      publication.value = undefined;
+      publication.value = null;
       return;
     }
     const result = await request<Playbook>(
@@ -172,7 +172,7 @@ function changePublication() {
     );
     if (signal.aborted) return;
     catalog.value = catalog.value.map(row => (row.id === result.id ? result : row));
-    publication.value = undefined;
+    publication.value = null;
     feedback.success(unpublish ? '编排已停用' : '编排修订已发布');
   });
 }
@@ -322,10 +322,17 @@ onScopeDispose(() => {
     v-model="definition"
     :disabled="busy || !mine"
   />
-  <Modal v-model:open="aiOpen" title="AI 生成编排" :footer="null" :width="680" destroy-on-close>
+  <Modal
+    v-if="aiOpen !== undefined"
+    v-model:open="aiOpen"
+    title="AI 生成编排"
+    :footer="null"
+    :width="680"
+    destroy-on-close
+  >
     <CopilotAnalysis v-if="aiOpen" draft adoptable context="自动化编排" @adopt="importSteps" />
   </Modal>
-  <Modal v-model:open="rehearsal" title="步骤出口" :footer="null" :width="640">
+  <Modal v-if="rehearsal !== undefined" v-model:open="rehearsal" title="步骤出口" :footer="null" :width="640">
     <ol class="rehearsal">
       <li v-for="(step, index) in definition.steps" :key="index">
         <strong>{{ step.name || stepNames[step.kind] }}</strong>
@@ -343,6 +350,7 @@ onScopeDispose(() => {
     </ol>
   </Modal>
   <Modal
+    v-if="templateOpen !== undefined"
     v-model:open="templateOpen"
     title="导入编排模板"
     ok-text="载入草稿"
@@ -366,6 +374,7 @@ onScopeDispose(() => {
     </div>
   </Modal>
   <Modal
+    v-if="publication !== undefined"
     :open="!!publication"
     wrap-class-name="playbook-publication"
     :title="publication === 'unpublish' ? '停用编排' : '发布编排修订'"
@@ -375,7 +384,7 @@ onScopeDispose(() => {
     :closable="!busy"
     :mask-closable="!busy"
     @ok="changePublication"
-    @cancel="!busy && (publication = undefined)"
+    @cancel="!busy && (publication = null)"
   >
     <p>
       {{ saved?.definition.name }} · 修订
@@ -388,6 +397,7 @@ onScopeDispose(() => {
     <Alert v-if="failure" type="error" show-icon :message="failure" />
   </Modal>
   <Modal
+    v-if="startOpen !== undefined"
     v-model:open="startOpen"
     title="从告警运行"
     ok-text="启动编排"

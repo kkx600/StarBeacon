@@ -1,7 +1,6 @@
 import { flushPromises } from '@vue/test-utils';
 import type { BaseWrapper } from '@vue/test-utils';
 import { expect, vi } from 'vitest';
-import { EditorView } from '@codemirror/view';
 import type { Principal, ReplaySample, RulePackage, Sensor, SensorTask } from '../packages/shared/src/types';
 export const principal: Principal = {
   id: 'u_admin',
@@ -102,6 +101,7 @@ export async function chooseAccountAction(label: string) {
   await flushPromises();
 }
 export async function writeRule(wrapper: Pick<BaseWrapper<Node>, 'get'>, text: string) {
+  const { EditorView } = await import('@codemirror/view');
   const element = wrapper.get('.cm-editor').element as HTMLElement,
     view = EditorView.findFromDOM(element);
   expect(view).not.toBeNull();

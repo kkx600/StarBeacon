@@ -56,6 +56,7 @@ type metricDocument struct {
 	Drops            *uint64     `json:"drops"`
 	Rows             []metricRow `json:"rows"`
 	ObservedAssets   []string    `json:"observed_assets,omitempty"`
+	RecordedAt       time.Time   `json:"recorded_at"`
 	CoverageComplete bool        `json:"coverage_complete"`
 }
 
@@ -121,6 +122,7 @@ func (s *Elasticsearch) UpsertFlowMetrics(ctx context.Context, db *Postgres, inp
 	document := metricDocument{Tenant: input.Tenant, Sensor: input.Sensor, Domain: input.Domain, Assignment: input.Assignment,
 		Start: window.Start.UTC(), Revision: window.Revision, Bytes: totals.AToB + totals.BToA, AToB: totals.AToB, BToA: totals.BToA,
 		Packets: totals.Packets, Active: totals.Active, New: totals.New, Limited: window.Limited, Drops: window.Drops, Rows: make([]metricRow, 0, len(window.Rows))}
+	document.RecordedAt = time.Now().UTC()
 	document.CoverageComplete = !window.Limited && window.Drops != nil && *window.Drops == 0
 	observed := make(map[string]bool)
 	for _, row := range window.Rows {
@@ -167,7 +169,7 @@ func (s *Elasticsearch) UpsertFlowMetrics(ctx context.Context, db *Postgres, inp
 
 const flowMetricMapping = `{"dynamic":"strict","properties":{
 	"tenant_id":{"type":"keyword"},"sensor_id":{"type":"keyword"},"network_domain":{"type":"keyword"},
-	"observed_assets":{"type":"keyword"},"coverage_complete":{"type":"boolean"},
+	"observed_assets":{"type":"keyword"},"coverage_complete":{"type":"boolean"},"recorded_at":{"type":"date_nanos"},
 	"assignment_revision":{"type":"long"},"start":{"type":"date"},"revision":{"type":"long"},
 	"bytes":{"type":"long"},"a_to_b":{"type":"long"},"b_to_a":{"type":"long"},
 	"packets":{"type":"long"},"active":{"type":"long"},"new":{"type":"long"},"limited":{"type":"boolean"},"drops":{"type":"long"},
@@ -204,7 +206,7 @@ func (s *Elasticsearch) ensureFlowMetricsIndex(ctx context.Context, index string
 				return nil, &IndexCreateError{Status: res.StatusCode}
 			}
 			// 旧日分区使用严格映射。只补字段映射，已有字节归属不能还原另一端资产。
-			mapped, err := s.API.Indices.PutMapping([]string{index}, strings.NewReader(`{"properties":{"observed_assets":{"type":"keyword"},"coverage_complete":{"type":"boolean"}}}`), s.API.Indices.PutMapping.WithContext(ctx))
+			mapped, err := s.API.Indices.PutMapping([]string{index}, strings.NewReader(`{"properties":{"observed_assets":{"type":"keyword"},"coverage_complete":{"type":"boolean"},"recorded_at":{"type":"date_nanos"}}}`), s.API.Indices.PutMapping.WithContext(ctx))
 			if err := response(mapped, err, nil); err != nil {
 				return nil, err
 			}

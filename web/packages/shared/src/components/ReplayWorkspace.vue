@@ -9,7 +9,7 @@ import type { ReplaySample, RulePackage, Sensor, SensorTask, Principal } from '.
 import { formatTime } from '../types';
 import StatePanel from './StatePanel.vue';
 import TaskTable from './TaskTable.vue';
-import RuleEditor from './RuleEditor.vue';
+import RuleEditorField from './RuleEditorField.vue';
 import ListTable from './ListTable.vue';
 import PageHelp from './PageHelp.vue';
 import { tablePagination } from '../pagination';
@@ -61,12 +61,12 @@ const pending = shallowRef(true),
   taskError = shallowRef(''),
   available = shallowRef(false),
   registered = shallowRef(true);
-const importing = shallowRef(false),
+const importing = shallowRef<boolean>(),
   uploading = shallowRef(false),
   file = shallowRef<File>(),
   uploadError = shallowRef('');
 const importKind = shallowRef<ImportKind>('pcap');
-const selected = shallowRef<ReplaySample | null>(null),
+const selected = shallowRef<ReplaySample | null>(),
   saving = shallowRef(false),
   formError = shallowRef(''),
   accepted = shallowRef('');
@@ -101,6 +101,8 @@ const registeredAllowed = computed(() =>
 const replayTasks = computed(() =>
   props.local ? tasks.value : tasks.value.filter(row => row.kind === 'rules.replay'),
 );
+const pagination = tablePagination();
+const scroll = { x: 1329 };
 const columns = [
   { title: '样本编号', dataIndex: 'id', width: 142, ellipsis: true, className: 'technical' },
   { title: '样本名称', key: 'name', width: 185, ellipsis: true },
@@ -331,12 +333,7 @@ onScopeDispose(() => {
       description="暂无重放样本，请导入用于规则验证或问题排查的 PCAP 或 HTTP Raw。"
       @retry="refresh()"
     >
-      <ListTable
-        :columns="columns"
-        :data-source="items"
-        row-key="id"
-        :pagination="tablePagination()"
-        :scroll="{ x: 1329 }"
+      <ListTable :columns="columns" :data-source="items" row-key="id" :pagination="pagination" :scroll="scroll"
         ><template #bodyCell="{ column, record }"
           ><button
             v-if="column.key === 'name'"
@@ -420,6 +417,7 @@ onScopeDispose(() => {
     /></StatePanel>
   </section>
   <a-modal
+    v-if="importing !== undefined"
     title="导入重放样本"
     :destroy-on-close="true"
     :open="importing"
@@ -469,6 +467,7 @@ onScopeDispose(() => {
     <p v-if="file">{{ file.name }} · {{ size(file.size) }}</p>
   </a-modal>
   <a-modal
+    v-if="selected !== undefined"
     title="PCAP 重放测试"
     :open="selected !== null"
     :width="780"
@@ -523,7 +522,7 @@ onScopeDispose(() => {
             placeholder="选择规则包与修订"
             @change="changed" /></a-form-item
         ><a-form-item v-if="form.rule_mode === 'package' && local" label="规则文本" name="rules" required
-          ><RuleEditor v-model="form.rules" :disabled="saving" @update:model-value="changed" />
+          ><RuleEditorField v-model="form.rules" :disabled="saving" @update:model-value="changed" />
           <p class="page-description">规则仅用于本次离线重放。</p></a-form-item
         ></a-form
       >

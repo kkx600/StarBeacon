@@ -33,7 +33,6 @@ let wrapper: VueWrapper | undefined;
 afterEach(() => {
   wrapper?.unmount();
   wrapper = undefined;
-  document.body.innerHTML = '';
 });
 
 async function open(archive = '', available = true, decryption = false) {

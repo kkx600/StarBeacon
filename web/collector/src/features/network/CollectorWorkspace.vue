@@ -1,19 +1,35 @@
+<script lang="ts">
+import { defineAsyncComponent, type AsyncComponentLoader, type Component } from 'vue';
+import AsyncWorkspaceState from '@starbeacon/shared/components/AsyncWorkspaceState.vue';
+
+// 多个规范路径共用组件资源；页面实例仍分别读取自己的业务数据。
+function panel<T extends Component>(loader: AsyncComponentLoader<T>) {
+  return defineAsyncComponent({
+    loader,
+    loadingComponent: AsyncWorkspaceState,
+    errorComponent: AsyncWorkspaceState,
+    delay: 150,
+    timeout: 30000,
+  });
+}
+const ReplayWorkspace = panel(() => import('@starbeacon/shared/components/ReplayWorkspace.vue'));
+const PacketArchiveWorkspace = panel(() => import('@starbeacon/shared/components/PacketArchiveWorkspace.vue'));
+const ProtocolCapabilitiesDialog = panel(() => import('@starbeacon/shared/components/ProtocolCapabilitiesDialog.vue'));
+const DetectionQualityDialog = panel(() => import('@starbeacon/shared/components/DetectionQualityDialog.vue'));
+const CollectorSyslogPanel = panel(() => import('./CollectorSyslogPanel.vue'));
+const CollectorIdentity = panel(() => import('./CollectorIdentity.vue'));
+const ResponseConfiguration = panel(() => import('./ResponseConfiguration.vue'));
+const ResponseConnectors = panel(() => import('@starbeacon/shared/components/ResponseConnectors.vue'));
+</script>
 <script setup lang="ts">
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
-import { computed, defineAsyncComponent, shallowRef } from 'vue';
+import { computed, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import ProtocolCapabilitiesDialog from '@starbeacon/shared/components/ProtocolCapabilitiesDialog.vue';
-import DetectionQualityDialog from '@starbeacon/shared/components/DetectionQualityDialog.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import HealthSummary from './HealthSummary.vue';
 import CollectorInterfacePanel from './CollectorInterfacePanel.vue';
-import CollectorSyslogPanel from './CollectorSyslogPanel.vue';
-import CollectorIdentity from './CollectorIdentity.vue';
-import ResponseConnectors from '@starbeacon/shared/components/ResponseConnectors.vue';
-import ResponseConfiguration from './ResponseConfiguration.vue';
 import LocalPacketRetention from './LocalPacketRetention.vue';
 import CaptureForm from '@starbeacon/shared/components/CaptureForm.vue';
-import AsyncWorkspaceState from '@starbeacon/shared/components/AsyncWorkspaceState.vue';
 import WorkspaceTabs from '@starbeacon/shared/components/WorkspaceTabs.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import { useWorkspaceView } from '@starbeacon/shared/utils/useWorkspaceView.ts';
@@ -24,20 +40,6 @@ import { useCollectorDiagnostics } from './useCollectorDiagnostics';
 import type { CaptureSettings } from '@starbeacon/shared/types.ts';
 import { captureErrors } from '@starbeacon/shared/types.ts';
 const message = useFeedback();
-const ReplayWorkspace = defineAsyncComponent({
-  loader: () => import('@starbeacon/shared/components/ReplayWorkspace.vue'),
-  loadingComponent: AsyncWorkspaceState,
-  errorComponent: AsyncWorkspaceState,
-  delay: 150,
-  timeout: 30000,
-});
-const PacketArchiveWorkspace = defineAsyncComponent({
-  loader: () => import('@starbeacon/shared/components/PacketArchiveWorkspace.vue'),
-  loadingComponent: AsyncWorkspaceState,
-  errorComponent: AsyncWorkspaceState,
-  delay: 150,
-  timeout: 30000,
-});
 const route = useRoute(),
   router = useRouter();
 const mountedPath = route.path;
@@ -45,7 +47,13 @@ const { view } = useWorkspaceView(
   collectorScreens.map(screen => screen.view),
   'interfaces',
 );
-const views = collectorScreens.map(screen => ({ key: screen.view, label: screen.title }));
+const destinations = computed(() => {
+  const { task: ignoredTask, ...query } = route.query;
+  return collectorScreens.map(screen => {
+    const to = { path: screen.path, query, hash: route.hash };
+    return { key: screen.view, label: screen.title, href: router.resolve(to).href, to };
+  });
+});
 const screen = computed(() => collectorScreen(view.value)!);
 const workspaceTitle = computed(
   () => collectorWorkspaces.find(workspace => workspace.id === route.meta.navWorkspace)?.title ?? '采集器管理',
@@ -53,16 +61,15 @@ const workspaceTitle = computed(
 // 页签进入目标视图的规范路径；专属任务选择不带入其他页面。
 function change(key: string) {
   if (saving.value) return;
-  const target = collectorScreen(key);
-  if (!target) return;
-  const { task: ignoredTask, ...query } = route.query;
-  return router.push({ path: target.path, query, hash: route.hash });
+  const target = destinations.value.find(item => item.key === key);
+  if (target) return router.push(target.to);
 }
 const administrator = computed(() => session.current?.value?.role === 'admin');
 // 规范路径切换由新实例接管；离开挂载路径后本实例不再发起读取。
 const currentPath = computed(() => route.path === mountedPath);
-const protocolsOpen = shallowRef(false);
-const qualityOpen = shallowRef(false);
+// 首次打开才挂载诊断弹窗。关闭后保留实例，由弹窗完成退场和焦点恢复。
+const protocolsOpen = shallowRef<boolean | null>(null);
+const qualityOpen = shallowRef<boolean | null>(null);
 const observed = computed(() => ['overview', 'interfaces', 'capture', 'responses', 'syslog'].includes(view.value));
 const { health, interfaces, capture, pending, saving, error, refresh, save } = useCollector({
   resources: () => {
@@ -82,7 +89,7 @@ const {
   refresh: refreshDiagnostics,
 } = useCollectorDiagnostics({
   enabled: () => administrator.value && currentPath.value,
-  open: () => protocolsOpen.value || qualityOpen.value,
+  open: () => protocolsOpen.value === true || qualityOpen.value === true,
 });
 async function submit(settings: CaptureSettings) {
   try {
@@ -100,46 +107,66 @@ async function submit(settings: CaptureSettings) {
 </script>
 <template>
   <template v-if="administrator && currentPath">
-    <WorkspaceTabs :active="view" :items="views" :label="workspaceTitle + '功能'" @change="change" />
-    <PageHeader :title="screen.title" :description="screen.description">
-      <a-button :disabled="saving" @click="qualityOpen = true">检测质量</a-button
-      ><a-button :disabled="saving" @click="protocolsOpen = true">协议能力</a-button
-      ><a-button v-if="observed" :loading="pending" :disabled="saving" @click="refresh">刷新</a-button>
-    </PageHeader>
-    <template v-if="observed">
-      <StatePanel
-        :loading="pending"
-        :error="error"
-        :empty="view === 'overview' && !health && !pending && !error"
-        description="尚未取得本机运行状态。"
-        @retry="refresh"
-      >
-        <template v-if="view === 'overview'"><HealthSummary v-if="health" :health="health" /></template>
-        <CollectorInterfacePanel v-else-if="view === 'interfaces'" :interfaces="interfaces" />
-        <CollectorSyslogPanel v-else-if="view === 'syslog'" :health="health" />
-        <template v-else-if="view === 'responses'"
-          ><ResponseConfiguration /><ResponseConnectors :items="health?.response_connectors ?? []"
-        /></template>
-        <section v-else class="panel">
-          <div class="panel-header"><h2>采集配置</h2></div>
-          <div class="panel-body">
-            <CaptureForm :interfaces="interfaces" :capture="capture" :saving="saving" @save="submit" />
-          </div>
-        </section>
-      </StatePanel>
-      <LocalPacketRetention v-if="view === 'capture'" />
-    </template>
-    <CollectorIdentity v-else-if="view === 'identity'" />
-    <PacketArchiveWorkspace v-else-if="view === 'archives'" :api="session.api" local />
-    <ReplayWorkspace
-      v-else
-      :api="session.api"
-      :principal="session.current.value"
-      local
-      @tasks="change('tasks')"
-      :view="view === 'tasks' ? 'tasks' : 'samples'"
+    <WorkspaceTabs
+      :active="view"
+      :items="destinations"
+      :label="workspaceTitle + '功能'"
+      panel-id="collector-screen"
+      :disabled="saving"
+      @change="change"
     />
+    <div
+      id="collector-screen"
+      :role="Array.isArray(route.meta.allowedViews) && route.meta.allowedViews.length > 1 ? 'tabpanel' : undefined"
+      :aria-label="screen.title"
+    >
+      <PageHeader :title="screen.title" :description="screen.description">
+        <a-button :disabled="saving" @click="qualityOpen = true">检测质量</a-button
+        ><a-button :disabled="saving" @click="protocolsOpen = true">协议能力</a-button
+        ><a-button v-if="observed" :loading="pending" :disabled="saving" @click="refresh">刷新</a-button>
+      </PageHeader>
+      <template v-if="view === 'interfaces'">
+        <StatePanel v-if="pending || error" :loading="pending" :error="error" @retry="refresh" />
+        <!-- 短暂读取和失败时移出表格，重试后保留页码并显示本次回读。 -->
+        <KeepAlive>
+          <CollectorInterfacePanel v-if="!pending && !error" :interfaces="interfaces" />
+        </KeepAlive>
+      </template>
+      <template v-else-if="observed">
+        <StatePanel
+          :loading="pending"
+          :error="error"
+          :empty="view === 'overview' && !health && !pending && !error"
+          description="尚未取得本机运行状态。"
+          @retry="refresh"
+        >
+          <template v-if="view === 'overview'"><HealthSummary v-if="health" :health="health" /></template>
+          <CollectorSyslogPanel v-else-if="view === 'syslog'" :health="health" />
+          <template v-else-if="view === 'responses'"
+            ><ResponseConfiguration /><ResponseConnectors :items="health?.response_connectors ?? []"
+          /></template>
+          <section v-else class="panel">
+            <div class="panel-header"><h2>采集配置</h2></div>
+            <div class="panel-body">
+              <CaptureForm :interfaces="interfaces" :capture="capture" :saving="saving" @save="submit" />
+            </div>
+          </section>
+        </StatePanel>
+        <LocalPacketRetention v-if="view === 'capture'" />
+      </template>
+      <CollectorIdentity v-else-if="view === 'identity'" />
+      <PacketArchiveWorkspace v-else-if="view === 'archives'" :api="session.api" local />
+      <ReplayWorkspace
+        v-else
+        :api="session.api"
+        :principal="session.current.value"
+        local
+        @tasks="change('tasks')"
+        :view="view === 'tasks' ? 'tasks' : 'samples'"
+      />
+    </div>
     <ProtocolCapabilitiesDialog
+      v-if="protocolsOpen !== null"
       :open="protocolsOpen"
       :report="diagnosticHealth?.protocol_capabilities"
       :capture="diagnosticCapture"
@@ -150,6 +177,7 @@ async function submit(settings: CaptureSettings) {
       @close="protocolsOpen = false"
     />
     <DetectionQualityDialog
+      v-if="qualityOpen !== null"
       :open="qualityOpen"
       :capture="diagnosticCapture"
       :error="diagnosticError"

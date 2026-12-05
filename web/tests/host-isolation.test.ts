@@ -115,7 +115,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount();
-  document.body.innerHTML = '';
 });
 
 describe('资产绑定和高影响隔离', () => {

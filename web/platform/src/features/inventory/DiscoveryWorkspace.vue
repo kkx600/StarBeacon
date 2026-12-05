@@ -42,6 +42,13 @@ let directoryController: AbortController | undefined,
   saveController: AbortController | undefined;
 const network = computed(() => networks.value.find(row => row.id === form.network));
 const sensor = computed(() => sensors.value.find(row => row.id === form.sensor));
+const networkOptions = computed(() =>
+  networks.value.map(row => ({
+    value: row.id,
+    label: `${row.data.name} · ${row.data.prefix} · ${row.data.network_domain}`,
+  })),
+);
+const sensorOptions = computed(() => sensors.value.map(row => ({ value: row.id, label: `${row.name} · ${row.id}` })));
 watch(
   () => form.network,
   () => {
@@ -272,7 +279,7 @@ void loadDirectory();
           :loading="directoryPending"
           :disabled="directoryPending || !!directoryError"
           placeholder="选择流量观测探针"
-          :options="sensors.map(row => ({ value: row.id, label: `${row.name} · ${row.id}` }))"
+          :options="sensorOptions"
       /></a-form-item>
       <a-form-item label="网段" html-for="discovery-network" required
         ><a-select
@@ -284,12 +291,7 @@ void loadDirectory();
           :loading="directoryPending"
           :disabled="directoryPending || !!directoryError"
           placeholder="选择使用中的网段"
-          :options="
-            networks.map(row => ({
-              value: row.id,
-              label: `${row.data.name} · ${row.data.prefix} · ${row.data.network_domain}`,
-            }))
-          "
+          :options="networkOptions"
       /></a-form-item>
       <a-form-item
         label="查询前缀"

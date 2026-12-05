@@ -246,6 +246,13 @@ describe('采集器管理页面的实际导航', () => {
       '原包归档',
       'Syslog 接收',
     ]);
+    const current = wrapper.get('[role="tab"][aria-selected="true"]');
+    const captureTab = wrapper.get('[role="tab"][href*="/network/capture"]');
+    expect(captureTab.attributes('href')).toBe('/network/capture?source=mirror&mode=inspect#capture');
+    expect(wrapper.get('[role="tabpanel"]').attributes('id')).toBe(current.attributes('aria-controls'));
+    await current.trigger('keydown', { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(captureTab.element);
+    expect(router.currentRoute.value.path).toBe('/network/interfaces');
     await click('采集配置');
     expect(router.currentRoute.value.fullPath).toBe('/network/capture?source=mirror&mode=inspect#capture');
     expect(wrapper.findAll('.ant-table')).toHaveLength(0);
@@ -309,7 +316,7 @@ describe('采集器管理页面的实际导航', () => {
     );
     const { wrapper, router } = await app('/rules/samples?task=task_old&source=pcap&mode=inspect#trace');
     await click('重放测试');
-    await writeRule(wrapper.getComponent(RuleEditor), rules);
+    await writeRule(await vi.waitFor(() => wrapper.getComponent(RuleEditor)), rules);
     await click('执行重放');
     await click('查看任务记录');
     await vi.waitFor(() =>
@@ -473,6 +480,8 @@ describe('采集器诊断与采集草稿隔离', () => {
     const form = wrapper.getComponent(CaptureForm),
       bpf = wrapper.get<HTMLInputElement>('#capture-bpf'),
       threads = wrapper.get<HTMLInputElement>('#capture-threads');
+    expect(wrapper.findComponent(ProtocolCapabilitiesDialog).exists()).toBe(false);
+    expect(wrapper.findComponent(DetectionQualityDialog).exists()).toBe(false);
     await bpf.setValue('tcp port 8080');
     await threads.setValue('7');
     const checkDraft = () => {
@@ -483,10 +492,16 @@ describe('采集器诊断与采集草稿隔离', () => {
     };
     await click(label);
     checkDraft();
+    await vi.dynamicImportSettled();
     const dialog =
       label === '协议能力'
         ? wrapper.getComponent(ProtocolCapabilitiesDialog)
         : wrapper.getComponent(DetectionQualityDialog);
+    expect(
+      label === '协议能力'
+        ? wrapper.findComponent(DetectionQualityDialog).exists()
+        : wrapper.findComponent(ProtocolCapabilitiesDialog).exists(),
+    ).toBe(false);
     expect(dialog.props().loading).toBe(true);
     opening.resolve(changed);
     await flushPromises();
@@ -519,7 +534,7 @@ describe('采集器诊断与采集草稿隔离', () => {
       );
       const { wrapper } = await app('/rules/samples');
       await click('协议能力');
-      expect(document.body.textContent).toContain('协议能力读取失败');
+      await vi.waitFor(() => expect(document.body.textContent).toContain('协议能力读取失败'));
       expect(document.body.textContent).toContain('诊断来源暂不可用');
       expect(document.body.textContent).not.toContain('尚无可核对的协议能力观测');
       expect(document.body.textContent).not.toContain('旧采集器可能尚未上报');

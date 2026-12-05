@@ -8,7 +8,7 @@ import { session } from '../../session';
 import { trafficKinds, type TrafficQuery } from '../traffic/traffic';
 import { assessmentStatuses, assessmentVerdicts } from '../alerts/assessment';
 const props = defineProps<{ dataset: 'alerts' | 'context'; query: SearchRequest; disabled: boolean }>();
-const frozen = shallowRef<SearchRequest | null>(null),
+const frozen = shallowRef<SearchRequest | null>(),
   pending = shallowRef(false),
   error = shallowRef(''),
   success = shallowRef('');
@@ -124,7 +124,15 @@ onScopeDispose(cancel);
 </script>
 <template>
   <a-button :disabled="disabled" @click="open">导出</a-button>
-  <a-modal :open="!!frozen" title="导出检索结果" :width="640" :footer="null" :mask-closable="false" @cancel="cancel">
+  <a-modal
+    v-if="frozen !== undefined"
+    :open="!!frozen"
+    title="导出检索结果"
+    :width="640"
+    :footer="null"
+    :mask-closable="false"
+    @cancel="cancel"
+  >
     <template v-if="frozen">
       <p class="export-window">
         {{ dataset === 'alerts' ? '告警记录' : '协议记录' }} · {{ formatTime(frozen.start) }} —

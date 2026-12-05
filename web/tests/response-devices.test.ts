@@ -105,7 +105,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount();
-  document.body.innerHTML = '';
   vi.useRealTimers();
 });
 

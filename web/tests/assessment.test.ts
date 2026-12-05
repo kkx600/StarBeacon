@@ -199,10 +199,14 @@ describe('告警研判交互', () => {
   it('来源、CAS 和非法表单不允许保存；读取失败保留记录并禁用操作', async () => {
     const wrapper = mount(AlertAssessment, { props, global, attachTo: document.body });
     await flushPromises();
+    const [status, verdict] = wrapper.findAllComponents(Select);
+    const verdictOptions = verdict!.props('options');
+    expect(status!.props('options')).toContainEqual(expect.objectContaining({ value: 'closed', disabled: true }));
     await click('保存研判');
     expect(wrapper.text()).toContain('请填写研判说明');
     expect(request.mock.calls.some(c => c[1]?.method === 'POST')).toBe(false);
     await notes();
+    expect(verdict!.props('options')).toBe(verdictOptions);
     request.mockRejectedValueOnce(new ApiError(409, 'assessment_conflict', '其他管理员已更新研判'));
     await click('保存研判');
     expect(wrapper.text()).toContain('其他管理员已更新');
@@ -216,6 +220,7 @@ describe('告警研判交互', () => {
     expect(wrapper.text()).toContain('修订 1');
     expect(button('保存研判').disabled).toBe(false);
     await wrapper.findAllComponents(Select)[1]!.setValue('confirmed', 'value');
+    expect(status!.props('options')).toContainEqual(expect.objectContaining({ value: 'closed', disabled: false }));
     await wrapper.findAllComponents(Select)[2]!.setValue('success', 'value');
     await wrapper.get('textarea[aria-label="证据引用"]').setValue('');
     await click('保存研判');

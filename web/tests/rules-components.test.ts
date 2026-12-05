@@ -70,7 +70,7 @@ describe('规则包编辑', () => {
       await flushPromises();
       await click('创建规则包');
       await name('尚未保存的规则草稿');
-      await writeRule(wrapper.getComponent(RuleEditor), rules);
+      await writeRule(await vi.waitFor(() => wrapper.getComponent(RuleEditor)), rules);
       request.mockResolvedValue({ items: [], next_cursor: '' });
       await router.push('/detection/rules/applications');
       await flushPromises();
@@ -83,7 +83,7 @@ describe('规则包编辑', () => {
       expect(document.body.querySelectorAll('[role=dialog]')).toHaveLength(1);
       expect(document.body.querySelector<HTMLInputElement>('#rule-package_name')?.value).toBe('尚未保存的规则草稿');
       expect(document.body.textContent).not.toContain('创建应用识别规则');
-      expect(wrapper.getComponent(RuleEditor).get('.cm-content').text()).toBe(rules);
+      await vi.waitFor(() => expect(wrapper.getComponent(RuleEditor).get('.cm-content').text()).toBe(rules));
     } finally {
       wrapper.unmount();
     }
@@ -124,7 +124,7 @@ describe('规则包编辑', () => {
     await click('保存修订');
     expect(document.body.textContent).toContain('请填写规则包名称');
     await name('HTTP 核对规则');
-    const editor = wrapper.getComponent(RuleEditor);
+    const editor = await vi.waitFor(() => wrapper.getComponent(RuleEditor));
     await writeRule(editor, 'drop tcp any any -> any any (sid:9900001; rev:1;)');
     await click('保存修订');
     expect(document.body.textContent).toContain('第 1 行');
@@ -147,7 +147,7 @@ describe('规则包编辑', () => {
     const { wrapper } = await workspace();
     await click('创建规则包');
     await name('校验规则');
-    await writeRule(wrapper.getComponent(RuleEditor), rules);
+    await writeRule(await vi.waitFor(() => wrapper.getComponent(RuleEditor)), rules);
     request.mockRejectedValueOnce('offline');
     await click('保存修订');
     expect(document.body.textContent).toContain('保存失败');
@@ -176,7 +176,9 @@ describe('规则包编辑', () => {
     expect(router.currentRoute.value.path).toBe('/detection/rules/samples');
     await click('查看规则');
     expect(document.body.textContent).toContain('查看规则包');
-    expect(document.body.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false');
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false'),
+    );
     expect(document.body.textContent).not.toContain('保存修订');
   });
   it('编辑读取失败显示原因，旧响应在离开后不打开弹窗', async () => {

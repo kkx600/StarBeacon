@@ -18,7 +18,7 @@ import type { SavedDefinition, SavedResolution } from '../search/savedSearch';
 const title = usePageTitle('协议流量');
 const { result, pending, error, appliedQuery, range, definition, fixed, search, page, refresh, applyQuery } =
     useTraffic(),
-  selected = shallowRef<TrafficRecord | null>(null),
+  selected = shallowRef<TrafficRecord | null>(),
   applied = shallowRef<SavedDefinition>();
 const scoped = computed(() => !!session.current.value?.access?.asset_group_id);
 const canExport = computed(
@@ -34,7 +34,7 @@ function apply(value: SavedResolution) {
 watch(
   () => [session.current.value?.tenant_id, session.current.value?.id, session.current.value?.role].join('/'),
   () => {
-    selected.value = null;
+    selected.value = undefined;
     applied.value = undefined;
   },
 );
@@ -95,5 +95,5 @@ watch(
       @change="page"
     />
   </section>
-  <TrafficDetail :record="selected" @close="selected = null" />
+  <TrafficDetail v-if="selected !== undefined" :record="selected" @close="selected = null" />
 </template>

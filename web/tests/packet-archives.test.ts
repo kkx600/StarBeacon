@@ -158,15 +158,15 @@ const exportReport: SessionExportReport = {
   reasons: ['handshake_not_verified', 'payload_sequence_gap'],
 };
 const page = (): PacketPage => ({ items: [structuredClone(record)], available: true, next: 'cursor-owned' });
+const readArchive = (path: string) =>
+  Promise.resolve(path.startsWith('/packet-archives/') ? structuredClone(detail) : page());
 const request = vi.fn(),
   downloadPacket = vi.fn(),
   api = { request, downloadPacket, prefix: '/api/v1' } as unknown as ApiClient;
 beforeEach(() => {
   request.mockReset();
   downloadPacket.mockReset();
-  request.mockImplementation((path: string) =>
-    Promise.resolve(path.startsWith('/packet-archives/') ? structuredClone(detail) : page()),
-  );
+  request.mockImplementation(readArchive);
   platformRequest.mockReset();
   collectorRequest.mockReset();
   vi.spyOn(message, 'success').mockImplementation(() => undefined as never);
@@ -464,6 +464,14 @@ describe('原包确认摘要', () => {
 });
 
 describe('原包目录工作区', () => {
+  function mountDirectory(first = page()) {
+    const client = new ApiClient('/api/v1');
+    const read = vi.spyOn(client, 'request').mockImplementation(readArchive).mockResolvedValueOnce(first);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const wrapper = mount(PacketWorkspace, { props: { api: client }, global, attachTo: host });
+    return { wrapper, host, read };
+  }
   it.each(['capturing', 'quarantined'])('本机未封存记录 %s 保留身份和待核查提示，不呈现零包结论或下载', async state => {
     const active = unsealedRecord(state);
     request.mockImplementation((path: string) =>
@@ -492,26 +500,40 @@ describe('原包目录工作区', () => {
     expect(downloadPacket).not.toHaveBeenCalled();
   });
   it('单一表格、精确筛选、游标和详情保持正确的对象身份', async () => {
-    const wrapper = mount(PacketWorkspace, { props: { api }, global, attachTo: document.body });
+    const { wrapper, host, read } = mountDirectory();
     await flushPromises();
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
     expect(wrapper.text()).toContain('12 KB');
     expect(wrapper.text()).toContain('2.5 KB');
-    await wrapper.get('input').setValue('probe_other');
+    const table = wrapper.get('.ant-table').element;
+    const filtered = deferred<PacketPage>();
+    read.mockReturnValueOnce(filtered.promise);
+    await wrapper.get('input').setValue('probe_owned');
     await wrapper.get('form').trigger('submit');
+    expect(wrapper.text()).toContain('正在读取数据');
+    expect(host.contains(table)).toBe(false);
+    filtered.resolve(page());
     await flushPromises();
-    expect(request.mock.lastCall?.[0]).toBe('/packet-archives?sensor_id=probe_other');
-    await click('下一页');
-    expect(request.mock.lastCall?.[0]).toContain('cursor=cursor-owned');
+    expect(read.mock.lastCall?.[0]).toBe('/packet-archives?sensor_id=probe_owned');
+    expect(wrapper.get('.ant-table').element).toBe(table);
+    const nextID = 'packet_next';
+    read.mockResolvedValueOnce({
+      items: [{ ...record, id: nextID, capture: { ...capture, id: nextID } }],
+      available: true,
+    });
+    await click('下一页', host);
+    expect(read.mock.lastCall?.[0]).toContain('cursor=cursor-owned');
+    expect(wrapper.get('tr[data-row-key]').attributes('data-row-key')).toBe(nextID);
     await wrapper.getComponent(ListPager).vm.$emit('update:pageSize', 10);
     await flushPromises();
-    expect(request.mock.lastCall?.[0]).toBe('/packet-archives?sensor_id=probe_other&limit=10');
-    await click('下一页');
-    await click('上一页');
-    expect(request.mock.lastCall?.[0]).not.toContain('cursor=');
-    await click('重置');
+    expect(read.mock.lastCall?.[0]).toBe('/packet-archives?sensor_id=probe_owned&limit=10');
+    await click('下一页', host);
+    await click('上一页', host);
+    expect(read.mock.lastCall?.[0]).not.toContain('cursor=');
+    await click('重置', host);
     expect(wrapper.get('input').element.value).toBe('');
-    await click('查看');
+    await click('查看', host);
+    expect(read.mock.lastCall?.[0]).toBe('/packet-archives/packet_owned');
     expect(document.body.textContent).toContain('原包归档详情');
     expect(document.body.textContent).toContain('version_owned');
     expect(document.body.textContent).not.toContain('三次');
@@ -521,21 +543,26 @@ describe('原包目录工作区', () => {
     expect(wrapper.getComponent(PacketDetail).props('record')).toBeNull();
   });
   it('未配置、空目录和依赖故障有独立提示，刷新可恢复', async () => {
-    request.mockResolvedValueOnce({ items: [], available: false });
-    const wrapper = mount(PacketWorkspace, { props: { api }, global, attachTo: document.body });
+    const { wrapper, host, read } = mountDirectory({ items: [], available: false });
     await flushPromises();
+    expect(read).toHaveBeenCalledTimes(1);
     expect(wrapper.text()).toContain('原包归档未配置');
     expect(wrapper.text()).toContain('暂无原包归档');
     expect(wrapper.findAll('.ant-table')).toHaveLength(0);
-    request.mockRejectedValueOnce(new Error('原包目录受阻'));
-    await click('刷新原包');
+    read.mockRejectedValueOnce(new Error('原包目录受阻'));
+    await click('刷新原包', host);
     expect(wrapper.text()).toContain('原包目录受阻');
     expect(wrapper.text()).not.toContain('暂无原包归档');
-    await click('重试');
+    expect(wrapper.find('.ant-table').exists()).toBe(false);
+    await click('重试', host);
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
-    request.mockResolvedValueOnce({ items: [], available: true });
-    await click('刷新原包');
+    expect(wrapper.text()).toContain(record.id);
+    read.mockResolvedValueOnce({ items: [], available: true });
+    await click('刷新原包', host);
     expect(wrapper.text()).not.toContain('原包归档未配置');
+    expect(wrapper.text()).toContain('暂无原包归档');
+    expect(wrapper.find('.ant-table').exists()).toBe(false);
+    expect(read).toHaveBeenCalledTimes(4);
   });
   it('详情失败可重试，不一致对象不会替换冻结目录', async () => {
     const wrapper = mount(PacketWorkspace, { props: { api }, global, attachTo: document.body });

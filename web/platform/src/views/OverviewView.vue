@@ -4,6 +4,7 @@ import { Select as ASelect } from 'ant-design-vue';
 import { session } from '../session';
 import { overviewWindow } from '../features/overview/overview';
 import OverviewWorkspace from '../features/overview/OverviewWorkspace.vue';
+const IncidentRisk = defineAsyncComponent(() => import('../features/overview/IncidentRisk.vue'));
 const MonitoringCoverage = defineAsyncComponent(() => import('../features/overview/MonitoringCoverage.vue'));
 defineProps<{ screen?: boolean }>();
 const hours = ref(24),
@@ -30,6 +31,7 @@ function refresh() {
         /><a-button @click="refresh">刷新</a-button>
       </div>
     </header>
+    <IncidentRisk :window="window" />
     <MonitoringCoverage :window="window" />
   </section>
   <OverviewWorkspace v-else :screen="screen" />

@@ -353,9 +353,12 @@ describe('发现查询与资产登记', () => {
   it('请求失败、取消与目录失效不展示旧数据，允许刷新', async () => {
     const wrapper = mount(DiscoveryWorkspace, { global, attachTo: document.body });
     await selectScope(wrapper);
+    const [probes, networks] = wrapper.findAllComponents(Select);
+    const choices = networks!.props('options');
     request.mockRejectedValueOnce(new Error('网段修订已变化'));
     await submit(wrapper);
     expect(wrapper.text()).toContain('网段修订已变化');
+    expect(networks!.props('options')).toBe(choices);
     request.mockImplementation(() => new Promise(() => {}));
     await submit(wrapper);
     const call = request.mock.lastCall!;
@@ -372,6 +375,8 @@ describe('发现查询与资产登记', () => {
       .trigger('click');
     await flushPromises();
     expect(wrapper.text()).toContain('目录读取失败');
+    expect(probes!.props('options')).toEqual([]);
+    expect(networks!.props('options')).toEqual([]);
     expect(wrapper.findComponent(DiscoveryPanel).props('result')).toBeNull();
     wrapper.unmount();
   });

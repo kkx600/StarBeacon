@@ -744,9 +744,14 @@ describe('保存查询工作区交互', () => {
     expect(document.body.textContent).toContain('办公出口查询');
     expect(wrapper.find('table').exists()).toBe(false);
     expect(document.querySelectorAll('.ant-modal [aria-label="保存查询列表"] table')).toHaveLength(1);
+    const dialog = document.querySelector('.ant-modal');
     await click('查看');
+    expect(document.querySelector('.ant-modal')).toBe(dialog);
+    expect(dialog?.querySelector('table')).toBeNull();
+    expect(document.activeElement?.textContent).toContain(value.name);
     expect(document.body.textContent).toContain('核对请求行为');
     await click('返回列表');
+    expect(document.querySelector('.ant-modal')).toBe(dialog);
     await click('应用');
     expect(wrapper.emitted('apply')?.[0]?.[0]).toMatchObject({ id: value.id });
   });

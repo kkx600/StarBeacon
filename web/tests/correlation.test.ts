@@ -65,7 +65,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   wrappers.splice(0).forEach(w => w.unmount());
-  document.body.innerHTML = '';
   vi.unstubAllGlobals();
 });
 describe('关联规则与证据数据契约', () => {

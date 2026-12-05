@@ -568,6 +568,7 @@ describe('规则生成页面操作', () => {
   it('模型、检测说明与本次许可都必填，已受理作业进入结果而不直接发布', async () => {
     const { wrapper } = await workspace();
     await click('生成规则');
+    const dialog = document.querySelector('.ant-modal');
     await click('提交生成');
     expect(document.body.textContent).toContain('填写不超过');
     await describeDetection(input.description);
@@ -579,6 +580,9 @@ describe('规则生成页面操作', () => {
     await consent();
     request.mockResolvedValueOnce(queued);
     await click('提交生成');
+    expect(document.querySelector('.ant-modal')).toBe(dialog);
+    expect(dialog?.querySelector('textarea')).toBeNull();
+    expect(document.activeElement?.textContent).toBe('规则生成结果');
     expect(document.body.textContent).toContain('规则生成结果');
     expect(document.body.textContent).toContain('排队中');
     expect(document.body.textContent).not.toContain('采纳为规则包');
@@ -587,7 +591,9 @@ describe('规则生成页面操作', () => {
     await click('刷新结果');
     expect(document.body.textContent).toContain('HTTP 路径检测');
     expect(document.body.textContent).toContain('需验证正常业务误报');
-    expect(document.body.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false');
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false'),
+    );
     request.mockResolvedValueOnce(adopted);
     await click('采纳为规则包');
     expect(wrapper.emitted('adopted')?.[0]?.[0]).toEqual(adopted);

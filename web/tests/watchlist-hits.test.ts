@@ -136,7 +136,6 @@ beforeEach(() => {
 afterEach(() => {
   wrappers.splice(0).forEach(w => w.unmount());
   vi.useRealTimers();
-  document.body.replaceChildren();
   vi.unstubAllGlobals();
 });
 
