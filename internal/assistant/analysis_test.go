@@ -213,3 +213,28 @@ func TestReportExportKeepsStatisticsWhenModelFailsAndEscapesSources(t *testing.T
 		t.Fatal("把对话作为报告导出")
 	}
 }
+
+func TestReportRiskPrintedReferencesAndFrozenHistory(t *testing.T) {
+	window := analytics.Window{Start: time.Now().UTC().Add(-time.Hour), End: time.Now().UTC()}
+	job := Job{Request: Request{Kind: "topic", Title: "季度复核", Window: window}, State: "succeeded", GroupReport: true}
+	job.ReportRisk = &analytics.RiskSnapshot{Definition: analytics.IncidentRiskDefinition, Scope: analytics.CoverageScope{Group: "group_safe"}, High: 1, HistoryIncomplete: true,
+		Items: []analytics.RiskRow{{ID: "case_1", Lower: 80, Upper: 88, Receipt: "freeze_one", Factors: []analytics.RiskFactor{{Key: "evidence", Weight: 10, Lower: 50, Upper: 100, Reason: "回读依据", References: []string{"a<fixture>", "second", "third_private_reference"}}}}}}
+	html, err := ReportHTML(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"80–88 分", "证据等级", "回读依据", "a&lt;fixture&gt;", "second", "证据 3 条，列出 2 条", "部分事件缺少可核实的历史修订", "group_safe", "freeze_one"} {
+		if !strings.Contains(string(html), want) {
+			t.Fatal("报告缺少冻结内容", want)
+		}
+	}
+	if strings.Contains(string(html), "third_private_reference") || strings.Contains(string(html), "alerts.total") {
+		t.Fatal("评分摘要越过收录范围")
+	}
+	job.ReportRisk = nil
+	job.RiskUnavailable = true
+	html, err = ReportHTML(job)
+	if err != nil || !strings.Contains(string(html), "没有适用于当前授权范围的冻结评分回执") || strings.Contains(string(html), "高风险 <strong>0") {
+		t.Fatal("历史缺测不应呈现零风险")
+	}
+}

@@ -114,9 +114,11 @@ func Windows(window analytics.Window) []analytics.Window {
 }
 
 type Evidence struct {
-	Window   analytics.Window     `json:"window"`
-	Segments []analytics.Snapshot `json:"segments"`
-	SHA256   string               `json:"sha256"`
+	// 评分回执单独按读者范围保存，不写入通用统计或模型输入。
+	ReportRisks []analytics.ReportRiskProjection `json:"-"`
+	Window      analytics.Window                 `json:"window"`
+	Segments    []analytics.Snapshot             `json:"segments"`
+	SHA256      string                           `json:"sha256"`
 }
 
 func Freeze(window analytics.Window, segments []analytics.Snapshot) (Evidence, error) {
@@ -277,17 +279,20 @@ type Args struct {
 func (Args) Kind() string { return "starbeacon.analysis" }
 
 type Job struct {
-	ID              string     `json:"id"`
-	Revision        int64      `json:"revision"`
-	Request         Request    `json:"request"`
-	State           string     `json:"state"`
-	CancelRequested bool       `json:"cancel_requested"`
-	Template        string     `json:"template"`
-	Evidence        Evidence   `json:"evidence"`
-	Answer          *Answer    `json:"answer"`
-	Result          llm.Result `json:"result"`
-	CreatedAt       time.Time  `json:"created_at"`
-	StartedAt       *time.Time `json:"started_at"`
-	FinishedAt      *time.Time `json:"finished_at"`
-	ExpiresAt       time.Time  `json:"expires_at"`
+	ReportRisk      *analytics.RiskSnapshot `json:"-"`
+	GroupReport     bool                    `json:"-"`
+	RiskUnavailable bool                    `json:"-"`
+	ID              string                  `json:"id"`
+	Revision        int64                   `json:"revision"`
+	Request         Request                 `json:"request"`
+	State           string                  `json:"state"`
+	CancelRequested bool                    `json:"cancel_requested"`
+	Template        string                  `json:"template"`
+	Evidence        Evidence                `json:"evidence"`
+	Answer          *Answer                 `json:"answer"`
+	Result          llm.Result              `json:"result"`
+	CreatedAt       time.Time               `json:"created_at"`
+	StartedAt       *time.Time              `json:"started_at"`
+	FinishedAt      *time.Time              `json:"finished_at"`
+	ExpiresAt       time.Time               `json:"expires_at"`
 }

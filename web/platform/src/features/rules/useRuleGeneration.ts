@@ -21,7 +21,7 @@ export function useRuleGeneration() {
   const items = shallowRef<GenerationSummary[]>([]),
     next = shallowRef(''),
     cursors = shallowRef(['']),
-    pending = shallowRef(false),
+    pending = shallowRef(true),
     error = shallowRef(''),
     available = shallowRef(false);
   const { pageSize, changePageSize } = useCursorPageSize(cursors, pending, refresh);

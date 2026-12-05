@@ -152,10 +152,10 @@ export function allowedPlatformPage(user: Principal, route: Pick<RouteLocationNo
   if (!user.access) return !meta.admin || !!(policy || incident);
   if (!meta.screenID && !meta.admin && route.path !== '/system/settings') return true;
   const id = String(meta.screenID ?? '');
+  if (id === 'reports') return hasPlatformCapability(user, 'reports.read');
   if (user.access.asset_group_id) return scopedScreens.has(id) && hasPlatformCapability(user, 'observations.read');
   if (policy || incident) return true;
   if (id === 'audit' || id === 'login-logs') return hasPlatformCapability(user, 'audits.read');
-  if (id === 'reports') return hasPlatformCapability(user, 'reports.read');
   if (id === 'packet-archives') return false;
   return !meta.admin && hasPlatformCapability(user, 'observations.read');
 }

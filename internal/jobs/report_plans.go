@@ -14,13 +14,13 @@ import (
 	"github.com/riverqueue/river"
 )
 
-type ReportSnapshot func(context.Context, model.Principal, analytics.Window) (analytics.Snapshot, error)
+type ReportEvidence func(context.Context, model.Principal, analytics.Window) (assistant.Evidence, error)
 
 type ReportPlanWorker struct {
 	river.WorkerDefaults[assistant.PlanArgs]
 	DB       *store.Postgres
 	Vault    *secrets.Vault
-	Snapshot ReportSnapshot
+	Evidence ReportEvidence
 }
 
 func (w *ReportPlanWorker) Work(ctx context.Context, job *river.Job[assistant.PlanArgs]) error {
@@ -36,7 +36,7 @@ func (w *ReportPlanWorker) Work(ctx context.Context, job *river.Job[assistant.Pl
 		return nil
 	}
 	prepare := func() error {
-		if w.Snapshot == nil {
+		if w.Evidence == nil {
 			return errors.New("报告统计服务不可用")
 		}
 		work, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -45,17 +45,9 @@ func (w *ReportPlanWorker) Work(ctx context.Context, job *river.Job[assistant.Pl
 		if err := w.DB.CheckReportPlanLease(work, lease); err != nil {
 			return err
 		}
-		segments := []analytics.Snapshot{}
-		for _, window := range assistant.Windows(lease.Request.Window) {
-			value, err := w.Snapshot(work, user, window)
-			if err != nil {
-				return errors.New("报告统计未能完整返回")
-			}
-			segments = append(segments, value)
-		}
-		evidence, err := assistant.Freeze(lease.Request.Window, segments)
+		evidence, err := w.Evidence(work, user, lease.Request.Window)
 		if err != nil {
-			return err
+			return errors.New("报告统计未能完整返回")
 		}
 		prompt := ""
 		if lease.Request.ProviderID != "" {

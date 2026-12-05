@@ -79,11 +79,11 @@ func TestReportPlansDurableCalendarRecoveryOwnershipAndModelBudget(t *testing.T)
 	auth := httpapi.NewAuth(db, cache, "", "it_report_plan", false)
 	api := &platform.API{DB: db, ES: es, Redis: cache, Auth: auth, Vault: vault, Outbound: policy}
 	var preparations atomic.Int32
-	snapshot := func(ctx context.Context, user model.Principal, window analytics.Window) (analytics.Snapshot, error) {
+	snapshot := func(ctx context.Context, user model.Principal, window analytics.Window) (assistant.Evidence, error) {
 		if preparations.Add(1) == 1 {
-			return analytics.Snapshot{}, errors.New("受控统计准备连接中断")
+			return assistant.Evidence{}, errors.New("受控统计准备连接中断")
 		}
-		return api.Overview(ctx, user, window)
+		return api.ReportEvidence(ctx, user, window)
 	}
 	queue, err := jobs.NewAnalysis(db, vault, policy, nil, snapshot)
 	require(t, err)
@@ -218,6 +218,11 @@ func TestReportPlansDurableCalendarRecoveryOwnershipAndModelBudget(t *testing.T)
 	a.request("GET", "/analysis/jobs/"+run.AnalysisID, "", nil, &report, 200)
 	if report.Result.Code != "statistics_only" || report.Evidence.Facts()[len(report.Evidence.Facts())-1].ID != "observed_at" || report.ExpiresAt.Sub(report.CreatedAt) < 179*24*time.Hour {
 		t.Fatal("统计来源或默认留存不一致", report.Result, report.ExpiresAt)
+	}
+	var frozenCount int
+	require(t, owner.Pool.QueryRow(ctx, `SELECT count(*) FROM report_risk_snapshots WHERE tenant_id=$1 AND report_id=$2`, tenant, report.ID).Scan(&frozenCount))
+	if frozenCount != 3 {
+		t.Fatalf("定时报告缺少整租户的冻结权限口径，实际 %d 份", frozenCount)
 	}
 	facts := report.Evidence.Facts()
 	foundCount := false

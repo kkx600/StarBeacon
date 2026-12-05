@@ -109,6 +109,8 @@ func TestReportPlanLeaseQualificationAtomicSubmissionAndQuotas(t *testing.T) {
 	snapshot := analytics.Snapshot{Window: lease.Request.Window, ObservedAt: time.Now().UTC(), Events: analytics.Events{Total: "0", Interval: "hour", Trend: []analytics.Bucket{}, Severity: distribution, Protocols: distribution, Rules: distribution, Sensors: distribution}, Inventory: analytics.Inventory{Assets: "0", Groups: "0", Networks: "0", Sensors: "0", Online: "0", Offline: "0", Disabled: "0"}, Limitations: []string{"仅用于计划事务校验，不代表真实检测效果"}}
 	evidence, err := assistant.Freeze(lease.Request.Window, []analytics.Snapshot{snapshot})
 	require(t, err)
+	evidence.ReportRisks, err = f.Runtime.FreezeReportRisks(ctx, nil, u, lease.Request.Window, nil)
+	require(t, err)
 	if _, err := f.Runtime.CreateScheduledAnalysis(ctx, lease, assistant.Evidence{}, "", queue, nil); !errors.Is(err, assistant.ErrInput) {
 		t.Fatal("没有冻结证据也提交统计报告", err)
 	}

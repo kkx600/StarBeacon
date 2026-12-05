@@ -210,6 +210,13 @@ func availableAddresses(t *testing.T, count int) []string {
 	return addresses
 }
 
+func liveRoleEndpoints(t *testing.T, dir string) (*genericHTTPDevice, []string) {
+	t.Helper()
+	// 先启动设备夹具，再一次分配四个角色和可选 Syslog 的七个监听地址。
+	device := newGenericHTTPDevice(t, dir)
+	return device, availableAddresses(t, 7)
+}
+
 func eventually(t *testing.T, ctx context.Context, description string, assertion func() bool) {
 	t.Helper()
 	deadline := time.NewTimer(20 * time.Second)
@@ -361,7 +368,7 @@ func testLiveRolesCaptureToSearchNotificationAndReplay(t *testing.T, managed boo
 	certificates := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: sink.Certificate().Raw}), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: provider.Certificate().Raw})...)
 	certificates = append(certificates, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: triageProvider.Certificate().Raw})...)
 	require(t, os.WriteFile(outboundCA, certificates, 0600))
-	addresses := availableAddresses(t, 6)
+	responseDevice, addresses := liveRoleEndpoints(t, dir)
 	platformAddr, platformGRPC, agentAddr, ingestAddr, ingestGRPC, workerAddr := addresses[0], addresses[1], addresses[2], addresses[3], addresses[4], addresses[5]
 	base := config.Config{Mode: "development", DatabaseURL: os.Getenv("SB_DATABASE_URL"), ESURL: os.Getenv("SB_ES_URL"), NATSURL: os.Getenv("SB_NATS_URL"), NATSNamespace: queue.Namespace, RedisURL: os.Getenv("SB_REDIS_URL"), Replicas: 1, StreamBytes: 16 * 1024 * 1024,
 		TLSCA: filepath.Join(ca, "ca.crt"), TLSCert: filepath.Join(ca, "server.crt"), TLSKey: filepath.Join(ca, "server.key"), CredentialKey: store.Token(), OutboundCA: outboundCA, OutboundNetworks: "127.0.0.0/8"}
@@ -378,11 +385,10 @@ func testLiveRolesCaptureToSearchNotificationAndReplay(t *testing.T, managed boo
 		TLSCert: filepath.Join(dir, "sensor/agent.crt"), TLSKey: filepath.Join(dir, "sensor/agent.key"), CommandPublicKey: publicPath, LocalPassword: password, StatePath: filepath.Join(dir, "agent.db"), EVEPath: evePath,
 		IngestAddr: ingestGRPC, PlatformAddr: platformGRPC, WALBytes: 8 * 1024 * 1024, HeartbeatInterval: time.Second, ReplayDir: filepath.Join(dir, "local-samples"), ReplayBytes: 100 * 1024 * 1024, ReplayRetentionDays: 180,
 		SuricataBinary: os.Getenv("SB_TEST_SURICATA_BINARY"), SuricataConfig: os.Getenv("SB_TEST_SURICATA_CONFIG")}
-	responseDevice := newGenericHTTPDevice(t, dir)
 	agentConfig.ResponseConnectorsFile = responseDevice.file
 	var syslogProbe *nativeSyslogProbe
 	if !managed {
-		syslogProbe = prepareNativeSyslog(t, dir, agentConfig)
+		syslogProbe = prepareNativeSyslog(t, dir, agentConfig, addresses[6])
 		agentConfig.SyslogSourcesFile = syslogProbe.configuration
 	}
 	rules := `alert http any any -> any any (msg:"StarBeacon end-to-end capture"; flow:established,to_server; http.uri; content:"/starbeacon/validation"; sid:1000999; rev:1;)`

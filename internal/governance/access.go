@@ -76,8 +76,8 @@ func (c RoleChange) Validate() error {
 		if !slices.Contains(permissions, permission) || seen[permission] {
 			return ErrInput
 		}
-		// 资产组限定用于观察和证据读取。审批、导出与自动策略采用租户范围。
-		if c.AssetGroup != "" && permission != model.ObserveAccess && permission != model.EvidenceAccess {
+		// 资产组限定用于观察、证据和已发布报告读取。审批、导出与自动策略采用租户范围。
+		if c.AssetGroup != "" && permission != model.ObserveAccess && permission != model.EvidenceAccess && permission != model.ReportReadAccess {
 			return ErrInput
 		}
 		seen[permission] = true

@@ -187,7 +187,12 @@ describe('分类留存策略与交互', () => {
     expect(await state.save()).toBeUndefined();
   });
   it('单表页通过预览和确认发布，展示真实存储边界', async () => {
+    const initial = deferred<RetentionPage>();
+    request.mockReturnValueOnce(initial.promise);
     const wrapper = mount(RetentionWorkspace, { global: { plugins: [registerAnt] }, attachTo: document.body });
+    expect(wrapper.text()).toContain('正在读取数据');
+    expect(wrapper.find('.ant-table').exists()).toBe(false);
+    initial.resolve(page);
     await flushPromises();
     expect(document.body.querySelectorAll('.ant-table')).toHaveLength(1);
     expect(wrapper.text()).toContain('相应存储流程未提供');

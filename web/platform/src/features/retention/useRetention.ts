@@ -13,7 +13,7 @@ import {
 
 export function useRetention() {
   const data = shallowRef<RetentionPage | null>(null),
-    pending = shallowRef(false),
+    pending = shallowRef(true),
     error = shallowRef(''),
     actionError = shallowRef(''),
     busy = shallowRef(false),

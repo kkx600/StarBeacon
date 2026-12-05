@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/analytics"
 	"github.com/kkx600/StarBeacon/internal/assistant"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/model"
@@ -33,8 +34,16 @@ var reportPublicationActions = map[string]struct{ before, after string }{
 	"publish": {"approved", "published"},
 }
 
-func (p *Postgres) AnalysisJobForReport(ctx context.Context, user model.Principal, id string) (job assistant.Job, err error) {
-	if !contract.ValidID(id) {
+func (p *Postgres) AnalysisJobForReport(ctx context.Context, user model.Principal, id string) (assistant.Job, error) {
+	return p.readPublishedReport(ctx, user, id, false)
+}
+
+func (p *Postgres) ReportForDownload(ctx context.Context, user model.Principal, id string) (assistant.Job, error) {
+	return p.readPublishedReport(ctx, user, id, true)
+}
+
+func (p *Postgres) readPublishedReport(ctx context.Context, user model.Principal, id string, download bool) (job assistant.Job, err error) {
+	if !contract.ValidID(id) || !user.HasAccess(model.ReportReadAccess) {
 		return job, pgx.ErrNoRows
 	}
 	err = p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
@@ -46,6 +55,22 @@ func (p *Postgres) AnalysisJobForReport(ctx context.Context, user model.Principa
 		 OR (kind<>'chat' AND EXISTS(SELECT 1 FROM report_publications r WHERE r.tenant_id=$1 AND r.report_id=$2
 		  AND ($4 AND r.state IN ('pending','approved','published') OR $5 AND r.state='published'))))`,
 			user.TenantID, id, user.ID, user.Role == "admin", user.Role != "admin" && user.HasAccess(model.ReportReadAccess)))
+		if err != nil {
+			return err
+		}
+		if err = configurationActor(ctx, tx, user, false, pgx.ErrNoRows); err != nil {
+			return err
+		}
+		if user.AssetScope() != "" {
+			// 旧统计和模型总结按租户生成。资产组正文只引用该组可见的冻结信息。
+			job.GroupReport = true
+			job.Evidence = assistant.Evidence{Window: job.Request.Window, Segments: []analytics.Snapshot{}}
+			job.Answer = nil
+		}
+		if download && user.HasAccess(model.ObserveAccess) {
+			job.ReportRisk, err = loadReportRisk(ctx, tx, user, id)
+			job.RiskUnavailable = job.ReportRisk == nil
+		}
 		return err
 	})
 	return job, err

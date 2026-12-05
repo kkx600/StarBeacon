@@ -105,15 +105,7 @@ func loadRiskReviews(ctx context.Context, tx pgx.Tx, tenant string, end time.Tim
 }
 
 func riskRows(ctx context.Context, tx pgx.Tx, es *Elasticsearch, u model.Principal, q analytics.RiskQuery, scope analytics.CoverageScope,
-	cases []riskCase, catalog riskCatalog, filtered bool, coverage map[string]bool, key ed25519.PublicKey) ([]analytics.RiskRow, bool, error) {
-	var refs []incident.AlertEvidence
-	for _, c := range cases {
-		refs = append(refs, c.alerts...)
-	}
-	docs, err := es.riskAlerts(ctx, u.TenantID, refs, q.End)
-	if err != nil {
-		return nil, false, err
-	}
+	cases []riskCase, docs map[string]model.Alert, catalog riskCatalog, filtered bool, coverage map[string]bool, key ed25519.PublicKey) ([]analytics.RiskRow, bool, error) {
 	facts := map[string]*riskFact{}
 	var ids []string
 	for id, doc := range docs {
@@ -188,51 +180,109 @@ func riskRows(ctx context.Context, tx pgx.Tx, es *Elasticsearch, u model.Princip
 	return rows, visibleGap, nil
 }
 
-// 先投影可授权事实，再做六项计算。受限读者的摘要不含整案修订、自由文本和不可见告警的占位符。
+type riskReader struct {
+	user     model.Principal
+	scope    analytics.CoverageScope
+	filtered bool
+	catalog  riskCatalog
+	coverage map[string]bool
+	rows     []analytics.RiskRow
+	gap      bool
+}
+
+// 同一批原始告警只回读一次。各读者使用自己的资产、情报来源和调查权限独立评分。
+func freezeRiskReaders(ctx context.Context, tx pgx.Tx, es *Elasticsearch, tenant string, q analytics.RiskQuery, readers []model.Principal, key ed25519.PublicKey) ([]analytics.RiskSnapshot, error) {
+	cases, incomplete, err := riskCases(ctx, tx, tenant, riskDBCutoff(q.End))
+	if err != nil {
+		return nil, err
+	}
+	if len(cases) > 0 && es == nil {
+		return nil, analytics.ErrIncomplete
+	}
+	from := q.End.Add(-24 * time.Hour)
+	for _, c := range cases {
+		for _, r := range c.alerts {
+			if r.EventTime.Before(from) {
+				from = r.EventTime
+			}
+		}
+	}
+	states := make([]riskReader, len(readers))
+	var catalog riskCatalog
+	var groups map[string]map[string]*riskAsset
+	if len(cases) > 0 {
+		catalog, err = loadRiskAssets(ctx, tx, tenant, q, from)
+		if err != nil {
+			return nil, err
+		}
+		groups = catalog.groupMembers()
+	}
+	coverage := map[string]map[string]bool{}
+	for i, u := range readers {
+		v := &states[i]
+		v.user = u
+		v.scope = analytics.CoverageScope{Tenant: tenant, Group: u.AssetScope(), Organization: q.OrganizationID, Domain: q.NetworkDomain}
+		v.filtered = v.scope.Group != "" || v.scope.Organization != "" || v.scope.Domain != "" || q.Criticality != ""
+		v.gap = incomplete && !v.filtered
+		if len(cases) == 0 {
+			continue
+		}
+		v.catalog = catalog
+		group := v.scope.Group
+		if group != "" {
+			v.catalog.cutoff = groups[group]
+		}
+		if _, ok := coverage[group]; !ok {
+			coverage[group], err = riskBehaviorCoverage(ctx, tx, es, u, q, v.catalog)
+			if err != nil {
+				return nil, err
+			}
+		}
+		v.coverage = coverage[group]
+	}
+	for batch := range slices.Chunk(cases, 32) {
+		var refs []incident.AlertEvidence
+		for _, c := range batch {
+			refs = append(refs, c.alerts...)
+		}
+		docs, err := es.riskAlerts(ctx, tenant, refs, q.End)
+		if err != nil {
+			return nil, err
+		}
+		for i := range states {
+			v := &states[i]
+			if v.filtered && len(v.catalog.cutoff) == 0 {
+				continue
+			}
+			rows, gap, err := riskRows(ctx, tx, es, v.user, q, v.scope, batch, docs, v.catalog, v.filtered, v.coverage, key)
+			if err != nil {
+				return nil, err
+			}
+			v.rows = append(v.rows, rows...)
+			v.gap = v.gap || gap
+		}
+	}
+	out := make([]analytics.RiskSnapshot, len(states))
+	for i, v := range states {
+		out[i] = analytics.FreezeIncidentRisk(q, v.scope, v.rows, v.gap)
+	}
+	return out, nil
+}
+
 func (p *Postgres) IncidentRisk(ctx context.Context, es *Elasticsearch, u model.Principal, q analytics.RiskQuery, key ed25519.PublicKey) (analytics.RiskPage, error) {
 	var page analytics.RiskPage
 	if !u.HasAccess(model.ObserveAccess) {
 		return page, model.ErrUnauthenticated
 	}
-	scope := analytics.CoverageScope{Tenant: u.TenantID, Group: u.AssetScope(), Organization: q.OrganizationID, Domain: q.NetworkDomain}
-	filtered := scope.Group != "" || scope.Organization != "" || scope.Domain != "" || q.Criticality != ""
 	err := p.tenantTx(ctx, u.TenantID, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		if err := configurationActor(ctx, tx, u, false, model.ErrUnauthenticated); err != nil {
 			return err
 		}
-		cases, incomplete, err := riskCases(ctx, tx, u.TenantID, riskDBCutoff(q.End))
+		risk, err := freezeRiskReaders(ctx, tx, es, u.TenantID, q, []model.Principal{u}, key)
 		if err != nil {
 			return err
 		}
-		visibleGap := incomplete && !filtered
-		var all []analytics.RiskRow
-		if len(cases) > 0 {
-			from := q.End.Add(-24 * time.Hour)
-			for _, c := range cases {
-				for _, r := range c.alerts {
-					if r.EventTime.Before(from) {
-						from = r.EventTime
-					}
-				}
-			}
-			catalog, err := loadRiskAssets(ctx, tx, u, q, from)
-			if err != nil {
-				return err
-			}
-			coverage, err := riskBehaviorCoverage(ctx, tx, es, u, q, catalog)
-			if err != nil {
-				return err
-			}
-			for batch := range slices.Chunk(cases, 32) {
-				rows, gap, err := riskRows(ctx, tx, es, u, q, scope, batch, catalog, filtered, coverage, key)
-				if err != nil {
-					return err
-				}
-				visibleGap = visibleGap || gap
-				all = append(all, rows...)
-			}
-		}
-		page = analytics.IncidentRiskPage(q, scope, all, visibleGap)
+		page = risk[0].Page(q)
 		if q.Snapshot != "" && page.Snapshot != q.Snapshot {
 			return ErrConflict
 		}

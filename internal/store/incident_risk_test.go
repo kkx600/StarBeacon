@@ -41,7 +41,7 @@ func TestIncidentRiskOriginalAndUniqueScopedOwnership(t *testing.T) {
 		}
 	}
 	makeAsset := func(id, g string) *riskAsset {
-		return &riskAsset{id: id, begin: at.Add(-time.Hour), end: end, currentAccess: true, Asset: inventory.Asset{GroupID: g, NetworkDomain: "office"}}
+		return &riskAsset{id: id, begin: at.Add(-time.Hour), end: end, currentGroup: g, Asset: inventory.Asset{GroupID: g, NetworkDomain: "office"}}
 	}
 	a, b := makeAsset("a", "a"), makeAsset("b", "b")
 	c := riskCatalog{cutoff: map[string]*riskAsset{"a": a}, addresses: map[string][]*riskAsset{"192.0.2.1": {a}, "192.0.2.2": {b}}, sources: map[string][]coverageSource{"office": {{"probe", "reg", at, end}}}}

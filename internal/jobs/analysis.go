@@ -64,18 +64,18 @@ func (w *AnalysisWorker) Work(ctx context.Context, job *river.Job[assistant.Args
 	return nil
 }
 
-func NewAnalysis(db *store.Postgres, vault *secrets.Vault, policy outbound.Policy, source TriageSource, snapshots ...ReportSnapshot) (*river.Client[pgx.Tx], error) {
-	return NewAnalysisWithPackets(db, vault, policy, source, nil, snapshots...)
+func NewAnalysis(db *store.Postgres, vault *secrets.Vault, policy outbound.Policy, source TriageSource, reports ...ReportEvidence) (*river.Client[pgx.Tx], error) {
+	return NewAnalysisWithPackets(db, vault, policy, source, nil, reports...)
 }
 
-func NewAnalysisWithPackets(db *store.Postgres, vault *secrets.Vault, policy outbound.Policy, source TriageSource, packets *PacketAnalysisWorker, snapshots ...ReportSnapshot) (*river.Client[pgx.Tx], error) {
+func NewAnalysisWithPackets(db *store.Postgres, vault *secrets.Vault, policy outbound.Policy, source TriageSource, packets *PacketAnalysisWorker, reports ...ReportEvidence) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &AnalysisWorker{DB: db, Vault: vault, Client: llm.Client{Policy: policy}})
-	var snapshot ReportSnapshot
-	if len(snapshots) > 0 {
-		snapshot = snapshots[0]
+	var evidence ReportEvidence
+	if len(reports) > 0 {
+		evidence = reports[0]
 	}
-	river.AddWorker(workers, &ReportPlanWorker{DB: db, Vault: vault, Snapshot: snapshot})
+	river.AddWorker(workers, &ReportPlanWorker{DB: db, Vault: vault, Evidence: evidence})
 	river.AddWorker(workers, &RuleGenerationWorker{DB: db, Vault: vault, Client: llm.Client{Policy: policy}})
 	river.AddWorker(workers, &PluginGenerationWorker{DB: db, Vault: vault, Client: llm.Client{Policy: policy}})
 	river.AddWorker(workers, &AlertTriageWorker{DB: db, Vault: vault, Client: llm.Client{Policy: policy}, Source: source})

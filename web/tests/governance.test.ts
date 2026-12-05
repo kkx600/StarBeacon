@@ -83,6 +83,13 @@ describe('认证与授权', () => {
     ]);
     expect(platformHome(scoped)).toBe('/inventory/list');
     expect(allows(scoped, '/inventory/groups')).toBe(false);
+    expect(allows(scoped, '/reports/records')).toBe(false);
+    const reportReader = {
+      ...scoped,
+      access: { ...scoped.access!, permissions: ['observations.read', 'reports.read'] },
+    };
+    expect(allows(reportReader, '/reports/records')).toBe(true);
+    expect(allows(reportReader, '/reports/plans')).toBe(false);
     expect(allows(scoped, '/traffic/applications')).toBe(false);
     const observer: Principal = { ...auditor, access: { permissions: ['observations.read'] } };
     expect(allows(observer, '/traffic/archives')).toBe(false);

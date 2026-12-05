@@ -2,7 +2,7 @@ package platform
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"mime"
@@ -82,27 +82,15 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 	if input.Purpose == assistant.PlaybookDraft {
 		evidence, err = assistant.DraftEvidence(input.Window)
 	} else {
-		snapshots := []analytics.Snapshot{}
-		for _, window := range assistant.Windows(input.Window) {
-			// 作业保存完整统计快照；模型不持有 ES 凭据，也不能扩大时间或租户范围。
-			rawWindow, _ := json.Marshal(window)
-			cacheKey := "sb:overview:" + user.TenantID + ":" + user.Role + ":" + store.Hash(string(rawWindow))
-			snapshot, err := a.overviewSnapshot(ctx, user, window, cacheKey)
-			if err != nil {
-				if errors.Is(err, errOverviewQuota) {
-					w.Header().Set("Retry-After", "60")
-					httpapi.Fail(w, r, 429, "overview_quota_exceeded", "统计请求过于频繁，分析尚未提交，请稍后重试")
-				} else {
-					httpapi.Fail(w, r, 503, "analysis_unavailable", "统计未能完整返回，分析尚未提交")
-				}
-				return
-			}
-			snapshots = append(snapshots, snapshot)
-		}
-		evidence, err = assistant.Freeze(input.Window, snapshots)
+		evidence, err = a.prepareAnalysisEvidence(ctx, user, input.Window, input.Kind != "chat")
 	}
 	if err != nil {
-		analysisFailure(w, r, err)
+		if errors.Is(err, errOverviewQuota) {
+			w.Header().Set("Retry-After", "60")
+			httpapi.Fail(w, r, 429, "overview_quota_exceeded", "统计请求过于频繁，分析尚未提交，请稍后重试")
+		} else {
+			httpapi.Fail(w, r, 503, "analysis_unavailable", "统计未能完整返回，分析尚未提交")
+		}
 		return
 	}
 	history, err := a.DB.AnalysisHistory(ctx, user, input.ThreadID)
@@ -125,6 +113,33 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 	}
 	httpapi.JSON(w, 202, job)
 }
+
+// ReportEvidence 供手动和定时报告共用。月报跨分段时只对整个周期末评分一次。
+func (a *API) ReportEvidence(ctx context.Context, user model.Principal, window analytics.Window) (assistant.Evidence, error) {
+	return a.prepareAnalysisEvidence(ctx, user, window, true)
+}
+
+func (a *API) prepareAnalysisEvidence(ctx context.Context, user model.Principal, window analytics.Window, report bool) (assistant.Evidence, error) {
+	var segments []analytics.Snapshot
+	for _, w := range assistant.Windows(window) {
+		value, err := a.Overview(ctx, user, w)
+		if err != nil {
+			return assistant.Evidence{}, err
+		}
+		segments = append(segments, value)
+	}
+	e, err := assistant.Freeze(window, segments)
+	if err != nil || !report {
+		return e, err
+	}
+	var key ed25519.PublicKey
+	if len(a.Signer) == ed25519.PrivateKeySize {
+		key = a.Signer.Public().(ed25519.PublicKey)
+	}
+	e.ReportRisks, err = a.DB.FreezeReportRisks(ctx, a.ES, user, window, key)
+	return e, err
+}
+
 func (a *API) analysisJob(w http.ResponseWriter, r *http.Request) {
 	actor := httpapi.Principal(r)
 	var job assistant.Job
@@ -200,7 +215,7 @@ func (a *API) analysisConversation(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, 200, page)
 }
 func (a *API) exportAnalysisReport(w http.ResponseWriter, r *http.Request) {
-	job, err := a.DB.AnalysisJobForReport(r.Context(), httpapi.Principal(r), r.PathValue("id"))
+	job, err := a.DB.ReportForDownload(r.Context(), httpapi.Principal(r), r.PathValue("id"))
 	if err != nil {
 		analysisFailure(w, r, err)
 		return

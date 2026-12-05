@@ -31,7 +31,7 @@ type nativeSyslogProbe struct {
 	clientTLS     *tls.Config
 }
 
-func prepareNativeSyslog(t *testing.T, directory string, c config.Config) *nativeSyslogProbe {
+func prepareNativeSyslog(t *testing.T, directory string, c config.Config, listen string) *nativeSyslogProbe {
 	t.Helper()
 	dir := filepath.Join(directory, "syslog")
 	require(t, os.Mkdir(dir, 0700))
@@ -47,7 +47,7 @@ func prepareNativeSyslog(t *testing.T, directory string, c config.Config) *nativ
 	if leaf == nil {
 		t.Fatal("原生 Syslog 客户端证书缺失")
 	}
-	source := syslogdata.Source{ID: "native_syslog", Name: "原生角色设备日志", NetworkDomain: "isolated", Listen: availableAddress(t), Transport: "tls", Format: "rfc5424", AllowedPeers: []string{"127.0.0.1/32"}, MaxMessageBytes: 4096, MaxConnections: 4, MaxEventsPerSecond: 100, TLS: syslogdata.TLSFiles{CertificateFile: filepath.Join(dir, "server.crt"), PrivateKeyFile: filepath.Join(dir, "server.key"), ClientCAFile: filepath.Join(dir, "ca.crt"), ClientFingerprints: []string{syslogdata.Hash(leaf.Bytes)}}}
+	source := syslogdata.Source{ID: "native_syslog", Name: "原生角色设备日志", NetworkDomain: "isolated", Listen: listen, Transport: "tls", Format: "rfc5424", AllowedPeers: []string{"127.0.0.1/32"}, MaxMessageBytes: 4096, MaxConnections: 4, MaxEventsPerSecond: 100, TLS: syslogdata.TLSFiles{CertificateFile: filepath.Join(dir, "server.crt"), PrivateKeyFile: filepath.Join(dir, "server.key"), ClientCAFile: filepath.Join(dir, "ca.crt"), ClientFingerprints: []string{syslogdata.Hash(leaf.Bytes)}}}
 	require(t, source.Validate())
 	raw, err := json.Marshal(syslogdata.File{SchemaVersion: "syslog.sources.v1", Sources: []syslogdata.Source{source}})
 	require(t, err)

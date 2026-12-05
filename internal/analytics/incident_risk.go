@@ -86,9 +86,28 @@ func ScoreIncident(id string, revision int64, inputs [6]RiskInput, scope Coverag
 	return row
 }
 
-// 两个队列共享同一摘要。摘要仅由授权后可见的评分回执组成。
-func IncidentRiskPage(q RiskQuery, scope CoverageScope, rows []RiskRow, incomplete bool) RiskPage {
-	p := RiskPage{Definition: IncidentRiskDefinition, Window: q.Window, Scope: scope, Criticality: q.Criticality, Queue: q.Queue, HistoryIncomplete: incomplete, Page: q.Page, Limit: q.Limit, Items: []RiskRow{}}
+// RiskSnapshot 保存生成时所有授权事件的评分，包括没有进入两个待处理队列的事件。
+type RiskSnapshot struct {
+	Definition        string        `json:"definition"`
+	Window            Window        `json:"window"`
+	Scope             CoverageScope `json:"scope"`
+	High              int           `json:"high"`
+	Uncertain         int           `json:"uncertain"`
+	HistoryIncomplete bool          `json:"history_incomplete"`
+	Snapshot          string        `json:"snapshot"`
+	Items             []RiskRow     `json:"items"`
+}
+
+type ReportRiskProjection struct {
+	Audience string
+	Members  []string
+	Risk     RiskSnapshot
+}
+
+const ReportRiskLimit = 20
+
+func FreezeIncidentRisk(q RiskQuery, scope CoverageScope, rows []RiskRow, incomplete bool) RiskSnapshot {
+	p := RiskSnapshot{Definition: IncidentRiskDefinition, Window: q.Window, Scope: scope, HistoryIncomplete: incomplete, Items: rows}
 	slices.SortFunc(rows, func(a, b RiskRow) int {
 		return cmp.Or(cmp.Compare(b.Lower, a.Lower), cmp.Compare(b.Upper, a.Upper), cmp.Compare(a.ID, b.ID))
 	})
@@ -98,19 +117,31 @@ func IncidentRiskPage(q RiskQuery, scope CoverageScope, rows []RiskRow, incomple
 			continue
 		}
 		receipts = append(receipts, r.Receipt)
-		high := r.Lower >= 80
-		if high {
+		if r.Lower >= 80 {
 			p.High++
 		} else {
 			p.Uncertain++
 		}
-		if high == (q.Queue == "high") {
+	}
+	b, _ := json.Marshal([]any{p.Definition, p.Window, scope, q.Criticality, incomplete, receipts})
+	p.Snapshot = control.Digest(b)
+	return p
+}
+
+// 两个队列共享同一摘要。摘要仅由授权后可见的评分回执组成。
+func (s RiskSnapshot) Page(q RiskQuery) RiskPage {
+	p := RiskPage{Definition: s.Definition, Window: s.Window, Scope: s.Scope, Criticality: q.Criticality, Queue: q.Queue,
+		High: s.High, Uncertain: s.Uncertain, HistoryIncomplete: s.HistoryIncomplete, Snapshot: s.Snapshot, Page: q.Page, Limit: q.Limit, Items: []RiskRow{}}
+	for _, r := range s.Items {
+		if r.Upper >= 80 && (r.Lower >= 80) == (q.Queue == "high") {
 			p.Items = append(p.Items, r)
 		}
 	}
-	b, _ := json.Marshal([]any{p.Definition, p.Window, scope, p.Criticality, incomplete, receipts})
-	p.Snapshot = control.Digest(b)
 	start := min(len(p.Items), (q.Page-1)*q.Limit)
 	p.Items = p.Items[start:min(len(p.Items), start+q.Limit)]
 	return p
+}
+
+func IncidentRiskPage(q RiskQuery, scope CoverageScope, rows []RiskRow, incomplete bool) RiskPage {
+	return FreezeIncidentRisk(q, scope, rows, incomplete).Page(q)
 }

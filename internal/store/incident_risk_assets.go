@@ -16,15 +16,15 @@ import (
 
 type riskAsset struct {
 	inventory.Asset
-	id            string
-	revision      int64
-	begin, end    time.Time
-	currentAccess bool
+	id           string
+	revision     int64
+	begin, end   time.Time
+	currentGroup string
 }
 
 func (a *riskAsset) ref() string { return "asset/" + a.id + "/" + strconv.FormatInt(a.revision, 10) }
 func (a *riskAsset) inScope(g string, q analytics.RiskQuery) bool {
-	return a.currentAccess && (g == "" || a.GroupID == g) && (q.OrganizationID == "" || q.OrganizationID == a.OrganizationID) &&
+	return (g == "" || a.GroupID == g && a.currentGroup == g) && (q.OrganizationID == "" || q.OrganizationID == a.OrganizationID) &&
 		(q.NetworkDomain == "" || q.NetworkDomain == a.NetworkDomain)
 }
 
@@ -35,7 +35,7 @@ type riskCatalog struct {
 	sources   map[string][]coverageSource
 }
 
-func loadRiskAssets(ctx context.Context, tx pgx.Tx, u model.Principal, q analytics.RiskQuery, from time.Time) (riskCatalog, error) {
+func loadRiskAssets(ctx context.Context, tx pgx.Tx, tenant string, q analytics.RiskQuery, from time.Time) (riskCatalog, error) {
 	c := riskCatalog{cutoff: map[string]*riskAsset{}, addresses: map[string][]*riskAsset{}, hosts: map[string][]*riskAsset{}, sources: map[string][]coverageSource{}}
 	dbEnd := riskDBCutoff(q.End)
 	rows, err := tx.Query(ctx, `WITH versions AS (
@@ -43,11 +43,11 @@ func loadRiskAssets(ctx context.Context, tx pgx.Tx, u model.Principal, q analyti
 	 WHERE tenant_id=$1 AND kind='assets' AND active AND updated_at<$3
 	 UNION ALL SELECT h.id,h.revision,h.data,h.valid_from,least(`+inventoryRevisionEnd+`,$3)`+inventoryHistoryNeighbors+`
 	 WHERE h.tenant_id=$1 AND h.kind='assets' AND h.active AND h.valid_from<$3 AND `+inventoryRevisionEnd+`>$2 AND h.expires_at>now())
-	 SELECT v.id,v.revision,v.data,v.since,v.until,($4='' OR EXISTS(
-	  SELECT 1 FROM inventory_objects a JOIN inventory_objects g ON g.tenant_id=a.tenant_id AND g.kind='groups'
+	 SELECT v.id,v.revision,v.data,v.since,v.until,COALESCE((
+	  SELECT a.group_id FROM inventory_objects a JOIN inventory_objects g ON g.tenant_id=a.tenant_id AND g.kind='groups'
 	  AND g.id=a.group_id AND g.active AND NOT(g.data ? 'rule')
-	  WHERE a.tenant_id=$1 AND a.kind='assets' AND a.id=v.id AND a.active AND a.group_id=$4))
-	 FROM versions v ORDER BY v.id,v.since`, u.TenantID, from, dbEnd, u.AssetScope())
+	  WHERE a.tenant_id=$1 AND a.kind='assets' AND a.id=v.id AND a.active),'')
+	 FROM versions v ORDER BY v.id,v.since`, tenant, from, dbEnd)
 	if err != nil {
 		return c, err
 	}
@@ -56,13 +56,13 @@ func loadRiskAssets(ctx context.Context, tx pgx.Tx, u model.Principal, q analyti
 	for rows.Next() {
 		a := new(riskAsset)
 		var raw []byte
-		if err := rows.Scan(&a.id, &a.revision, &raw, &a.begin, &a.end, &a.currentAccess); err != nil {
+		if err := rows.Scan(&a.id, &a.revision, &raw, &a.begin, &a.end, &a.currentGroup); err != nil {
 			return c, err
 		}
 		if err := json.Unmarshal(raw, &a.Asset); err != nil {
 			return c, err
 		}
-		if a.end.Equal(dbEnd) && a.inScope(u.AssetScope(), q) && (q.Criticality == "" || q.Criticality == a.Criticality) {
+		if a.end.Equal(dbEnd) && a.inScope("", q) && (q.Criticality == "" || q.Criticality == a.Criticality) {
 			c.cutoff[a.id] = a
 		}
 		for _, iface := range a.Interfaces {
@@ -85,9 +85,25 @@ func loadRiskAssets(ctx context.Context, tx pgx.Tx, u model.Principal, q analyti
 		names = append(names, d)
 	}
 	if len(names) > 0 {
-		err = loadCoverageSources(ctx, tx, u.TenantID, names, analytics.Window{Start: from, End: dbEnd}, c.sources)
+		err = loadCoverageSources(ctx, tx, tenant, names, analytics.Window{Start: from, End: dbEnd}, c.sources)
 	}
 	return c, err
+}
+
+// 资产版本和地址冲突索引共用一份。每个组只持有截止时与当前授权都在本组的资产。
+func (c riskCatalog) groupMembers() map[string]map[string]*riskAsset {
+	groups := map[string]map[string]*riskAsset{}
+	for id, a := range c.cutoff {
+		g := a.currentGroup
+		if g == "" || g != a.GroupID {
+			continue
+		}
+		if groups[g] == nil {
+			groups[g] = map[string]*riskAsset{}
+		}
+		groups[g][id] = a
+	}
+	return groups
 }
 
 type riskAssociation struct {

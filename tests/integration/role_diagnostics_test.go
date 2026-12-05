@@ -77,15 +77,20 @@ func TestRoleDiagnosticRedactsCredentials(t *testing.T) {
 }
 
 func TestRoleAddressesAreDistinctAndReleased(t *testing.T) {
-	addresses := availableAddresses(t, 16)
-	seen := map[string]bool{}
+	device, addresses := liveRoleEndpoints(t, t.TempDir())
+	endpoint, err := url.Parse(device.config.Origin)
+	require(t, err)
+	if len(addresses) != 7 {
+		t.Fatal("角色和 Syslog 的监听地址不完整")
+	}
+	seen := map[string]bool{endpoint.Host: true}
 	for _, address := range addresses {
 		if seen[address] {
-			t.Fatal("为多个角色重复分配端口")
+			t.Fatal("设备夹具、角色和 Syslog 之间重复分配了端口")
 		}
 		seen[address] = true
 		listener, err := net.Listen("tcp", address)
 		require(t, err)
-		require(t, listener.Close())
+		t.Cleanup(func() { require(t, listener.Close()) })
 	}
 }

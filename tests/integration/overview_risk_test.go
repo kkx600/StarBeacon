@@ -60,7 +60,7 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 		exec(`INSERT INTO inventory_objects(tenant_id,kind,id,name,revision,group_id,active,data,created_at,updated_at)
 		 VALUES($1,'assets',$2,$2,1,$3,true,$4,$5,$5)`, tenant, "asset_"+group, group, raw, before)
 		member, password := governanceMember(t, ctx, f.Owner, u, group+tenant)
-		role, err := f.Runtime.SaveGovernanceRole(ctx, u, governance.RoleChange{ID: "role_" + group, Name: group, Enabled: true, AccessProfile: model.AccessProfile{Permissions: []string{model.ObserveAccess}, AssetGroup: group}})
+		role, err := f.Runtime.SaveGovernanceRole(ctx, u, governance.RoleChange{ID: "role_" + group, Name: group, Enabled: true, AccessProfile: model.AccessProfile{Permissions: []string{model.ObserveAccess, model.ReportReadAccess}, AssetGroup: group}})
 		require(t, err)
 		require(t, f.Runtime.AssignGovernanceRole(ctx, u, governance.Assignment{UserID: member.ID, RoleID: role.ID, ExpectedRevision: member.Revision}))
 		readers = append(readers, authenticatedFaultHTTP(t, ctx, f.Runtime, api, member.Username, password))
@@ -139,6 +139,7 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 		t.Fatalf("B 组或整案评分不符 %+v %+v", b, adminView)
 	}
 	readers[0].request("GET", "/incidents/case_cross", "", nil, nil, 403)
+	checkFrozenReport := verifyScopedRiskReport(t, f, api, u, full, readers, q.Window, a.Items[0].Receipt, b.Items[0].Receipt, edr.EventID)
 	// 关闭和重开各自使用窗口末快照。旧窗口分页与详情不受后续状态影响。
 	write(3, "closed", end.Add(100*time.Millisecond), events)
 	q.Snapshot = adminView.Snapshot
@@ -223,5 +224,6 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 	if p := read(readers[0], q); p.High != 0 || p.Uncertain != 0 || p.HistoryIncomplete {
 		t.Fatal("撤权后仍有历史明细", p)
 	}
+	checkFrozenReport()
 
 }

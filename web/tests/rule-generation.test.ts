@@ -553,8 +553,22 @@ describe('规则生成页面操作', () => {
     expect(request.mock.calls.filter(call => call[0] === '/rule-generation/jobs')).toHaveLength(1);
   });
   it('无数据、不可用与历史错误都有明确恢复入口', async () => {
-    request.mockResolvedValueOnce({ ...page, items: [], model_execution_available: false });
-    const { wrapper } = await workspace();
+    const initial = deferred<typeof page>();
+    request.mockReturnValueOnce(initial.promise);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: platformScreenRoutes(RuleGenerationWorkspace),
+    });
+    await router.push('/ai/rule-generation');
+    const wrapper = mount(RuleGenerationWorkspace, {
+      global: { plugins: [registerAnt, router] },
+      attachTo: document.body,
+    });
+    expect(wrapper.text()).toContain('正在读取数据');
+    expect(wrapper.text()).not.toContain('模型执行服务异常');
+    expect(wrapper.text()).not.toContain('暂无规则生成记录');
+    initial.resolve({ ...page, items: [], model_execution_available: false });
+    await flushPromises();
     expect(wrapper.text()).toContain('暂无规则生成记录');
     expect(button('生成规则').disabled).toBe(true);
     expect(wrapper.text()).toContain('模型执行服务异常');
@@ -591,9 +605,10 @@ describe('规则生成页面操作', () => {
     await click('刷新结果');
     expect(document.body.textContent).toContain('HTTP 路径检测');
     expect(document.body.textContent).toContain('需验证正常业务误报');
-    await vi.waitFor(() =>
-      expect(document.body.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false'),
-    );
+    await vi.dynamicImportSettled();
+    const editor = dialog?.querySelector('[role="textbox"][aria-label="Suricata 规则文本"]');
+    expect(editor?.getAttribute('contenteditable')).toBe('false');
+    expect(editor?.textContent).toBe(completed.candidates[0]!.rule);
     request.mockResolvedValueOnce(adopted);
     await click('采纳为规则包');
     expect(wrapper.emitted('adopted')?.[0]?.[0]).toEqual(adopted);

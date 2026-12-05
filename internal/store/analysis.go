@@ -241,6 +241,11 @@ func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, inp
 		if err := tx.QueryRow(ctx, `INSERT INTO analysis_jobs(tenant_id,id,created_by,kind,thread_id,provider_id,provider_revision,revision,period_start,period_end,request,request_hash,idempotency_key_hash,template,evidence,prompt,prompt_hash,state,result,deadline,finished_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,now()+interval '5 minutes',CASE WHEN $18='succeeded' THEN clock_timestamp() ELSE NULL END,now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category=$20),180))) RETURNING created_at,finished_at,expires_at`, user.TenantID, job.ID, user.ID, input.Kind, thread, provider, revision, job.Revision, input.Window.Start, input.Window.End, requestRaw, inputHash, Hash(key), job.Template, evidenceRaw, prompt, Hash(prompt), job.State, resultRaw, category).Scan(&job.CreatedAt, &job.FinishedAt, &job.ExpiresAt); err != nil {
 			return err
 		}
+		if input.Kind != "chat" {
+			if err := saveReportRisks(ctx, tx, user.TenantID, job.ID, input.Window, evidence.ReportRisks); err != nil {
+				return err
+			}
+		}
 		if input.ProviderID != "" {
 			queueName := "reports"
 			if input.Kind == "chat" {

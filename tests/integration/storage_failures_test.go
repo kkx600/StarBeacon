@@ -140,7 +140,10 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 	require(t, f.Runtime.EnqueueNotifications(ctx, tenant, "batch_seed", []notify.Summary{alert}, vault, ""))
 	analysisInput, err := (assistant.Request{Kind: "daily", Period: time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02"), Timezone: "UTC"}).Normalize(time.Now().UTC())
 	require(t, err)
-	analysisJob, err := f.Runtime.CreateAnalysis(ctx, u, analysisInput, "analysis_seed", assistant.Evidence{}, "统计范围", nil, vault, "seed_analysis")
+	projections, err := f.Runtime.FreezeReportRisks(ctx, nil, u, analysisInput.Window, nil)
+	require(t, err)
+	reportEvidence := assistant.Evidence{Window: analysisInput.Window, ReportRisks: projections}
+	analysisJob, err := f.Runtime.CreateAnalysis(ctx, u, analysisInput, "analysis_seed", reportEvidence, "统计范围", nil, vault, "seed_analysis")
 	require(t, err)
 	type operation struct {
 		name     string
@@ -220,7 +223,7 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 		}},
 		{"mcp_delete", []string{"DELETE FROM mcp_bindings", audit}, func(db *store.Postgres) error { return db.DeleteMCPBinding(ctx, u, seedBinding.ID, 1, "mcp_delete") }},
 		{"analysis_create", []string{lock, "UPDATE analysis_jobs SET state='failed'", "UPDATE analysis_jobs SET state='uncertain'", "SELECT request_hash FROM analysis_jobs", "SELECT count(*) FROM analysis_jobs", "SELECT COALESCE(max(revision)", "INSERT INTO analysis_jobs", audit}, func(db *store.Postgres) error {
-			_, e := db.CreateAnalysis(ctx, u, analysisInput, "analysis_fault", assistant.Evidence{}, "统计范围", nil, vault, "analysis_create")
+			_, e := db.CreateAnalysis(ctx, u, analysisInput, "analysis_fault", reportEvidence, "统计范围", nil, vault, "analysis_create")
 			return e
 		}},
 		{"analysis_model_create", []string{"SELECT revision FROM model_providers", "SELECT ciphertext", "UPDATE model_capability_checks", "SELECT count(*) FILTER", "INSERT INTO analysis_threads", "UPDATE analysis_jobs SET river_job_id"}, func(db *store.Postgres) error {
@@ -230,7 +233,7 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 			}
 			c := analysisInput
 			c.Kind, c.ProviderID, c.ProviderRevision, c.Question, c.Period, c.Timezone, c.AllowContext = "chat", "provider_seed", 1, "分析告警", "", "", true
-			_, e = db.CreateAnalysis(ctx, u, c, "analysis_model_fault", assistant.Evidence{}, "受控上下文", queue, vault, "analysis_model_create")
+			_, e = db.CreateAnalysis(ctx, u, c, "analysis_model_fault", reportEvidence, "受控上下文", queue, vault, "analysis_model_create")
 			return e
 		}},
 	}
