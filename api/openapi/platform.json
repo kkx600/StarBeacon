@@ -5815,6 +5815,156 @@
         }
       }
     },
+    "/api/v1/overview/asset-impact": {
+      "post": {
+        "summary": "统计所选期间已核实受影响和待核实的授权关键资产",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetImpactPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "证据或授权范围已变化，请重新读取首页。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "期间内的资产登记历史不完整。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "start",
+                  "end"
+                ],
+                "properties": {
+                  "start": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "end": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "organization_id": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "network_domain": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 21474836
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "enum": [
+                      10,
+                      20,
+                      50,
+                      100
+                    ]
+                  },
+                  "snapshot": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "queue": {
+                    "type": "string",
+                    "enum": [
+                      "confirmed",
+                      "pending"
+                    ],
+                    "default": "confirmed"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "按窗口末事件状态与当前授权重算六项评分。跨组事件仅采用组内可核实证据。下钻和分页固定同一统计时点、范围及快照。"
+      }
+    },
     "/api/v1/overview/incident-risk": {
       "post": {
         "summary": "读取待处理高风险事件、证据不足队列及逐项评分依据",
@@ -31790,6 +31940,159 @@
           "error_upper_bound": {
             "type": "string",
             "pattern": "^[0-9]+$"
+          }
+        }
+      },
+      "AssetImpactPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "definition",
+          "window",
+          "scope",
+          "queue",
+          "snapshot",
+          "page",
+          "limit",
+          "confirmed",
+          "pending",
+          "without_evidence",
+          "items"
+        ],
+        "properties": {
+          "definition": {
+            "type": "string",
+            "const": "critical-asset-impact.v1"
+          },
+          "window": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end"
+            ],
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "end": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "scope": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tenant_id",
+              "asset_group_id",
+              "organization_id",
+              "network_domain"
+            ],
+            "properties": {
+              "tenant_id": {
+                "type": "string"
+              },
+              "asset_group_id": {
+                "type": "string"
+              },
+              "organization_id": {
+                "type": "string"
+              },
+              "network_domain": {
+                "type": "string"
+              }
+            }
+          },
+          "queue": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "pending"
+            ]
+          },
+          "snapshot": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 21474836
+          },
+          "limit": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100
+            ]
+          },
+          "confirmed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pending": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "without_evidence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name",
+                "organization_id",
+                "network_domain",
+                "occurred_at",
+                "basis",
+                "references"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "organization_id": {
+                  "type": "string"
+                },
+                "network_domain": {
+                  "type": "string"
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "basis": {
+                  "type": "string",
+                  "enum": [
+                    "alert",
+                    "host",
+                    "service"
+                  ]
+                },
+                "references": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
           }
         }
       },

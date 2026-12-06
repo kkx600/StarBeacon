@@ -32,13 +32,25 @@ export interface Coverage {
   limit: number;
   items: CoverageAsset[];
 }
-const keys = (v: unknown, names: string): v is Record<string, unknown> => {
+export const keys = (v: unknown, names: string): v is Record<string, unknown> => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   const expected = names.split(' ');
   return Object.keys(v).length === expected.length && expected.every(k => Object.hasOwn(v, k));
 };
-const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-const time = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
+export const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+export const time = (value: unknown): value is string =>
+  typeof value === 'string' && Number.isFinite(Date.parse(value));
+export function matchesOverviewContext(value: Record<string, unknown>, scope: CoverageScope, window: CoverageWindow) {
+  return !(
+    !keys(value.scope, 'tenant_id asset_group_id organization_id network_domain') ||
+    !Object.entries(scope).every(([k, v]) => (value.scope as Record<string, unknown>)[k] === v) ||
+    !keys(value.window, 'start end') ||
+    !time(value.window.start) ||
+    !time(value.window.end) ||
+    Date.parse(value.window.start) !== Date.parse(window.start) ||
+    Date.parse(value.window.end) !== Date.parse(window.end)
+  );
+}
 export function validCoverage(
   value: unknown,
   scope: CoverageScope,
@@ -51,13 +63,7 @@ export function validCoverage(
     value.definition !== 'asset-monitoring.v1' ||
     typeof value.snapshot !== 'string' ||
     !/^[0-9a-f]{64}$/.test(value.snapshot) ||
-    !keys(value.scope, 'tenant_id asset_group_id organization_id network_domain') ||
-    !Object.entries(scope).every(([k, v]) => (value.scope as Record<string, unknown>)[k] === v) ||
-    !keys(value.window, 'start end') ||
-    !time(value.window.start) ||
-    !time(value.window.end) ||
-    Date.parse(value.window.start) !== Date.parse(window.start) ||
-    Date.parse(value.window.end) !== Date.parse(window.end) ||
+    !matchesOverviewContext(value, scope, window) ||
     value.page !== page ||
     value.limit !== limit ||
     !pageSizeOptions.some(size => size === limit) ||

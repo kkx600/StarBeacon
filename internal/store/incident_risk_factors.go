@@ -106,6 +106,15 @@ func shareRiskAsset(a, b *riskFact) bool {
 	return false
 }
 
+// 人工研判必须明确引用另一条独立端点记录，且两条原文都能归到同一台授权资产。
+func reviewedEndpoint(f, other *riskFact) bool {
+	a, b, r := f.doc, other.doc, f.review
+	return other.association.endpoint && a.EventID != b.EventID && a.RawSHA256 != b.RawSHA256 &&
+		(a.DeviceEndpoint == nil || a.DeviceEndpoint.DeviceID != b.DeviceEndpoint.DeviceID) &&
+		r.Basis == "human" && r.Spec.Verdict == "confirmed" && shareRiskAsset(f, other) &&
+		(slices.Contains(r.Spec.Evidence, b.EventID) || slices.Contains(r.Spec.Evidence, b.RawSHA256) || slices.Contains(r.Spec.Evidence, other.ref()))
+}
+
 func riskEvidence(facts []*riskFact, gap bool, start time.Time) (riskMeasure, bool) {
 	m := riskMeasure{gap: gap}
 	impact := false
@@ -125,19 +134,15 @@ func riskEvidence(facts []*riskFact, gap bool, start time.Time) (riskMeasure, bo
 			if sameWire {
 				m.add(75, f.ref(), other.ref())
 			}
-			if !other.association.endpoint || a.RawSHA256 == b.RawSHA256 || a.DeviceEndpoint != nil && a.DeviceEndpoint.DeviceID == b.DeviceEndpoint.DeviceID {
-				continue
-			}
-			r := f.review
-			if r.Basis != "human" || r.Spec.Verdict != "confirmed" || !(slices.Contains(r.Spec.Evidence, b.EventID) || slices.Contains(r.Spec.Evidence, b.RawSHA256) || slices.Contains(r.Spec.Evidence, other.ref())) {
+			if !reviewedEndpoint(f, other) {
 				continue
 			}
 			m.add(50, f.ref(), other.ref())
 			if a.Event.Dataset == "suricata.eve" || a.SensorID != b.SensorID {
 				m.add(75, f.ref(), other.ref())
 			}
-			if r.Spec.Outcome == "success" && other.endpointResult() {
-				m.add(100, "assessment/"+a.EventID+"/"+strconv.FormatInt(r.Revision, 10))
+			if f.review.Spec.Outcome == "success" && other.endpointResult() {
+				m.add(100, "assessment/"+a.EventID+"/"+strconv.FormatInt(f.review.Revision, 10))
 				impact = impact || !b.Timestamp.Before(start)
 			}
 		}

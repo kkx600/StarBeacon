@@ -25,7 +25,7 @@ func allowedPlatformRoute(user model.Principal, r *http.Request) bool {
 		return true
 	case "/auth/account", "/auth/password":
 		return !user.Federated
-	case "/overview/incident-risk", "/overview/coverage", "/alerts/search", "/traffic/search", "/search/fields", "/search/validate", "/traffic/fields":
+	case "/overview/asset-impact", "/overview/incident-risk", "/overview/coverage", "/alerts/search", "/traffic/search", "/search/fields", "/search/validate", "/traffic/fields":
 		return user.HasAccess(model.ObserveAccess)
 	case "/inventory/{kind}", "/inventory/{kind}/{id}", "/inventory/{kind}/{id}/history":
 		return user.HasAccess(model.ObserveAccess) && (user.AssetScope() == "" || r.PathValue("kind") == "assets")

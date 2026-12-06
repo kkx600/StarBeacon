@@ -153,12 +153,17 @@ func (s *Elasticsearch) scanSnapshotProjection(ctx context.Context, tenant, data
 	if err != nil {
 		return 0, err
 	}
+	return s.scanEventPIT(ctx, tenant, dataset, q.SearchRequest, kinds, extra, maximum, authorize, visit, withOriginal)
+}
+
+// maximum 为零时逐页统计全部匹配事件；导出和回溯入口仍各自校验原有上限。
+func (s *Elasticsearch) scanEventPIT(ctx context.Context, tenant, dataset string, q model.SearchRequest, kinds []string, extra []any, maximum int, authorize func(context.Context) error, visit func(model.Alert) error, withOriginal bool) (count int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	if err = authorize(ctx); err != nil {
 		return 0, err
 	}
-	query, err := eventQuery(tenant, q.SearchRequest, kinds, extra)
+	query, err := eventQuery(tenant, q, kinds, extra)
 	if err != nil {
 		return 0, err
 	}
@@ -232,7 +237,7 @@ func (s *Elasticsearch) scanSnapshotProjection(ctx context.Context, tenant, data
 		if total == -1 {
 			total = *page.Hits.Total.Value
 		}
-		if total > int64(maximum) {
+		if maximum > 0 && total > int64(maximum) {
 			return 0, searchsnapshot.ErrLimit
 		}
 		if total != *page.Hits.Total.Value || int64(len(page.Hits.Hits)) != min(int64(pageSize), total-int64(count)) {
@@ -258,7 +263,7 @@ func (s *Elasticsearch) scanSnapshotProjection(ctx context.Context, tenant, data
 				}
 			}
 			seen[hit.ID], after = true, json.Number(number)
-			if err = verifyWorkflowHit(q.SearchRequest, hit.Source); err != nil {
+			if err = verifyWorkflowHit(q, hit.Source); err != nil {
 				return 0, err
 			}
 			if err = visit(hit.Source); err != nil {

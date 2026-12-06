@@ -74,9 +74,15 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 	require(t, es.EnsureIndex(ctx, index, day))
 	var events []model.Alert
 	for i := 1; i <= 2; i++ {
-		d := model.Alert{TenantID: tenant, EventID: store.RandomID("evt_"), SensorID: "mirror", RegistrationID: "reg_mirror", SourceGenerationID: "generation", Timestamp: at, ObservedAt: at, ReceivedAt: at}
+		when := at
+		if i == 2 {
+			when = at.Add(-2 * time.Minute)
+		} // 触发告警在上期，独立端点影响发生在本期起点。
+		d := model.Alert{TenantID: tenant, EventID: store.RandomID("evt_"), SensorID: "mirror", RegistrationID: "reg_mirror", SourceGenerationID: "generation", Timestamp: when, ObservedAt: when, ReceivedAt: when}
+		d.Source.IP = fmt.Sprintf("192.0.2.%d", i)
+		d.Destination.IP = "203.0.113.9"
 		d.Event.Kind, d.Event.Dataset = "alert", "suricata.eve"
-		d.Event.Original = fmt.Sprintf(`{"timestamp":%q,"event_type":"alert","src_ip":"192.0.2.%d","dest_ip":"203.0.113.9","alert":{"severity":1,"signature_id":123}}`, at.Format(time.RFC3339Nano), i)
+		d.Event.Original = fmt.Sprintf(`{"timestamp":%q,"event_type":"alert","src_ip":"192.0.2.%d","dest_ip":"203.0.113.9","alert":{"severity":1,"signature_id":123}}`, when.Format(time.RFC3339Nano), i)
 		d.RawSHA256 = control.Digest([]byte(d.Event.Original))
 		events = append(events, d)
 	}
@@ -97,6 +103,41 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 	raw, _ := json.Marshal(review)
 	exec(`INSERT INTO alert_assessment_changes(tenant_id,event_id,revision,created_by,idempotency_key_hash,input_hash,record,created_at,expires_at)
 	 VALUES($1,$2,1,$3,'key','input',$4,$5,now()+interval '1 day')`, tenant, events[1].EventID, u.ID, raw, at.Add(time.Minute))
+	// 独立告警应参与资产指标，即使尚未创建调查事件。
+	impactQuery := analytics.ImpactQuery{CoverageQuery: analytics.CoverageQuery{Window: analytics.Window{Start: at, End: end}}}
+	impact := func(c *liveHTTP, q analytics.ImpactQuery) analytics.ImpactPage {
+		t.Helper()
+		var p analytics.ImpactPage
+		c.request("POST", "/overview/asset-impact", "", q, &p, 200)
+		return p
+	}
+	imp := impact(full, impactQuery)
+	if imp.Confirmed != 1 || imp.Pending != 1 || len(imp.Items) != 1 || imp.Items[0].ID != "asset_group_b" || imp.Items[0].Basis != "host" {
+		t.Fatalf("独立告警或按资产去重不符 %+v", imp)
+	}
+	ag := impactQuery
+	ag.Queue = "pending"
+	groupA := impact(readers[0], ag)
+	if groupA.Confirmed != 0 || groupA.Pending != 1 || len(groupA.Items) != 1 || groupA.Items[0].ID != "asset_group_a" {
+		t.Fatal(groupA)
+	}
+	wire, _ := json.Marshal(groupA)
+	if bytes.Contains(wire, []byte(edr.EventID)) || bytes.Contains(wire, []byte("asset_group_b")) {
+		t.Fatal("泄露组外证据")
+	}
+	cross := ag
+	cross.Snapshot = groupA.Snapshot
+	readers[1].request("POST", "/overview/asset-impact", "", cross, nil, 409)
+	early := impactQuery
+	early.End = at.Add(time.Minute)
+	if p := impact(full, early); p.Confirmed != 0 || p.Pending != 2 {
+		t.Fatal("截止时点之后的人工研判提前生效", p)
+	}
+	late := impactQuery
+	late.Start = at.Add(time.Nanosecond)
+	if p := impact(full, late); p.Confirmed != 0 || p.Pending != 0 || p.WithoutEvidence != 2 {
+		t.Fatal("已滑出窗口的告警仍在统计", p)
+	}
 	record := incident.Record{ID: "case_cross", Spec: incident.Spec{Title: "B组私有标题", Summary: "整案私有说明", Severity: "critical", Status: "open"}, CreatedAt: before, ExpiresAt: end.Add(24 * time.Hour)}
 	write := func(revision int64, status string, when time.Time, docs []model.Alert) {
 		t.Helper()
@@ -150,6 +191,11 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 	q.End = end.Add(200 * time.Millisecond)
 	if p := read(full, q); p.High != 0 || p.Uncertain != 0 {
 		t.Fatal(p)
+	}
+	recovered := impactQuery
+	recovered.End = q.End
+	if p := impact(full, recovered); p.Confirmed != 1 || p.Items[0].ID != "asset_group_b" {
+		t.Fatal("结案改变期内影响", p)
 	}
 	write(4, "open", end.Add(250*time.Millisecond), events)
 	q.End = end.Add(300 * time.Millisecond)
@@ -223,6 +269,10 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 	q.Snapshot = ""
 	if p := read(readers[0], q); p.High != 0 || p.Uncertain != 0 || p.HistoryIncomplete {
 		t.Fatal("撤权后仍有历史明细", p)
+	}
+	readers[0].request("POST", "/overview/asset-impact", "", cross, nil, 409)
+	if p := impact(readers[0], ag); p.Pending != 0 || p.Confirmed != 0 || p.WithoutEvidence != 0 {
+		t.Fatal("撤权后仍计入资产", p)
 	}
 	checkFrozenReport()
 

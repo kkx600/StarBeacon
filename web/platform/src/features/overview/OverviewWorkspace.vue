@@ -16,6 +16,7 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import { palette } from '@starbeacon/shared/theme.ts';
 import { countText, percentage, severityName, type Bucket, type Distribution } from './overview';
 import { useOverview } from './useOverview';
+const AssetImpact = defineAsyncComponent(() => import('./AssetImpact.vue'));
 const IncidentRisk = defineAsyncComponent(() => import('./IncidentRisk.vue'));
 const MonitoringCoverage = defineAsyncComponent(() => import('./MonitoringCoverage.vue'));
 const OverviewChart = defineAsyncComponent(() => import('./OverviewChart.vue'));
@@ -155,6 +156,7 @@ function alerts() {
     <StatePanel :loading="pending && !data" :error="!data ? error : ''" :empty="false" @retry="state.refresh">
       <template v-if="data">
         <IncidentRisk :window="data.window" />
+        <AssetImpact :window="data.window" />
         <div class="overview-metrics">
           <a-button
             v-for="metric in metrics"

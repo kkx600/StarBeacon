@@ -36,6 +36,10 @@ type riskCatalog struct {
 }
 
 func loadRiskAssets(ctx context.Context, tx pgx.Tx, tenant string, q analytics.RiskQuery, from time.Time) (riskCatalog, error) {
+	return loadRiskAssetHistory(ctx, tx, tenant, q, from, nil)
+}
+
+func loadRiskAssetHistory(ctx context.Context, tx pgx.Tx, tenant string, q analytics.RiskQuery, from time.Time, visit func(*riskAsset)) (riskCatalog, error) {
 	c := riskCatalog{cutoff: map[string]*riskAsset{}, addresses: map[string][]*riskAsset{}, hosts: map[string][]*riskAsset{}, sources: map[string][]coverageSource{}}
 	dbEnd := riskDBCutoff(q.End)
 	rows, err := tx.Query(ctx, `WITH versions AS (
@@ -61,6 +65,9 @@ func loadRiskAssets(ctx context.Context, tx pgx.Tx, tenant string, q analytics.R
 		}
 		if err := json.Unmarshal(raw, &a.Asset); err != nil {
 			return c, err
+		}
+		if visit != nil {
+			visit(a)
 		}
 		if a.end.Equal(dbEnd) && a.inScope("", q) && (q.Criticality == "" || q.Criticality == a.Criticality) {
 			c.cutoff[a.id] = a
@@ -114,6 +121,10 @@ type riskAssociation struct {
 }
 
 func (c riskCatalog) associate(doc model.Alert, group string, q analytics.RiskQuery) riskAssociation {
+	return c.associateAt(doc, group, q, func(a *riskAsset) *riskAsset { return c.cutoff[a.id] })
+}
+
+func (c riskCatalog) associateAt(doc model.Alert, group string, q analytics.RiskQuery, selectAsset func(*riskAsset) *riskAsset) riskAssociation {
 	a := riskAssociation{assets: map[string]*riskAsset{}, addresses: map[string]bool{}, owners: map[string]map[string]bool{}}
 	unique := func(candidates []*riskAsset, match func(*riskAsset) bool) *riskAsset {
 		var found *riskAsset
@@ -126,7 +137,7 @@ func (c riskCatalog) associate(doc model.Alert, group string, q analytics.RiskQu
 			}
 			found = v
 		}
-		if found == nil || c.cutoff[found.id] == nil || !found.inScope(group, q) {
+		if found == nil || !found.inScope(group, q) || selectAsset(found) == nil {
 			return nil
 		}
 		return found
@@ -137,7 +148,7 @@ func (c riskCatalog) associate(doc model.Alert, group string, q analytics.RiskQu
 			return b.SensorID == doc.SensorID && b.RegistrationID == doc.RegistrationID && b.ConnectorID == ep.PluginID && b.DeviceID == ep.DeviceID
 		})
 		if v != nil {
-			a.assets[v.id] = c.cutoff[v.id]
+			a.assets[v.id] = selectAsset(v)
 			a.endpoint = true
 			for _, iface := range v.Interfaces {
 				for _, ip := range []string{doc.Source.IP, doc.Destination.IP} {
@@ -171,7 +182,7 @@ func (c riskCatalog) associate(doc model.Alert, group string, q analytics.RiskQu
 	for _, ip := range []string{doc.Source.IP, doc.Destination.IP} {
 		v := unique(c.addresses[ip], func(v *riskAsset) bool { return v.NetworkDomain == domain })
 		if v != nil {
-			a.assets[v.id] = c.cutoff[v.id]
+			a.assets[v.id] = selectAsset(v)
 			a.addresses[ip] = true
 			a.owners[ip] = map[string]bool{v.id: true}
 		}
