@@ -24,19 +24,23 @@ type CoverageQuery struct {
 }
 
 func (q *CoverageQuery) Normalize(now time.Time) bool {
-	if q.Page == 0 {
-		q.Page = 1
-	}
-	if q.Limit == 0 {
-		q.Limit = 20
-	}
-	q.Start, q.End = q.Start.UTC(), q.End.UTC()
-	return q.Window.Validate() == nil && q.Start.Year() >= 2000 && !q.End.After(now) &&
+	return q.Window.normalizePage(now, &q.Page, &q.Limit, q.Snapshot) &&
 		(q.OrganizationID == "" || contract.ValidID(q.OrganizationID)) &&
 		utf8.ValidString(q.NetworkDomain) && utf8.RuneCountInString(q.NetworkDomain) <= 128 &&
-		strings.TrimSpace(q.NetworkDomain) == q.NetworkDomain && strings.IndexFunc(q.NetworkDomain, unicode.IsControl) < 0 &&
-		q.Page >= 1 && q.Page <= 21474836 && slices.Contains([]int{10, 20, 50, 100}, q.Limit) &&
-		(q.Page == 1 || q.Snapshot != "") && (q.Snapshot == "" || assessment.ValidDigest(q.Snapshot))
+		strings.TrimSpace(q.NetworkDomain) == q.NetworkDomain && strings.IndexFunc(q.NetworkDomain, unicode.IsControl) < 0
+}
+
+func (w *Window) normalizePage(now time.Time, page, limit *int, snapshot string) bool {
+	if *page == 0 {
+		*page = 1
+	}
+	if *limit == 0 {
+		*limit = 20
+	}
+	w.Start, w.End = w.Start.UTC(), w.End.UTC()
+	return w.Validate() == nil && w.Start.Year() >= 2000 && !w.End.After(now) &&
+		*page >= 1 && *page <= 21474836 && slices.Contains([]int{10, 20, 50, 100}, *limit) &&
+		(*page == 1 || snapshot != "") && (snapshot == "" || assessment.ValidDigest(snapshot))
 }
 
 type CoverageAsset struct {

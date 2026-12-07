@@ -87,6 +87,7 @@ function instant(value: string) {
   const match = timestamp.exec(value)!;
   return BigInt(Date.parse(match[1]! + match[3]!)) * 1000000n + BigInt((match[2] ?? '').padEnd(9, '0'));
 }
+export { date as validTaskTime, instant as taskInstant };
 export function taskSpecError(s: IncidentTaskSpec): string {
   if (!s.title || !text(s.title, 120) || !s.description || !text(s.description, 4096, true))
     return '请填写任务标题与说明，并核对字符长度。';

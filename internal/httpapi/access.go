@@ -36,7 +36,7 @@ func allowedPlatformRoute(user model.Principal, r *http.Request) bool {
 	switch {
 	case path == "/alerts/export" || path == "/traffic/export":
 		return user.HasAccess(model.ExportAccess)
-	case hasRoutePrefix(path, "/incidents"), path == "/alerts/groups", path == "/alerts/assign",
+	case hasRoutePrefix(path, "/incidents"), path == "/overview/overdue-tasks", path == "/alerts/groups", path == "/alerts/assign",
 		path == "/alerts/{id}/assessment", path == "/alerts/{id}/assessment/history":
 		return user.HasAccess(model.IncidentAccess)
 	case strings.HasPrefix(path, "/decision-"), hasRoutePrefix(path, "/playbooks"),

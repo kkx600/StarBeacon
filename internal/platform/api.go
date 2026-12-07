@@ -87,6 +87,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/v1/alerts/{id}/explanation", a.Auth.Require(false, a.alertExplanation))
 	a.registerSearchExports(m)
 	m.HandleFunc("POST /api/v1/overview/asset-impact", a.Auth.Require(false, a.assetImpact))
+	m.HandleFunc("POST /api/v1/overview/overdue-tasks", a.requireIncidentAccess(a.overviewOverdueTasks))
 	m.HandleFunc("POST /api/v1/overview/incident-risk", a.Auth.Require(false, a.overviewRisk))
 	m.HandleFunc("POST /api/v1/overview/coverage", a.Auth.Require(false, a.monitoringCoverage))
 	m.HandleFunc("POST /api/v1/overview", a.Auth.Require(false, a.overview))
