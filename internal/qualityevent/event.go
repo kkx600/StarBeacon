@@ -139,7 +139,7 @@ func (e Event) Validate() error {
 	if !e.validIdentity() {
 		return ErrEvent
 	}
-	if e.Signal.Kind == SiteInput {
+	if e.Signal.Kind == SiteInput || e.Signal.Kind == SiteSample {
 		return e.validateSite()
 	}
 	if e.Site != nil || e.Report.Validate() != nil || e.Report.SampledAt == nil || len(e.Signal.Reasons) == 0 || len(e.Signal.Reasons) > len(e.Report.Counters) {
@@ -197,6 +197,9 @@ func (e Event) Document() model.Alert {
 	}
 	d.Event.Kind = "quality"
 	d.Event.Dataset = Dataset
+	if e.Signal.Kind == SiteSample {
+		d.Event.Dataset = SiteSampleDataset
+	}
 	d.Event.Original = string(raw)
 	d.Rule.ID = e.Signal.Kind
 	d.Rule.Name = Title(e.Signal.Kind)
@@ -204,7 +207,7 @@ func (e Event) Document() model.Alert {
 }
 func Decode(d model.Alert) (Event, error) {
 	var e Event
-	if d.Event.Kind != "quality" || d.Event.Dataset != Dataset || len(d.Event.Original) > 32768 || json.Unmarshal([]byte(d.Event.Original), &e) != nil || e.Validate() != nil {
+	if d.Event.Kind != "quality" || d.Event.Dataset != Dataset && d.Event.Dataset != SiteSampleDataset || len(d.Event.Original) > 32768 || json.Unmarshal([]byte(d.Event.Original), &e) != nil || e.Validate() != nil {
 		return e, ErrEvent
 	}
 	want := e.Document()
@@ -229,6 +232,8 @@ func Title(kind string) string {
 		return "连续区间重新可观测"
 	case SiteInput:
 		return "站点镜像输入需关注"
+	case SiteSample:
+		return "镜像网卡状态采样"
 	}
 	return "检测质量事件"
 }

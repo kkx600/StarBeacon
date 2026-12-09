@@ -5965,6 +5965,139 @@
         "description": "按窗口末事件状态与当前授权重算六项评分。跨组事件仅采用组内可核实证据。下钻和分页固定同一统计时点、范围及快照。"
       }
     },
+    "/api/v1/overview/collection-anomalies": {
+      "post": {
+        "summary": "统计期末证据采集异常",
+        "responses": {
+          "200": {
+            "description": "同一期末的三类计数、所选分类明细和快照。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionAnomaliesPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "当前账号缺少租户探针观测权限。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "翻页或查看明细时快照已变化。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "采集记录无法完整核对。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "start",
+                  "end"
+                ],
+                "properties": {
+                  "start": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "end": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 21474836
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "enum": [
+                      10,
+                      20,
+                      50,
+                      100
+                    ]
+                  },
+                  "snapshot": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "queue": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "recovered",
+                      "unverified"
+                    ],
+                    "default": "open"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "按租户探针观测权限统计期末仍待处理的异常，分别下钻本期确认恢复和历史状态待核实记录。采样与平台记录均须早于期末。"
+      }
+    },
     "/api/v1/overview/overdue-tasks": {
       "post": {
         "summary": "统计期末仍逾期的调查任务",
@@ -32230,6 +32363,189 @@
           }
         }
       },
+      "CollectionAnomaliesPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "definition",
+          "tenant_id",
+          "window",
+          "snapshot",
+          "page",
+          "limit",
+          "items",
+          "queue",
+          "observed",
+          "open",
+          "recovered",
+          "unverified"
+        ],
+        "properties": {
+          "definition": {
+            "type": "string",
+            "const": "collection-anomalies.v1"
+          },
+          "tenant_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "window": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "start",
+              "end"
+            ],
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "end": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "snapshot": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 21474836
+          },
+          "limit": {
+            "type": "integer",
+            "enum": [
+              10,
+              20,
+              50,
+              100
+            ]
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "sensor_id",
+                "registration_id",
+                "reason",
+                "state",
+                "first_recorded_at",
+                "last_recorded_at",
+                "first_evidence_id",
+                "last_evidence_id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "sensor_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                },
+                "registration_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                },
+                "interface": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "port_id": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "engine_run_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                },
+                "config_sha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "site": {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "driver_drops",
+                    "mirror_source_missing",
+                    "mirror_input_idle",
+                    "capture.kernel_drops",
+                    "capture.errors",
+                    "decoder.event.afpacket.trunc_pkt",
+                    "tcp.reassembly_gap",
+                    "decoder.invalid",
+                    "decoder.event.ipv4.trunc_pkt",
+                    "decoder.event.ipv6.trunc_pkt"
+                  ]
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "recovered",
+                    "unverified"
+                  ]
+                },
+                "first_recorded_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "last_recorded_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "confirmed_open_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "first_evidence_id": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "last_evidence_id": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              }
+            }
+          },
+          "queue": {
+            "type": "string",
+            "enum": [
+              "open",
+              "recovered",
+              "unverified"
+            ]
+          },
+          "observed": {
+            "type": "boolean"
+          },
+          "open": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recovered": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "unverified": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "OverdueTasksPage": {
         "type": "object",
         "additionalProperties": false,
@@ -43658,6 +43974,52 @@
               "observed_at": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "collection_tracked": {
+                "type": "boolean",
+                "description": "平台为本次镜像观测保存可比采样时启用。"
+              },
+              "samples": {
+                "type": "array",
+                "maxItems": 48,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "interface",
+                    "reason",
+                    "measured",
+                    "affected"
+                  ],
+                  "properties": {
+                    "interface": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "mirror_source_missing",
+                        "mirror_input_idle",
+                        "driver_drops"
+                      ]
+                    },
+                    "port_id": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "measured": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 3
+                    },
+                    "affected": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 3
+                    }
+                  }
+                }
               },
               "issues": {
                 "type": "array",

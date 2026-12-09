@@ -829,7 +829,17 @@
         "internal/store/overdue_tasks.go",
         "internal/platform/overview_tasks.go",
         "web/platform/src/features/overview/OverdueTasks.vue",
-        "web/platform/src/features/overview/overdueTasks.ts"
+        "web/platform/src/features/overview/overdueTasks.ts",
+        "internal/analytics/collection_anomalies.go",
+        "internal/qualityevent/site.go",
+        "internal/qualityevent/site_checks.go",
+        "internal/qualityevent/event.go",
+        "internal/store/quality_events.go",
+        "internal/store/collection_anomalies.go",
+        "internal/worker/quality_events.go",
+        "internal/platform/overview_collection.go",
+        "web/platform/src/features/overview/collectionAnomalies.ts",
+        "web/platform/src/features/overview/CollectionAnomalies.vue"
       ],
       "pages": [
         "platform:/overview",
@@ -853,9 +863,13 @@
         "web/tests/overviewAssetImpact.test.ts",
         "internal/analytics/overdue_tasks_test.go",
         "tests/integration/overview_tasks_test.go",
-        "web/tests/overviewOverdueTasks.test.ts"
+        "web/tests/overviewOverdueTasks.test.ts",
+        "internal/analytics/collection_anomalies_test.go",
+        "internal/qualityevent/site_checks_test.go",
+        "tests/integration/overview_collection_test.go",
+        "web/tests/overviewCollectionAnomalies.test.ts"
       ],
-      "boundary": "授权租户内告警趋势、级别、协议、规则、探针分布与登记资产/探针状态；真实 ES 聚合、PG 读取、Redis 缓存/跨实例锁/预算。全屏展示、隐藏页面停止自动刷新、失败保留明确标记的历史观测。处置/应用推断、投屏令牌、模板和离线报告仍在原范围外；真实 PG/Redis/ES 验证了窗口、租户、缓存、额度和异常结果。 总览按实际数据加载图表，空窗口展示计数与空态，单个趋势时间桶保留可见数据点。 资产监测覆盖率按窗口末授权在用资产、实际镜像流与主计量双端身份按资产去重；缺测、地址冲突及旧计量窗口保留证据不足，资产明细继承组织、网络域、时间窗与快照。 待处理高风险队列以六项证据得分的下界判定，跨过分界的事件单列；同一事件按当前授权和历史归属计分，明细回读相同快照。 受影响关键资产按独立端点或业务结果的发生期间去重。告警关联单列待核实，证据下钻沿用原范围和快照。 已有事件调查权限的用户可核对期末仍逾期的任务与所属事件，按当时修订统计，保留上期遗留。"
+      "boundary": "授权租户内告警趋势、级别、协议、规则、探针分布与登记资产/探针状态；真实 ES 聚合、PG 读取、Redis 缓存/跨实例锁/预算。全屏展示、隐藏页面停止自动刷新、失败保留明确标记的历史观测。处置/应用推断、投屏令牌、模板和离线报告仍在原范围外；真实 PG/Redis/ES 验证了窗口、租户、缓存、额度和异常结果。 总览按实际数据加载图表，空窗口展示计数与空态，单个趋势时间桶保留可见数据点。 资产监测覆盖率按窗口末授权在用资产、实际镜像流与主计量双端身份按资产去重；缺测、地址冲突及旧计量窗口保留证据不足，资产明细继承组织、网络域、时间窗与快照。 待处理高风险队列以六项证据得分的下界判定，跨过分界的事件单列；同一事件按当前授权和历史归属计分，明细回读相同快照。 受影响关键资产按独立端点或业务结果的发生期间去重。告警关联单列待核实，证据下钻沿用原范围和快照。 已有事件调查权限的用户可核对期末仍逾期的任务与所属事件，按当时修订统计，保留上期遗留。 证据采集异常按期末仍待处理的探针网卡或引擎异常统计，按相同快照查看本期确认恢复和历史状态待核实。镜像口旧记录沿用原有观测，新采样只从可比区间生效。"
     },
     {
       "id": "analysis",

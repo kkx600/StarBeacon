@@ -1,0 +1,759 @@
+{
+  "日期": "2026-12-07",
+  "条目": "T56 / SB-VIS-001 期末证据采集异常",
+  "验收状态": "本补项工程验收通过",
+  "开发基线": "c9a23b75a37545adf266e125076f0fff0a2e5e11",
+  "输入": {
+    "后端文件数": 1136,
+    "后端摘要": "0bca28615d2ca29ec47544f11db160a3cf328c7a68625652939ac6486b72e7be",
+    "前端文件数": 559,
+    "前端摘要": "fe48d11330fc807002da07f47e13409afcf753655c4392d3fc2029c273fc979a",
+    "接续核对日期": "2026-12-10",
+    "逐文件核对": "一致"
+  },
+  "统计口径": {
+    "主数字": "同租户按期末之前留存且可核实的待处理异常计数，含跨期遗留。持续提醒不重复计数。",
+    "恢复": "期间取得可比的正常读数时列入本期确认恢复。之后取得的回执不能改写更早的期末。",
+    "旧数据": "旧镜像口记录缺少恢复时间，单列历史状态待核实。新的可比采样只从实际记录时点起确认状态。",
+    "来源": "镜像口断开、持续无收包、驱动丢包，以及同一引擎运行与配置内七种捕获、解码、截断与重组计数。",
+    "权限": "租户范围的探针观测权限。受限资产组无该租户全量指标。"
+  },
+  "本机关口一": {
+    "Go 编译": "通过",
+    "go vet": "通过",
+    "gofmt": "无待格式化文件",
+    "工程类型检查": "通过",
+    "原型类型检查": "通过",
+    "首次工程类型检查及远程平台构建": "明细弹窗使用表格通用行导致 TS2740。改为按编号从已校验的本页数据选择后复验通过。"
+  },
+  "隔离库定向": {
+    "首轮": {
+      "用例": {
+        "TestSiteSamplingDurableComparableRecovery": {
+          "结果": "pass",
+          "耗时秒": 0
+        },
+        "TestCollectionAnomaliesAsOfSeparatesLegacyAndRecovery": {
+          "结果": "pass",
+          "耗时秒": 0
+        },
+        "TestCollectionNativeIntervalsPreserveRunAndMeasurement": {
+          "结果": "pass",
+          "耗时秒": 0
+        },
+        "TestOverviewCollectionHistoryFromReceiptToIndex": {
+          "结果": "fail",
+          "耗时秒": 0.02
+        }
+      },
+      "回执摘要": "5cd888f8e2b25ea9d0a8b2afa436605009d38a8b4e4667851788ff715a8c992a"
+    },
+    "首轮中止原因": "隔离项目依赖服务当时已停止，测试连接 PostgreSQL 时主机名解析失败。恢复原实例后重跑。",
+    "复验": {
+      "用例": {
+        "TestSiteSamplingDurableComparableRecovery": {
+          "结果": "pass",
+          "耗时秒": 0
+        },
+        "TestCollectionAnomaliesAsOfSeparatesLegacyAndRecovery": {
+          "结果": "pass",
+          "耗时秒": 0
+        },
+        "TestCollectionNativeIntervalsPreserveRunAndMeasurement": {
+          "结果": "pass",
+          "耗时秒": 0
+        },
+        "TestOverviewCollectionHistoryFromReceiptToIndex": {
+          "结果": "pass",
+          "耗时秒": 4.72
+        }
+      },
+      "回执摘要": "0475873b4fefef0983d67db8a31c269a4f65528e2b2fdbfeb7664c3ec6929fd6"
+    }
+  },
+  "前端定向": {
+    "前端输入摘要": "fe48d11330fc807002da07f47e13409afcf753655c4392d3fc2029c273fc979a",
+    "回执摘要": "cfbe94eeba709088ada98bb45e39c7d8a03fb0c7a8e8a2879f82fee8329dd429",
+    "用例": [
+      {
+        "名称": "三类明细沿用同一快照，恢复项保留确认时间与采样编号",
+        "结果": "passed",
+        "耗时毫秒": 1119
+      },
+      {
+        "名称": "仅旧记录时展示待核实，缺少采样的窗口和已核实为零分别显示",
+        "结果": "passed",
+        "耗时毫秒": 61
+      },
+      {
+        "名称": "资产组不查询租户探针，切换身份取消旧请求",
+        "结果": "passed",
+        "耗时毫秒": 31
+      },
+      {
+        "名称": "拒绝跨租户、期末边界和与分类不符的回执",
+        "结果": "passed",
+        "耗时毫秒": 1
+      }
+    ],
+    "退出码": 0
+  },
+  "浏览器夹具": {
+    "来源": "内置浏览器、home_dev 平台生产构建和受控接口夹具",
+    "前端摘要": "fe48d11330fc807002da07f47e13409afcf753655c4392d3fc2029c273fc979a",
+    "首页": {
+      "视口": [
+        1440,
+        900
+      ],
+      "文档宽度": 1429,
+      "期末待处理": 1,
+      "本期确认恢复": 1,
+      "历史状态待核实": 1,
+      "恢复详情": [
+        "确认恢复",
+        "首次记录编号",
+        "最近记录编号"
+      ],
+      "控制台错误": 0
+    },
+    "大屏": {
+      "视口": [
+        1024,
+        768
+      ],
+      "文档宽度": 1013,
+      "历史明细": "sensor_31 ／ mirror0",
+      "七天窗口": "暂无可核实的采集记录",
+      "控制台错误": 0
+    },
+    "资产组": {
+      "卡片数": 0,
+      "控制台错误": 0
+    },
+    "实际采集异常查询数": {
+      "wide": 2,
+      "compact": 3,
+      "restricted": 0
+    }
+  },
+  "远程契约": [
+    {
+      "状态": "通过",
+      "批次": "remote-check-mu3vziic",
+      "质量用例": 109,
+      "脚本用例": 121,
+      "总数": 230,
+      "对齐": "passed",
+      "检查步骤回执摘要": "539dc97961c7b43d24d98e63aaa628a7940692de41fa35f414a8f01580a699af",
+      "入口回执摘要": "b952505f192e9a8193c625e4d2d2d7dda4839b6aa36a740f5042e60dea2c1653"
+    },
+    {
+      "状态": "通过",
+      "批次": "remote-check-29sxr4tj",
+      "质量用例": 109,
+      "脚本用例": 121,
+      "总数": 230,
+      "对齐": "passed",
+      "检查步骤回执摘要": "75f4789ac8d0071c18761cbe2e57e0d54e19f19d7ef71c2f1df2d5f2e46e600c",
+      "入口回执摘要": "9b9cfa86c6037a5acf00d5e8b3b05bdb5173609d625489c6695b70bccaf4ea28"
+    }
+  ],
+  "远程前端全量": [
+    {
+      "状态": "通过",
+      "批次": "remote-check-132w4yag",
+      "前端输入摘要": "fe48d11330fc807002da07f47e13409afcf753655c4392d3fc2029c273fc979a",
+      "测试回执摘要": "48a0fab69fb5aba7c261fa226d85a13f9bc127389723d9c19441f97243e3231b",
+      "进程数": 3,
+      "单项时限秒": 5,
+      "覆盖采集阶段时限秒": 600,
+      "覆盖采集阶段用时秒": 411.18,
+      "文件数": 100,
+      "工程用例": 1453,
+      "通过": 1453,
+      "失败": 0,
+      "跳过": 0,
+      "待办": 0,
+      "证据采集异常用例": [
+        {
+          "用例": "三类明细沿用同一快照，恢复项保留确认时间与采样编号",
+          "结果": "passed",
+          "耗时毫秒": 1686
+        },
+        {
+          "用例": "仅旧记录时展示待核实，缺少采样的窗口和已核实为零分别显示",
+          "结果": "passed",
+          "耗时毫秒": 75
+        },
+        {
+          "用例": "资产组不查询租户探针，切换身份取消旧请求",
+          "结果": "passed",
+          "耗时毫秒": 38
+        },
+        {
+          "用例": "拒绝跨租户、期末边界和与分类不符的回执",
+          "结果": "passed",
+          "耗时毫秒": 1
+        }
+      ],
+      "失败详情": [],
+      "已执行步骤": {
+        "toolchain": "passed",
+        "web-install": "passed",
+        "prototype-install": "passed",
+        "web-format": "passed",
+        "prototype-format": "passed",
+        "frontend": "passed",
+        "prototype-tests": "passed",
+        "check-coverage": "passed",
+        "check-workspaces": "passed",
+        "check-collector": "passed",
+        "check-theme": "passed",
+        "build": "passed",
+        "check-screenshots": "passed"
+      },
+      "已保存检索工具栏": {
+        "用例": "工具栏应用后驱动真实检索组件，并同步输入框和固定时间含义",
+        "结果": "passed",
+        "耗时毫秒": 2863
+      },
+      "工具用例": 9,
+      "工程覆盖率（诊断）": {
+        "statements": 85.90178499313464,
+        "branches": 82.13422204796446,
+        "functions": 80.11363636363636,
+        "lines": 88.02610422774993
+      },
+      "原型通过": 20,
+      "原型截图核对": "截图清单核对通过，200 张 1440×900 JPEG 齐全。",
+      "入口回执摘要": "0dc19c408cf4c7efd1cd034879c6c91466191592ff89988436d490582cd27da7"
+    }
+  ],
+  "远程后端全量": [
+    {
+      "状态": "未通过",
+      "批次": "remote-check-4jjn4g28",
+      "入口结果": "12 月 7 日本机入口被中断，未生成该入口的最终回执。12 月 10 日从同一远程项目取回原容器基线。",
+      "源码摘要": "0bca28615d2ca29ec47544f11db160a3cf328c7a68625652939ac6486b72e7be",
+      "基线回执摘要": "815adc6d35d3de329d93f1493f2086918de4f0d384832e5d8823b35ebf794505",
+      "基线": "failed",
+      "基线分项": {
+        "migrate": "passed",
+        "runtime-role": "passed",
+        "go-unit": "passed",
+        "go-integration": "failed"
+      },
+      "Go单元通过": 803,
+      "Go单元未通过": [],
+      "集成计划": 213,
+      "集成通过": 106,
+      "已执行集成分组": [
+        {
+          "分片": "go-integration-01.jsonl",
+          "计划": 54,
+          "通过": 54,
+          "组状态": "passed",
+          "失败": []
+        },
+        {
+          "分片": "go-integration-02.jsonl",
+          "计划": 53,
+          "通过": 52,
+          "组状态": "failed",
+          "失败": [
+            {
+              "用例": "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/redis_unavailable",
+              "耗时秒": 4
+            },
+            {
+              "用例": "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials",
+              "耗时秒": 25.2
+            }
+          ]
+        }
+      ],
+      "中止原因": "Redis 不可用场景超过原有 4 秒启动期限。",
+      "原生网卡": "未执行",
+      "合并覆盖率": "未执行"
+    },
+    {
+      "状态": "通过",
+      "批次": "remote-check-wae18hon",
+      "入口结果": "failed",
+      "源码摘要": "0bca28615d2ca29ec47544f11db160a3cf328c7a68625652939ac6486b72e7be",
+      "文件数": 1136,
+      "入口步骤": {
+        "sync": "passed",
+        "build-cached": "passed",
+        "run": "failed",
+        "fetch": "passed"
+      },
+      "基线": "passed",
+      "基线步骤": {
+        "migrate": "passed",
+        "runtime-role": "passed",
+        "go-unit": "passed",
+        "go-integration": "passed",
+        "go-cli-format": "passed",
+        "pcap-inspection-benchmark": "passed"
+      },
+      "基线回执摘要": "496033e1b634312c900da8e8af926860d27e976a87ba76c154497b424f085e07",
+      "原生重组用例": {
+        "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort/tcp_split/positive": {
+          "结果": "pass",
+          "耗时秒": 2.66
+        },
+        "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort": {
+          "结果": "pass",
+          "耗时秒": 20.93
+        }
+      },
+      "平台启动复验": {
+        "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/redis_unavailable": {
+          "结果": "pass",
+          "耗时秒": 1.78
+        },
+        "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials": {
+          "结果": "pass",
+          "耗时秒": 4.74
+        }
+      },
+      "Go单元": {
+        "顶层通过": 803,
+        "失败": [],
+        "跳过": []
+      },
+      "集成": {
+        "顶层通过": 213,
+        "失败": [],
+        "跳过": [],
+        "状态": "已执行",
+        "计划用例": 213,
+        "分组数": 4
+      },
+      "原生网卡": "passed",
+      "原生回执摘要": "742c5b7bf41669e1793d7a35e56ceeb3edcf1b62d2df1de0c920dcbd0ad86f41",
+      "原生网卡用例": {
+        "顶层通过": 1,
+        "失败": [],
+        "跳过": []
+      },
+      "重点用例": {
+        "TestCollectionAnomaliesAsOfSeparatesLegacyAndRecovery": {
+          "结果": "pass",
+          "耗时秒": 0
+        },
+        "TestCollectionNativeIntervalsPreserveRunAndMeasurement": {
+          "结果": "pass",
+          "耗时秒": 0
+        },
+        "TestSiteSamplingDurableComparableRecovery": {
+          "结果": "pass",
+          "耗时秒": 0.01
+        },
+        "TestOverviewCollectionHistoryFromReceiptToIndex": {
+          "结果": "pass",
+          "耗时秒": 9.92
+        }
+      },
+      "合并回执摘要": "9206d8dc32794dcd3bc131fd4143c42de5dbdeb19055de122cbb4236e015b96c",
+      "语句覆盖率": {
+        "covered": 41687,
+        "total": 49242,
+        "percentage": 84.65740627919256,
+        "minimum": 80
+      },
+      "接续": {
+        "方式": "原始基线、同镜像隔离网卡和原时限官方合并，分项详见同源码后端接续。",
+        "官方合并退出码": 0,
+        "官方合并耗时秒": 62.145
+      },
+      "入口回执摘要": "8336a081a6b274159292d3fb10477ecfe69a1d00932b2066878dfc1b2048fe7b"
+    }
+  ],
+  "清理": {
+    "工程文件及 Docker": {
+      "20261209T182609.846864Z.json": {
+        "类别": "local",
+        "结果": "passed",
+        "删除文件数": 0,
+        "逻辑字节": 0,
+        "跳过数": 0,
+        "完成后可用字节": 75636465664
+      },
+      "20261209T185339.646738Z.json": {
+        "类别": "docker",
+        "结果": "passed",
+        "移除镜像数": 0,
+        "移除容器数": 0
+      },
+      "20261209T185342.036126Z.json": {
+        "类别": "build_cache",
+        "结果": "passed",
+        "编译缓存": {
+          "go-build-cache": "removed",
+          "capture-go-build-cache": "removed"
+        }
+      },
+      "20261209T185329.895079Z.json": {
+        "类别": "local",
+        "结果": "passed",
+        "删除文件数": 0,
+        "逻辑字节": 0,
+        "跳过数": 0,
+        "完成后可用字节": 75449307136
+      },
+      "20261207T084348.676773Z.json": {
+        "类别": "local",
+        "结果": "passed",
+        "删除文件数": 0,
+        "逻辑字节": 0,
+        "跳过数": 0,
+        "完成后可用字节": 75300880384
+      },
+      "20261209T205534.387270Z.json": {
+        "类别": "docker",
+        "结果": "unverified",
+        "移除镜像数": 0,
+        "移除容器数": 0
+      },
+      "20261209T205534.834523Z.json": {
+        "类别": "local",
+        "结果": "passed",
+        "删除文件数": 0,
+        "逻辑字节": 0,
+        "跳过数": 0,
+        "完成后可用字节": 75324755968
+      },
+      "20261209T172735.440895Z.json": {
+        "类别": "docker",
+        "结果": "passed",
+        "移除镜像数": 0,
+        "移除容器数": 0
+      },
+      "20261209T172738.380253Z.json": {
+        "类别": "build_cache",
+        "结果": "passed",
+        "编译缓存": {
+          "go-build-cache": "removed",
+          "capture-go-build-cache": "removed"
+        }
+      },
+      "20261209T172723.669642Z.json": {
+        "类别": "local",
+        "结果": "passed",
+        "删除文件数": 3069,
+        "逻辑字节": 2179592185,
+        "跳过数": 0,
+        "完成后可用字节": 76863082496
+      },
+      "20261209T210848.495818Z.json": {
+        "类别": "build_cache",
+        "结果": "passed",
+        "编译缓存": {
+          "go-build-cache": "removed",
+          "capture-go-build-cache": "removed"
+        }
+      },
+      "20261209T210857.972361Z.json": {
+        "类别": "docker",
+        "结果": "passed",
+        "移除镜像数": 0,
+        "移除容器数": 0
+      },
+      "20261207T085430.262645Z.json": {
+        "类别": "local",
+        "结果": "passed",
+        "删除文件数": 0,
+        "逻辑字节": 0,
+        "跳过数": 0,
+        "完成后可用字节": 75141365760
+      },
+      "20261209T205544.606077Z.json": {
+        "类别": "cache",
+        "结果": "unavailable"
+      },
+      "20261209T182732.224035Z.json": {
+        "类别": "docker",
+        "结果": "passed",
+        "移除镜像数": 0,
+        "移除容器数": 0
+      },
+      "20261209T182733.199468Z.json": {
+        "类别": "build_cache",
+        "结果": "passed",
+        "编译缓存": {
+          "go-build-cache": "removed",
+          "capture-go-build-cache": "removed"
+        }
+      },
+      "20261209T182722.620436Z.json": {
+        "类别": "local",
+        "结果": "passed",
+        "删除文件数": 0,
+        "逻辑字节": 0,
+        "跳过数": 0,
+        "完成后可用字节": 75447095296
+      },
+      "20261209T205534.365375Z.json": {
+        "类别": "docker",
+        "结果": "unavailable",
+        "移除镜像数": 0,
+        "移除容器数": 0
+      },
+      "20261209T182606.501531Z.json": {
+        "类别": "docker",
+        "结果": "passed",
+        "移除镜像数": 0,
+        "移除容器数": 0
+      },
+      "20261209T182609.456532Z.json": {
+        "类别": "build_cache",
+        "结果": "passed",
+        "编译缓存": {
+          "go-build-cache": "removed",
+          "capture-go-build-cache": "removed"
+        }
+      },
+      "20261209T182556.830288Z.json": {
+        "类别": "local",
+        "结果": "passed",
+        "删除文件数": 0,
+        "逻辑字节": 0,
+        "跳过数": 0,
+        "完成后可用字节": 75638165504
+      }
+    },
+    "远程定向与目视副本": [
+      {
+        "plan_sha256": "ec1f21ad0a8497e1f0467fbe4b2e3e687d50e8b0666e43e43466f7e0722a83f6",
+        "deleted": 30125,
+        "logical_bytes": 383272582,
+        "free_after": 738807894016,
+        "skipped": []
+      },
+      {
+        "plan_sha256": "6b680bf5505e399b40092d2b832d25a2700ea0969b17faeb25fa43f65541e4e0",
+        "deleted": 30330,
+        "logical_bytes": 385982095,
+        "free_after": 737554440192,
+        "skipped": []
+      }
+    ],
+    "浏览器服务": {
+      "status": "passed",
+      "stopped_owned_http_fixture": 1,
+      "stopped_owned_local_tunnel": 1
+    },
+    "最终专属资源清查": [
+      {
+        "类别": "build_cache",
+        "状态": "passed",
+        "原始回执": "20261209T210848.495818Z.json",
+        "专属缓存": {
+          "go-build-cache": "removed",
+          "capture-go-build-cache": "removed"
+        },
+        "完成后可用字节": 732160630784
+      },
+      {
+        "类别": "docker",
+        "状态": "passed",
+        "原始回执": "20261209T210857.972361Z.json",
+        "专属缓存": {},
+        "完成后可用字节": null
+      }
+    ],
+    "接续说明": "末轮契约的 Docker 清查及首次补清缓存遇到连接中断，按同一项目重新执行均通过。",
+    "远程合并计时副本": {
+      "删除文件数": 3,
+      "逻辑字节": 4387,
+      "跳过数": 0,
+      "删除前可用字节": 732143554560,
+      "删除后可用字节": 732143562752,
+      "清单摘要": "5ffc509733b441994cb172cdcb6f28db9f46546c245b8c46ec222315fdb290e0"
+    },
+    "本机重复回传副本": {
+      "结果": "通过",
+      "删除文件数": 84,
+      "逻辑字节": 209148150,
+      "跳过数": 0,
+      "清单摘要": "378f3cc923374d00fea7b9c8d0fbc6130556a6f35042168b27b1443c22ec8990",
+      "删除前可用字节": 75451936768,
+      "删除后可用字节": 75661352960,
+      "原始副本逐文件同摘要": true
+    }
+  },
+  "未验范围": [
+    "授权现场多探针和生产容量",
+    "商用设备、模型和生产通知",
+    "正式候选双发行包及七档全路由"
+  ],
+  "平台依赖启动专项复验": {
+    "源码摘要": "0bca28615d2ca29ec47544f11db160a3cf328c7a68625652939ac6486b72e7be",
+    "退出码": 0,
+    "原子项时限秒": 4,
+    "用例": {
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/database_owner": {
+        "结果": "pass",
+        "耗时秒": 0.06
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/es_invalid": {
+        "结果": "pass",
+        "耗时秒": 0.06
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/es_unavailable": {
+        "结果": "pass",
+        "耗时秒": 0.04
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/redis_invalid": {
+        "结果": "pass",
+        "耗时秒": 0
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/redis_unavailable": {
+        "结果": "pass",
+        "耗时秒": 1.81
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/signer": {
+        "结果": "pass",
+        "耗时秒": 0
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/sample_quota": {
+        "结果": "pass",
+        "耗时秒": 0
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/sample_directory": {
+        "结果": "pass",
+        "耗时秒": 0
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/s3_endpoint": {
+        "结果": "pass",
+        "耗时秒": 0
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/mcp_configuration": {
+        "结果": "pass",
+        "耗时秒": 0
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/queue_namespace": {
+        "结果": "pass",
+        "耗时秒": 0.05
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials": {
+        "结果": "pass",
+        "耗时秒": 4.87
+      }
+    },
+    "原始回执摘要": "702360837b098965eff277a3f8e5e2ae837e4a4db8dc433cf5ff85ff5ce43f37"
+  },
+  "复验基线容器观察": {
+    "源码摘要": "0bca28615d2ca29ec47544f11db160a3cf328c7a68625652939ac6486b72e7be",
+    "开始": "2026-12-09T17:35:01.876312+00:00",
+    "结束": "2026-12-09T18:25:54.900177+00:00",
+    "同一基线容器退出码": "观察连接中断"
+  },
+  "最近核对日期": "2026-12-10",
+  "前端调度": {
+    "生效": true,
+    "范围": "本轮项目的正式前端工作进程及后续子进程",
+    "原可用逻辑核数": 36,
+    "抽样秒数": 2,
+    "所选核平均忙碌百分比": 2.1,
+    "单项时限秒": 5,
+    "覆盖采集时限秒": 600,
+    "进程数": 3
+  },
+  "同源码后端接续": {
+    "标准入口": "failed",
+    "原因": "本机 SSH 会话中断，原容器在远程完成基线。复核原始文件和各阶段退出码后接续原生网卡与官方覆盖合并。",
+    "同一基线容器退出观察": "观察连接中断",
+    "远程基线回执摘要": "496033e1b634312c900da8e8af926860d27e976a87ba76c154497b424f085e07",
+    "逐份核对基线原始文件数": 21,
+    "全部基线分项退出码": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "同一源码与提交": true,
+    "接续进程退出码": 1,
+    "阶段": [
+      {
+        "步骤": "启动网卡夹具",
+        "时限秒": 60,
+        "退出码": 0,
+        "耗时秒": 1.403
+      },
+      {
+        "步骤": "网卡编译",
+        "时限秒": 600,
+        "退出码": 0,
+        "耗时秒": 229.243
+      },
+      {
+        "步骤": "隔离原生网卡",
+        "时限秒": 360,
+        "退出码": 0,
+        "耗时秒": 96.952
+      },
+      {
+        "步骤": "停止专属网卡夹具",
+        "时限秒": 30,
+        "退出码": 0,
+        "耗时秒": 10.788
+      },
+      {
+        "步骤": "清理专属网卡夹具",
+        "时限秒": 30,
+        "退出码": 0,
+        "耗时秒": 0.706
+      },
+      {
+        "步骤": "预热原镜像工具缓存",
+        "时限秒": 600,
+        "退出码": 0,
+        "耗时秒": 15.662
+      },
+      {
+        "步骤": "官方覆盖合并",
+        "时限秒": 180,
+        "退出码": 255,
+        "错误": "CalledProcessError",
+        "耗时秒": 104.874
+      }
+    ],
+    "官方合并回执中已核对文件数": 8,
+    "远程宿主直接计时复验": {
+      "状态": "通过",
+      "源码摘要": "0bca28615d2ca29ec47544f11db160a3cf328c7a68625652939ac6486b72e7be",
+      "基线回执摘要": "496033e1b634312c900da8e8af926860d27e976a87ba76c154497b424f085e07",
+      "网卡回执摘要": "742c5b7bf41669e1793d7a35e56ceeb3edcf1b62d2df1de0c920dcbd0ad86f41",
+      "阶段": [
+        {
+          "名称": "工具缓存准备",
+          "时限秒": 600,
+          "退出码": 0,
+          "耗时秒": 16.231
+        },
+        {
+          "名称": "官方覆盖合并",
+          "时限秒": 180,
+          "退出码": 0,
+          "耗时秒": 62.145
+        }
+      ],
+      "镜像摘要": "sha256:2190869b8dbfc0f36e4f71d55fb946fa7422a8eb76a653bb8b90541f3cd95cf5",
+      "合并回执摘要": "9206d8dc32794dcd3bc131fd4143c42de5dbdeb19055de122cbb4236e015b96c",
+      "逐文件核对数": 8,
+      "覆盖率": {
+        "covered": 41687,
+        "total": 49242,
+        "percentage": 84.65740627919256,
+        "minimum": 80
+      }
+    },
+    "复验结论": "首次合并已生成通过回执，SSH 观察以 255 退出。随后由远程宿主按原 180 秒时限直接执行官方合并，退出码为 0，两次回执摘要完全一致。"
+  }
+}

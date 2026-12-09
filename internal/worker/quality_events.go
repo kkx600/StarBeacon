@@ -32,6 +32,9 @@ func (w *Indexer) ProcessQuality(ctx context.Context, l store.QualityLease) erro
 	if results[0] != nil {
 		return results[0]
 	}
+	if e.Signal.Kind == qualityevent.SiteSample {
+		return nil
+	}
 	return w.Bus.Publish(ctx, "sb.indexed", "quality:"+e.ID, map[string]any{"tenant_id": e.TenantID, "batch_id": "quality_" + e.ID[:56], "quality": []notify.QualitySummary{notify.QualityFrom(e)}})
 }
 

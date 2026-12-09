@@ -17,6 +17,7 @@ import { palette } from '@starbeacon/shared/theme.ts';
 import { countText, percentage, severityName, type Bucket, type Distribution } from './overview';
 import { useOverview } from './useOverview';
 const AssetImpact = defineAsyncComponent(() => import('./AssetImpact.vue'));
+const CollectionAnomalies = defineAsyncComponent(() => import('./CollectionAnomalies.vue'));
 const OverdueTasks = defineAsyncComponent(() => import('./OverdueTasks.vue'));
 const IncidentRisk = defineAsyncComponent(() => import('./IncidentRisk.vue'));
 const MonitoringCoverage = defineAsyncComponent(() => import('./MonitoringCoverage.vue'));
@@ -159,6 +160,7 @@ function alerts() {
         <IncidentRisk :window="data.window" />
         <AssetImpact :window="data.window" />
         <OverdueTasks :window="data.window" />
+        <CollectionAnomalies :window="data.window" />
         <div class="overview-metrics">
           <a-button
             v-for="metric in metrics"

@@ -20,6 +20,8 @@ type SiteObservation struct {
 	Site       string      `json:"site,omitempty"`
 	ObservedAt time.Time   `json:"observed_at"`
 	Issues     []SiteIssue `json:"issues"`
+	Tracked    bool        `json:"collection_tracked,omitempty"`
+	Samples    []SiteCheck `json:"samples,omitempty"`
 }
 
 type SiteIssue struct {
@@ -28,11 +30,12 @@ type SiteIssue struct {
 }
 
 type SiteState struct {
-	Registration string              `json:"registration,omitempty"`
-	ObservedAt   time.Time           `json:"observed_at,omitzero"`
-	Ports        map[string]SitePort `json:"ports,omitempty"`
-	Fingerprint  string              `json:"fingerprint,omitempty"`
-	EmittedAt    time.Time           `json:"emitted_at,omitzero"`
+	Registration string                    `json:"registration,omitempty"`
+	ObservedAt   time.Time                 `json:"observed_at,omitzero"`
+	Ports        map[string]SitePort       `json:"ports,omitempty"`
+	Fingerprint  string                    `json:"fingerprint,omitempty"`
+	EmittedAt    time.Time                 `json:"emitted_at,omitzero"`
+	Checks       map[string]siteCheckState `json:"collection_checks,omitempty"`
 }
 
 type SitePort struct {
@@ -69,7 +72,8 @@ func ObserveSite(registration, site string, health model.HostHealth, previous Si
 	next := previous
 	next.ObservedAt = health.ObservedAt
 	next.Ports = make(map[string]SitePort)
-	observation := SiteObservation{Site: site, ObservedAt: health.ObservedAt}
+	next.Checks = make(map[string]siteCheckState)
+	observation := SiteObservation{Site: site, ObservedAt: health.ObservedAt, Tracked: true}
 	interfaces := make(map[string]model.NetworkInterface, len(health.NetworkInterfaces))
 	for _, row := range health.NetworkInterfaces {
 		interfaces[row.Name] = row
@@ -82,9 +86,17 @@ func ObserveSite(registration, site string, health model.HostHealth, previous Si
 			return previous, SiteObservation{}, Signal{}, false
 		}
 		seen[name] = true
+		// 缺测可以跨多个心跳。保留仍在配置的网卡上一次可证实的结论。
+		for _, reason := range siteReasons {
+			key := name + "/" + reason
+			if state, ok := previous.Checks[key]; ok {
+				next.Checks[key] = state
+			}
+		}
 		iface, present := interfaces[name]
 		if len(interfaces) > 0 && (!present || !iface.Up || iface.Carrier != nil && !*iface.Carrier) {
 			observation.Issues = append(observation.Issues, SiteIssue{name, "mirror_source_missing"})
+			next.confirm(&observation, SiteCheck{Interface: name, Reason: "mirror_source_missing", Measured: 1, Affected: 1})
 			known++
 			continue
 		}
@@ -92,11 +104,32 @@ func ObserveSite(registration, site string, health model.HostHealth, previous Si
 			continue
 		}
 		current := SitePort{Index: iface.Index, MAC: iface.MAC, Packets: iface.RXPackets, Dropped: iface.RXDropped, Missed: iface.RXMissed}
+		linkUp := iface.Carrier != nil && *iface.Carrier
 		before, ok := previous.Ports[name]
 		if comparable && ok && current.Index > 0 && before.Index == current.Index && before.MAC == current.MAC {
 			packets, sampled := counterChange(before.Packets, current.Packets)
 			dropped, dropSampled := counterChange(before.Dropped, current.Dropped)
 			missed, missSampled := counterChange(before.Missed, current.Missed)
+			linkUp = linkUp || sampled && packets > 0
+			portID := hash(strconv.Itoa(current.Index) + "/" + current.MAC)
+			drops := SiteCheck{Interface: name, Reason: "driver_drops", PortID: portID}
+			if dropSampled {
+				drops.Measured |= 1
+				if dropped > 0 {
+					drops.Affected |= 1
+				}
+			}
+			if missSampled {
+				drops.Measured |= 2
+				if missed > 0 {
+					drops.Affected |= 2
+				}
+			}
+			next.confirm(&observation, drops)
+			idle := SiteCheck{Interface: name, Reason: "mirror_input_idle", PortID: portID, Measured: 1}
+			if sampled && packets > 0 {
+				next.confirm(&observation, idle)
+			}
 			if sampled && (dropSampled || missSampled) {
 				known++
 			}
@@ -110,8 +143,13 @@ func ObserveSite(registration, site string, health model.HostHealth, previous Si
 				}
 				if health.ObservedAt.Sub(current.IdleSince) >= time.Minute {
 					observation.Issues = append(observation.Issues, SiteIssue{name, "mirror_input_idle"})
+					idle.Affected = 1
+					next.confirm(&observation, idle)
 				}
 			}
+		}
+		if linkUp {
+			next.confirm(&observation, SiteCheck{Interface: name, Reason: "mirror_source_missing", Measured: 1})
 		}
 		next.Ports[name] = current
 	}
@@ -163,6 +201,7 @@ func (s SiteObservation) signal() Signal {
 }
 
 func NewSite(tenant, sensor, registration string, observation SiteObservation, signal Signal, now time.Time) (Event, error) {
+	slices.SortFunc(observation.Samples, compareCheck)
 	e := Event{SchemaVersion: 1, TenantID: tenant, SensorID: sensor, RegistrationID: registration, CreatedAt: now.UTC(), Signal: signal, Site: &observation}
 	e.ID = e.siteID()
 	return e, e.Validate()
@@ -174,7 +213,21 @@ func (e Event) siteID() string {
 
 func (e Event) validateSite() error {
 	if e.Site == nil || !ValidSite(e.Site.Site) || e.Site.ObservedAt.Before(e.CreatedAt.Add(-time.Minute)) || e.Site.ObservedAt.After(e.CreatedAt.Add(5*time.Second)) ||
-		len(e.Site.Issues) < 1 || len(e.Site.Issues) > 32 || e.Signal.PriorEventID != "" || e.Report.SchemaVersion != 0 {
+		!e.Site.validSamples() || e.Signal.PriorEventID != "" || e.Report.SchemaVersion != 0 || e.ID != e.siteID() {
+		return ErrEvent
+	}
+	if e.Signal.Kind == SiteSample {
+		if len(e.Site.Samples) == 0 || len(e.Site.Issues) != 0 || e.Signal.Reminder {
+			return ErrEvent
+		}
+		o := *e.Site
+		want := o.SampleSignal()
+		if want.Fingerprint != e.Signal.Fingerprint || !slices.Equal(want.Reasons, e.Signal.Reasons) {
+			return ErrEvent
+		}
+		return nil
+	}
+	if len(e.Site.Issues) < 1 || len(e.Site.Issues) > 32 {
 		return ErrEvent
 	}
 	for i, issue := range e.Site.Issues {
@@ -184,7 +237,7 @@ func (e Event) validateSite() error {
 		}
 	}
 	want := e.Site.signal()
-	if !slices.Equal(want.Reasons, e.Signal.Reasons) || want.Fingerprint != e.Signal.Fingerprint || e.ID != e.siteID() {
+	if !slices.Equal(want.Reasons, e.Signal.Reasons) || want.Fingerprint != e.Signal.Fingerprint {
 		return ErrEvent
 	}
 	return nil
@@ -195,5 +248,5 @@ func ValidKind(kind string) bool {
 }
 
 func (e Event) validIdentity() bool {
-	return e.SchemaVersion == 1 && contract.ValidID(e.TenantID) && contract.ValidID(e.SensorID) && contract.ValidID(e.RegistrationID) && e.CreatedAt.Year() >= 2000 && e.CreatedAt.Year() <= 2100 && ValidKind(e.Signal.Kind)
+	return e.SchemaVersion == 1 && contract.ValidID(e.TenantID) && contract.ValidID(e.SensorID) && contract.ValidID(e.RegistrationID) && e.CreatedAt.Year() >= 2000 && e.CreatedAt.Year() <= 2100 && (ValidKind(e.Signal.Kind) || e.Signal.Kind == SiteSample)
 }

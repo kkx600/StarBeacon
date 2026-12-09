@@ -112,6 +112,9 @@ func recordSiteQuality(ctx context.Context, tx pgx.Tx, id transport.SensorIdenti
 	if !state.ObservedAt.After(previous.ObservedAt) && state.Registration == previous.Registration {
 		return nil
 	}
+	if !emit && len(observation.Samples) > 0 {
+		signal, emit = observation.SampleSignal(), true
+	}
 	if emit {
 		event, err := qualityevent.NewSite(id.TenantID, id.SensorID, id.RegistrationID, observation, signal, now)
 		if err != nil {
