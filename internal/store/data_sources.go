@@ -229,6 +229,17 @@ func (p *Postgres) ChangeDataSource(ctx context.Context, u model.Principal, id s
 		if err != nil {
 			return err
 		}
+		if out.Kind != datasource.Syslog {
+			switch change.Action {
+			case "activate":
+				_, err = tx.Exec(ctx, `INSERT INTO alert_source_memberships(tenant_id,source_id,started_at) VALUES($1,$2,$3)`, u.TenantID, id, out.UpdatedAt)
+			case "pause":
+				_, err = tx.Exec(ctx, `UPDATE alert_source_memberships SET ended_at=$3 WHERE tenant_id=$1 AND source_id=$2 AND ended_at IS NULL`, u.TenantID, id, out.UpdatedAt)
+			}
+			if err != nil {
+				return err
+			}
+		}
 		return insertOperationAudit(ctx, tx, u, "data_source."+change.Action, id, requestID)
 	})
 	return out, err

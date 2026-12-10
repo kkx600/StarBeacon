@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -164,14 +165,14 @@ func TestPluginTrialRequestTraceBoundsAndSanitization(t *testing.T) {
 
 func TestPluginTemplatePullValidatesPageAndPreservesLargeVendorRecord(t *testing.T) {
 	template := Template{SchemaVersion: TemplateSchema, Pull: &TemplatePull{
-		Path: "/alerts", CursorParam: "cursor", ItemsField: "list", CursorField: "next",
+		Path: "/alerts", CursorParam: "cursor", ItemsField: "list", CursorField: "next", PeriodField: "closed_window",
 		Fields: []TemplateField{{Name: "id", Value: "uid"}, {Name: "name", Value: "label"},
 			{Name: "severity", Value: "priority"}, {Name: "time", Value: "when"}},
 	}}
 	cfg := Configuration{ID: "connector", DeviceID: "device", DeviceVersion: "fixture/1",
 		Origin: "https://127.0.0.1", CAFile: "/private/test.ca", TokenFile: "/private/token", MaxTTLSeconds: 60}
 	payload := strings.Repeat("<", 12*1024)
-	raw := `{"list":[{"uid":"a1","label":"设备事件","priority":"严重","when":"2026-11-24T00:01:00Z","vendor":{"native":"` + payload + `"}}],"next":"page_2"}`
+	raw := `{"list":[{"uid":"a1","label":"设备事件","priority":"严重","when":"2026-11-24T00:01:00Z","vendor":{"native":"` + payload + `"}}],"next":"page_2","closed_window":{"start":"2026-11-24T00:00:00Z","end":"2026-11-24T01:00:00Z","ids":["a1"]}}`
 	responses := []PluginExample{
 		{Method: "GET", Path: "/alerts", Query: "cursor=initial", Status: 200, Response: raw},
 		{Method: "GET", Path: "/alerts", Query: "cursor=page_2", Status: 200, Response: `{"list":[true],"next":"page_3"}`},
@@ -188,7 +189,7 @@ func TestPluginTemplatePullValidatesPageAndPreservesLargeVendorRecord(t *testing
 		t.Fatal("无效游标透传到设备", err)
 	}
 	page, err := client.PullAlerts(t.Context(), "initial")
-	if err != nil || len(page.Items) != 1 || page.Cursor != "page_2" || page.Items[0].Severity != "critical" ||
+	if err != nil || len(page.Items) != 1 || page.Cursor != "page_2" || page.Items[0].Severity != "critical" || page.Period == nil || !slices.Equal(page.Period.IDs, []string{"a1"}) ||
 		!strings.Contains(string(page.Items[0].Raw), payload) {
 		t.Fatal("大体积厂商记录未保留原文和当前游标", err)
 	}

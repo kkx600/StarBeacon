@@ -57,15 +57,16 @@ type Inventory struct {
 }
 
 type Snapshot struct {
-	Window      Window    `json:"window"`
-	ObservedAt  time.Time `json:"observed_at"`
-	Events      Events    `json:"events"`
-	Inventory   Inventory `json:"inventory"`
-	Limitations []string  `json:"limitations"`
+	Window        Window         `json:"window"`
+	ObservedAt    time.Time      `json:"observed_at"`
+	Events        Events         `json:"events"`
+	Inventory     Inventory      `json:"inventory"`
+	Limitations   []string       `json:"limitations"`
+	AlertProgress *AlertProgress `json:"alert_progress,omitempty"`
 }
 
 func (s Snapshot) Validate() error {
-	if s.Window.Validate() != nil || s.ObservedAt.IsZero() || (s.Events.Interval != "hour" && s.Events.Interval != "day") || s.Events.Trend == nil || s.Limitations == nil {
+	if s.Window.Validate() != nil || !s.AlertProgress.Valid() || s.ObservedAt.IsZero() || (s.Events.Interval != "hour" && s.Events.Interval != "day") || s.Events.Trend == nil || s.Limitations == nil {
 		return ErrIncomplete
 	}
 	count := func(value string) bool {

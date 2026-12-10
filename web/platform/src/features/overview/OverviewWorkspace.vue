@@ -16,6 +16,7 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import { palette } from '@starbeacon/shared/theme.ts';
 import { countText, percentage, severityName, type Bucket, type Distribution } from './overview';
 import { useOverview } from './useOverview';
+import AlertSourceProgress from './AlertSourceProgress.vue';
 const AssetImpact = defineAsyncComponent(() => import('./AssetImpact.vue'));
 const CollectionAnomalies = defineAsyncComponent(() => import('./CollectionAnomalies.vue'));
 const OverdueTasks = defineAsyncComponent(() => import('./OverdueTasks.vue'));
@@ -85,7 +86,7 @@ const protocolOption = computed(() => rankOption(data.value?.events.protocols.bu
 const ruleOption = computed(() => rankOption(data.value?.events.rules.buckets ?? [], palette.violet));
 const trendLabel = computed(() =>
   data.value
-    ? `已索引告警趋势，UTC ${data.value.window.start} 至 ${data.value.window.end}，${data.value.events.interval === 'day' ? '按天' : '按小时'}汇总，共 ${data.value.events.total} 条告警。图形用于近似展示。`
+    ? `已索引告警趋势，UTC ${data.value.window.start} 至 ${data.value.window.end}，${data.value.events.interval === 'day' ? '按天' : '按小时'}汇总，${data.value.alert_progress?.state === 'complete' ? '共' : '已观测'} ${data.value.events.total} 条告警。图形用于近似展示。`
     : '暂无告警趋势数据',
 );
 function distributionLabel(title: string, value: Distribution) {
@@ -168,10 +169,15 @@ function alerts() {
             :class="['overview-metric', metric.tone]"
             @click="metric.path === '/alerts' ? alerts() : router.push(metric.path)"
             ><span>{{ metric.label }}</span
-            ><strong :title="metric.value">{{ countText(metric.value) }}</strong
+            ><strong :title="metric.value">{{
+              metric.path === '/alerts'
+                ? `${data.alert_progress?.state === 'complete' ? '共' : '已观测'} ${countText(metric.value)} 条`
+                : countText(metric.value)
+            }}</strong
             ><small>查看记录 →</small></a-button
           >
         </div>
+        <AlertSourceProgress :progress="data.alert_progress" />
         <p class="muted overview-observation">
           统计范围：{{ formatTime(data.window.start) }} — {{ formatTime(data.window.end) }} · 观测时间：{{
             formatTime(data.observed_at)

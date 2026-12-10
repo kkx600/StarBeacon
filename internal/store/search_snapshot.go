@@ -168,42 +168,20 @@ func (s *Elasticsearch) scanEventPIT(ctx context.Context, tenant, dataset string
 		return 0, err
 	}
 	filter, _ := json.Marshal(map[string]any{"index_filter": map[string]any{"bool": query}})
-	var opened struct {
-		ID     string         `json:"id"`
-		Shards snapshotShards `json:"_shards"`
-	}
-	res, err := s.API.OpenPointInTime([]string{contract.SearchIndex(dataset)}, time.Minute, s.API.OpenPointInTime.WithAllowPartialSearchResults(false), s.API.OpenPointInTime.WithIgnoreUnavailable(false), s.API.OpenPointInTime.WithExpandWildcards("open", "closed"), s.API.OpenPointInTime.WithMaxConcurrentShardRequests(2), s.API.OpenPointInTime.WithBody(bytes.NewReader(filter)), s.API.OpenPointInTime.WithContext(ctx))
-	if err = snapshotResponse(res, err, &opened); err != nil {
+	pit, shards, err := s.openEventPIT(ctx, dataset, filter)
+	if err != nil {
 		return 0, err
 	}
-	if !validPIT(opened.ID) {
-		return 0, errors.New("检索快照身份缺失或超限")
-	}
-	pit := opened.ID
 	defer func() {
-		// 客户端取消也必须释放快照；使用独立、严格有界的清理期限。
-		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer stop()
-		body, _ := json.Marshal(map[string]string{"id": pit})
-		var closed struct {
-			Succeeded *bool `json:"succeeded"`
-			Freed     *int  `json:"num_freed"`
-		}
-		res, closeErr := s.API.ClosePointInTime(bytes.NewReader(body), s.API.ClosePointInTime.WithContext(cleanup))
-		closeErr = snapshotResponse(res, closeErr, &closed)
-		if closeErr == nil && (closed.Succeeded == nil || !*closed.Succeeded || closed.Freed == nil || *closed.Freed < 0) {
-			closeErr = errors.New("检索快照释放未确认")
-		}
-		if closeErr != nil {
+		if closeErr := s.closeEventPIT(ctx, pit); closeErr != nil {
 			err = errors.Join(err, closeErr)
 			count = 0
 		}
 	}()
-	if !opened.Shards.complete() {
+	if !shards.complete() {
 		return 0, errors.New("检索快照分片不完整")
 	}
-	// index_filter 排除的分片没有 PIT 上下文；后续搜索必须覆盖其余全部上下文。
-	activeShards := *opened.Shards.Total - *opened.Shards.Skipped
+	activeShards := *shards.Total - *shards.Skipped
 	fields, pageSize := snapshotFields, snapshotPageSize
 	if withOriginal {
 		fields, pageSize = append(slices.Clone(fields), "event.dataset", "event.original"), intelligenceSnapshotPageSize
@@ -278,6 +256,38 @@ func (s *Elasticsearch) scanEventPIT(ctx context.Context, tenant, dataset string
 			return count, nil
 		}
 	}
+}
+
+func (s *Elasticsearch) openEventPIT(ctx context.Context, dataset string, filter []byte) (string, snapshotShards, error) {
+	var opened struct {
+		ID     string         `json:"id"`
+		Shards snapshotShards `json:"_shards"`
+	}
+	res, err := s.API.OpenPointInTime([]string{contract.SearchIndex(dataset)}, time.Minute, s.API.OpenPointInTime.WithAllowPartialSearchResults(false), s.API.OpenPointInTime.WithIgnoreUnavailable(false), s.API.OpenPointInTime.WithExpandWildcards("open", "closed"), s.API.OpenPointInTime.WithMaxConcurrentShardRequests(2), s.API.OpenPointInTime.WithBody(bytes.NewReader(filter)), s.API.OpenPointInTime.WithContext(ctx))
+	if err := snapshotResponse(res, err, &opened); err != nil {
+		return "", snapshotShards{}, err
+	}
+	if !validPIT(opened.ID) {
+		return "", snapshotShards{}, errors.New("检索快照身份缺失或超限")
+	}
+	return opened.ID, opened.Shards, nil
+}
+
+func (s *Elasticsearch) closeEventPIT(ctx context.Context, pit string) error {
+	// 客户端取消也必须释放快照；使用独立、严格有界的清理期限。
+	cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer stop()
+	body, _ := json.Marshal(map[string]string{"id": pit})
+	var closed struct {
+		Succeeded *bool `json:"succeeded"`
+		Freed     *int  `json:"num_freed"`
+	}
+	res, closeErr := s.API.ClosePointInTime(bytes.NewReader(body), s.API.ClosePointInTime.WithContext(cleanup))
+	closeErr = snapshotResponse(res, closeErr, &closed)
+	if closeErr == nil && (closed.Succeeded == nil || !*closed.Succeeded || closed.Freed == nil || *closed.Freed < 0) {
+		closeErr = errors.New("检索快照释放未确认")
+	}
+	return closeErr
 }
 
 func validPIT(id string) bool {

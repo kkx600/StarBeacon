@@ -194,6 +194,11 @@ func (c *Client) PullAlerts(ctx context.Context, cursor string) (contract.Device
 		return contract.DeviceAlertPage{}, ErrUnavailable
 	}
 	page := contract.DeviceAlertPage{Cursor: *next, Items: make([]contract.DeviceAlert, 0, len(items))}
+	if raw, ok := fields[pull.PeriodField]; pull.PeriodField != "" && ok {
+		if json.Unmarshal(raw, &page.Period) != nil || page.Period != nil && !page.Period.Valid() {
+			return contract.DeviceAlertPage{}, ErrInput
+		}
+	}
 	for _, item := range items {
 		var raw map[string]json.RawMessage
 		if json.Unmarshal(item, &raw) != nil || raw == nil {

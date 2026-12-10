@@ -302,7 +302,7 @@ func (s *PluginService) poll(ctx context.Context, id string, route func(context.
 		return err
 	}
 	token := ""
-	if len(page.Items) != 0 {
+	if len(page.Items) != 0 || page.Period != nil {
 		token, err = route(call, "alerts")
 		if err != nil {
 			return err

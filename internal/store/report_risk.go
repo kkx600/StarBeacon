@@ -74,7 +74,8 @@ func (p *Postgres) FreezeReportRisks(ctx context.Context, es *Elasticsearch, act
 
 type frozenReportSummary struct {
 	analytics.RiskSnapshot
-	Impact *analytics.ReportAssetImpact `json:"asset_impact,omitempty"`
+	Impact         *analytics.ReportAssetImpact     `json:"asset_impact,omitempty"`
+	SourceProgress []analytics.ReportSourceProgress `json:"source_progress,omitempty"`
 }
 
 func saveReportRisks(ctx context.Context, tx pgx.Tx, tenant, id string, window analytics.Window, projections []analytics.ReportRiskProjection) error {
@@ -97,7 +98,7 @@ func saveReportRisks(ctx context.Context, tx pgx.Tx, tenant, id string, window a
 		summary, err := json.Marshal(struct {
 			frozenReportSummary
 			Receipts analytics.ImpactDetails `json:"asset_impact_receipts"`
-		}{frozenReportSummary{risk, &printable}, projection.Impact.ImpactDetails})
+		}{frozenReportSummary{RiskSnapshot: risk, Impact: &printable, SourceProgress: projection.SourceProgress}, projection.Impact.ImpactDetails})
 		if err != nil {
 			return err
 		}

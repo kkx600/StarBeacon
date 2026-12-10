@@ -49,7 +49,7 @@ func RecordKey(r *sensorv1.EventRecord) Key {
 	if r.SourceId != "" {
 		return Key{Kind: Syslog, SourceKey: r.SourceId}
 	}
-	if r.PayloadSchema == contract.DeviceAlertSchema {
+	if r.PayloadSchema == contract.DeviceAlertSchema || r.PayloadSchema == contract.AlertPeriodSchema {
 		var identity struct {
 			PluginID string `json:"plugin_id"`
 			DeviceID string `json:"device_id"`

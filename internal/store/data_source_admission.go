@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/datasource"
 	"github.com/kkx600/StarBeacon/internal/transport"
 )
@@ -21,8 +22,10 @@ type DataSourceBatch struct {
 }
 
 type sourceBatchEntry struct {
-	id, kind string
-	samples  []datasource.Sample
+	id, kind  string
+	samples   []datasource.Sample
+	periods   []contract.DeviceAlertPeriod
+	deviceIDs []string
 }
 
 type sourceAdmission struct {
@@ -127,6 +130,15 @@ func admitSource(ctx context.Context, tx pgx.Tx, tenant string, source sourceAdm
 	}
 	var bytes int64
 	for _, record := range records {
+		if record.PayloadSchema == contract.AlertPeriodSchema {
+			period, err := contract.ReadAlertPeriod(record.Payload)
+			if err != nil || period.Period.End.After(now) {
+				return entry, datasource.ErrInput
+			}
+			entry.periods = append(entry.periods, period)
+			bytes += int64(len(record.Payload))
+			continue
+		}
 		sample, err := datasource.Observe(source.Kind, batch, record)
 		if err != nil {
 			return entry, err
@@ -136,6 +148,9 @@ func admitSource(ctx context.Context, tx pgx.Tx, tenant string, source sourceAdm
 		}
 		bytes += sample.Bytes
 		entry.samples = append(entry.samples, sample)
+		if source.Kind == datasource.Device {
+			entry.deviceIDs = append(entry.deviceIDs, record.EventId)
+		}
 	}
 	if charged {
 		return entry, nil
@@ -168,6 +183,14 @@ func (p *Postgres) FinishDataSources(ctx context.Context, identity transport.Sen
 			var id string
 			if err := tx.QueryRow(ctx, `SELECT id FROM ingest_sources WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, identity.TenantID, entry.id).Scan(&id); err != nil {
 				return err
+			}
+			if batch.StreamId == "alerts" {
+				if err := saveAlertDelivery(ctx, tx, identity, entry, received); err != nil {
+					return err
+				}
+			}
+			if len(entry.samples) == 0 {
+				continue
 			}
 			if err := recordSourceQuality(ctx, tx, identity.TenantID, batch.StreamId, entry, received); err != nil {
 				return err

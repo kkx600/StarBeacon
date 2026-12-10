@@ -35,6 +35,7 @@
     <p class="notice">资产组报告按生成时冻结的组内证据展示。统计窗口 {{.Job.Request.Window.Start.Format "2006-01-02T15:04:05Z07:00"}} 至 {{.Job.Request.Window.End.Format "2006-01-02T15:04:05Z07:00"}}。</p>
     {{else}}
     <p class="notice">本报告为统计与调查参考。告警命中不代表攻击成功。资产与在线探针数量为生成时登记状态。统计快照的范围以表内来源为准，迟到事件可能改变后续修订。</p>
+    {{range .Facts}}{{if eq .ID "alerts.total"}}<p>{{if eq .Label "告警完整总数"}}告警总数 {{.Value}} 条{{else}}已观测 {{.Value}} 条告警{{end}}</p>{{end}}{{end}}
     <h2>统计来源</h2>
     <table>
       <colgroup><col style="width:29%"><col style="width:39%"><col style="width:32%"></colgroup>
@@ -42,6 +43,19 @@
       <tbody>{{range .Facts}}<tr><td>{{.ID}}</td><td>{{.Label}}</td><td>{{.Value}}</td></tr>{{end}}</tbody>
     </table>
     {{end}}
+    {{if not .Job.GroupReport}}
+    {{range .Job.Evidence.Segments}}
+    {{with .AlertProgress}}{{if eq .State "unknown"}}<p>本段缺少可核实的告警来源范围，显示已观测数。</p>
+    {{else if eq .State "pending"}}<p>本段已确认送齐 {{.Confirmed}} / {{.Expected}} 个来源，显示已观测数。</p>
+    {{else if eq .State "unlisted"}}<p>索引内另有清单未能核对的告警，显示已观测数。</p>
+    {{else if eq .State "unmonitored"}}<p>本段有未登记告警来源的时段，显示已观测数。</p>{{end}}
+    {{else}}<p>这份统计未保存来源周期回执，显示已观测数。</p>{{end}}{{end}}
+    {{range .Job.ReportSources}}
+    <h2>未送齐的告警来源</h2>
+    <p>{{.Window.Start.Format "2006-01-02T15:04:05Z07:00"}} 至 {{.Window.End.Format "2006-01-02T15:04:05Z07:00"}}</p>
+    <table><thead><tr><th>来源</th><th>最后收到告警</th><th>来源已声明至</th><th>已核实送齐至</th></tr></thead>
+    <tbody>{{range .Pending}}<tr><td>{{.Name}}（{{.ID}}）</td><td>{{with .LastDelivery}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}暂无回执{{end}}</td><td>{{with .DeclaredThrough}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}暂无声明{{end}}</td><td>{{with .ConfirmedThrough}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}尚未确认{{end}}</td></tr>{{end}}</tbody></table>
+    {{end}}{{end}}
     {{with .Job.ReportImpact}}
     <h2>受影响资产</h2>
     {{if .Incomplete}}

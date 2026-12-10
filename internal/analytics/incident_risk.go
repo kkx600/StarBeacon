@@ -99,10 +99,11 @@ type RiskSnapshot struct {
 }
 
 type ReportRiskProjection struct {
-	Audience string
-	Members  []string
-	Risk     RiskSnapshot
-	Impact   *ReportAssetImpact
+	Audience       string
+	Members        []string
+	Risk           RiskSnapshot
+	Impact         *ReportAssetImpact
+	SourceProgress []ReportSourceProgress
 }
 
 const ReportRiskLimit = 20

@@ -54,7 +54,12 @@ func (a *API) Overview(ctx context.Context, u model.Principal, window analytics.
 	if err != nil {
 		return analytics.Snapshot{}, err
 	}
-	return value.(analytics.Snapshot), nil
+	snapshot := value.(analytics.Snapshot)
+	if (u.AssetScope() != "" || !u.HasAccess(model.ObserveAccess)) && snapshot.AlertProgress != nil {
+		// 受限读者沿用已有总览指标，租户来源名和交付位置只对整租户观测权限展示。
+		snapshot.AlertProgress = &analytics.AlertProgress{State: "unknown"}
+	}
+	return snapshot, nil
 }
 
 func (a *API) overviewSnapshot(ctx context.Context, u model.Principal, window analytics.Window, key string) (analytics.Snapshot, error) {
@@ -118,7 +123,7 @@ func (a *API) overviewSnapshot(ctx context.Context, u model.Principal, window an
 	result = analytics.Snapshot{Window: window, Limitations: []string{"告警数量表示已索引检测事件，不代表攻击成功或已完成处置。", "趋势按事件时间与 UTC 窗口统计；迟到事件可能改变历史结果。", "Top 10 展示保留其他数量和分布误差上界。", "不同指标的观测时刻可能存在短暂差异。", "当前未计入未采集的流量、应用分类、案件、漏洞和模型研判。"}}
 	group.Go(func() error {
 		var err error
-		result.Events, err = a.ES.OverviewEvents(work, u.TenantID, window)
+		result.Events, result.AlertProgress, err = a.DB.OverviewAlertEvents(work, a.ES, u.TenantID, window)
 		return err
 	})
 	group.Go(func() error {
@@ -135,7 +140,10 @@ func (a *API) overviewSnapshot(ctx context.Context, u model.Principal, window an
 		if err != nil {
 			return analytics.Snapshot{}, err
 		}
-		if err = a.Redis.Set(ctx, key, raw, 15*time.Second).Err(); err != nil {
+		if len(raw) <= 32768 {
+			err = a.Redis.Set(ctx, key, raw, 15*time.Second).Err()
+		}
+		if err != nil {
 			return analytics.Snapshot{}, err
 		}
 	}

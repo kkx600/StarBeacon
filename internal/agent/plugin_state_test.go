@@ -379,3 +379,41 @@ func TestSignedTemplatePluginUsesExistingResponseLeaseProtection(t *testing.T) {
 		t.Fatal("试运行与授权处置各应有一对设备写入和解除")
 	}
 }
+
+func TestDevicePeriodAndCursorCommitTogether(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "period.db")
+	w, err := OpenWAL(path, "tenant_owned", "sensor_owned", "reg_owned", 1)
+	requirePlugin(t, err)
+	defer func() { _ = w.Close() }()
+	requirePlugin(t, w.DB.Update(func(tx *bolt.Tx) error { _, err := tx.CreateBucketIfNotExists(deviceAlertSources); return err }))
+	end := time.Now().UTC().Truncate(time.Second)
+	page := contract.DeviceAlertPage{Cursor: "after", Items: []contract.DeviceAlert{}, Period: &contract.AlertPeriod{Start: end.Add(-time.Hour), End: end, IDs: []string{"up_b", "up_a"}}}
+	add := func(cursor string) error {
+		return w.appendDeviceAlerts("probe_plugin", "设备来源", "device", cursor, "route", page)
+	}
+	if err := add(""); !errors.Is(err, ErrWALFull) {
+		t.Fatal("没有保存声明却推进游标", err)
+	}
+	pos, err := w.deviceAlertCursor("probe_plugin", "device")
+	requirePlugin(t, err)
+	if pos != "" {
+		t.Fatal("游标未回滚", pos)
+	}
+	w.MaxBytes = 65536
+	requirePlugin(t, add(""))
+	requirePlugin(t, w.Close())
+	w, err = OpenWAL(path, "tenant_owned", "sensor_owned", "reg_owned", 65536)
+	requirePlugin(t, err)
+	page.Period.IDs = []string{"up_a", "up_b"}
+	requirePlugin(t, add("after"))
+	b, err := w.Next("alerts")
+	requirePlugin(t, err)
+	if len(b.Records) != 1 || b.Records[0].PayloadSchema != contract.AlertPeriodSchema {
+		t.Fatal("周期重投不幂等")
+	}
+	requirePlugin(t, contract.Validate(w.TenantID, w.SensorID, w.RegistrationID, b))
+	page.Period.IDs = []string{"dup", "dup"}
+	if err := add("after"); !errors.Is(err, contract.ErrDeviceAlert) {
+		t.Fatal("重复编号未拒绝")
+	}
+}

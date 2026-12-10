@@ -839,7 +839,10 @@
         "internal/worker/quality_events.go",
         "internal/platform/overview_collection.go",
         "web/platform/src/features/overview/collectionAnomalies.ts",
-        "web/platform/src/features/overview/CollectionAnomalies.vue"
+        "web/platform/src/features/overview/CollectionAnomalies.vue",
+        "internal/analytics/alert_progress.go",
+        "internal/store/overview_alert_progress.go",
+        "web/platform/src/features/overview/AlertSourceProgress.vue"
       ],
       "pages": [
         "platform:/overview",
@@ -867,9 +870,11 @@
         "internal/analytics/collection_anomalies_test.go",
         "internal/qualityevent/site_checks_test.go",
         "tests/integration/overview_collection_test.go",
-        "web/tests/overviewCollectionAnomalies.test.ts"
+        "web/tests/overviewCollectionAnomalies.test.ts",
+        "internal/store/overview_alert_progress_test.go",
+        "tests/integration/alert_source_periods_test.go"
       ],
-      "boundary": "授权租户内告警趋势、级别、协议、规则、探针分布与登记资产/探针状态；真实 ES 聚合、PG 读取、Redis 缓存/跨实例锁/预算。全屏展示、隐藏页面停止自动刷新、失败保留明确标记的历史观测。处置/应用推断、投屏令牌、模板和离线报告仍在原范围外；真实 PG/Redis/ES 验证了窗口、租户、缓存、额度和异常结果。 总览按实际数据加载图表，空窗口展示计数与空态，单个趋势时间桶保留可见数据点。 资产监测覆盖率按窗口末授权在用资产、实际镜像流与主计量双端身份按资产去重；缺测、地址冲突及旧计量窗口保留证据不足，资产明细继承组织、网络域、时间窗与快照。 待处理高风险队列以六项证据得分的下界判定，跨过分界的事件单列；同一事件按当前授权和历史归属计分，明细回读相同快照。 受影响关键资产按独立端点或业务结果的发生期间去重。告警关联单列待核实，证据下钻沿用原范围和快照。 已有事件调查权限的用户可核对期末仍逾期的任务与所属事件，按当时修订统计，保留上期遗留。 证据采集异常按期末仍待处理的探针网卡或引擎异常统计，按相同快照查看本期确认恢复和历史状态待核实。镜像口旧记录沿用原有观测，新采样只从可比区间生效。"
+      "boundary": "授权租户内告警趋势、级别、协议、规则、探针分布与登记资产/探针状态；真实 ES 聚合、PG 读取、Redis 缓存/跨实例锁/预算。全屏展示、隐藏页面停止自动刷新、失败保留明确标记的历史观测。处置/应用推断、投屏令牌、模板和离线报告仍在原范围外；真实 PG/Redis/ES 验证了窗口、租户、缓存、额度和异常结果。 总览按实际数据加载图表，空窗口展示计数与空态，单个趋势时间桶保留可见数据点。 资产监测覆盖率按窗口末授权在用资产、实际镜像流与主计量双端身份按资产去重；缺测、地址冲突及旧计量窗口保留证据不足，资产明细继承组织、网络域、时间窗与快照。 待处理高风险队列以六项证据得分的下界判定，跨过分界的事件单列；同一事件按当前授权和历史归属计分，明细回读相同快照。 受影响关键资产按独立端点或业务结果的发生期间去重。告警关联单列待核实，证据下钻沿用原范围和快照。 已有事件调查权限的用户可核对期末仍逾期的任务与所属事件，按当时修订统计，保留上期遗留。 证据采集异常按期末仍待处理的探针网卡或引擎异常统计，按相同快照查看本期确认恢复和历史状态待核实。镜像口旧记录沿用原有观测，新采样只从可比区间生效。 告警按统计期内应参与的登记来源核对。在同一检索快照匹配周期清单后给出完整总数，其余展示已观测数及来源进度。"
     },
     {
       "id": "analysis",
@@ -930,7 +935,8 @@
         "tests/integration/report_plan_failures_test.go",
         "internal/assistant/report_pdf_test.go",
         "tests/integration/report_risk_test.go",
-        "tests/integration/report_asset_impact_test.go"
+        "tests/integration/report_asset_impact_test.go",
+        "tests/integration/alert_source_periods_test.go"
       ],
       "boundary": "告警统计和跨域证据驱动的私有对话，支持时间和多字段自然语言筛选，通过已有字段及权限校验。SSE 提供持久作业状态。报告覆盖自然日、完整周、月和专题时间段，支持冻结快照、引用校验与统计降级。平台渲染 PDF 附件，报告和计划记录提供直接下载。审批发布后向订阅渠道发送授权链接。持久计划按固定时间、时区及模型修订调度。管理员可确认材料后发起仅观察的研判，或生成私有编排、联动插件草稿。真实模型效果、知识库、完整撤回及生产验收留待对应条目。"
     },
@@ -2176,7 +2182,11 @@
         "migrations/00081_data_sources.sql",
         "migrations/00082_data_source_cleanup_cursor.sql",
         "web/platform/src/views/DataSourcesView.vue",
-        "web/platform/src/features/data-sources/DataSourceCatalog.vue"
+        "web/platform/src/features/data-sources/DataSourceCatalog.vue",
+        "internal/contract/alert_period.go",
+        "internal/agent/plugin_alerts.go",
+        "internal/store/alert_source_periods.go",
+        "migrations/00104_alert_source_periods.sql"
       ],
       "pages": [
         "platform:/system/data-sources/sources",
@@ -2186,9 +2196,11 @@
         "internal/datasource/source_test.go",
         "internal/agent/data_source_test.go",
         "tests/integration/data_source_admission_test.go",
-        "web/tests/data-sources.test.ts"
+        "web/tests/data-sources.test.ts",
+        "internal/agent/plugin_state_test.go",
+        "tests/integration/alert_source_periods_test.go"
       ],
-      "boundary": "登记探针 EVE、已配置 Syslog 或已分配插件的设备事件，确认同租户身份、当前运行证据和观测域；责任人移交与审计同事务。启用后按源限制持续 EPS 和载荷字节，最小突发容量可容纳合法 WAL 批次。候选批次通过 mTLS 和原有入队验证；限流来源留在各自队列，其他来源可独立上传。同一封签批次在回执有效期内重试共用一次扣额。按实际持久接收统计缺失、迟到、乱序和时差依据，分别展示来源健康及最近镜像采集间隔。"
+      "boundary": "登记探针 EVE、已配置 Syslog 或已分配插件的设备事件，确认同租户身份、当前运行证据和观测域；责任人移交与审计同事务。启用后按源限制持续 EPS 和载荷字节，最小突发容量可容纳合法 WAL 批次。候选批次通过 mTLS 和原有入队验证；限流来源留在各自队列，其他来源可独立上传。同一封签批次在回执有效期内重试共用一次扣额。按实际持久接收统计缺失、迟到、乱序和时差依据，分别展示来源健康及最近镜像采集间隔。 已分配设备可显式声明事件时间区间和完整告警编号，连同拉取游标持久保存。传统镜像与无声明来源保留已观测状态。"
     },
     {
       "id": "packet_encryption_evidence",
@@ -3436,7 +3448,8 @@
         "待处理高风险事件、证据不足队列、按组内可见事实独立计分、同一统计时点评分明细与回执",
         "正式报告在生成时按租户、调查授权与静态资产组冻结评分回执，复用总览排序与缺测口径",
         "受影响关键资产按期间和资产去重，独立主机或业务结果与人工引用共同核实，待核实告警与缺少证据的资产分列",
-        "逾期调查任务按期末待处理或处理中且超过当时截止时间统计，包含上期遗留，按调查权限下钻并定位原事件"
+        "逾期调查任务按期末待处理或处理中且超过当时截止时间统计，包含上期遗留，按调查权限下钻并定位原事件",
+        "告警统计同时展示已观测数与应参与来源的可检索进度，全部来源送齐且同一索引快照数量吻合后展示完整总数"
       ],
       "remaining": [
         "其余处置与风险指标、全指标统一统计水位及生产容量验证",
@@ -3518,7 +3531,8 @@
         "持久日/周/月计划、固定模型修订与持续授权、停机错过范围、运行记录和停止",
         "授权管理员送审、复核和发布，发布状态、审计和通知同事务提交，订阅渠道收到授权下载链接",
         "后端按读者当前权限下载同一报告的冻结评分，两类总数及前 20 条来自对应快照，报告单项权限仅下载正文",
-        "日报、周报、月报和专题按整期对各重要性资产去重，分别冻结已核实影响与仅有关联告警的总数和证据；PDF 按读者范围打印每类最多五台例项，历史缺测单独提示"
+        "日报、周报、月报和专题按整期对各重要性资产去重，分别冻结已核实影响与仅有关联告警的总数和证据；PDF 按读者范围打印每类最多五台例项，历史缺测单独提示",
+        "冻结各分段的告警数据完整性与可见来源进度。旧报告无回执时显示已观测数，受限读者不获得租户来源名称"
       ],
       "remaining": [
         "迟到补偿、统计水位、历史业务状态、计划实际恢复及完整质量验收"

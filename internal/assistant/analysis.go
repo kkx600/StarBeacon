@@ -174,7 +174,17 @@ func (e Evidence) Facts() []Fact {
 			}
 		}
 	}
-	values = append(values, Fact{"alerts.total", "已索引告警总数", total.String()})
+	label := "已观测告警数"
+	if len(e.Segments) > 0 {
+		label = "告警完整总数"
+	}
+	for _, s := range e.Segments {
+		if !s.AlertProgress.Complete() {
+			label = "已观测告警数"
+			break
+		}
+	}
+	values = append(values, Fact{"alerts.total", label, total.String()})
 	if len(e.Segments) > 0 {
 		s := e.Segments[len(e.Segments)-1]
 		values = append(values, Fact{"inventory.assets", "统计生成时登记资产数，非历史资产数", s.Inventory.Assets}, Fact{"inventory.online", "统计生成时在线探针数，非周期覆盖率", s.Inventory.Online}, Fact{"inventory.offline", "统计生成时离线探针数，非历史离线时长", s.Inventory.Offline}, Fact{"observed_at", "末段统计观测时间", s.ObservedAt.Format(time.RFC3339)})
@@ -279,21 +289,22 @@ type Args struct {
 func (Args) Kind() string { return "starbeacon.analysis" }
 
 type Job struct {
-	ReportRisk      *analytics.RiskSnapshot      `json:"-"`
-	ReportImpact    *analytics.ReportAssetImpact `json:"-"`
-	GroupReport     bool                         `json:"-"`
-	RiskUnavailable bool                         `json:"-"`
-	ID              string                       `json:"id"`
-	Revision        int64                        `json:"revision"`
-	Request         Request                      `json:"request"`
-	State           string                       `json:"state"`
-	CancelRequested bool                         `json:"cancel_requested"`
-	Template        string                       `json:"template"`
-	Evidence        Evidence                     `json:"evidence"`
-	Answer          *Answer                      `json:"answer"`
-	Result          llm.Result                   `json:"result"`
-	CreatedAt       time.Time                    `json:"created_at"`
-	StartedAt       *time.Time                   `json:"started_at"`
-	FinishedAt      *time.Time                   `json:"finished_at"`
-	ExpiresAt       time.Time                    `json:"expires_at"`
+	ReportSources   []analytics.ReportSourceProgress `json:"-"`
+	ReportRisk      *analytics.RiskSnapshot          `json:"-"`
+	ReportImpact    *analytics.ReportAssetImpact     `json:"-"`
+	GroupReport     bool                             `json:"-"`
+	RiskUnavailable bool                             `json:"-"`
+	ID              string                           `json:"id"`
+	Revision        int64                            `json:"revision"`
+	Request         Request                          `json:"request"`
+	State           string                           `json:"state"`
+	CancelRequested bool                             `json:"cancel_requested"`
+	Template        string                           `json:"template"`
+	Evidence        Evidence                         `json:"evidence"`
+	Answer          *Answer                          `json:"answer"`
+	Result          llm.Result                       `json:"result"`
+	CreatedAt       time.Time                        `json:"created_at"`
+	StartedAt       *time.Time                       `json:"started_at"`
+	FinishedAt      *time.Time                       `json:"finished_at"`
+	ExpiresAt       time.Time                        `json:"expires_at"`
 }

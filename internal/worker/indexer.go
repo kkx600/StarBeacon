@@ -104,6 +104,10 @@ func (w *Indexer) Process(ctx context.Context, data []byte) error {
 	quarantined := 0
 	matchers := map[string]*application.Matcher{}
 	for _, r := range batch.Records {
+		// 周期声明随接入回执保存，不产生告警、情报命中或处置。
+		if r.PayloadSchema == contract.AlertPeriodSchema {
+			continue
+		}
 		v, e := normalize.Normalize(envelope.TenantID, batch.SensorId, batch.SensorRegistrationId, r, envelope.ReceivedAt)
 		if e != nil {
 			q := map[string]any{"tenant_id": envelope.TenantID, "event_id": r.EventId, "reason": "normalize_failed", "partition": envelope.Partition, "record": r, "received_at": envelope.ReceivedAt}

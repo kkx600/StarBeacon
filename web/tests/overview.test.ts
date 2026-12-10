@@ -288,3 +288,39 @@ describe('态势数据范围与交互', () => {
     expect(alerts.inherited.value).toBe(false);
   });
 });
+
+it('来源未送齐时展示已观测数与未送齐来源，全部确认后显示总数', async () => {
+  const snapshot: Overview = structuredClone(overview);
+  snapshot.events.total = '12';
+  snapshot.alert_progress = {
+    state: 'pending',
+    expected: 2,
+    confirmed: 1,
+    pending: [
+      {
+        id: 'source_a',
+        name: '办公网设备',
+        last_delivery: snapshot.observed_at,
+        declared_through: snapshot.window.end,
+      },
+    ],
+  };
+  request.mockResolvedValue(snapshot);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => h('div') } }],
+  });
+  const wrapper = mount(OverviewWorkspace, { global: { plugins: [registerAnt, router] } });
+  try {
+    await flushPromises();
+    expect(wrapper.find('.overview-metric').text()).toContain('已观测 12 条');
+    expect(wrapper.text()).toContain('办公网设备');
+    expect(wrapper.text()).toContain('尚未确认');
+    request.mockResolvedValue({ ...snapshot, alert_progress: { state: 'complete', expected: 2, confirmed: 2 } });
+    await click('刷新', wrapper.element);
+    expect(wrapper.find('.overview-metric').text()).toContain('共 12 条');
+    expect(wrapper.text()).not.toContain('办公网设备');
+  } finally {
+    wrapper.unmount();
+  }
+});

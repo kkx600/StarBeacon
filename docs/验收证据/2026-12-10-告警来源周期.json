@@ -1,0 +1,409 @@
+{
+  "日期": "2026-12-10",
+  "条目": "T56 / SB-VIS-001、SB-VIS-006 告警来源周期",
+  "开发基线": "bc639ddf81a4c296d17ef04b6b53b10845d0d187",
+  "后端输入": {
+    "文件数": 1145,
+    "源码摘要": "aa9040f227926ac43c31fde0aa7172fd041efe61bcaa1ce97275ddf79663a1d4"
+  },
+  "本机自检": [
+    "CGO_ENABLED=0 go build ./...",
+    "CGO_ENABLED=0 go vet ./...",
+    "gofmt 无输出",
+    "工程类型检查",
+    "原型类型检查"
+  ],
+  "业务场景": [
+    "受控设备页提供明示周期清单。告警、声明和新游标在同一 WAL 事务落盘。乱序重发相同清单产生同一编号，容量不足可整页重试。",
+    "两台设备按认证注册及绑定送入真实 PostgreSQL、JetStream 和 Elasticsearch。一台明确零告警，另一台声明 13 条，其第 13 条从队列到可检索前均保留已观测 12 条。全部可检索后得到完整总数 13。",
+    "后到的第 14 条来自清单外，页面定位具体设备。下期先有告警再声明零条时仍能定位设备。重复或矛盾的声明不能抬升确认时间。",
+    "两租户隔离。只有报告权限的真实账号访问总览返回 403，读取已发布的普通报告得到已观测 12 条且没有设备名称或编号。全租户观测读者的旧报告保留创建时的来源说明。"
+  ],
+  "定向复验": {
+    "最终": [
+      [
+        "TestAlertProgressRequiresContinuousSearchableDeclarations",
+        "pass",
+        0
+      ],
+      [
+        "TestPluginTemplatePullValidatesPageAndPreservesLargeVendorRecord",
+        "pass",
+        0
+      ],
+      [
+        "TestDevicePeriodAndCursorCommitTogether",
+        "pass",
+        0.01
+      ],
+      [
+        "TestAlertSourcePeriodObservedSearchableAndFrozen",
+        "pass",
+        3.15
+      ],
+      [
+        "TestDataSourceAdmissionReservesOnceAndRecordsOnlyDurableBatches",
+        "pass",
+        2.32
+      ]
+    ],
+    "说明": "前两轮修正运行角色表权限、签名模板允许字段和 SQL 保留字；随后补验晚到与显式零条、独立来源确认和普通读者。报告角色按现有鉴权须收到 403，修正旧预期后最终五项均通过。",
+    "总览文件": {
+      "numTotalTests": 9,
+      "numPassedTests": 9,
+      "numPendingTests": 0,
+      "numFailedTests": 0,
+      "numTodoTests": 0,
+      "cases": [
+        {
+          "用例": "来源未送齐时展示已观测数与未送齐来源，全部确认后显示总数",
+          "结果": "passed"
+        }
+      ]
+    }
+  },
+  "PDF下载": {
+    "环境": "两份专题 PDF 均走实际登录和后端下载路由，使用受控告警和锁定渲染镜像。其他三类报告共用冻结与渲染路径；本项实际下载了两份专题报告。",
+    "镜像": "gotenberg/gotenberg@sha256:1e9d71eb14af0c6911dba2d1ba5e3032108535b09d07c4f8cd90477f34a91125",
+    "文件": {
+      "complete": {
+        "页数": 3,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 340808,
+        "sha256": "1b90776e3fbb501635f5059505daffcb261833baf63c2ce34d5e89c09e706af6",
+        "文字边界": "页内",
+        "核对": "完整总数 13 条"
+      },
+      "observed": {
+        "页数": 3,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 370473,
+        "sha256": "f265ad9cd31c8370780fe46c4b2dc969be794e444d144473df65cecbde32b279",
+        "文字边界": "页内",
+        "核对": "已观测 12 条和待核对来源"
+      }
+    },
+    "目视": "两份各三页 A4，页码、表格与清单可读，文字位于页面内。"
+  },
+  "浏览器": {
+    "方式": "内置浏览器，实际平台生产构建和受控 HTTP 数据夹具。",
+    "1440×900": {
+      "页面宽度": 1429,
+      "内容宽度": 1429,
+      "控制台错误": 0,
+      "内容": "已观测 12 条、1/2 个来源、待核对的设备和三个时间列。"
+    },
+    "1024×768": {
+      "页面宽度": 1013,
+      "内容宽度": 1013,
+      "控制台错误": 0,
+      "内容": "相同观测卡和来源表。完整状态显示共 12 条。最后一列可在表格内横向滚动。"
+    }
+  },
+  "前端": {
+    "frontend-1": {
+      "入口结果": "failed",
+      "批次": "remote-check-k4zbr7mu",
+      "前端源码摘要": "dc59394c32bba70a5e6bcc86c0007ab9d4dec8fde648a4e8ffba6c0c0dce839b",
+      "进程数": 3,
+      "工程用例": {
+        "通过": 1454,
+        "总计": 1455,
+        "失败或跳过": [
+          {
+            "文件": "overview.test.ts",
+            "用例": "来源未送齐时展示已观测数与未送齐来源，全部确认后显示总数",
+            "原因": "TypeError: Cannot read properties of undefined (reading 'trigger')"
+          }
+        ]
+      },
+      "本项用例": [
+        "failed"
+      ],
+      "工具用例": 9,
+      "步骤": {
+        "toolchain": "passed",
+        "web-install": "passed",
+        "prototype-install": "passed",
+        "web-format": "passed",
+        "prototype-format": "passed",
+        "frontend": "failed"
+      },
+      "工程入口": {
+        "tool-tests": 0,
+        "coverage": 1
+      },
+      "原始回执摘要": "0807f65624c31a745818359d37b0828c670b726a4de34e2fed283210d42181b4"
+    },
+    "frontend-2": {
+      "入口结果": "passed",
+      "批次": "remote-check-_yd2ne9h",
+      "前端源码摘要": "9c77a402bba31bb53e9599d86404a90786b1b422ca136875cbcdaa2ac6715fcb",
+      "进程数": 3,
+      "工程用例": {
+        "通过": 1455,
+        "总计": 1455,
+        "失败或跳过": []
+      },
+      "本项用例": [
+        "passed"
+      ],
+      "工具用例": 9,
+      "步骤": {
+        "toolchain": "passed",
+        "web-install": "passed",
+        "prototype-install": "passed",
+        "web-format": "passed",
+        "prototype-format": "passed",
+        "frontend": "passed",
+        "prototype-tests": "passed",
+        "check-coverage": "passed",
+        "check-workspaces": "passed",
+        "check-collector": "passed",
+        "check-theme": "passed",
+        "build": "passed",
+        "check-screenshots": "passed"
+      },
+      "工程入口": {
+        "tool-tests": 0,
+        "coverage": 0,
+        "typecheck": 0,
+        "build": 0
+      },
+      "原始回执摘要": "89fdf6065aab737bfc4d985bbeeddbf8a8351d98ae2415130e4e38dd661b8f01",
+      "截图清单": "截图清单核对通过，200 张 1440×900 JPEG 齐全。",
+      "原型用例": 20
+    }
+  },
+  "后端": {
+    "backend-1": {
+      "状态": "通过",
+      "批次": "remote-check-wa6mjmg8",
+      "入口结果": "passed",
+      "源码摘要": "aa9040f227926ac43c31fde0aa7172fd041efe61bcaa1ce97275ddf79663a1d4",
+      "文件数": 1145,
+      "入口步骤": {
+        "sync": "passed",
+        "build-cached": "passed",
+        "run": "passed",
+        "fetch": "passed"
+      },
+      "基线": "passed",
+      "基线步骤": {
+        "migrate": "passed",
+        "runtime-role": "passed",
+        "go-unit": "passed",
+        "go-integration": "passed",
+        "go-cli-format": "passed",
+        "pcap-inspection-benchmark": "passed"
+      },
+      "基线回执摘要": "d1285d6e85119dc4f050b87b29c56da71a56aacfe7335a40dcbeec53d34baedd",
+      "原生重组用例": {
+        "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort/tcp_split/positive": {
+          "结果": "pass",
+          "耗时秒": 1.64
+        },
+        "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort": {
+          "结果": "pass",
+          "耗时秒": 20.15
+        }
+      },
+      "平台启动复验": {
+        "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/redis_unavailable": {
+          "结果": "pass",
+          "耗时秒": 1.77
+        },
+        "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials": {
+          "结果": "pass",
+          "耗时秒": 4.7
+        }
+      },
+      "Go单元": {
+        "顶层通过": 807,
+        "失败": [],
+        "跳过": []
+      },
+      "集成": {
+        "顶层通过": 215,
+        "失败": [],
+        "跳过": [],
+        "状态": "已执行",
+        "计划用例": 215,
+        "分组数": 4
+      },
+      "原生网卡": "passed",
+      "原生回执摘要": "fd3f05077edd1344b06ff02bb2234d8f85a3c674001f5e77ab3fa347ed98e3da",
+      "原生网卡用例": {
+        "顶层通过": 1,
+        "失败": [],
+        "跳过": []
+      },
+      "重点用例": {
+        "TestDevicePeriodAndCursorCommitTogether": {
+          "结果": "pass",
+          "耗时秒": 0.01
+        },
+        "TestPluginTemplatePullValidatesPageAndPreservesLargeVendorRecord": {
+          "结果": "pass",
+          "耗时秒": 0.01
+        },
+        "TestAlertProgressRequiresContinuousSearchableDeclarations": {
+          "结果": "pass",
+          "耗时秒": 0
+        },
+        "TestDataSourceAdmissionReservesOnceAndRecordsOnlyDurableBatches": {
+          "结果": "pass",
+          "耗时秒": 8.69
+        },
+        "TestAlertSourcePeriodObservedSearchableAndFrozen": {
+          "结果": "pass",
+          "耗时秒": 11.75
+        }
+      },
+      "合并回执摘要": "01cfc528657d0daa12e585c5d8865ceb385aeda9062ec8676502714b40edccf0",
+      "语句覆盖率": {
+        "covered": 42069,
+        "total": 49689,
+        "percentage": 84.66461389844835,
+        "minimum": 80
+      }
+    }
+  },
+  "契约": {
+    "contract-1": {
+      "状态": "通过",
+      "批次": "remote-check-s44pq54k",
+      "质量用例": 109,
+      "脚本用例": 121,
+      "总数": 230,
+      "对齐": "passed",
+      "检查步骤回执摘要": "1399108b0d6de7f1b46c8bf9b7b3850b7f6cac542e6394ae445010bf45061e48"
+    },
+    "contract-2": {
+      "状态": "通过",
+      "批次": "remote-check-s9lcrkgr",
+      "质量用例": 109,
+      "脚本用例": 121,
+      "总数": 230,
+      "对齐": "passed",
+      "检查步骤回执摘要": "e08d897b8b1421fd76ed0e514d52de56eab7b3b10fa68432235a50e6b87e3e46"
+    }
+  },
+  "清理": {
+    "定向与浏览器临时副本": {
+      "root": "starbeacon-alert-periods-Odw5WWwA",
+      "inode": [
+        64512,
+        62653173
+      ],
+      "plan_sha256": "fe4954d9ee5506646945f67bd820fa4aebdff20925fd92018a111fc317cf623b",
+      "deleted": 30350,
+      "logical_bytes": 387352443,
+      "free_before": 726756896768,
+      "free_after": 726868385792,
+      "skipped": []
+    },
+    "说明": "按清单和设备号、inode、大小及时间核对。已停本轮专属浏览器服务、SSH 转发和 PDF 容器。",
+    "20261210T040101.584868Z": {
+      "类别": "docker",
+      "状态": "passed",
+      "已删除镜像": 0,
+      "已删除过期容器": 0
+    },
+    "20261210T040126.471158Z": {
+      "类别": "本机工程文件",
+      "状态": "passed",
+      "结果": {
+        "status": "passed",
+        "deleted_files": 0,
+        "deleted_logical_bytes": 0,
+        "skipped": [],
+        "disk_free_before": 82161442816,
+        "disk_free_after": 82141208576
+      }
+    },
+    "20261210T040229.773967Z": {
+      "类别": "docker",
+      "状态": "passed",
+      "已删除镜像": 0,
+      "已删除过期容器": 0
+    },
+    "20261210T040236.564656Z": {
+      "类别": "本机工程文件",
+      "状态": "passed",
+      "结果": {
+        "status": "passed",
+        "deleted_files": 0,
+        "deleted_logical_bytes": 0,
+        "skipped": [],
+        "disk_free_before": 82264809472,
+        "disk_free_after": 82264825856
+      }
+    },
+    "20261210T041532.196771Z": {
+      "类别": "docker",
+      "状态": "passed",
+      "已删除镜像": 0,
+      "已删除过期容器": 0
+    },
+    "20261210T041533.236011Z": {
+      "类别": "本机工程文件",
+      "状态": "passed",
+      "结果": {
+        "status": "passed",
+        "deleted_files": 0,
+        "deleted_logical_bytes": 0,
+        "skipped": [],
+        "disk_free_before": 82039828480,
+        "disk_free_after": 82039848960
+      }
+    },
+    "20261210T051943.100520Z": {
+      "类别": "build_cache",
+      "状态": "passed",
+      "已删除缓存数": 2,
+      "清理前可用字节": 723146907648,
+      "清理后可用字节": 727361073152
+    },
+    "20261210T051943.765841Z": {
+      "类别": "本机工程文件",
+      "状态": "passed",
+      "结果": {
+        "status": "passed",
+        "deleted_files": 0,
+        "deleted_logical_bytes": 0,
+        "skipped": [],
+        "disk_free_before": 82209910784,
+        "disk_free_after": 82209910784
+      }
+    },
+    "20261210T052203.772442Z": {
+      "类别": "docker",
+      "状态": "passed",
+      "已删除镜像": 0,
+      "已删除过期容器": 0
+    },
+    "20261210T052204.310095Z": {
+      "类别": "本机工程文件",
+      "状态": "passed",
+      "结果": {
+        "status": "passed",
+        "deleted_files": 0,
+        "deleted_logical_bytes": 0,
+        "skipped": [],
+        "disk_free_before": 82223263744,
+        "disk_free_after": 82223337472
+      }
+    }
+  },
+  "待验证": [
+    "未取得生产设备的供数声明、生产容量和多探针现场回执。",
+    "本项只核对告警总数。其他指标的统一进度、集团授权汇总、迟到报告重算及正式候选验收仍需单独完成。"
+  ]
+}

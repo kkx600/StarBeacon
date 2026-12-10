@@ -59,6 +59,7 @@ type TemplatePull struct {
 	Path        string          `json:"path"`
 	CursorParam string          `json:"cursor_param"`
 	ItemsField  string          `json:"items_field"`
+	PeriodField string          `json:"period_field,omitempty"`
 	CursorField string          `json:"cursor_field"`
 	Fields      []TemplateField `json:"fields"`
 }
@@ -70,7 +71,7 @@ var templateName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 
 var templateHealthFields = []string{"device_id", "version", "native_ttl", "separate_leases", "conditional_revoke", "max_ttl_seconds", "observed_at"}
 var templateLeaseFields = []string{"device_id", "lease_id", "owner_sha256", "target_ip", "expires_at", "state", "observed_at", "rule_id"}
-var templateJSONFields = []string{"schema_version", "login", "username_field", "password_field", "token_field", "ttl_seconds", "health", "block", "verify", "missing", "unblock", "method", "path", "body", "accept", "values", "name", "value", "status", "field", "equals", "pull_alerts", "cursor_param", "items_field", "cursor_field", "fields"}
+var templateJSONFields = []string{"schema_version", "login", "username_field", "password_field", "token_field", "ttl_seconds", "health", "block", "verify", "missing", "unblock", "method", "path", "body", "accept", "values", "name", "value", "status", "field", "equals", "pull_alerts", "cursor_param", "items_field", "cursor_field", "period_field", "fields"}
 
 func (v *Template) UnmarshalJSON(raw []byte) error {
 	if contract.JSONFields(string(raw), templateJSONFields, MaxTemplateBytes) != nil {
@@ -153,7 +154,7 @@ func (v TemplateCheck) empty() bool { return len(v.Status) == 0 && v.Field == ""
 
 func (v TemplatePull) valid() bool {
 	if !validTemplatePath(v.Path, "") || !templateName.MatchString(v.CursorParam) ||
-		!templateName.MatchString(v.ItemsField) || !templateName.MatchString(v.CursorField) || v.CursorField == v.ItemsField {
+		!templateName.MatchString(v.ItemsField) || !templateName.MatchString(v.CursorField) || v.CursorField == v.ItemsField || v.PeriodField != "" && (!templateName.MatchString(v.PeriodField) || v.PeriodField == v.ItemsField || v.PeriodField == v.CursorField) {
 		return false
 	}
 	allowed := []string{"id", "time", "severity", "name", "source_ip", "destination_ip", "host"}

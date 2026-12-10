@@ -121,10 +121,19 @@ func (a *API) ReportEvidence(ctx context.Context, user model.Principal, window a
 
 func (a *API) prepareAnalysisEvidence(ctx context.Context, user model.Principal, window analytics.Window, report bool) (assistant.Evidence, error) {
 	var segments []analytics.Snapshot
+	var sourceProgress []analytics.ReportSourceProgress
 	for _, w := range assistant.Windows(window) {
 		value, err := a.Overview(ctx, user, w)
 		if err != nil {
 			return assistant.Evidence{}, err
+		}
+		if value.AlertProgress != nil {
+			progress := *value.AlertProgress
+			if report && len(progress.Pending) > 0 {
+				sourceProgress = append(sourceProgress, analytics.ReportSourceProgress{Window: w, Pending: progress.Pending})
+			}
+			progress.Pending = nil
+			value.AlertProgress = &progress
 		}
 		segments = append(segments, value)
 	}
@@ -137,6 +146,11 @@ func (a *API) prepareAnalysisEvidence(ctx context.Context, user model.Principal,
 		key = a.Signer.Public().(ed25519.PublicKey)
 	}
 	e.ReportRisks, err = a.DB.FreezeReportRisks(ctx, a.ES, user, window, key)
+	for i := range e.ReportRisks {
+		if e.ReportRisks[i].Risk.Scope.Group == "" {
+			e.ReportRisks[i].SourceProgress = sourceProgress
+		}
+	}
 	return e, err
 }
 

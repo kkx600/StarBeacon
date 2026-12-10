@@ -42,6 +42,7 @@ type DeviceAlert struct {
 type DeviceAlertPage struct {
 	Cursor string        `json:"cursor"`
 	Items  []DeviceAlert `json:"items"`
+	Period *AlertPeriod  `json:"period,omitempty"`
 }
 
 type DeviceAlertRecord struct {
@@ -124,13 +125,13 @@ func (v DeviceAlert) Validate() error {
 
 func ReadDeviceAlertPage(raw []byte) (DeviceAlertPage, error) {
 	var v DeviceAlertPage
-	if strictjson.TopFields(string(raw), []string{"cursor", "items"}, MaxDeviceAlertBytes) != nil {
+	if strictjson.TopFields(string(raw), []string{"cursor", "items", "period"}, MaxDeviceAlertBytes) != nil {
 		return v, ErrDeviceAlert
 	}
 	var cursor struct {
 		Value *string `json:"cursor"`
 	}
-	if json.Unmarshal(raw, &cursor) != nil || cursor.Value == nil || json.Unmarshal(raw, &v) != nil || !ValidDeviceCursor(v.Cursor) || v.Items == nil || len(v.Items) > MaxDeviceAlertPage {
+	if json.Unmarshal(raw, &cursor) != nil || cursor.Value == nil || json.Unmarshal(raw, &v) != nil || !ValidDeviceCursor(v.Cursor) || v.Items == nil || len(v.Items) > MaxDeviceAlertPage || v.Period != nil && !v.Period.Valid() {
 		return v, ErrDeviceAlert
 	}
 	return v, nil

@@ -75,6 +75,7 @@ func (p *Postgres) readPublishedReport(ctx context.Context, user model.Principal
 			job.RiskUnavailable = frozen == nil
 			if frozen != nil {
 				job.ReportRisk, job.ReportImpact = &frozen.RiskSnapshot, frozen.Impact
+				job.ReportSources = frozen.SourceProgress
 			}
 		}
 		return err
