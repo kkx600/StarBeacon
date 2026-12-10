@@ -133,8 +133,8 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 	readers[1].request("POST", "/overview/asset-impact", "", cross, nil, 409)
 	early := impactQuery
 	early.End = at.Add(time.Minute)
-	if p := impact(full, early); p.Confirmed != 0 || p.Pending != 2 {
-		t.Fatal("截止时点之后的人工研判提前生效", p)
+	if p := impact(full, early); p.Confirmed != 1 || p.Pending != 1 {
+		t.Fatal("期末后的人工核实没有回到独立证据的发生时段", p)
 	}
 	late := impactQuery
 	late.Start = at.Add(time.Nanosecond)

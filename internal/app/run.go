@@ -392,6 +392,25 @@ func Run(ctx context.Context, role string, c config.Config) error {
 				case <-run.Done():
 					return nil
 				case <-timer.C:
+					call, cancel := context.WithTimeout(run, 25*time.Second)
+					next, err := api.SweepReportRevisions(call, after)
+					cancel()
+					after = next
+					if err != nil && run.Err() == nil {
+						slog.Warn("报告迟到数据补算待重试")
+					}
+				}
+			}
+		})
+		group.Go(func() error {
+			timer := time.NewTicker(10 * time.Second)
+			defer timer.Stop()
+			after := ""
+			for {
+				select {
+				case <-run.Done():
+					return nil
+				case <-timer.C:
 					call, cancel := context.WithTimeout(run, 28*time.Second)
 					next, err := api.SweepRuleSources(call, after)
 					cancel()

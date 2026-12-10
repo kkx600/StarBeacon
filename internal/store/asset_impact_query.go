@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/analytics"
@@ -126,12 +127,17 @@ func (rows *impactRows) collect(ctx context.Context, tx pgx.Tx, es *Elasticsearc
 	if es == nil {
 		return analytics.ErrIncomplete
 	}
+	// 事发时间决定归属日期，生成时可见的研判和交付记录决定本次能核实哪些影响。
+	var knownAt time.Time
+	if err := tx.QueryRow(ctx, `SELECT transaction_timestamp()`).Scan(&knownAt); err != nil {
+		return err
+	}
 	facts := map[string]*riskFact{}
 	flush := func() error {
 		if len(facts) == 0 {
 			return nil
 		}
-		if err := loadRiskReviews(ctx, tx, u.TenantID, riskDBCutoff(q.End), facts, slices.Collect(maps.Keys(facts))); err != nil {
+		if err := loadRiskReviews(ctx, tx, u.TenantID, knownAt, facts, slices.Collect(maps.Keys(facts))); err != nil {
 			return err
 		}
 		for _, f := range facts {
@@ -141,11 +147,11 @@ func (rows *impactRows) collect(ctx context.Context, tx pgx.Tx, es *Elasticsearc
 		return nil
 	}
 	before := func(field string) coverageDSL {
-		return coverageDSL{"range": coverageDSL{field: coverageDSL{"lt": q.End}}}
+		return coverageDSL{"range": coverageDSL{field: coverageDSL{"lt": knownAt}}}
 	}
 	query := model.SearchRequest{Start: q.Start, End: q.End}
 	_, err := es.scanEventPIT(ctx, u.TenantID, "alerts", query, []string{"alert"}, []any{coverageAny(filters), before("received_at"), before("observed_at")}, 0, func(ctx context.Context) error { return ctx.Err() }, func(indexed model.Alert) error {
-		d, ok := riskOriginal(indexed, impactAlertRef(indexed), u.TenantID, q.End)
+		d, ok := riskOriginal(indexed, impactAlertRef(indexed), u.TenantID, knownAt)
 		if !ok {
 			// 只有能归属于当前范围的损坏记录才改变该读者的结果。
 			projected := c.associateAt(indexed, u.AssetScope(), q, selectAsset)
@@ -178,7 +184,7 @@ func (rows *impactRows) collect(ctx context.Context, tx pgx.Tx, es *Elasticsearc
 	if err := flush(); err != nil {
 		return err
 	}
-	if err := rows.relatedReviews(ctx, tx, es, u, q); err != nil {
+	if err := rows.relatedReviews(ctx, tx, es, u, q, knownAt); err != nil {
 		return err
 	}
 	for _, f := range rows.reviewed {

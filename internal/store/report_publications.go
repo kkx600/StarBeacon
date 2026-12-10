@@ -95,8 +95,11 @@ func (p *Postgres) ChangeReportPublication(ctx context.Context, user model.Princ
 		var createdBy, jobState string
 		var revision int64
 		var raw []byte
-		if err := tx.QueryRow(ctx, `SELECT created_by,state,revision,request FROM analysis_jobs WHERE tenant_id=$1 AND id=$2
-		 AND expires_at>now() AND kind<>'chat' FOR UPDATE`, user.TenantID, id).Scan(&createdBy, &jobState, &revision, &raw); err != nil {
+		var incomplete bool
+		if err := tx.QueryRow(ctx, `SELECT created_by,state,revision,request,EXISTS (
+		 SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(evidence->'segments')='array' THEN evidence->'segments' ELSE '[]'::jsonb END) s WHERE (s->'alert_progress'->>'state') IS DISTINCT FROM 'complete')
+		 FROM analysis_jobs WHERE tenant_id=$1 AND id=$2 AND expires_at>now() AND kind<>'chat' FOR UPDATE`, user.TenantID, id).
+			Scan(&createdBy, &jobState, &revision, &raw, &incomplete); err != nil {
 			return err
 		}
 		if jobState == "queued" || jobState == "running" {
@@ -118,16 +121,19 @@ func (p *Postgres) ChangeReportPublication(ctx context.Context, user model.Princ
 		if out.State != transition.before || out.Revision != change.ExpectedRevision {
 			return ErrConflict
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO report_publications(tenant_id,report_id,state,revision,updated_by,published_at)
-		 VALUES($1,$2,$3,$4,$5,CASE WHEN $3='published' THEN now() END)
+		err = tx.QueryRow(ctx, `INSERT INTO report_publications(tenant_id,report_id,state,revision,updated_by,published_at,next_alert_check_at)
+		 VALUES($1,$2,$3,$4,$5,CASE WHEN $3='published' THEN now() END,CASE WHEN $3='published' AND $6 THEN now() END)
 		 ON CONFLICT(tenant_id,report_id) DO UPDATE SET state=EXCLUDED.state,revision=EXCLUDED.revision,
-		 updated_by=EXCLUDED.updated_by,updated_at=now(),published_at=EXCLUDED.published_at
-		 RETURNING state,revision,updated_at,published_at`, user.TenantID, id, transition.after, out.Revision+1, user.ID).
+		 updated_by=EXCLUDED.updated_by,updated_at=now(),published_at=EXCLUDED.published_at,next_alert_check_at=EXCLUDED.next_alert_check_at
+		 RETURNING state,revision,updated_at,published_at`, user.TenantID, id, transition.after, out.Revision+1, user.ID, incomplete).
 			Scan(&out.State, &out.Revision, &out.UpdatedAt, &out.PublishedAt)
 		if err != nil {
 			return err
 		}
 		if out.PublishedAt != nil {
+			if err := trackPublishedReport(ctx, tx, user.TenantID, id, revision); err != nil {
+				return err
+			}
 			var spec assistant.Request
 			if err := json.Unmarshal(raw, &spec); err != nil {
 				return err

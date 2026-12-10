@@ -81,8 +81,10 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 	var evidence assistant.Evidence
 	if input.Purpose == assistant.PlaybookDraft {
 		evidence, err = assistant.DraftEvidence(input.Window)
+	} else if input.Kind == "chat" {
+		evidence, err = a.prepareAnalysisEvidence(ctx, user, input.Window, chatEvidence)
 	} else {
-		evidence, err = a.prepareAnalysisEvidence(ctx, user, input.Window, input.Kind != "chat")
+		evidence, err = a.ReportEvidence(ctx, user, input.Window)
 	}
 	if err != nil {
 		if errors.Is(err, errOverviewQuota) {
@@ -116,10 +118,18 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 
 // ReportEvidence 供手动和定时报告共用。月报跨分段时仍按整期去重资产、按期末冻结评分。
 func (a *API) ReportEvidence(ctx context.Context, user model.Principal, window analytics.Window) (assistant.Evidence, error) {
-	return a.prepareAnalysisEvidence(ctx, user, window, true)
+	return a.prepareAnalysisEvidence(ctx, user, window, reportEvidence)
 }
 
-func (a *API) prepareAnalysisEvidence(ctx context.Context, user model.Principal, window analytics.Window, report bool) (assistant.Evidence, error) {
+type evidencePurpose uint8
+
+const (
+	chatEvidence evidencePurpose = iota
+	reportEvidence
+	completedReportEvidence
+)
+
+func (a *API) prepareAnalysisEvidence(ctx context.Context, user model.Principal, window analytics.Window, purpose evidencePurpose) (assistant.Evidence, error) {
 	var segments []analytics.Snapshot
 	var sourceProgress []analytics.ReportSourceProgress
 	for _, w := range assistant.Windows(window) {
@@ -127,9 +137,13 @@ func (a *API) prepareAnalysisEvidence(ctx context.Context, user model.Principal,
 		if err != nil {
 			return assistant.Evidence{}, err
 		}
+		// 后台补算等待全期来源送齐，再读取和冻结各读者的报告快照。
+		if purpose == completedReportEvidence && !value.AlertProgress.Complete() {
+			return assistant.Evidence{}, nil
+		}
 		if value.AlertProgress != nil {
 			progress := *value.AlertProgress
-			if report && len(progress.Pending) > 0 {
+			if purpose != chatEvidence && len(progress.Pending) > 0 {
 				sourceProgress = append(sourceProgress, analytics.ReportSourceProgress{Window: w, Pending: progress.Pending})
 			}
 			progress.Pending = nil
@@ -138,7 +152,7 @@ func (a *API) prepareAnalysisEvidence(ctx context.Context, user model.Principal,
 		segments = append(segments, value)
 	}
 	e, err := assistant.Freeze(window, segments)
-	if err != nil || !report {
+	if err != nil || purpose == chatEvidence {
 		return e, err
 	}
 	var key ed25519.PublicKey

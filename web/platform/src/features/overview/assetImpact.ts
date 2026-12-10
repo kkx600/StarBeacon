@@ -11,7 +11,7 @@ export interface ImpactRow {
   references: string[];
 }
 export interface ImpactPage {
-  definition: 'critical-asset-impact.v1';
+  definition: 'critical-asset-impact.v1' | 'critical-asset-impact.v2';
   window: CoverageWindow;
   scope: CoverageScope;
   queue: ImpactQueue;
@@ -40,7 +40,7 @@ export function validImpact(
 ): v is ImpactPage {
   if (
     !keys(v, 'definition window scope queue confirmed pending without_evidence snapshot page limit items') ||
-    v.definition !== 'critical-asset-impact.v1' ||
+    (v.definition !== 'critical-asset-impact.v1' && v.definition !== 'critical-asset-impact.v2') ||
     !matchesOverviewContext(v, scope, window) ||
     v.queue !== queue ||
     v.page !== page ||

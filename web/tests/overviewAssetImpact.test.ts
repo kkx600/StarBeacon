@@ -26,7 +26,7 @@ function result(queue: ImpactQueue = 'confirmed'): ImpactPage {
   const refs = [`asset/${id}/1`, `alert/wire/${'a'.repeat(64)}`];
   if (confirmed) refs.push(`alert/device/${'b'.repeat(64)}`, 'assessment/wire/2');
   return {
-    definition: 'critical-asset-impact.v1',
+    definition: 'critical-asset-impact.v2',
     window,
     scope,
     queue,
@@ -56,6 +56,20 @@ beforeEach(() => {
   current.value = principal();
 });
 describe('受影响关键资产', () => {
+  it('说明后续核实的影响归入发生日，兼容旧口径', async () => {
+    request.mockResolvedValueOnce(result());
+    const w = panel();
+    try {
+      await flushPromises();
+      await w.get('button[aria-label="受影响关键资产的说明"]').trigger('click');
+      await vi.waitFor(() => expect(document.body.textContent).toContain('后续补录的已核实影响归入实际发生日'));
+      expect(
+        validImpact({ ...result(), definition: 'critical-asset-impact.v1' }, scope, window, 'confirmed', 1, 20),
+      ).toBe(true);
+    } finally {
+      w.unmount();
+    }
+  });
   it('核实与待核实分列，证据下钻和切换队列均核对原快照', async () => {
     request.mockResolvedValueOnce(result()).mockResolvedValueOnce(result()).mockResolvedValueOnce(result('pending'));
     const w = panel();

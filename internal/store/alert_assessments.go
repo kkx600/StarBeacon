@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -123,9 +124,21 @@ func (p *Postgres) saveAlertAssessment(ctx context.Context, user model.Principal
 				return err
 			}
 		}
+		impactInputsChanged := current.Basis != result.Basis || current.Spec.Verdict != result.Spec.Verdict || current.Spec.Outcome != result.Spec.Outcome || !slices.Equal(current.Spec.Evidence, result.Spec.Evidence)
+		if impactInputsChanged && (affectsReportImpact(current) || affectsReportImpact(result)) {
+			if _, err := tx.Exec(ctx, `INSERT INTO report_impact_generations(tenant_id,generation) VALUES($1,1)
+			 ON CONFLICT(tenant_id) DO UPDATE SET generation=report_impact_generations.generation+1`, user.TenantID); err != nil {
+				return err
+			}
+		}
 		return persistAssessment(ctx, tx, user, result, source, Hash(key), inputHash, "alerts.assessment.save", requestID)
 	})
 	return result, err
+}
+
+func affectsReportImpact(r assessment.Record) bool {
+	return r.Basis == "human" && (r.Spec.Verdict == "false_positive" || r.Spec.Outcome == "prevented" ||
+		r.Spec.Outcome == "attempt" || r.Spec.Verdict == "confirmed" && r.Spec.Outcome == "success")
 }
 
 func currentAssessment(ctx context.Context, tx pgx.Tx, tenant, id, digest string) (assessment.Record, error) {

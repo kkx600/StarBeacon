@@ -17,7 +17,7 @@ import (
 	"github.com/riverqueue/river"
 )
 
-const analysisJSON = `jsonb_build_object('id',id,'revision',revision,'request',request,'state',state,'cancel_requested',cancel_requested,'template',template,'evidence',evidence,'answer',answer,'result',result,'created_at',created_at,'started_at',started_at,'finished_at',finished_at,'expires_at',expires_at)`
+const analysisJSON = `jsonb_build_object('id',id,'revision',revision,'source_report_id',source_report_id,'source_report_revision',source_report_revision,'revision_reason',revision_reason,'request',request,'state',state,'cancel_requested',cancel_requested,'template',template,'evidence',evidence,'answer',answer,'result',result,'created_at',created_at,'started_at',started_at,'finished_at',finished_at,'expires_at',expires_at)`
 
 func scanAnalysis(row pgx.Row) (assistant.Job, error) {
 	var job assistant.Job
@@ -107,7 +107,7 @@ func (p *Postgres) AnalysisHistory(ctx context.Context, user model.Principal, th
 }
 
 func (p *Postgres) CreateAnalysis(ctx context.Context, user model.Principal, input assistant.Request, key string, evidence assistant.Evidence, prompt string, queue *river.Client[pgx.Tx], vault *secrets.Vault, requestID string) (assistant.Job, error) {
-	return p.createAnalysis(ctx, user, input, key, evidence, prompt, queue, vault, requestID, nil)
+	return p.createAnalysis(ctx, user, input, key, evidence, prompt, queue, vault, requestID, nil, nil)
 }
 
 func (p *Postgres) CreateScheduledAnalysis(ctx context.Context, lease assistant.PlanLease, evidence assistant.Evidence, prompt string, queue *river.Client[pgx.Tx], vault *secrets.Vault) (assistant.Job, error) {
@@ -116,10 +116,10 @@ func (p *Postgres) CreateScheduledAnalysis(ctx context.Context, lease assistant.
 		return assistant.Job{}, assistant.ErrInput
 	}
 	user := model.Principal{ID: lease.OwnerID, TenantID: lease.Args.TenantID, Role: "admin"}
-	return p.createAnalysis(ctx, user, lease.Request, lease.RunID, evidence, prompt, queue, vault, lease.RunID, &lease)
+	return p.createAnalysis(ctx, user, lease.Request, lease.RunID, evidence, prompt, queue, vault, lease.RunID, &lease, nil)
 }
 
-func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, input assistant.Request, key string, evidence assistant.Evidence, prompt string, queue *river.Client[pgx.Tx], vault *secrets.Vault, requestID string, planned *assistant.PlanLease) (assistant.Job, error) {
+func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, input assistant.Request, key string, evidence assistant.Evidence, prompt string, queue *river.Client[pgx.Tx], vault *secrets.Vault, requestID string, planned *assistant.PlanLease, correction *reportCorrection) (assistant.Job, error) {
 	var job assistant.Job
 	if !contract.ValidID(key) || len(prompt) > 24576 {
 		return job, assistant.ErrInput
@@ -130,6 +130,11 @@ func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, inp
 	}
 	inputHash := Hash(string(rawInput))
 	err = p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) (err error) {
+		if correction != nil {
+			if err := consumeReportRevisionCheck(ctx, tx, correction.ReportRevisionCheck, input, !evidence.AlertsComplete(), correction.retryImpact); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, user.TenantID+"/models"); err != nil {
 			return err
 		}
@@ -242,6 +247,12 @@ func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, inp
 			return err
 		}
 		if input.Kind != "chat" {
+			if correction != nil {
+				job.SourceReportID, job.SourceReportRevision, job.RevisionReason = correction.ReportID, correction.Revision, correction.reason
+				if _, err := tx.Exec(ctx, `UPDATE analysis_jobs SET source_report_id=$3,source_report_revision=$4,source_family_id=$5,revision_reason=$6 WHERE tenant_id=$1 AND id=$2`, user.TenantID, job.ID, job.SourceReportID, job.SourceReportRevision, correction.FamilyID, correction.reason); err != nil {
+					return err
+				}
+			}
 			if err := saveReportRisks(ctx, tx, user.TenantID, job.ID, input.Window, evidence.ReportRisks); err != nil {
 				return err
 			}
@@ -259,7 +270,11 @@ func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, inp
 				return err
 			}
 		}
-		return insertOperationAudit(ctx, tx, user, "analysis.create", job.ID, requestID)
+		action := "analysis.create"
+		if correction != nil {
+			action = "reports.statistics_revision"
+		}
+		return insertOperationAudit(ctx, tx, user, action, job.ID, requestID)
 	})
 	return job, err
 }

@@ -157,7 +157,7 @@ func (rows *impactRows) confirm(f *riskFact) {
 }
 
 // 主结论取独立证据的发生时点。被引用的主机结果在本期时，也要核对从上期延续的研判。
-func (rows *impactRows) relatedReviews(ctx context.Context, tx pgx.Tx, es *Elasticsearch, u model.Principal, q analytics.RiskQuery) error {
+func (rows *impactRows) relatedReviews(ctx context.Context, tx pgx.Tx, es *Elasticsearch, u model.Principal, q analytics.RiskQuery, knownAt time.Time) error {
 	keys := slices.Collect(maps.Keys(rows.proofs))
 	checked := map[string]bool{}
 	for batchKeys := range slices.Chunk(keys, 1024) {
@@ -165,7 +165,7 @@ func (rows *impactRows) relatedReviews(ctx context.Context, tx pgx.Tx, es *Elast
 		 WHERE c.tenant_id=$1 AND c.created_at<$2 AND c.expires_at>now() AND c.record->>'basis'='human'
 		 AND c.record->'spec'->>'outcome'='success' AND (c.record->'spec'->'evidence') ?| $3::text[]
 		 AND NOT EXISTS(SELECT 1 FROM alert_assessment_changes n WHERE n.tenant_id=$1 AND n.event_id=c.event_id
-		 AND n.revision>c.revision AND n.created_at<$2 AND n.record->>'basis'='human')`, u.TenantID, riskDBCutoff(q.End), batchKeys)
+		 AND n.revision>c.revision AND n.created_at<$2 AND n.record->>'basis'='human')`, u.TenantID, knownAt, batchKeys)
 		if err != nil {
 			return err
 		}
@@ -184,6 +184,7 @@ func (rows *impactRows) relatedReviews(ctx context.Context, tx pgx.Tx, es *Elast
 		var refs []incident.AlertEvidence
 		prior := map[string]assessment.Record{}
 		from := q.Start
+		lookup := q
 		for _, r := range reviews {
 			if checked[r.EventID] || rows.reviewed[r.EventID] != nil {
 				continue
@@ -196,11 +197,14 @@ func (rows *impactRows) relatedReviews(ctx context.Context, tx pgx.Tx, es *Elast
 			if err != nil {
 				return err
 			}
-			if !d.Timestamp.Before(q.End) || !d.ReceivedAt.Before(q.End) {
+			if !d.Timestamp.Before(knownAt) || !d.ReceivedAt.Before(knownAt) {
 				continue
 			}
 			if d.Timestamp.Before(from) {
 				from = d.Timestamp
+			}
+			if !d.Timestamp.Before(lookup.End) {
+				lookup.End = d.Timestamp.Add(time.Microsecond)
 			}
 			refs = append(refs, impactAlertRef(d))
 			prior[r.EventID] = r
@@ -208,17 +212,17 @@ func (rows *impactRows) relatedReviews(ctx context.Context, tx pgx.Tx, es *Elast
 		if len(refs) == 0 {
 			continue
 		}
-		c, err := loadRiskAssets(ctx, tx, u.TenantID, q, from)
+		c, err := loadRiskAssets(ctx, tx, u.TenantID, lookup, from)
 		if err != nil {
 			return err
 		}
 		for batch := range slices.Chunk(refs, 16) {
-			docs, err := es.riskAlerts(ctx, u.TenantID, batch, q.End)
+			docs, err := es.riskAlerts(ctx, u.TenantID, batch, knownAt)
 			if err != nil {
 				return err
 			}
 			for id, d := range docs {
-				a := c.associateAt(d, u.AssetScope(), q, func(v *riskAsset) *riskAsset { return v })
+				a := c.associateAt(d, u.AssetScope(), lookup, func(v *riskAsset) *riskAsset { return v })
 				rows.confirm(&riskFact{doc: d, association: a, review: prior[id]})
 			}
 		}

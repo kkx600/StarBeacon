@@ -121,6 +121,15 @@ type Evidence struct {
 	SHA256      string                           `json:"sha256"`
 }
 
+func (e Evidence) AlertsComplete() bool {
+	for _, segment := range e.Segments {
+		if !segment.AlertProgress.Complete() {
+			return false
+		}
+	}
+	return len(e.Segments) > 0
+}
+
 func Freeze(window analytics.Window, segments []analytics.Snapshot) (Evidence, error) {
 	if window.Start.IsZero() || !window.End.After(window.Start) || window.End.Sub(window.Start) > 32*24*time.Hour || len(segments) < 1 || len(segments) > 2 {
 		return Evidence{}, ErrInput
@@ -175,14 +184,8 @@ func (e Evidence) Facts() []Fact {
 		}
 	}
 	label := "已观测告警数"
-	if len(e.Segments) > 0 {
+	if e.AlertsComplete() {
 		label = "告警完整总数"
-	}
-	for _, s := range e.Segments {
-		if !s.AlertProgress.Complete() {
-			label = "已观测告警数"
-			break
-		}
 	}
 	values = append(values, Fact{"alerts.total", label, total.String()})
 	if len(e.Segments) > 0 {
@@ -289,22 +292,25 @@ type Args struct {
 func (Args) Kind() string { return "starbeacon.analysis" }
 
 type Job struct {
-	ReportSources   []analytics.ReportSourceProgress `json:"-"`
-	ReportRisk      *analytics.RiskSnapshot          `json:"-"`
-	ReportImpact    *analytics.ReportAssetImpact     `json:"-"`
-	GroupReport     bool                             `json:"-"`
-	RiskUnavailable bool                             `json:"-"`
-	ID              string                           `json:"id"`
-	Revision        int64                            `json:"revision"`
-	Request         Request                          `json:"request"`
-	State           string                           `json:"state"`
-	CancelRequested bool                             `json:"cancel_requested"`
-	Template        string                           `json:"template"`
-	Evidence        Evidence                         `json:"evidence"`
-	Answer          *Answer                          `json:"answer"`
-	Result          llm.Result                       `json:"result"`
-	CreatedAt       time.Time                        `json:"created_at"`
-	StartedAt       *time.Time                       `json:"started_at"`
-	FinishedAt      *time.Time                       `json:"finished_at"`
-	ExpiresAt       time.Time                        `json:"expires_at"`
+	ReportSources        []analytics.ReportSourceProgress `json:"-"`
+	ReportRisk           *analytics.RiskSnapshot          `json:"-"`
+	ReportImpact         *analytics.ReportAssetImpact     `json:"-"`
+	GroupReport          bool                             `json:"-"`
+	RiskUnavailable      bool                             `json:"-"`
+	ID                   string                           `json:"id"`
+	Revision             int64                            `json:"revision"`
+	SourceReportID       string                           `json:"source_report_id,omitempty"`
+	SourceReportRevision int64                            `json:"source_report_revision,omitempty"`
+	RevisionReason       string                           `json:"revision_reason,omitempty"`
+	Request              Request                          `json:"request"`
+	State                string                           `json:"state"`
+	CancelRequested      bool                             `json:"cancel_requested"`
+	Template             string                           `json:"template"`
+	Evidence             Evidence                         `json:"evidence"`
+	Answer               *Answer                          `json:"answer"`
+	Result               llm.Result                       `json:"result"`
+	CreatedAt            time.Time                        `json:"created_at"`
+	StartedAt            *time.Time                       `json:"started_at"`
+	FinishedAt           *time.Time                       `json:"finished_at"`
+	ExpiresAt            time.Time                        `json:"expires_at"`
 }

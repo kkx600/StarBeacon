@@ -121,7 +121,8 @@ const basis = { host: '端点进程结果', service: '业务不可用', alert: '
         <PageHelp title="受影响关键资产"
           ><p>
             按所选期间去重。人工研判引用的独立端点或业务证据须指向同一台关键资产。期内已恢复的资产仍计入。只有告警关联的资产进入待核实。
-          </p></PageHelp
+          </p>
+          <p v-if="data?.definition === 'critical-asset-impact.v2'">后续补录的已核实影响归入实际发生日。</p></PageHelp
         >
       </h2>
     </div>

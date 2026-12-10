@@ -6,12 +6,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/admin"
 	"github.com/kkx600/StarBeacon/internal/analytics"
@@ -173,11 +175,68 @@ func TestAlertSourcePeriodObservedSearchableAndFrozen(t *testing.T) {
 	if len(job.Evidence.Segments) != 1 || len(job.Evidence.Segments[0].AlertProgress.Pending) != 0 {
 		t.Fatal("通用报告正文包含来源身份")
 	}
+	publish := func(id string) {
+		t.Helper()
+		for i, action := range []string{"submit", "approve", "publish"} {
+			client.request("POST", "/analysis/jobs/"+id+"/publication", "", store.ReportPublicationChange{Action: action, ExpectedRevision: int64(i)}, nil, 200)
+		}
+	}
+	for _, scope := range []string{tenant, otherTenant} {
+		if _, err := f.Runtime.ClaimReportRevision(ctx, scope); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("未发布的报告进入了补算队列", err)
+		}
+	}
+	publish(job.ID)
 	tail := receive(alert("late"))
 	check("12", "pending")
+	_, err = api.SweepReportRevisions(ctx, "")
+	require(t, err)
+	var waiting bool
+	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT next_alert_check_at>now() AND NOT EXISTS(
+	 SELECT 1 FROM analysis_jobs WHERE tenant_id=$1 AND source_report_id=$2) FROM report_publications WHERE tenant_id=$1 AND report_id=$2`, tenant, job.ID).Scan(&waiting))
+	if !waiting {
+		t.Fatal("迟到的告警尚不可检索时应继续等待")
+	}
 	require(t, indexer.Process(ctx, tail))
 	refresh()
 	check("13", "complete")
+	// 模拟重启后的下一个到期时刻。两个平台实例同时领取，原报告只应产生一份独立草稿。
+	exec(`UPDATE report_publications SET next_alert_check_at=now() WHERE tenant_id=$1 AND report_id=$2`, tenant, job.ID)
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			instance := &platform.API{DB: f.Runtime, ES: es}
+			_, err := instance.SweepReportRevisions(ctx, "")
+			results <- err
+		}()
+	}
+	for range 2 {
+		require(t, <-results)
+	}
+	var revisionID string
+	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT id FROM analysis_jobs WHERE tenant_id=$1 AND source_report_id=$2
+	 AND provider_id IS NULL AND river_job_id IS NULL AND prompt='' AND answer IS NULL`, tenant, job.ID).Scan(&revisionID))
+	revised, err := f.Runtime.ReportForDownload(ctx, u, revisionID)
+	require(t, err)
+	if revised.Revision != job.Revision+1 || revised.SourceReportRevision != job.Revision || revised.SourceReportID != job.ID ||
+		revised.Request != job.Request || revised.Result.Code != "statistics_only" || !revised.Evidence.AlertsComplete() {
+		t.Fatal("补算未沿用原统计期或未生成独立统计修订")
+	}
+	revisedHTML, err := assistant.ReportHTML(revised)
+	require(t, err)
+	if !strings.Contains(string(revisedHTML), "完整总数</td><td>13") || !strings.Contains(string(revisedHTML), job.ID) ||
+		!strings.Contains(string(revisedHTML), "本次补算自修订 1") {
+		t.Fatal("补算报告缺少完整数或原报告出处")
+	}
+	var audits, drafts int
+	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM operation_audits WHERE tenant_id=$1 AND action='reports.statistics_revision' AND object_id=$2),
+	 (SELECT count(*) FROM analysis_jobs WHERE tenant_id=$1 AND source_report_id=$3)`, tenant, revisionID, job.ID).Scan(&audits, &drafts))
+	if audits != 1 || drafts != 1 {
+		t.Fatal("补算回执或独立修订数错误", audits, drafts)
+	}
+	if _, err := f.Runtime.ClaimReportRevision(ctx, tenant); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("已补算的原报告再次到期", err)
+	}
 	part, err := f.Runtime.ReportForDownload(ctx, u, job.ID)
 	require(t, err)
 	html, err := assistant.ReportHTML(part)
@@ -189,9 +248,6 @@ func TestAlertSourcePeriodObservedSearchableAndFrozen(t *testing.T) {
 	require(t, f.Runtime.AssignGovernanceRole(ctx, u, governance.Assignment{UserID: auditor.ID, RoleID: governance.Auditor, ExpectedRevision: auditor.Revision}))
 	auditClient := authenticatedFaultHTTP(t, ctx, f.Runtime, api, auditor.Username, auditorPassword)
 	auditClient.request("POST", "/overview", "", w, nil, 403)
-	for i, action := range []string{"submit", "approve", "publish"} {
-		client.request("POST", "/analysis/jobs/"+job.ID+"/publication", "", store.ReportPublicationChange{Action: action, ExpectedRevision: int64(i)}, nil, 200)
-	}
 	reader, _, err := f.Runtime.Password(ctx, auditor.Username)
 	require(t, err)
 	ordinary, err := f.Runtime.ReportForDownload(ctx, reader, job.ID)
@@ -200,6 +256,21 @@ func TestAlertSourcePeriodObservedSearchableAndFrozen(t *testing.T) {
 	require(t, err)
 	if strings.Contains(string(html), "办公区设备") || strings.Contains(string(html), "period_src") || !strings.Contains(string(html), "已观测告警数</td><td>12") {
 		t.Fatal("已发布报告的普通正文未按当前授权展示汇总")
+	}
+	if _, err := f.Runtime.ReportForDownload(ctx, reader, revisionID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("报告读者提前看到了补算草稿", err)
+	}
+	publish(revisionID)
+	published, err := f.Runtime.ReportForDownload(ctx, reader, revisionID)
+	require(t, err)
+	if published.ID != revisionID || !published.Evidence.AlertsComplete() {
+		t.Fatal("发布后未能下载已补齐的报告")
+	}
+	if _, err := f.Runtime.ClaimReportRevision(ctx, tenant); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("完整的修订发布后再次加入补算队列", err)
+	}
+	if _, err := f.Runtime.ReportForDownload(ctx, foreign, revisionID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("补算报告跨租户可见", err)
 	}
 	var full assistant.Job
 	client.request("POST", "/analysis/jobs", "period_full", assistant.Request{Kind: "topic", Title: "完整周期", Timezone: "UTC", Window: w}, &full, 202)

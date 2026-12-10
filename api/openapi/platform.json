@@ -5962,7 +5962,7 @@
             }
           }
         },
-        "description": "按窗口末事件状态与当前授权重算六项评分。跨组事件仅采用组内可核实证据。下钻和分页固定同一统计时点、范围及快照。"
+        "description": "按独立端点或业务证据的实际发生时间去重统计关键资产。后续补录的人工研判更新事发期结果。仅有关联告警的资产列为待核实。组内查询同时核对事发时的归属和当前授权，分页使用同一快照。"
       }
     },
     "/api/v1/overview/collection-anomalies": {
@@ -32229,7 +32229,7 @@
         "properties": {
           "definition": {
             "type": "string",
-            "const": "critical-asset-impact.v1"
+            "const": "critical-asset-impact.v2"
           },
           "window": {
             "type": "object",
@@ -33436,6 +33436,21 @@
           "revision": {
             "type": "integer",
             "minimum": 1
+          },
+          "source_report_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "maxLength": 64,
+            "description": "生成统计修订时依据的已发布报告编号。"
+          },
+          "source_report_revision": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "生成本次统计修订所依据的原报告修订号。"
+          },
+          "revision_reason": {
+            "enum": ["alerts", "assets", "alerts_assets"],
+            "description": "本轮修订依据为告警送齐、资产影响补录或两者。"
           },
           "request": {
             "$ref": "#/components/schemas/AnalysisRequest"

@@ -10,7 +10,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 )
 
-const AssetImpactDefinition = "critical-asset-impact.v1"
+const AssetImpactDefinition = "critical-asset-impact.v2"
 
 type ImpactQuery struct {
 	CoverageQuery
@@ -71,7 +71,7 @@ func ImpactResults(q ImpactQuery, scope CoverageScope, confirmed, pending []Impa
 }
 
 // 报告涵盖统计期内各重要性的登记资产。摘要绑定完整明细、统计期和读者范围。
-const ReportAssetImpactDefinition = "report-asset-impact.v1"
+const ReportAssetImpactDefinition = "report-asset-impact.v2"
 const ReportAssetSampleLimit = 5
 
 type ImpactDetails struct {
@@ -96,9 +96,18 @@ func FreezeReportAssetImpact(w Window, scope CoverageScope, confirmed, related [
 		r.Confirmed, r.Related = len(confirmed), len(related)
 		r.ImpactDetails = ImpactDetails{ConfirmedAssets: confirmed, RelatedAssets: related}
 	}
-	b, _ := json.Marshal([]any{r.Definition, w, scope, incomplete, r.ImpactDetails})
-	r.Snapshot = control.Digest(b)
+	r.Snapshot = r.digest(w, scope, r.Definition)
 	return r
+}
+
+func (r ReportAssetImpact) digest(w Window, scope CoverageScope, definition string) string {
+	b, _ := json.Marshal([]any{definition, w, scope, r.Incomplete, r.ImpactDetails})
+	return control.Digest(b)
+}
+
+// 仅变更口径版本号不会产生补录草稿，和旧快照比较时沿用它的摘要格式。
+func (r ReportAssetImpact) MatchesSnapshot(w Window, scope CoverageScope, previous string) bool {
+	return r.Snapshot == previous || r.digest(w, scope, "report-asset-impact.v1") == previous
 }
 
 func (r ReportAssetImpact) Printable() ReportAssetImpact {

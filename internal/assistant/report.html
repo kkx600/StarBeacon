@@ -31,6 +31,7 @@
   <main>
     <h1>星烽 StarBeacon {{.Title}}</h1>
     <p class="muted">报告修订 {{.Job.Revision}} · 时区 {{.Job.Request.Timezone}} · 模板 {{.Job.Template}}</p>
+    {{if .Job.SourceReportID}}<p class="muted">{{if eq .Job.RevisionReason "alerts_assets"}}告警来源已送齐，资产影响已补录。{{else if eq .Job.RevisionReason "assets"}}本期资产影响已补录。{{else}}告警来源已送齐。{{end}}本次补算自修订 {{.Job.SourceReportRevision}}（原报告编号 {{.Job.SourceReportID}}）。</p>{{end}}
     {{if .Job.GroupReport}}
     <p class="notice">资产组报告按生成时冻结的组内证据展示。统计窗口 {{.Job.Request.Window.Start.Format "2006-01-02T15:04:05Z07:00"}} 至 {{.Job.Request.Window.End.Format "2006-01-02T15:04:05Z07:00"}}。</p>
     {{else}}
