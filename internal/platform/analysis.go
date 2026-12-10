@@ -114,7 +114,7 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, 202, job)
 }
 
-// ReportEvidence 供手动和定时报告共用。月报跨分段时只对整个周期末评分一次。
+// ReportEvidence 供手动和定时报告共用。月报跨分段时仍按整期去重资产、按期末冻结评分。
 func (a *API) ReportEvidence(ctx context.Context, user model.Principal, window analytics.Window) (assistant.Evidence, error) {
 	return a.prepareAnalysisEvidence(ctx, user, window, true)
 }

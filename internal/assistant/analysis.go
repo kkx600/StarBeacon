@@ -279,20 +279,21 @@ type Args struct {
 func (Args) Kind() string { return "starbeacon.analysis" }
 
 type Job struct {
-	ReportRisk      *analytics.RiskSnapshot `json:"-"`
-	GroupReport     bool                    `json:"-"`
-	RiskUnavailable bool                    `json:"-"`
-	ID              string                  `json:"id"`
-	Revision        int64                   `json:"revision"`
-	Request         Request                 `json:"request"`
-	State           string                  `json:"state"`
-	CancelRequested bool                    `json:"cancel_requested"`
-	Template        string                  `json:"template"`
-	Evidence        Evidence                `json:"evidence"`
-	Answer          *Answer                 `json:"answer"`
-	Result          llm.Result              `json:"result"`
-	CreatedAt       time.Time               `json:"created_at"`
-	StartedAt       *time.Time              `json:"started_at"`
-	FinishedAt      *time.Time              `json:"finished_at"`
-	ExpiresAt       time.Time               `json:"expires_at"`
+	ReportRisk      *analytics.RiskSnapshot      `json:"-"`
+	ReportImpact    *analytics.ReportAssetImpact `json:"-"`
+	GroupReport     bool                         `json:"-"`
+	RiskUnavailable bool                         `json:"-"`
+	ID              string                       `json:"id"`
+	Revision        int64                        `json:"revision"`
+	Request         Request                      `json:"request"`
+	State           string                       `json:"state"`
+	CancelRequested bool                         `json:"cancel_requested"`
+	Template        string                       `json:"template"`
+	Evidence        Evidence                     `json:"evidence"`
+	Answer          *Answer                      `json:"answer"`
+	Result          llm.Result                   `json:"result"`
+	CreatedAt       time.Time                    `json:"created_at"`
+	StartedAt       *time.Time                   `json:"started_at"`
+	FinishedAt      *time.Time                   `json:"finished_at"`
+	ExpiresAt       time.Time                    `json:"expires_at"`
 }

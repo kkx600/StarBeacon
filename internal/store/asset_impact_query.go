@@ -104,26 +104,12 @@ func (p *Postgres) AssetImpact(ctx context.Context, es *Elasticsearch, u model.P
 		if err != nil {
 			return err
 		}
-		rows := impactRows{pending: map[string]analytics.ImpactRow{}, confirmed: map[string]analytics.ImpactRow{}, proofs: map[string][]impactEvidence{}, reviewed: map[string]*riskFact{}}
-		filters := impactSourceFilter(versions, c)
-		if len(filters) > 0 {
-			if es == nil {
-				return analytics.ErrIncomplete
-			}
-			if err := rows.scan(ctx, tx, es, u, rq, c, filters); err != nil {
-				return err
-			}
-			if err := rows.relatedReviews(ctx, tx, es, u, rq); err != nil {
-				return err
-			}
-			for _, f := range rows.reviewed {
-				rows.confirm(f)
-			}
+		rows := newImpactRows()
+		if err := rows.collect(ctx, tx, es, u, rq, c, versions, eligibleImpact); err != nil {
+			return err
 		}
-		for id := range rows.confirmed {
-			delete(rows.pending, id)
-		}
-		page = analytics.ImpactResults(q, scope, slices.Collect(maps.Values(rows.confirmed)), slices.Collect(maps.Values(rows.pending)), len(cohort)-len(rows.confirmed)-len(rows.pending))
+		confirmed, related := rows.distinct()
+		page = analytics.ImpactResults(q, scope, confirmed, related, len(cohort)-len(confirmed)-len(related))
 		if q.Snapshot != "" && q.Snapshot != page.Snapshot {
 			return ErrConflict
 		}
@@ -132,7 +118,14 @@ func (p *Postgres) AssetImpact(ctx context.Context, es *Elasticsearch, u model.P
 	return page, err
 }
 
-func (rows *impactRows) scan(ctx context.Context, tx pgx.Tx, es *Elasticsearch, u model.Principal, q analytics.RiskQuery, c riskCatalog, filters []coverageDSL) error {
+func (rows *impactRows) collect(ctx context.Context, tx pgx.Tx, es *Elasticsearch, u model.Principal, q analytics.RiskQuery, c riskCatalog, versions []*riskAsset, selectAsset func(*riskAsset) *riskAsset) error {
+	filters := impactSourceFilter(versions, c)
+	if len(filters) == 0 {
+		return nil
+	}
+	if es == nil {
+		return analytics.ErrIncomplete
+	}
 	facts := map[string]*riskFact{}
 	flush := func() error {
 		if len(facts) == 0 {
@@ -155,13 +148,22 @@ func (rows *impactRows) scan(ctx context.Context, tx pgx.Tx, es *Elasticsearch, 
 		d, ok := riskOriginal(indexed, impactAlertRef(indexed), u.TenantID, q.End)
 		if !ok {
 			// 只有能归属于当前范围的损坏记录才改变该读者的结果。
-			projected := c.associateAt(indexed, u.AssetScope(), q, eligibleImpact)
+			projected := c.associateAt(indexed, u.AssetScope(), q, selectAsset)
+			if rows.groups != nil {
+				rows.incomplete = true
+				for _, a := range projected.assets {
+					if group := rows.assetGroup(a); group != nil {
+						group.incomplete = true
+					}
+				}
+				return nil
+			}
 			if u.AssetScope() == "" && q.NetworkDomain == "" && q.OrganizationID == "" || len(projected.assets) > 0 {
 				return analytics.ErrIncomplete
 			}
 			return nil
 		}
-		a := c.associateAt(d, u.AssetScope(), q, eligibleImpact)
+		a := c.associateAt(d, u.AssetScope(), q, selectAsset)
 		if len(a.assets) > 0 {
 			facts[d.EventID] = &riskFact{doc: d, association: a}
 			if len(facts) >= 32 {
@@ -173,5 +175,14 @@ func (rows *impactRows) scan(ctx context.Context, tx pgx.Tx, es *Elasticsearch, 
 	if err != nil {
 		return err
 	}
-	return flush()
+	if err := flush(); err != nil {
+		return err
+	}
+	if err := rows.relatedReviews(ctx, tx, es, u, q); err != nil {
+		return err
+	}
+	for _, f := range rows.reviewed {
+		rows.confirm(f)
+	}
+	return nil
 }

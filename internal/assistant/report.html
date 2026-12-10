@@ -42,6 +42,25 @@
       <tbody>{{range .Facts}}<tr><td>{{.ID}}</td><td>{{.Label}}</td><td>{{.Value}}</td></tr>{{end}}</tbody>
     </table>
     {{end}}
+    {{with .Job.ReportImpact}}
+    <h2>受影响资产</h2>
+    {{if .Incomplete}}
+    <p class="notice">本统计期的资产或证据历史不完整，无法核实受影响资产数量。</p>
+    {{else}}
+    <p>按完整报告期去重。资产一旦有独立证据核实影响，只计入“已核实影响”。每类按最近证据列出最多五台资产。</p>
+    <table>
+      <colgroup><col style="width:26%"><col style="width:14%"><col style="width:60%"></colgroup>
+      <thead><tr><th>证据结论</th><th>资产数</th><th>资产名称与编号</th></tr></thead>
+      <tbody>
+        <tr><td>已核实影响</td><td>{{.Confirmed}}</td><td>{{range .ConfirmedAssets}}<div>{{.Name}} <span class="muted">（{{.ID}}）</span></div>{{else}}—{{end}}</td></tr>
+        <tr><td>仅有关联告警</td><td>{{.Related}}</td><td>{{range .RelatedAssets}}<div>{{.Name}} <span class="muted">（{{.ID}}）</span></div>{{else}}—{{end}}</td></tr>
+      </tbody>
+    </table>
+    {{end}}
+    <p class="receipt">资产影响快照 {{.Snapshot}}</p>
+    {{else}}{{if or .Job.ReportRisk .Job.RiskUnavailable}}
+    <p class="muted">没有适用于当前授权范围的资产影响快照。</p>
+    {{end}}{{end}}
     {{with .Job.ReportRisk}}
     <h2>待处理事件风险评分</h2>
     <p>{{if .Scope.Group}}资产组 {{.Scope.Group}}{{else}}租户授权范围{{end}} · 评分版本 {{.Definition}}</p>

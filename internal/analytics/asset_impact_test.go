@@ -42,3 +42,26 @@ func TestAssetImpactScopeWindowAndPages(t *testing.T) {
 		t.Fatal("翻页未固定快照")
 	}
 }
+
+func TestReportImpactFreezesAllAssetsBeforeSampling(t *testing.T) {
+	end := time.Now().UTC()
+	w := Window{Start: end.Add(-30 * 24 * time.Hour), End: end}
+	scope := CoverageScope{Group: "north"}
+	var rows []ImpactRow
+	for i := range ReportAssetSampleLimit + 2 {
+		rows = append(rows, ImpactRow{ID: fmt.Sprint(i), At: w.Start.Add(time.Duration(i) * time.Hour)})
+	}
+	r := FreezeReportAssetImpact(w, scope, nil, rows, false)
+	p := r.Printable()
+	if r.Related != 7 || len(r.RelatedAssets) != 7 || len(p.RelatedAssets) != 5 || p.RelatedAssets[0].ID != "6" || r.Snapshot != p.Snapshot {
+		t.Fatal("打印例项改变了冻结总数或排序")
+	}
+	rows[6].References = []string{"新增末项证据"}
+	if FreezeReportAssetImpact(w, scope, nil, rows, false).Snapshot == r.Snapshot {
+		t.Fatal("没有绑定打印范围之外的证据")
+	}
+	gap := FreezeReportAssetImpact(w, scope, nil, rows, true)
+	if !gap.Incomplete || len(gap.RelatedAssets) != 0 || gap.Snapshot == FreezeReportAssetImpact(w, scope, nil, nil, false).Snapshot {
+		t.Fatal("历史缺测与已核实的空清单混淆")
+	}
+}

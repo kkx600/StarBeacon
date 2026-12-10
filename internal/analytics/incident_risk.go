@@ -102,6 +102,7 @@ type ReportRiskProjection struct {
 	Audience string
 	Members  []string
 	Risk     RiskSnapshot
+	Impact   *ReportAssetImpact
 }
 
 const ReportRiskLimit = 20

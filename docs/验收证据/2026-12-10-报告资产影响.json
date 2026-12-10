@@ -1,0 +1,251 @@
+{
+  "日期": "2026-12-10",
+  "条目": "T56 / SB-VIS-006 四类报告的受影响资产",
+  "开发基线": "205374192c3a0eb57c28d82b7a36df282a174845",
+  "后端输入": {
+    "文件数": 1138,
+    "源码摘要": "323f9931fa345696a35df6f76810cdedd7c5f3652f97b4e831b910d73b428b55"
+  },
+  "读者口径": "四类报告按整期、全部重要性和资产编号去重。独立主机或业务证据与人工研判须指向同一资产，已核实影响优先。普通报告正文与按观测权限取得的范围快照独立。",
+  "本机自检": [
+    "Go 编译",
+    "go vet",
+    "gofmt 无输出",
+    "工程类型检查",
+    "原型类型检查"
+  ],
+  "隔离定向": {
+    "TestReportImpactFreezesAllAssetsBeforeSampling": 0,
+    "TestReportImpactRequiresBothFactsInCurrentAssetGroup": 0,
+    "TestIncidentRiskScopedEvidenceCutoffAndReceipt": 4.13,
+    "TestReportAssetImpactAcrossCalendarPeriods": 2.43
+  },
+  "PDF下载与目视": {
+    "方式": "受控登记资产与告警经生产归一化进入独立 PostgreSQL 与 Elasticsearch，沿用真实登录会话及下载路由。额外的测试覆盖文件仅作 HTTP 请求与附件保存，后端渲染使用本项目锁定 Gotenberg 镜像。",
+    "渲染镜像": "gotenberg/gotenberg@sha256:1e9d71eb14af0c6911dba2d1ba5e3032108535b09d07c4f8cd90477f34a91125",
+    "文件": {
+      "daily": {
+        "页数": 2,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 341902,
+        "sha256": "ed1d2d87faeaa26b69d8c3d0478fb82bc1934a94465b2695ee9c711c938e68d2",
+        "文字边界": "页内",
+        "核对": "整期计数和打印例项一致"
+      },
+      "history-gap": {
+        "页数": 2,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 319610,
+        "sha256": "fdca3491d009716b46ea6c267565816b0702824a35989c21ac60d1f0df23e49e",
+        "文字边界": "页内",
+        "核对": "缺测提示"
+      },
+      "monthly": {
+        "页数": 2,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 342099,
+        "sha256": "d9544629c1a31bac671fcbe20f318d53ba04f58783cc11ec515fab2f6a7d6aba",
+        "文字边界": "页内",
+        "核对": "整期计数和打印例项一致"
+      },
+      "topic": {
+        "页数": 2,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 350959,
+        "sha256": "1ae65fabf97613788627fe26858b00eb8eb876903dba9e5c0a540ac8205e1a66",
+        "文字边界": "页内",
+        "核对": "整期计数和打印例项一致"
+      },
+      "weekly": {
+        "页数": 2,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 342142,
+        "sha256": "48f4b8400603176f982678992beff5477804d799e92987165bbba30476a6d13a",
+        "文字边界": "页内",
+        "核对": "整期计数和打印例项一致"
+      }
+    },
+    "目视": "五份实际附件各两页，逐页检查中文、表头、证据类别、资产编号、页码和分页。",
+    "远程临时副本清理": {
+      "root": "starbeacon-report-assets-dYow7k7C",
+      "inode": [
+        64512,
+        62652995
+      ],
+      "plan_sha256": "77e8699f967031d24a5d9d02e0b579156f8d2020afd144234ac418129e201aa7",
+      "deleted": 2277,
+      "logical_bytes": 97452940,
+      "free_before": 728131534848,
+      "free_after": 728176803840,
+      "skipped": []
+    }
+  },
+  "过程记录": [
+    "初次隔离启动发现 PDF 模板的条件语法错误，修正后迁移与运行角色初始化成功。",
+    "第一次定向两项集成在创建报告时返回 503。诊断定位到旧夹具的索引严重度为空。让夹具通过生产归一化后，两项单元与两项隔离集成都通过。",
+    "首次 PDF 实测未保存出件，写入目录归属不匹配。修正专用临时目录的属主后重新通过 HTTP 下载五份。",
+    "第一次后端全量尝试同步时 PDF 验证仍占用执行器。下载结束后按同一后端源码重新运行。"
+  ],
+  "未验证": [
+    "本轮仅变更后端模板与 Go 代码。前端回归未重跑。",
+    "未评测生产数据量、客户设备和客户渠道。未重建正式候选。"
+  ],
+  "验收状态": "报告资产影响工程验收通过",
+  "契约首轮": {
+    "状态": "通过",
+    "批次": "remote-check-qhejqcf7",
+    "质量用例": 109,
+    "脚本用例": 121,
+    "总数": 230,
+    "对齐": "passed",
+    "检查步骤回执摘要": "4e0f84e8aa2fd0fb3e3700731b21e49c5ea3f1d8a7918dc713157a13bd829c41"
+  },
+  "后端全量": {
+    "状态": "通过",
+    "批次": "remote-check-84f5s4eh",
+    "入口结果": "passed",
+    "源码摘要": "323f9931fa345696a35df6f76810cdedd7c5f3652f97b4e831b910d73b428b55",
+    "文件数": 1138,
+    "入口步骤": {
+      "sync": "passed",
+      "build-cached": "passed",
+      "run": "passed",
+      "fetch": "passed"
+    },
+    "基线": "passed",
+    "基线步骤": {
+      "migrate": "passed",
+      "runtime-role": "passed",
+      "go-unit": "passed",
+      "go-integration": "passed",
+      "go-cli-format": "passed",
+      "pcap-inspection-benchmark": "passed"
+    },
+    "基线回执摘要": "5d03703b945ae4f84e45146d13714b446f2efbe85773033429065aafe64a4fce",
+    "Go单元": {
+      "顶层通过": 805,
+      "失败": [],
+      "跳过": []
+    },
+    "集成": {
+      "顶层通过": 214,
+      "失败": [],
+      "跳过": [],
+      "状态": "已执行",
+      "计划用例": 214,
+      "分组数": 4
+    },
+    "原生网卡": "passed",
+    "原生回执摘要": "51c6fcd0ef40102f7dd46cfa730aabac92e46e02b38bfa08342bb18a24eeb3f9",
+    "原生网卡用例": {
+      "顶层通过": 1,
+      "失败": [],
+      "跳过": []
+    },
+    "重点用例": {
+      "TestReportImpactFreezesAllAssetsBeforeSampling": {
+        "结果": "pass",
+        "耗时秒": 0
+      },
+      "TestReportImpactRequiresBothFactsInCurrentAssetGroup": {
+        "结果": "pass",
+        "耗时秒": 0
+      },
+      "TestReportAssetImpactAcrossCalendarPeriods": {
+        "结果": "pass",
+        "耗时秒": 6.01
+      },
+      "TestIncidentRiskScopedEvidenceCutoffAndReceipt": {
+        "结果": "pass",
+        "耗时秒": 20.49
+      }
+    },
+    "合并回执摘要": "15d9bdafb360681325bb4e64fa3d8aea04f615fe0b7256d15ed4c9131e28b955",
+    "语句覆盖率": {
+      "covered": 41750,
+      "total": 49316,
+      "percentage": 84.65812312434099,
+      "minimum": 80
+    }
+  },
+  "清理": {
+    "20261210T031929.983074Z": {
+      "类别": "本机工程文件",
+      "状态": "passed",
+      "结果": {
+        "status": "passed",
+        "deleted_files": 0,
+        "deleted_logical_bytes": 0,
+        "skipped": [],
+        "disk_free_before": 85045436416,
+        "disk_free_after": 85045436416
+      }
+    },
+    "20261210T031940.412818Z": {
+      "类别": "docker",
+      "状态": "passed",
+      "数量": 0
+    },
+    "20261210T031945.758853Z": {
+      "类别": "build_cache",
+      "状态": "passed",
+      "数量": 2
+    },
+    "20261210T031946.192458Z": {
+      "类别": "本机工程文件",
+      "状态": "passed",
+      "结果": {
+        "status": "passed",
+        "deleted_files": 0,
+        "deleted_logical_bytes": 0,
+        "skipped": [],
+        "disk_free_before": 85052190720,
+        "disk_free_after": 85052227584
+      }
+    },
+    "20261210T032238.021121Z": {
+      "类别": "docker",
+      "状态": "passed",
+      "删除镜像": 0,
+      "删除容器": 0
+    },
+    "20261210T032238.458916Z": {
+      "类别": "本机工程文件",
+      "状态": "passed",
+      "结果": {
+        "status": "passed",
+        "deleted_files": 0,
+        "deleted_logical_bytes": 0,
+        "skipped": [],
+        "disk_free_before": 85055025152,
+        "disk_free_after": 85055025152
+      }
+    }
+  },
+  "契约终验": {
+    "状态": "通过",
+    "批次": "remote-check-auv9ubov",
+    "质量用例": 109,
+    "脚本用例": 121,
+    "总数": 230,
+    "对齐": "passed",
+    "检查步骤回执摘要": "76b41ab1144fea69f2baac9b098728d6b3dc5fc9236071f5b5674d28b5da83ce",
+    "入口回执摘要": "d37fabba2373184a0da07ca4ff1d0fa4cb11fc4e0a5c0f631dff956ce78b2570",
+    "对齐范围": "需求、实现、API、路由及文档对齐：107 项；平台 301 个 HTTP 操作，采集器 23 个。此检查不代替功能验收。"
+  }
+}

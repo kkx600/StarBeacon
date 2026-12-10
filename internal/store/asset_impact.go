@@ -65,10 +65,39 @@ func impactAlertRef(d model.Alert) incident.AlertEvidence {
 	return incident.AlertEvidence{AlertRef: incident.AlertRef{EventID: d.EventID, SHA256: d.RawSHA256}, EventTime: d.Timestamp, ObservedAt: d.ObservedAt, SensorID: d.SensorID}
 }
 
-type impactRows struct {
+type impactAssets struct {
 	pending, confirmed map[string]analytics.ImpactRow
-	proofs             map[string][]impactEvidence
-	reviewed           map[string]*riskFact
+	incomplete         bool
+}
+
+func newImpactAssets() impactAssets {
+	return impactAssets{pending: map[string]analytics.ImpactRow{}, confirmed: map[string]analytics.ImpactRow{}}
+}
+
+func (b *impactAssets) distinct() (confirmed, related []analytics.ImpactRow) {
+	for id := range b.confirmed {
+		delete(b.pending, id)
+	}
+	return slices.Collect(maps.Values(b.confirmed)), slices.Collect(maps.Values(b.pending))
+}
+
+type impactRows struct {
+	impactAssets
+	groups   map[string]*impactAssets
+	proofs   map[string][]impactEvidence
+	reviewed map[string]*riskFact
+}
+
+func newImpactRows() *impactRows {
+	return &impactRows{impactAssets: newImpactAssets(), proofs: map[string][]impactEvidence{}, reviewed: map[string]*riskFact{}}
+}
+
+// 组内回执同时核对事发时的归属和生成时的授权。资产转组前后的事实分别判断。
+func (rows *impactRows) assetGroup(a *riskAsset) *impactAssets {
+	if a.GroupID != "" && a.GroupID == a.currentGroup {
+		return rows.groups[a.GroupID]
+	}
+	return nil
 }
 
 func keepImpact(rows map[string]analytics.ImpactRow, a *riskAsset, at time.Time, basis string, refs ...string) {
@@ -86,6 +115,9 @@ func (rows *impactRows) observe(f *riskFact, c riskCatalog) {
 	}
 	for _, a := range f.association.assets {
 		keepImpact(rows.pending, a, f.doc.Timestamp, "alert", a.ref(), f.ref())
+		if group := rows.assetGroup(a); group != nil {
+			keepImpact(group.pending, a, f.doc.Timestamp, "alert", a.ref(), f.ref())
+		}
 		if basis := impactBasis(f, a, c); basis != "" {
 			proof := impactEvidence{fact: f, basis: basis}
 			for _, k := range []string{f.doc.EventID, f.doc.RawSHA256, f.ref()} {
@@ -113,8 +145,12 @@ func (rows *impactRows) confirm(f *riskFact) {
 			continue
 		}
 		for id, a := range w.fact.association.assets {
-			if f.association.assets[id] != nil {
-				keepImpact(rows.confirmed, a, w.fact.doc.Timestamp, w.basis, a.ref(), f.ref(), w.fact.ref(), "assessment/"+f.doc.EventID+"/"+strconv.FormatInt(f.review.Revision, 10))
+			if trigger := f.association.assets[id]; trigger != nil {
+				refs := []string{a.ref(), f.ref(), w.fact.ref(), "assessment/" + f.doc.EventID + "/" + strconv.FormatInt(f.review.Revision, 10)}
+				keepImpact(rows.confirmed, a, w.fact.doc.Timestamp, w.basis, refs...)
+				if group := rows.assetGroup(a); group != nil && rows.assetGroup(trigger) == group {
+					keepImpact(group.confirmed, a, w.fact.doc.Timestamp, w.basis, refs...)
+				}
 			}
 		}
 	}

@@ -906,6 +906,7 @@
         "deploy/compose.pdf.yaml",
         "web/platform/src/features/analysis/ReportDownload.vue",
         "internal/store/report_risk.go",
+        "internal/store/report_asset_impact.go",
         "migrations/00103_report_risk_snapshots.sql"
       ],
       "pages": [
@@ -928,7 +929,8 @@
         "web/tests/report-plans.test.ts",
         "tests/integration/report_plan_failures_test.go",
         "internal/assistant/report_pdf_test.go",
-        "tests/integration/report_risk_test.go"
+        "tests/integration/report_risk_test.go",
+        "tests/integration/report_asset_impact_test.go"
       ],
       "boundary": "告警统计和跨域证据驱动的私有对话，支持时间和多字段自然语言筛选，通过已有字段及权限校验。SSE 提供持久作业状态。报告覆盖自然日、完整周、月和专题时间段，支持冻结快照、引用校验与统计降级。平台渲染 PDF 附件，报告和计划记录提供直接下载。审批发布后向订阅渠道发送授权链接。持久计划按固定时间、时区及模型修订调度。管理员可确认材料后发起仅观察的研判，或生成私有编排、联动插件草稿。真实模型效果、知识库、完整撤回及生产验收留待对应条目。"
     },
@@ -3515,7 +3517,8 @@
         "冻结统计快照、独立运行修订、模型降级、服务端中文 PDF 生成和前端附件下载",
         "持久日/周/月计划、固定模型修订与持续授权、停机错过范围、运行记录和停止",
         "授权管理员送审、复核和发布，发布状态、审计和通知同事务提交，订阅渠道收到授权下载链接",
-        "后端按读者当前权限下载同一报告的冻结评分，两类总数及前 20 条来自对应快照，报告单项权限仅下载正文"
+        "后端按读者当前权限下载同一报告的冻结评分，两类总数及前 20 条来自对应快照，报告单项权限仅下载正文",
+        "日报、周报、月报和专题按整期对各重要性资产去重，分别冻结已核实影响与仅有关联告警的总数和证据；PDF 按读者范围打印每类最多五台例项，历史缺测单独提示"
       ],
       "remaining": [
         "迟到补偿、统计水位、历史业务状态、计划实际恢复及完整质量验收"

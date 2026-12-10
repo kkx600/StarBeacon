@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kkx600/StarBeacon/internal/analytics"
 	"github.com/kkx600/StarBeacon/internal/assessment"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/inventory"
@@ -40,7 +39,7 @@ func TestAssetImpactIndependentEvidenceAndDedup(t *testing.T) {
 	if impactBasis(other, a, overlap) != "" {
 		t.Fatal("目标地址同时属于两台资产时，不能确认业务影响")
 	}
-	rows := impactRows{pending: map[string]analytics.ImpactRow{}, confirmed: map[string]analytics.ImpactRow{}, proofs: map[string][]impactEvidence{}, reviewed: map[string]*riskFact{}}
+	rows := newImpactRows()
 	rows.observe(observation, catalog)
 	rows.observe(other, catalog)
 	rows.confirm(observation)
@@ -79,5 +78,27 @@ func TestAssetImpactIndependentEvidenceAndDedup(t *testing.T) {
 	rows.observe(observation, catalog)
 	if len(rows.pending) != 0 {
 		t.Fatal("已核实阻止的告警仍计入待核实")
+	}
+}
+
+func TestReportImpactRequiresBothFactsInCurrentAssetGroup(t *testing.T) {
+	at := time.Now().UTC()
+	original := &riskAsset{id: "asset", Asset: inventory.Asset{GroupID: "former"}, currentGroup: "current"}
+	current := *original
+	current.GroupID = "current"
+	trigger := &riskFact{doc: model.Alert{EventID: "wire", RawSHA256: strings.Repeat("a", 64), Timestamp: at.Add(-24 * time.Hour)}, association: riskAssociation{assets: map[string]*riskAsset{"asset": original}},
+		review: assessment.Record{Basis: "human", Revision: 1, Spec: assessment.Spec{Verdict: "confirmed", Outcome: "success", Evidence: []string{"host"}}}}
+	proof := &riskFact{doc: model.Alert{EventID: "host", RawSHA256: strings.Repeat("b", 64), Timestamp: at}, association: riskAssociation{endpoint: true, assets: map[string]*riskAsset{"asset": &current}}}
+	rows := newImpactRows()
+	group := newImpactAssets()
+	rows.groups = map[string]*impactAssets{"current": &group}
+	rows.proofs["host"] = []impactEvidence{{fact: proof, basis: "host"}}
+	rows.observe(trigger, riskCatalog{})
+	rows.observe(proof, riskCatalog{})
+	rows.confirm(trigger)
+	all, pending := rows.distinct()
+	confirmed, related := group.distinct()
+	if len(all) != 1 || len(pending) != 0 || len(confirmed) != 0 || len(related) != 1 || !related[0].At.Equal(at) {
+		t.Fatal("转组前的研判只能在全租户核实", all, pending, confirmed, related)
 	}
 }

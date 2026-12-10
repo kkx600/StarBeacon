@@ -93,6 +93,9 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 	edr.Event.Kind, edr.Event.Dataset, edr.Event.Original = "alert", "设备告警 · 端点", string(payload)
 	edr.RawSHA256 = control.Digest(original)
 	events = append(events, edr)
+	for i, d := range events {
+		events[i] = normalizedReportAlert(t, d)
+	}
 	for _, err := range es.Bulk(ctx, index, events) {
 		require(t, err)
 	}
@@ -180,7 +183,7 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 		t.Fatalf("B 组或整案评分不符 %+v %+v", b, adminView)
 	}
 	readers[0].request("GET", "/incidents/case_cross", "", nil, nil, 403)
-	checkFrozenReport := verifyScopedRiskReport(t, f, api, u, full, readers, q.Window, a.Items[0].Receipt, b.Items[0].Receipt, edr.EventID)
+	checkFrozenReport := verifyScopedRiskReport(t, f, api, u, full, readers, impactQuery.Window, a.Items[0].Receipt, b.Items[0].Receipt, edr.EventID)
 	// 关闭和重开各自使用窗口末快照。旧窗口分页与详情不受后续状态影响。
 	write(3, "closed", end.Add(100*time.Millisecond), events)
 	q.Snapshot = adminView.Snapshot

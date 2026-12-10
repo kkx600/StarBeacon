@@ -95,6 +95,10 @@ func verifyScopedRiskReport(t *testing.T, f *isolatedDatabase, api *platform.API
 		return <-documents
 	}
 	a, b := download(readers[0]), download(readers[1])
+	if !strings.Contains(a, "仅有关联告警</td><td>1</td>") || !strings.Contains(a, "已核实影响</td><td>0</td>") || !strings.Contains(a, "（asset_group_a）") || strings.Contains(a, "（asset_group_b）") ||
+		!strings.Contains(b, "已核实影响</td><td>1</td>") || !strings.Contains(b, "仅有关联告警</td><td>0</td>") || !strings.Contains(b, "（asset_group_b）") || strings.Contains(b, "（asset_group_a）") {
+		t.Fatal("组内报告没有分开已核实影响与仅有关联告警，或收录了组外资产")
+	}
 	if !strings.Contains(a, receiptA) || strings.Contains(a, privateRef) || strings.Contains(a, receiptB) || !strings.Contains(a, "证据不足 <strong>22</strong>") || !strings.Contains(a, "48–83 分") || !strings.Contains(b, receiptB) || !strings.Contains(b, "高风险 <strong>22</strong>") || strings.Contains(b, receiptA) {
 		t.Fatal("两个组的评分与已核实回执不符")
 	}
@@ -104,11 +108,11 @@ func verifyScopedRiskReport(t *testing.T, f *isolatedDatabase, api *platform.API
 		}
 	}
 	all := download(admin)
-	if !strings.Contains(all, "事件修订 2") || !strings.Contains(all, "alerts.total") {
+	if !strings.Contains(all, "事件修订 2") || !strings.Contains(all, "alerts.total") || !strings.Contains(all, "已核实影响</td><td>1</td>") || !strings.Contains(all, "仅有关联告警</td><td>1</td>") {
 		t.Fatal("管理员缺少整案回执或报告正文")
 	}
 	body := download(auditor)
-	if strings.Contains(body, "待处理事件风险评分") || strings.Contains(body, "case_cross") || !strings.Contains(body, "统计来源") {
+	if strings.Contains(body, "待处理事件风险评分") || strings.Contains(body, "资产影响快照") || strings.Contains(body, "（asset_group_b）") || strings.Contains(body, "case_cross") || !strings.Contains(body, "统计来源") {
 		t.Fatal("只有报告授权的读者未获取原报告正文")
 	}
 	role, err := f.Runtime.SaveGovernanceRole(ctx, owner, governance.RoleChange{ID: "role_observe_reports", Name: "观察与报告",
@@ -125,11 +129,19 @@ func verifyScopedRiskReport(t *testing.T, f *isolatedDatabase, api *platform.API
 	}
 	return func() {
 		changed := download(readers[0])
-		if strings.Contains(changed, receiptA) || !strings.Contains(changed, "没有适用于当前授权范围的冻结评分回执") || download(readers[1]) != b {
+		if strings.Contains(changed, receiptA) || strings.Contains(changed, "（asset_group_a）") || !strings.Contains(changed, "没有适用于当前授权范围的资产影响快照") || !strings.Contains(changed, "没有适用于当前授权范围的冻结评分回执") || download(readers[1]) != b {
 			t.Fatal("权限变化后的下载没有按当前授权使用冻结范围")
 		}
+		// 只有评分的旧报告继续展示其评分，对当时未保存的资产影响明确提示缺测。
+		_, err := f.Owner.Pool.Exec(ctx, `UPDATE report_risk_snapshots SET summary=summary-'asset_impact'-'asset_impact_receipts'
+		 WHERE tenant_id=$1 AND report_id=$2`, owner.TenantID, job.ID)
+		require(t, err)
+		oldRisk := download(admin)
+		if !strings.Contains(oldRisk, "事件修订 2") || !strings.Contains(oldRisk, "没有适用于当前授权范围的资产影响快照") || strings.Contains(oldRisk, "已核实影响</td>") {
+			t.Fatal("未保存资产快照的旧报告被重新计算或失去评分")
+		}
 		// 升级前的报告没有评分记录。仍须能下载原正文，不能用当前事件回填旧报告。
-		_, err := f.Owner.Pool.Exec(ctx, `DELETE FROM report_risk_snapshots WHERE tenant_id=$1 AND report_id=$2`, owner.TenantID, job.ID)
+		_, err = f.Owner.Pool.Exec(ctx, `DELETE FROM report_risk_snapshots WHERE tenant_id=$1 AND report_id=$2`, owner.TenantID, job.ID)
 		require(t, err)
 		legacy := download(admin)
 		if !strings.Contains(legacy, "统计来源") || !strings.Contains(legacy, "没有适用于当前授权范围的冻结评分回执") || strings.Contains(legacy, "case_cross") {

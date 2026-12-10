@@ -60,12 +60,21 @@ func (p *Postgres) FreezeReportRisks(ctx context.Context, es *Elasticsearch, act
 		if err != nil {
 			return err
 		}
+		impact, err := freezeReportImpact(ctx, tx, es, actor.TenantID, q, members)
+		if err != nil {
+			return err
+		}
 		for i, risk := range risks {
-			out = append(out, analytics.ReportRiskProjection{Audience: reportRiskAudience(readers[i]), Members: members[risk.Scope.Group], Risk: risk})
+			out = append(out, analytics.ReportRiskProjection{Audience: reportRiskAudience(readers[i]), Members: members[risk.Scope.Group], Risk: risk, Impact: impact[risk.Scope.Group]})
 		}
 		return nil
 	})
 	return out, err
+}
+
+type frozenReportSummary struct {
+	analytics.RiskSnapshot
+	Impact *analytics.ReportAssetImpact `json:"asset_impact,omitempty"`
 }
 
 func saveReportRisks(ctx context.Context, tx pgx.Tx, tenant, id string, window analytics.Window, projections []analytics.ReportRiskProjection) error {
@@ -75,7 +84,7 @@ func saveReportRisks(ctx context.Context, tx pgx.Tx, tenant, id string, window a
 	batch := &pgx.Batch{}
 	for _, projection := range projections {
 		risk := projection.Risk
-		if risk.Scope.Tenant != tenant || !risk.Window.Start.Equal(window.Start) || !risk.Window.End.Equal(window.End) {
+		if projection.Impact == nil || risk.Scope.Tenant != tenant || !risk.Window.Start.Equal(window.Start) || !risk.Window.End.Equal(window.End) {
 			return assistant.ErrInput
 		}
 		items := risk.Items
@@ -83,7 +92,12 @@ func saveReportRisks(ctx context.Context, tx pgx.Tx, tenant, id string, window a
 			items = []analytics.RiskRow{}
 		}
 		risk.Items = nil
-		summary, err := json.Marshal(risk)
+		printable := projection.Impact.Printable()
+		// 下载只读取摘要与少量例项，完整资产修订和证据引用随同一报告事务保存。
+		summary, err := json.Marshal(struct {
+			frozenReportSummary
+			Receipts analytics.ImpactDetails `json:"asset_impact_receipts"`
+		}{frozenReportSummary{risk, &printable}, projection.Impact.ImpactDetails})
 		if err != nil {
 			return err
 		}
@@ -98,9 +112,9 @@ func saveReportRisks(ctx context.Context, tx pgx.Tx, tenant, id string, window a
 }
 
 // 只读取本次下载可以使用的一个冻结版本。新加入组内的资产不改变旧报表，失去原授权时保留正文。
-func loadReportRisk(ctx context.Context, tx pgx.Tx, u model.Principal, id string) (*analytics.RiskSnapshot, error) {
+func loadReportRisk(ctx context.Context, tx pgx.Tx, u model.Principal, id string) (*frozenReportSummary, error) {
 	var raw []byte
-	err := tx.QueryRow(ctx, `SELECT s.summary || jsonb_build_object('items',COALESCE((
+	err := tx.QueryRow(ctx, `SELECT (s.summary - 'asset_impact_receipts') || jsonb_build_object('items',COALESCE((
 	 SELECT jsonb_agg(top.item ORDER BY top.ord) FROM (SELECT item,ord FROM jsonb_array_elements(s.receipts) WITH ORDINALITY AS r(item,ord)
 	  WHERE (item->>'upper')::int>=80 ORDER BY ord LIMIT $5) top),'[]'::jsonb))
 	 FROM report_risk_snapshots s WHERE s.tenant_id=$1 AND s.report_id=$2 AND s.audience=$3 AND s.group_id=$4
@@ -113,7 +127,7 @@ func loadReportRisk(ctx context.Context, tx pgx.Tx, u model.Principal, id string
 	if err != nil {
 		return nil, err
 	}
-	var risk analytics.RiskSnapshot
+	var risk frozenReportSummary
 	if err := json.Unmarshal(raw, &risk); err != nil {
 		return nil, err
 	}

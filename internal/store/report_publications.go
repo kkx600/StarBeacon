@@ -68,8 +68,14 @@ func (p *Postgres) readPublishedReport(ctx context.Context, user model.Principal
 			job.Answer = nil
 		}
 		if download && user.HasAccess(model.ObserveAccess) {
-			job.ReportRisk, err = loadReportRisk(ctx, tx, user, id)
-			job.RiskUnavailable = job.ReportRisk == nil
+			frozen, err := loadReportRisk(ctx, tx, user, id)
+			if err != nil {
+				return err
+			}
+			job.RiskUnavailable = frozen == nil
+			if frozen != nil {
+				job.ReportRisk, job.ReportImpact = &frozen.RiskSnapshot, frozen.Impact
+			}
 		}
 		return err
 	})
