@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { Modal } from 'ant-design-vue';
+import { Modal, Select } from 'ant-design-vue';
 import GroupAssetGrants from '../platform/src/features/settings/GroupAssetGrants.vue';
 import { registerAnt } from '../packages/shared/src/ant';
 
@@ -94,6 +94,52 @@ describe('系统设置中的集团授权', () => {
       expect(wrapper.text()).toContain('已过期');
     } finally {
       wrapper.unmount();
+    }
+  });
+  it('共享指标单独切换，风险授权列出本次起点并只撤销风险委托', async () => {
+    const riskPath = '/governance/group-risk-grants';
+    const entry = {
+      recipient_id: 'group_hq',
+      name: '总部',
+      state: 'active',
+      revision: 2,
+      expires_at: '2027-01-01T00:00:00Z',
+      effective_from: '2026-12-08T00:00:00Z',
+    };
+    request.mockReset().mockImplementation(async (url: string, options: { method?: string }) => {
+      if (url === path) return { items: [] };
+      expect(url).toBe(riskPath);
+      return options.method === 'POST' ? { ...entry, state: 'revoked', revision: 3 } : { items: [entry] };
+    });
+    const w = mount(GroupAssetGrants, { global: { plugins: [registerAnt] } });
+    try {
+      await flushPromises();
+      expect(w.get('label[for="group-grant-metric"]').text()).toBe('共享指标');
+      expect(w.get('#group-grant-metric').attributes('role')).toBe('combobox');
+      w.getComponent(Select).vm.$emit('update:value', 'risk');
+      await flushPromises();
+      expect(w.text()).toContain('共享起点');
+      expect(w.text()).toContain('总部');
+      await w
+        .findAll('button')
+        .find(b => b.text().replace(/\s/g, '') === '撤销')!
+        .trigger('click');
+      w.getComponent(Modal).vm.$emit('ok');
+      await flushPromises();
+      expect(request).toHaveBeenLastCalledWith(
+        riskPath,
+        expect.objectContaining({
+          method: 'POST',
+          body: { recipient_id: 'group_hq', action: 'revoke', expected_revision: 2 },
+        }),
+      );
+      expect(w.text()).toContain('已撤销');
+      w.getComponent(Select).vm.$emit('update:value', 'assets');
+      await flushPromises();
+      expect(w.text()).toContain('暂无集团授权');
+      expect(w.text()).not.toContain('共享起点');
+    } finally {
+      w.unmount();
     }
   });
 });

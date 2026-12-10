@@ -217,9 +217,13 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 			res.Body.Close()
 		}
 	})
-	importFeed := func(name, uuid, org string) intelligence.Source {
+	importFeed := func(name, uuid, org string, visibility ...string) intelligence.Source {
+		sharing := "tenant"
+		if len(visibility) > 0 {
+			sharing = visibility[0]
+		}
 		t.Helper()
-		src, err := f.Runtime.CreateIntelSource(ctx, u, "src_"+name, intelligence.NewSource{SourceSpec: intelligence.SourceSpec{Name: name, Owner: "情报组", License: "验收", Residency: "隔离环境", Sharing: "tenant", Trust: "trusted", Format: intelligence.MISP}}, outbound.Policy{}, nil)
+		src, err := f.Runtime.CreateIntelSource(ctx, u, "src_"+name, intelligence.NewSource{SourceSpec: intelligence.SourceSpec{Name: name, Owner: "情报组", License: "验收", Residency: "隔离环境", Sharing: sharing, Trust: "trusted", Format: intelligence.MISP}}, outbound.Policy{}, nil)
 		require(t, err)
 		raw := json.RawMessage(fmt.Sprintf(`{"Event":{"Orgc":{"uuid":%q},"Attribute":[{"uuid":%q,"timestamp":%d,"type":"ip-src","value":"192.0.2.2","to_ids":true}]}}`, org, uuid, at.Add(-time.Hour).Unix()))
 		feed, err := intelligence.Parse(intelligence.MISP, raw)
@@ -278,5 +282,10 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 		t.Fatal("撤权后仍计入资产", p)
 	}
 	checkFrozenReport()
+
+	// 在同一组可核实事实中，资产重要性与受限来源使管理员和普通观测者落入不同队列。
+	importFeed("group_private", two, two, "restricted")
+	exec(`UPDATE inventory_objects SET data=jsonb_set(data,'{criticality}','"high"') WHERE tenant_id=$1 AND kind='assets'`, tenant)
+	verifyGroupRiskObserverCounts(t, f, es, u, full)
 
 }

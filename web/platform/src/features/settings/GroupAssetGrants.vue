@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue';
-import { Button as AButton, Input as AInput, Modal as AModal } from 'ant-design-vue';
+import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { Button as AButton, Input as AInput, Modal as AModal, Select as ASelect } from 'ant-design-vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -16,16 +16,20 @@ interface Grant {
   name: string;
   expires_at: string;
   revision: number;
+  effective_from?: string;
   state: keyof typeof labels;
 }
-const endpoint = '/governance/group-asset-grants';
-const columns = [
+const metric = ref<'assets' | 'risk'>('assets');
+const risk = computed(() => metric.value === 'risk');
+const endpoint = computed(() => (risk.value ? '/governance/group-risk-grants' : '/governance/group-asset-grants'));
+const columns = computed(() => [
   { title: '集团租户编号', dataIndex: 'recipient_id', ellipsis: true, className: 'technical' },
   { title: '集团名称', dataIndex: 'name', ellipsis: true },
+  ...(risk.value ? [{ title: '共享起点', key: 'effective', width: 164 }] : []),
   { title: '截止时间', key: 'expires', width: 164 },
   { title: '状态', key: 'state', width: 78 },
   { title: '操作', key: 'actions', width: 105 },
-];
+]);
 const grants = shallowRef<Grant[]>([]);
 const loading = ref(true),
   busy = ref(false),
@@ -50,6 +54,7 @@ function valid(v: unknown): v is Grant {
     typeof row.name === 'string' &&
     typeof row.expires_at === 'string' &&
     Number.isFinite(Date.parse(row.expires_at)) &&
+    (!risk.value || (typeof row.effective_from === 'string' && Number.isFinite(Date.parse(row.effective_from)))) &&
     typeof row.revision === 'number' &&
     Number.isSafeInteger(row.revision) &&
     row.revision > 0 &&
@@ -64,7 +69,7 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const response = await session.api.request<{ items: unknown }>(endpoint, { signal: current.signal });
+    const response = await session.api.request<{ items: unknown }>(endpoint.value, { signal: current.signal });
     if (current.signal.aborted) return;
     if (!Array.isArray(response.items) || !response.items.every(valid)) throw new Error('集团授权清单未能完整返回。');
     grants.value = response.items;
@@ -90,7 +95,7 @@ async function save() {
   busy.value = true;
   saveError.value = '';
   try {
-    const saved = await session.api.request<unknown>(endpoint, {
+    const saved = await session.api.request<unknown>(endpoint.value, {
       method: 'POST',
       signal: current.signal,
       body: {
@@ -112,6 +117,17 @@ async function save() {
     if (writer === current) busy.value = false;
   }
 }
+watch(
+  metric,
+  () => {
+    writer?.abort();
+    mode.value = undefined;
+    selected.value = undefined;
+    grants.value = [];
+    void load();
+  },
+  { flush: 'sync' },
+);
 onMounted(load);
 onScopeDispose(() => {
   reader?.abort();
@@ -125,19 +141,42 @@ onScopeDispose(() => {
       <h2>
         集团授权
         <PageHelp title="集团授权">
-          <p>集团可在总览和报告中查看本公司的登记资产数。各子公司按自己的资产编号计数。</p>
-          <p>到期前续期，旧报告保留原先的数量。撤销或到期后重签，本公司的数据从下一份报告开始共享。</p>
+          <template v-if="risk"
+            ><p>集团可查看本公司普通观测者在同一时点看到的待处理高风险数和证据不足数。事件调查留在本公司。</p>
+            <p>首次授权从生效时点开始。到期前续期保留原起点，撤销或到期后重签采用新的共享起点。</p></template
+          >
+          <template v-else
+            ><p>集团可在总览和报告中查看本公司的登记资产数。各子公司按自己的资产编号计数。</p>
+            <p>到期前续期，旧报告保留原先的数量。撤销或到期后重签，本公司的数据从下一份报告开始共享。</p></template
+          >
         </PageHelp>
       </h2>
       <div class="filter-actions">
+        <label for="group-grant-metric">共享指标</label>
+        <ASelect
+          id="group-grant-metric"
+          v-model:value="metric"
+          :disabled="busy"
+          :options="[
+            { value: 'assets', label: '登记资产数' },
+            { value: 'risk', label: '风险汇总' },
+          ]"
+        />
         <AButton :loading="loading" @click="load">刷新</AButton>
         <AButton type="primary" :disabled="loading || !!error" @click="edit('grant')">新增授权</AButton>
       </div>
     </div>
     <StatePanel :loading="loading" :error="error" :empty="!grants.length" description="暂无集团授权。" @retry="load">
-      <ListTable row-key="recipient_id" :data-source="grants" :columns="columns" :pagination="tablePagination()">
+      <ListTable
+        row-key="recipient_id"
+        :data-source="grants"
+        :columns="columns"
+        :pagination="tablePagination()"
+        :scroll="risk ? { x: 736 } : undefined"
+      >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'expires'">{{ formatTime(record.expires_at) }}</template>
+          <template v-if="column.key === 'effective'">{{ formatTime(record.effective_from) }}</template>
+          <template v-else-if="column.key === 'expires'">{{ formatTime(record.expires_at) }}</template>
           <StatusTag
             v-else-if="column.key === 'state'"
             :value="labels[record.state]"
@@ -154,7 +193,7 @@ onScopeDispose(() => {
     </StatePanel>
     <AModal
       :open="!!mode"
-      :title="mode === 'revoke' ? '撤销集团授权' : '授权共享登记资产数'"
+      :title="mode === 'revoke' ? '撤销集团授权' : risk ? '授权共享风险汇总' : '授权共享登记资产数'"
       :confirm-loading="busy"
       :ok-button-props="{ disabled: !canSave }"
       :cancel-button-props="{ disabled: busy }"
@@ -163,7 +202,9 @@ onScopeDispose(() => {
       @ok="save"
       @cancel="!busy && (mode = undefined)"
     >
-      <p v-if="mode === 'revoke'">撤销后，{{ selected?.name }} 将无法再查询本公司的登记资产数。</p>
+      <p v-if="mode === 'revoke'">
+        撤销后，{{ selected?.name }} 将无法再查询本公司的{{ risk ? '风险汇总' : '登记资产数' }}。
+      </p>
       <div v-else class="grant-form">
         <label>集团租户编号<AInput v-model:value="recipient" :disabled="!!selected" /></label>
         <label>授权截止时间（本地时间）<AInput v-model:value="expires" type="datetime-local" /></label>

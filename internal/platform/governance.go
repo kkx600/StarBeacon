@@ -21,8 +21,10 @@ func (a *API) registerGovernance(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/governance/roles", a.Auth.Require(true, a.governanceRoles))
 	m.HandleFunc("POST /api/v1/governance/roles", a.Auth.Require(true, a.saveGovernanceRole))
 	m.HandleFunc("POST /api/v1/governance/role-assignments", a.Auth.Require(true, a.assignGovernanceRole))
-	m.HandleFunc("GET /api/v1/governance/group-asset-grants", a.Auth.Require(true, a.groupAssetGrants))
-	m.HandleFunc("POST /api/v1/governance/group-asset-grants", a.Auth.Require(true, a.changeGroupAssetGrant))
+	m.HandleFunc("GET /api/v1/governance/group-asset-grants", a.Auth.Require(true, a.groupGrants(store.RegisteredAssetGrants)))
+	m.HandleFunc("POST /api/v1/governance/group-asset-grants", a.Auth.Require(true, a.changeGroupGrant(store.RegisteredAssetGrants)))
+	m.HandleFunc("GET /api/v1/governance/group-risk-grants", a.Auth.Require(true, a.groupGrants(store.IncidentRiskGrants)))
+	m.HandleFunc("POST /api/v1/governance/group-risk-grants", a.Auth.Require(true, a.changeGroupGrant(store.IncidentRiskGrants)))
 	m.HandleFunc("GET /api/v1/governance/oidc", a.Auth.Require(true, a.oidcDirectory))
 	m.HandleFunc("POST /api/v1/governance/oidc/links", a.Auth.Require(true, a.saveOIDCLink))
 	m.HandleFunc("POST /api/v1/governance/oidc/groups", a.Auth.Require(true, a.saveOIDCGroup))
@@ -30,28 +32,33 @@ func (a *API) registerGovernance(m *http.ServeMux) {
 	a.registerAuditArchives(m)
 }
 
-func (a *API) groupAssetGrants(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	rows, err := a.DB.GroupAssetGrants(r.Context(), httpapi.Principal(r))
-	if err != nil {
-		governanceError(w, r, err)
-		return
+func (a *API) groupGrants(metric store.GroupGrantMetric) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		rows, err := a.DB.GroupGrants(r.Context(), httpapi.Principal(r), metric)
+		if err != nil {
+			governanceError(w, r, err)
+			return
+		}
+		httpapi.JSON(w, 200, map[string]any{"items": rows})
 	}
-	httpapi.JSON(w, 200, map[string]any{"items": rows})
 }
 
-func (a *API) changeGroupAssetGrant(w http.ResponseWriter, r *http.Request) {
-	var input store.GroupAssetGrantChange
-	if httpapi.Decode(w, r, &input) != nil {
-		governanceError(w, r, governance.ErrInput)
-		return
+func (a *API) changeGroupGrant(metric store.GroupGrantMetric) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		var input store.GroupGrantChange
+		if httpapi.Decode(w, r, &input) != nil {
+			governanceError(w, r, governance.ErrInput)
+			return
+		}
+		row, err := a.DB.ChangeGroupGrant(r.Context(), httpapi.Principal(r), metric, input)
+		if err != nil {
+			governanceError(w, r, err)
+			return
+		}
+		httpapi.JSON(w, 200, row)
 	}
-	row, err := a.DB.ChangeGroupAssetGrant(r.Context(), httpapi.Principal(r), input)
-	if err != nil {
-		governanceError(w, r, err)
-		return
-	}
-	httpapi.JSON(w, 200, row)
 }
 
 func governanceError(w http.ResponseWriter, r *http.Request, err error) {
