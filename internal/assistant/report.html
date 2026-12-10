@@ -57,6 +57,12 @@
     <table><thead><tr><th>来源</th><th>最后收到告警</th><th>来源已声明至</th><th>已核实送齐至</th></tr></thead>
     <tbody>{{range .Pending}}<tr><td>{{.Name}}（{{.ID}}）</td><td>{{with .LastDelivery}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}暂无回执{{end}}</td><td>{{with .DeclaredThrough}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}暂无声明{{end}}</td><td>{{with .ConfirmedThrough}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}尚未确认{{end}}</td></tr>{{end}}</tbody></table>
     {{end}}{{end}}
+    {{with .Job.ReportGroupAssets}}
+    <h2>集团授权登记资产</h2>
+    <p>共 <strong>{{.Total}}</strong> 台。每家子公司按本租户的资产编号计数，表中保留报告生成时的数量。</p>
+    <table><thead><tr><th>子公司编号</th><th>子公司名称</th><th>登记资产数</th></tr></thead>
+    <tbody>{{range .Items}}<tr><td>{{.TenantID}}</td><td>{{.Name}}</td><td>{{.Assets}}</td></tr>{{end}}</tbody></table>
+    {{end}}
     {{with .Job.ReportImpact}}
     <h2>受影响资产</h2>
     {{if .Incomplete}}

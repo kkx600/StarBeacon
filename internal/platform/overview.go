@@ -35,7 +35,17 @@ func (a *API) overview(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 503, "overview_unavailable", "态势统计未能完整返回，请稍后重试")
 		return
 	}
-	httpapi.JSON(w, 200, value)
+	// 集团授权每次请求单独核对。租户统计缓存和助手上下文都不保存子公司的贡献。
+	groupAssets, err := a.DB.OverviewGroupAssets(r.Context(), u)
+	if err != nil {
+		httpapi.Fail(w, r, 503, "overview_unavailable", "暂时无法核对集团授权，请重试")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.JSON(w, 200, struct {
+		analytics.Snapshot
+		GroupAssets *analytics.GroupAssets `json:"group_assets,omitempty"`
+	}{value, groupAssets})
 }
 
 func (a *API) Overview(ctx context.Context, u model.Principal, window analytics.Window) (analytics.Snapshot, error) {

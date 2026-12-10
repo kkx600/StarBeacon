@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, defineAsyncComponent } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import {
   AppstoreOutlined,
@@ -23,6 +23,7 @@ import IncidentWorkflowSettings from './IncidentWorkflowSettings.vue';
 import { emergencyLocation } from './emergency';
 
 const route = useRoute();
+const GroupAssetGrants = defineAsyncComponent(() => import('./GroupAssetGrants.vue'));
 const sections = [
   { key: 'users', title: '用户管理', to: '/system/settings/users', icon: TeamOutlined },
   {
@@ -63,6 +64,12 @@ const sections = [
     icon: DashboardOutlined,
   },
   {
+    key: 'group-assets',
+    title: '集团授权',
+    to: { path: '/system/settings', query: { section: 'group-assets' } },
+    icon: TeamOutlined,
+  },
+  {
     key: 'features',
     title: '功能目录',
     to: { path: '/system/settings', query: { section: 'features' } },
@@ -95,6 +102,7 @@ const section = computed(() => {
       <PacketStorageSettings v-else-if="section === 'traffic'" />
       <SensorHealthSettings v-else-if="section === 'sensor-health'" />
       <MeteringDomainSettings v-else-if="section === 'metering-domains'" />
+      <GroupAssetGrants v-else-if="section === 'group-assets'" />
       <FeatureDirectory v-else />
     </section>
   </div>

@@ -29,7 +29,10 @@ export function useOverview() {
       if (current === generation) {
         if (!validOverview(value)) throw new Error('态势统计未能完整返回');
         data.value = value;
-        updateAssistant?.(value);
+        if (updateAssistant) {
+          const { group_assets: _group, ...tenantOverview } = value;
+          updateAssistant(tenantOverview);
+        }
       }
     } catch (e) {
       if (current === generation && !(e instanceof DOMException && e.name === 'AbortError'))

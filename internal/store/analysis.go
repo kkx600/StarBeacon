@@ -256,6 +256,9 @@ func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, inp
 			if err := saveReportRisks(ctx, tx, user.TenantID, job.ID, input.Window, evidence.ReportRisks); err != nil {
 				return err
 			}
+			if err := freezeGroupAssets(ctx, tx, user.TenantID, job.ID); err != nil {
+				return err
+			}
 		}
 		if input.ProviderID != "" {
 			queueName := "reports"

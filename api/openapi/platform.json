@@ -910,6 +910,214 @@
         ]
       }
     },
+    "/api/v1/governance/group-asset-grants": {
+      "get": {
+        "summary": "查看本公司授出的集团资产授权",
+        "description": "管理员按集团租户编号核对共享登记资产数的期限、状态和修订。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/GroupAssetGrant"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "签发、续期或撤销集团资产授权",
+        "description": "仅由出数子公司的管理员操作。登记数量按租户和资产编号分别计数。授权过期或撤销后重签使用新委托，历史报告沿用原委托。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupAssetGrant"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "recipient_id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "action": {
+                    "enum": [
+                      "grant",
+                      "revoke"
+                    ]
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "recipient_id",
+                  "expected_revision",
+                  "action"
+                ],
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "action": {
+                          "const": "grant"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "expires_at"
+                      ]
+                    },
+                    "else": {
+                      "not": {
+                        "required": [
+                          "expires_at"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/governance/services": {
       "get": {
         "summary": "查看租户服务身份",
@@ -29379,6 +29587,42 @@
         ],
         "additionalProperties": false
       },
+      "GroupAssetGrant": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "recipient_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "enum": [
+              "active",
+              "expired",
+              "revoked",
+              "disabled"
+            ]
+          }
+        },
+        "required": [
+          "recipient_id",
+          "name",
+          "revision",
+          "expires_at",
+          "state"
+        ]
+      },
       "GovernanceRole": {
         "type": "object",
         "properties": {
@@ -33037,6 +33281,54 @@
           }
         }
       },
+      "GroupAssetSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "const": "delegated-registered-assets.v1"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "total": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "tenant_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "assets": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]{0,18})$"
+                }
+              },
+              "required": [
+                "tenant_id",
+                "name",
+                "assets"
+              ]
+            }
+          }
+        },
+        "required": [
+          "definition",
+          "observed_at",
+          "total",
+          "items"
+        ]
+      },
       "OverviewSnapshot": {
         "type": "object",
         "additionalProperties": false,
@@ -33048,6 +33340,10 @@
           "limitations"
         ],
         "properties": {
+          "group_assets": {
+            "$ref": "#/components/schemas/GroupAssetSummary",
+            "description": "本次请求按当前有效委托读取登记库存。明细列出每家子公司贡献，同租户相同资产编号只计一次。资产组读者无此字段。"
+          },
           "window": {
             "type": "object",
             "additionalProperties": false,

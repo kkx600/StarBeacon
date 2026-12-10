@@ -319,6 +319,7 @@ describe('业务导航与路由契约', () => {
       '全流量存储',
       '探针健康',
       '流量计量',
+      '集团授权',
       '功能目录',
     ]);
     expect(categories.get('[aria-current="page"]').text()).toBe('用户管理');

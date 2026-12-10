@@ -1,0 +1,479 @@
+{
+  "日期": "2026-12-10",
+  "范围": "T56 集团授权登记资产汇总，关联 VIS-001、VIS-006 及 GOV-003 的同一控制面汇总。",
+  "工程环境": "home_dev 隔离数据库、索引、缓存与受控租户。PDF 为后端真实附件，浏览器页面连接受控接口夹具。",
+  "基础提交": "d32bcbb5f7b69d4b12274354f34c66c4094ee679",
+  "后端输入摘要": "2c00ab40ac18166c5d130969d1d5095328d281adf723b7adc76e90815473ba53",
+  "本机自检": [
+    "CGO_ENABLED=0 go build ./...",
+    "CGO_ENABLED=0 go vet ./...",
+    "gofmt -l cmd internal migrations tests api/sensor 输出为空",
+    "pnpm --dir web typecheck",
+    "pnpm --dir prototype exec vue-tsc --noEmit"
+  ],
+  "统计口径": "按子公司租户和登记资产编号分别计数。连续续期保留旧份额。原委托到期或撤销后，重签仅适用于新报告。",
+  "定向回归": {
+    "首轮": {
+      "TestGroupAssetGrantsDashboardAndPublishedReport": {
+        "结果": "fail",
+        "秒": 3.39
+      },
+      "TestGroupAssetMigrationCountsExistingTenantKeys": {
+        "结果": "pass",
+        "秒": 2.11
+      },
+      "TestReportRevisionMigrationResumesOnlyPublishedIncompleteReports": {
+        "结果": "pass",
+        "秒": 2.08
+      }
+    },
+    "原因": "静态组按现有接口约定无权读取整个租户的总览。首轮测试误期望 HTTP 200，已改为核对 HTTP 403，并单独核对存储层不会返回集团汇总。",
+    "复验": {
+      "TestGroupAssetGrantsDashboardAndPublishedReport": {
+        "结果": "pass",
+        "秒": 3.55
+      },
+      "TestGroupAssetMigrationCountsExistingTenantKeys": {
+        "结果": "pass",
+        "秒": 2
+      },
+      "TestReportRevisionMigrationResumesOnlyPublishedIncompleteReports": {
+        "结果": "pass",
+        "秒": 2.14
+      }
+    },
+    "复验原始摘要": "ebc7009e88d695ff6b6fff225010303b23e20ec937323f0a841fbe963109a7be",
+    "覆盖场景": [
+      "同租户修订不重复计数，两个子公司同编号同 IP 各计一台，零资产委托保留一行",
+      "迁移回填历史停用登记、删除单家资产与另一家账本互不影响",
+      "无权读取子公司原资产或修改其委托，旧修订冲突、重复请求单次审计",
+      "报告冻结与后续台账变化，连续续期、撤销和到期后的重签",
+      "仅有报告权限可按有效委托下载，受限静态组只得到本组正文"
+    ],
+    "远程组件定向": {
+      "通过": 3,
+      "范围": "授权操作、失败重试、总览汇总与零值区别",
+      "日志摘要": "a6884e4b908234792ee101f8d333ac9d2d0f07b872bbcd572568b6ff1f7e92f9"
+    }
+  },
+  "桌面浏览器": {
+    "1440×900": {
+      "总览": {
+        "页面宽度": 1440,
+        "主体可见宽度": 1220,
+        "主体滚动宽度": 1220,
+        "行数": 3,
+        "控制台错误和警告": 0,
+        "截图摘要": "7a1e306bb64a331d6e8f79263191ce6e6590e63925d24a4c318818a1f141047d"
+      },
+      "系统设置": {
+        "页面宽度": 1440,
+        "主体可见宽度": 1220,
+        "主体滚动宽度": 1220,
+        "行数": 1,
+        "控制台错误和警告": 0,
+        "截图摘要": "e41f09e0c381a46a110de9a6107ebfb1a5d4fbc6ef40e0b0debb0a3344bdafb5"
+      }
+    },
+    "1024×768": {
+      "总览": {
+        "页面宽度": 1024,
+        "主体可见宽度": 804,
+        "主体滚动宽度": 804,
+        "行数": 3,
+        "控制台错误和警告": 0,
+        "截图摘要": "6938cc17346a8f0b50907f5f3f9f7c559a91642dda81b41a797a56a1ed852917"
+      },
+      "系统设置": {
+        "页面宽度": 1024,
+        "主体可见宽度": 804,
+        "主体滚动宽度": 804,
+        "行数": 1,
+        "控制台错误和警告": 0,
+        "截图摘要": "8f1e99f4286b751d7805e499cbbcbc3d775c8b35b1765b7f6547a5fef117253d"
+      }
+    },
+    "交互": "展开集团汇总，逐家核对 1、1、0 台。宽屏打开标题旁的说明并确认撤销，窄屏核对新增授权表单与空输入的提交状态。",
+    "工具": "内置浏览器打开及读取状态均超时，改用独立临时配置的 Chrome DevTools MCP。"
+  },
+  "实际PDF": {
+    "渲染": "锁定 Gotenberg 容器，已登录会话经正常报告下载入口获取 application/pdf 附件。五份成品逐页核对，使用测试租户和受控数据。",
+    "渲染镜像": "gotenberg/gotenberg@sha256:1e9d71eb14af0c6911dba2d1ba5e3032108535b09d07c4f8cd90477f34a91125",
+    "回归结果": {
+      "TestGroupAssetGrantsDashboardAndPublishedReport": {
+        "结果": "pass",
+        "秒": 8.42
+      }
+    },
+    "文件": {
+      "new_report": {
+        "页数": 2,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 357220,
+        "sha256": "26d421aefa519d98629696a2496d59e9bdf3dfd51915760c336712ff07e6eca8",
+        "文字边界": "页内",
+        "核对": "重签后的新报告三台，三家分别为 2、1、0"
+      },
+      "original": {
+        "页数": 2,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 354975,
+        "sha256": "94ea9deb03d8630d3402e3ff79314421743d323c0c2c6cf38c136bf483a1d880",
+        "文字边界": "页内",
+        "核对": "已发布时两台，三家分别为 1、1、0"
+      },
+      "renewed": {
+        "页数": 2,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 354975,
+        "sha256": "064cef335f9b879bf49008545d43ee67b9d09856f6514544709dcec9463a43ec",
+        "文字边界": "页内",
+        "核对": "连续续期，报告冻结两台，首页当前三台"
+      },
+      "reopened": {
+        "页数": 2,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 353585,
+        "sha256": "812963c0dcd0b92d7c357ed3a555d30685b844c50c2e397809259357d179c3e1",
+        "文字边界": "页内",
+        "核对": "授权中断重签，旧报告仅保留零台公司的原委托"
+      },
+      "restricted": {
+        "页数": 1,
+        "纸张尺寸点": [
+          595.0,
+          841.9
+        ],
+        "字节": 150989,
+        "sha256": "6e63fadf256c7408edfe537450eea8d63801b73d8446b90b20e343c471b125a6",
+        "文字边界": "页内",
+        "核对": "静态组读者只获得本组正文"
+      }
+    }
+  },
+  "未验": [
+    "现场客户和生产规模",
+    "登记资产数以外的共享指标及跨独立数据单元",
+    "正式候选双发行包、七档全路由与发布签认"
+  ],
+  "前端与原型": {
+    "入口结果": "passed",
+    "批次": "remote-check-w2cj7adb",
+    "前端源码摘要": "8a8d97e3b01a7b5848e0abcd693078dc26262aec0829143ae5a5bdbe0c7431af",
+    "进程数": 3,
+    "工程用例": {
+      "通过": 1461,
+      "总计": 1461,
+      "失败或跳过": []
+    },
+    "本项用例": [
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "工具用例": 9,
+    "步骤": {
+      "toolchain": "passed",
+      "web-install": "passed",
+      "prototype-install": "passed",
+      "web-format": "passed",
+      "prototype-format": "passed",
+      "frontend": "passed",
+      "prototype-tests": "passed",
+      "check-coverage": "passed",
+      "check-workspaces": "passed",
+      "check-collector": "passed",
+      "check-theme": "passed",
+      "build": "passed",
+      "check-screenshots": "passed"
+    },
+    "工程入口": {
+      "tool-tests": 0,
+      "coverage": 0,
+      "typecheck": 0,
+      "build": 0
+    },
+    "原始回执摘要": "a8b8151d69160529be806a2ce6523e6be3d93b5cd4d419f71b2ed9fb4a0836f6",
+    "截图清单": "截图清单核对通过，200 张 1440×900 JPEG 齐全。",
+    "原型用例": 20
+  },
+  "后端全量": {
+    "状态": "通过",
+    "批次": "remote-check-xwdcggn3",
+    "入口结果": "passed",
+    "源码摘要": "2c00ab40ac18166c5d130969d1d5095328d281adf723b7adc76e90815473ba53",
+    "文件数": 1155,
+    "入口步骤": {
+      "sync": "passed",
+      "build-cached": "passed",
+      "run": "passed",
+      "fetch": "passed"
+    },
+    "基线": "passed",
+    "基线步骤": {
+      "migrate": "passed",
+      "runtime-role": "passed",
+      "go-unit": "passed",
+      "go-integration": "passed",
+      "go-cli-format": "passed",
+      "pcap-inspection-benchmark": "passed"
+    },
+    "基线回执摘要": "b809c899f58587e87dea1de03a8508980d39c0856ed707c2361a87e8ecc142f0",
+    "原生重组用例": {
+      "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort/tcp_split/positive": {
+        "结果": "pass",
+        "耗时秒": 1.73
+      },
+      "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort": {
+        "结果": "pass",
+        "耗时秒": 20.12
+      }
+    },
+    "平台启动复验": {
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/redis_unavailable": {
+        "结果": "pass",
+        "耗时秒": 1.8
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials": {
+        "结果": "pass",
+        "耗时秒": 4.77
+      }
+    },
+    "Go单元": {
+      "顶层通过": 809,
+      "失败": [],
+      "跳过": []
+    },
+    "集成": {
+      "顶层通过": 219,
+      "失败": [],
+      "跳过": [],
+      "状态": "已执行",
+      "计划用例": 219,
+      "分组数": 4
+    },
+    "原生网卡": "passed",
+    "原生回执摘要": "71610e94b88ab0e29caa9c68d0951700513f47f07e34352b05af9c75fd108e46",
+    "原生网卡用例": {
+      "顶层通过": 1,
+      "失败": [],
+      "跳过": []
+    },
+    "重点用例": {
+      "TestGroupAssetGrantsDashboardAndPublishedReport": {
+        "结果": "pass",
+        "耗时秒": 16.71
+      },
+      "TestReportRevisionMigrationResumesOnlyPublishedIncompleteReports": {
+        "结果": "pass",
+        "耗时秒": 5.51
+      },
+      "TestGroupAssetMigrationCountsExistingTenantKeys": {
+        "结果": "pass",
+        "耗时秒": 5.7
+      }
+    },
+    "合并回执摘要": "7f7565219c552bb3dcf6804e6a3dc12136bf12eedf06f9c00a3775478c62c67c",
+    "语句覆盖率": {
+      "covered": 42284,
+      "total": 49939,
+      "percentage": 84.6712989847614,
+      "minimum": 80
+    }
+  },
+  "契约": {
+    "状态": "通过",
+    "批次": "remote-check-xw3vk8sf",
+    "质量用例": 109,
+    "脚本用例": 121,
+    "总数": 230,
+    "对齐": "passed",
+    "检查步骤回执摘要": "866bd70dee1214a8b3c2903f786a97907db8b8dc2cea322b503f398f37812217"
+  },
+  "最终文档契约复核": {
+    "状态": "通过",
+    "批次": "remote-check-o_kcs5ew",
+    "质量用例": 109,
+    "脚本用例": 121,
+    "总数": 230,
+    "对齐": "passed",
+    "检查步骤回执摘要": "2d2be4278cf2eb103cd3cace7a7ce9bcdd2dfb3daf8a8aa23724cc55cf3ac41e"
+  },
+  "前端首次全量": {
+    "入口结果": "passed",
+    "批次": "remote-check-71txuk2g",
+    "前端源码摘要": "4e437ac99d057768239973ad88cf0939c54491343b752f4a16beb2cde7e05586",
+    "进程数": 3,
+    "工程用例": {
+      "通过": 1461,
+      "总计": 1461,
+      "失败或跳过": []
+    },
+    "本项用例": [
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "工具用例": 9,
+    "步骤": {
+      "toolchain": "passed",
+      "web-install": "passed",
+      "prototype-install": "passed",
+      "web-format": "passed",
+      "prototype-format": "passed",
+      "frontend": "passed",
+      "prototype-tests": "passed",
+      "check-coverage": "passed",
+      "check-workspaces": "passed",
+      "check-collector": "passed",
+      "check-theme": "passed",
+      "build": "passed",
+      "check-screenshots": "passed"
+    },
+    "工程入口": {
+      "tool-tests": 0,
+      "coverage": 0,
+      "typecheck": 0,
+      "build": 0
+    },
+    "原始回执摘要": "0bfb41a313631369e0869f469917c4b25a947925e29b31489efa1ff7bd6972f4",
+    "截图清单": "截图清单核对通过，200 张 1440×900 JPEG 齐全。",
+    "原型用例": 20
+  },
+  "前端定向历次": [
+    "首次三个集团用例通过。",
+    "补充标题旁的说明后，首次断言早于弹层挂载，三项中两项通过。",
+    "改为等待帮助按钮实际关联的内容，原时限下三个定向用例均通过。"
+  ],
+  "最终前端源码摘要": "8a8d97e3b01a7b5848e0abcd693078dc26262aec0829143ae5a5bdbe0c7431af",
+  "清理": {
+    "浏览器": "已关闭本轮私有 HTTP 夹具、回环隧道和隔离浏览器。",
+    "PDF": "已停止并回收本轮专属渲染容器。",
+    "受控夹具副本": {
+      "plan_sha256": "b64a7918abf7a50eac648db87bfebe226ff508c3186083d2b34033025fb120b4",
+      "deleted": 30374,
+      "logical_bytes": 388798471,
+      "free_before": 731693510656,
+      "free_after": 731806126080,
+      "skipped": []
+    },
+    "官方各轮": {
+      "frontend-1": {
+        "批次": "remote-check-71txuk2g",
+        "工程文件": {
+          "记录": "20261210T083458.712495Z.json",
+          "结果": "passed",
+          "删除数": 0,
+          "逻辑字节": 0,
+          "跳过数": 0,
+          "可用空间字节": 58321625088
+        },
+        "Docker": {
+          "记录": "20261210T083454.223479Z.json",
+          "结果": "passed",
+          "已核对容器数": 46,
+          "镜像清理数": 0,
+          "过期容器清理数": 0
+        }
+      },
+      "frontend-2": {
+        "批次": "remote-check-w2cj7adb",
+        "工程文件": {
+          "记录": "20261210T084857.101092Z.json",
+          "结果": "passed",
+          "删除数": 0,
+          "逻辑字节": 0,
+          "跳过数": 0,
+          "可用空间字节": 60131688448
+        },
+        "Docker": {
+          "记录": "20261210T084854.600796Z.json",
+          "结果": "passed",
+          "已核对容器数": 46,
+          "镜像清理数": 0,
+          "过期容器清理数": 0
+        }
+      },
+      "backend-1": {
+        "批次": "remote-check-xwdcggn3",
+        "工程文件": {
+          "记录": "20261210T095332.921754Z.json",
+          "结果": "passed",
+          "删除数": 0,
+          "逻辑字节": 0,
+          "跳过数": 0,
+          "可用空间字节": 58286653440
+        },
+        "Docker": {
+          "记录": "20261210T095312.921677Z.json",
+          "结果": "passed",
+          "已核对容器数": 46,
+          "已删除镜像数": 0,
+          "已删除容器数": 0
+        },
+        "专属编译缓存": {
+          "记录": "20261210T095317.993465Z.json",
+          "结果": "passed",
+          "已清理缓存数": 2,
+          "可用空间字节": 731621806080
+        },
+        "本机回传清理": {
+          "记录": "20261210T095302.248214Z.json",
+          "结果": "passed",
+          "删除数": 0,
+          "逻辑字节": 0,
+          "可用空间字节": 57146662912,
+          "跳过数": 0
+        }
+      },
+      "contract-1": {
+        "批次": "remote-check-xw3vk8sf",
+        "工程文件": {
+          "记录": "20261210T090534.478060Z.json",
+          "结果": "passed",
+          "删除数": 0,
+          "逻辑字节": 0,
+          "跳过数": 0,
+          "可用空间字节": 56115044352
+        },
+        "Docker": {
+          "记录": "20261210T090530.538442Z.json",
+          "结果": "passed",
+          "已核对容器数": 47,
+          "镜像清理数": 0,
+          "过期容器清理数": 0
+        }
+      },
+      "contract-2": {
+        "批次": "remote-check-o_kcs5ew",
+        "工程文件": {
+          "记录": "20261210T095548.352657Z.json",
+          "结果": "passed",
+          "删除数": 0,
+          "逻辑字节": 0,
+          "跳过数": 0,
+          "可用空间字节": 58362122240
+        },
+        "Docker": {
+          "记录": "20261210T095547.474178Z.json",
+          "结果": "passed",
+          "已核对容器数": 46,
+          "镜像清理数": 0,
+          "过期容器清理数": 0
+        }
+      }
+    }
+  }
+}

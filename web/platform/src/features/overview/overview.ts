@@ -22,6 +22,7 @@ export interface AlertProgress {
 }
 export interface Overview {
   alert_progress?: AlertProgress;
+  group_assets?: GroupAssets;
   window: { start: string; end: string };
   observed_at: string;
   events: {
@@ -43,6 +44,12 @@ export interface Overview {
     disabled: string;
   };
   limitations: string[];
+}
+export interface GroupAssets {
+  definition: 'delegated-registered-assets.v1';
+  observed_at: string;
+  total: string;
+  items: readonly { tenant_id: string; name: string; assets: string }[];
 }
 export function validOverview(value: unknown): value is Overview {
   const record = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -103,6 +110,34 @@ export function validOverview(value: unknown): value is Overview {
           )))
     )
       return false;
+  }
+  if (value.group_assets !== undefined) {
+    const group = value.group_assets;
+    if (
+      !record(group) ||
+      group.definition !== 'delegated-registered-assets.v1' ||
+      !date(group.observed_at) ||
+      !count(group.total) ||
+      !Array.isArray(group.items)
+    )
+      return false;
+    let total = 0n;
+    const companies = new Set<string>();
+    for (const row of group.items) {
+      if (
+        !record(row) ||
+        typeof row.tenant_id !== 'string' ||
+        !row.tenant_id ||
+        companies.has(row.tenant_id) ||
+        typeof row.name !== 'string' ||
+        !row.name ||
+        !count(row.assets)
+      )
+        return false;
+      companies.add(row.tenant_id);
+      total += BigInt(String(row.assets));
+    }
+    if (total.toString() !== group.total) return false;
   }
   return ['severity', 'protocols', 'rules', 'sensors'].every(key => {
     const d = (value.events as Record<string, unknown>)[key];

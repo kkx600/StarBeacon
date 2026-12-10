@@ -292,6 +292,7 @@ type Args struct {
 func (Args) Kind() string { return "starbeacon.analysis" }
 
 type Job struct {
+	ReportGroupAssets    *analytics.GroupAssets           `json:"-"`
 	ReportSources        []analytics.ReportSourceProgress `json:"-"`
 	ReportRisk           *analytics.RiskSnapshot          `json:"-"`
 	ReportImpact         *analytics.ReportAssetImpact     `json:"-"`

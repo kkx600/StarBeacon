@@ -4,7 +4,14 @@ import { h } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { registerAnt } from '../packages/shared/src/ant';
 import { deferred, click } from './fixtures';
-import { countText, percentage, type Overview } from '../platform/src/features/overview/overview';
+import {
+  countText,
+  percentage,
+  validOverview,
+  type GroupAssets,
+  type Overview,
+} from '../platform/src/features/overview/overview';
+import GroupAssetSummary from '../platform/src/features/overview/GroupAssetSummary.vue';
 import { useOverview } from '../platform/src/features/overview/useOverview';
 import { useAlerts } from '../platform/src/features/alerts/useAlerts';
 import OverviewWorkspace from '../platform/src/features/overview/OverviewWorkspace.vue';
@@ -65,6 +72,46 @@ function harness() {
 }
 
 describe('态势数据范围与交互', () => {
+  it('集团按子公司登记数对账，区分已授权零台与无授权', async () => {
+    const summary: GroupAssets = {
+      definition: 'delegated-registered-assets.v1',
+      observed_at: overview.observed_at,
+      total: '2',
+      items: [
+        { tenant_id: 'east', name: '东区子公司', assets: '1' },
+        { tenant_id: 'west', name: '西区子公司', assets: '1' },
+      ],
+    };
+    expect(validOverview({ ...overview, group_assets: summary })).toBe(true);
+    expect(validOverview({ ...overview, group_assets: { ...summary, total: '1' } })).toBe(false);
+    expect(
+      validOverview({ ...overview, group_assets: { ...summary, items: [summary.items[0], summary.items[0]] } }),
+    ).toBe(false);
+    const wrapper = mount(GroupAssetSummary, { props: { summary }, global: { plugins: [registerAnt] } });
+    try {
+      expect(wrapper.get('summary').text()).toContain('2 台');
+      expect(wrapper.text()).toContain('东区子公司');
+      expect(wrapper.text()).toContain('西区子公司');
+      await wrapper.setProps({
+        summary: {
+          ...summary,
+          total: '9007199254740993',
+          items: [{ tenant_id: 'east', name: '东区子公司', assets: '9007199254740993' }],
+        },
+      });
+      expect(wrapper.get('summary').text()).toContain('9,007,199,254,740,993');
+      await wrapper.setProps({
+        summary: { ...summary, total: '0', items: [{ tenant_id: 'empty', name: '新公司', assets: '0' }] },
+      });
+      expect(wrapper.get('summary').text()).toContain('0 台');
+      expect(wrapper.text()).toContain('新公司');
+      await wrapper.setProps({ summary: { ...summary, total: '0', items: [] } });
+      expect(wrapper.get('summary').text()).toContain('暂无有效授权');
+      expect(wrapper.find('table').exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
   it('计数保留精度、量级格式和未知值，百分比分母明确', () => {
     expect(countText('9007199254740993')).toBe('9007.19 万亿');
     expect(countText('0')).toBe('0');

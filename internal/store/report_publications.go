@@ -67,6 +67,16 @@ func (p *Postgres) readPublishedReport(ctx context.Context, user model.Principal
 			job.Evidence = assistant.Evidence{Window: job.Request.Window, Segments: []analytics.Snapshot{}}
 			job.Answer = nil
 		}
+		if download && user.AssetScope() == "" {
+			summary, err := reportGroupAssets(ctx, tx, user.TenantID, id)
+			if err != nil {
+				return err
+			}
+			if len(summary.Items) > 0 {
+				summary.ObservedAt = job.CreatedAt
+				job.ReportGroupAssets = summary
+			}
+		}
 		if download && user.HasAccess(model.ObserveAccess) {
 			frozen, err := loadReportRisk(ctx, tx, user, id)
 			if err != nil {
