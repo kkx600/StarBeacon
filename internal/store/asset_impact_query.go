@@ -89,34 +89,43 @@ func (p *Postgres) AssetImpact(ctx context.Context, es *Elasticsearch, u model.P
 		if err := configurationActor(ctx, tx, u, false, model.ErrUnauthenticated); err != nil {
 			return err
 		}
-		if err := impactHistory(ctx, tx, u, q.Window); err != nil {
-			return err
-		}
-		rq := analytics.RiskQuery{CoverageQuery: q.CoverageQuery}
-		var versions []*riskAsset
-		cohort := map[string]bool{}
-		scope := analytics.CoverageScope{Tenant: u.TenantID, Group: u.AssetScope(), Organization: q.OrganizationID, Domain: q.NetworkDomain}
-		c, err := loadRiskAssetHistory(ctx, tx, u.TenantID, rq, q.Start, func(a *riskAsset) {
-			if a.inScope(scope.Group, rq) && eligibleImpact(a) != nil {
-				versions = append(versions, a)
-				cohort[a.id] = true
-			}
-		})
+		confirmed, related, without, err := criticalAssetImpact(ctx, tx, es, u, q.CoverageQuery)
 		if err != nil {
 			return err
 		}
-		rows := newImpactRows()
-		if err := rows.collect(ctx, tx, es, u, rq, c, versions, eligibleImpact); err != nil {
-			return err
-		}
-		confirmed, related := rows.distinct()
-		page = analytics.ImpactResults(q, scope, confirmed, related, len(cohort)-len(confirmed)-len(related))
+		scope := analytics.CoverageScope{Tenant: u.TenantID, Group: u.AssetScope(), Organization: q.OrganizationID, Domain: q.NetworkDomain}
+		page = analytics.ImpactResults(q, scope, confirmed, related, without)
 		if q.Snapshot != "" && q.Snapshot != page.Snapshot {
 			return ErrConflict
 		}
 		return nil
 	})
 	return page, err
+}
+
+// 子公司首页和集团计数依据同一期间的资产登记和独立证据，各按资产编号去重。
+func criticalAssetImpact(ctx context.Context, tx pgx.Tx, es *Elasticsearch, reader model.Principal, q analytics.CoverageQuery) (confirmed, related []analytics.ImpactRow, without int, err error) {
+	if err := impactHistory(ctx, tx, reader, q.Window); err != nil {
+		return nil, nil, 0, err
+	}
+	rq := analytics.RiskQuery{CoverageQuery: q}
+	var versions []*riskAsset
+	cohort := map[string]bool{}
+	c, err := loadRiskAssetHistory(ctx, tx, reader.TenantID, rq, q.Start, func(a *riskAsset) {
+		if a.inScope(reader.AssetScope(), rq) && eligibleImpact(a) != nil {
+			versions = append(versions, a)
+			cohort[a.id] = true
+		}
+	})
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	rows := newImpactRows()
+	if err := rows.collect(ctx, tx, es, reader, rq, c, versions, eligibleImpact); err != nil {
+		return nil, nil, 0, err
+	}
+	confirmed, related = rows.distinct()
+	return confirmed, related, len(cohort) - len(confirmed) - len(related), nil
 }
 
 func (rows *impactRows) collect(ctx context.Context, tx pgx.Tx, es *Elasticsearch, u model.Principal, q analytics.RiskQuery, c riskCatalog, versions []*riskAsset, selectAsset func(*riskAsset) *riskAsset) error {

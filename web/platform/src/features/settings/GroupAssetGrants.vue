@@ -19,13 +19,19 @@ interface Grant {
   effective_from?: string;
   state: keyof typeof labels;
 }
-const metric = ref<'assets' | 'risk'>('assets');
-const risk = computed(() => metric.value === 'risk');
-const endpoint = computed(() => (risk.value ? '/governance/group-risk-grants' : '/governance/group-asset-grants'));
+const metrics = {
+  assets: { label: '登记资产数', path: '/governance/group-asset-grants' },
+  risk: { label: '风险汇总', path: '/governance/group-risk-grants' },
+  impact: { label: '关键资产影响', path: '/governance/group-asset-impact-grants' },
+};
+const metric = ref<keyof typeof metrics>('assets');
+const hasStart = computed(() => metric.value !== 'assets');
+const endpoint = computed(() => metrics[metric.value].path);
+const options = Object.entries(metrics).map(([value, { label }]) => ({ value, label }));
 const columns = computed(() => [
   { title: '集团租户编号', dataIndex: 'recipient_id', ellipsis: true, className: 'technical' },
   { title: '集团名称', dataIndex: 'name', ellipsis: true },
-  ...(risk.value ? [{ title: '共享起点', key: 'effective', width: 164 }] : []),
+  ...(hasStart.value ? [{ title: '共享起点', key: 'effective', width: 164 }] : []),
   { title: '截止时间', key: 'expires', width: 164 },
   { title: '状态', key: 'state', width: 78 },
   { title: '操作', key: 'actions', width: 105 },
@@ -54,7 +60,7 @@ function valid(v: unknown): v is Grant {
     typeof row.name === 'string' &&
     typeof row.expires_at === 'string' &&
     Number.isFinite(Date.parse(row.expires_at)) &&
-    (!risk.value || (typeof row.effective_from === 'string' && Number.isFinite(Date.parse(row.effective_from)))) &&
+    (!hasStart.value || (typeof row.effective_from === 'string' && Number.isFinite(Date.parse(row.effective_from)))) &&
     typeof row.revision === 'number' &&
     Number.isSafeInteger(row.revision) &&
     row.revision > 0 &&
@@ -141,8 +147,13 @@ onScopeDispose(() => {
       <h2>
         集团授权
         <PageHelp title="集团授权">
-          <template v-if="risk"
-            ><p>集团可查看本公司普通观测者在同一时点看到的待处理高风险数和证据不足数。事件调查留在本公司。</p>
+          <template v-if="hasStart"
+            ><p v-if="metric === 'risk'">
+              集团可查看本公司普通观测者在同一时点看到的待处理高风险数和证据不足数。事件调查留在本公司。
+            </p>
+            <p v-else>
+              集团可查看授权期间已核实受影响、仅关联告警和缺少证据的关键资产数。资产名称、IP 和证据留在本公司。
+            </p>
             <p>首次授权从生效时点开始。到期前续期保留原起点，撤销或到期后重签采用新的共享起点。</p></template
           >
           <template v-else
@@ -153,15 +164,7 @@ onScopeDispose(() => {
       </h2>
       <div class="filter-actions">
         <label for="group-grant-metric">共享指标</label>
-        <ASelect
-          id="group-grant-metric"
-          v-model:value="metric"
-          :disabled="busy"
-          :options="[
-            { value: 'assets', label: '登记资产数' },
-            { value: 'risk', label: '风险汇总' },
-          ]"
-        />
+        <ASelect id="group-grant-metric" v-model:value="metric" :disabled="busy" :options="options" />
         <AButton :loading="loading" @click="load">刷新</AButton>
         <AButton type="primary" :disabled="loading || !!error" @click="edit('grant')">新增授权</AButton>
       </div>
@@ -172,7 +175,7 @@ onScopeDispose(() => {
         :data-source="grants"
         :columns="columns"
         :pagination="tablePagination()"
-        :scroll="risk ? { x: 736 } : undefined"
+        :scroll="hasStart ? { x: 736 } : undefined"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'effective'">{{ formatTime(record.effective_from) }}</template>
@@ -193,7 +196,7 @@ onScopeDispose(() => {
     </StatePanel>
     <AModal
       :open="!!mode"
-      :title="mode === 'revoke' ? '撤销集团授权' : risk ? '授权共享风险汇总' : '授权共享登记资产数'"
+      :title="mode === 'revoke' ? '撤销集团授权' : '授权共享' + metrics[metric].label"
       :confirm-loading="busy"
       :ok-button-props="{ disabled: !canSave }"
       :cancel-button-props="{ disabled: busy }"
@@ -202,9 +205,7 @@ onScopeDispose(() => {
       @ok="save"
       @cancel="!busy && (mode = undefined)"
     >
-      <p v-if="mode === 'revoke'">
-        撤销后，{{ selected?.name }} 将无法再查询本公司的{{ risk ? '风险汇总' : '登记资产数' }}。
-      </p>
+      <p v-if="mode === 'revoke'">撤销后，{{ selected?.name }} 将无法再查询本公司的{{ metrics[metric].label }}。</p>
       <div v-else class="grant-form">
         <label>集团租户编号<AInput v-model:value="recipient" :disabled="!!selected" /></label>
         <label>授权截止时间（本地时间）<AInput v-model:value="expires" type="datetime-local" /></label>

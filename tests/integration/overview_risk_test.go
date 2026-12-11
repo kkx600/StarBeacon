@@ -115,6 +115,7 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 		return p
 	}
 	imp := impact(full, impactQuery)
+	checkGroupImpactAgainstSource(t, f, es, u, full, impactQuery.Window)
 	if imp.Confirmed != 1 || imp.Pending != 1 || len(imp.Items) != 1 || imp.Items[0].ID != "asset_group_b" || imp.Items[0].Basis != "host" {
 		t.Fatalf("独立告警或按资产去重不符 %+v", imp)
 	}

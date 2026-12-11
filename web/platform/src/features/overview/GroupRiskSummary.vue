@@ -8,10 +8,8 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { session } from '../../session';
 
-interface Company {
-  tenant_id: string;
-  name: string;
-}
+import { readGroupContributions, type Contribution, type GroupCompany } from './groupContributions';
+
 interface Counts {
   as_of: string;
   high: string;
@@ -19,10 +17,7 @@ interface Counts {
   history_incomplete: boolean;
   counts_complete?: boolean;
 }
-interface Row extends Company {
-  counts?: Counts;
-  error?: string;
-}
+type Row = Contribution<GroupCompany, Counts>;
 const props = defineProps<{ asOf: string }>();
 const opened = ref(false),
   date = ref(''),
@@ -71,7 +66,7 @@ function sameTime(v: unknown, expected: string) {
   return typeof v === 'string' && Date.parse(v) === Date.parse(expected);
 }
 async function sources(at: string, signal: AbortSignal) {
-  const res = await session.api.request<{ as_of: string; items: Company[] }>(base, {
+  const res = await session.api.request<{ as_of: string; items: GroupCompany[] }>(base, {
     method: 'POST',
     body: { as_of: at },
     signal,
@@ -88,34 +83,30 @@ async function sources(at: string, signal: AbortSignal) {
     throw new Error('子公司风险授权清单未能完整返回。');
   return res.items;
 }
-async function read(row: Row, at: string, signal: AbortSignal) {
-  try {
-    const v = await session.api.request<Counts>(base + '/' + encodeURIComponent(row.tenant_id), {
-      method: 'POST',
-      body: { as_of: at },
-      signal,
-    });
-    const count = (n: unknown) => typeof n === 'string' && /^(0|[1-9]\d{0,18})$/.test(n);
-    if (
-      !v ||
-      !sameTime(v.as_of, at) ||
-      !count(v.high) ||
-      !count(v.uncertain) ||
-      typeof v.history_incomplete !== 'boolean' ||
-      (v.counts_complete !== undefined && typeof v.counts_complete !== 'boolean')
-    )
-      throw new Error('风险计数未能完整返回。');
-    row.counts = v;
-  } catch (cause) {
-    if (!signal.aborted) row.error = cause instanceof Error ? cause.message : '统计暂不可用';
-  }
+async function read(row: GroupCompany, at: string, signal: AbortSignal) {
+  const v = await session.api.request<Counts>(base + '/' + encodeURIComponent(row.tenant_id), {
+    method: 'POST',
+    body: { as_of: at },
+    signal,
+  });
+  const count = (n: unknown) => typeof n === 'string' && /^(0|[1-9]\d{0,18})$/.test(n);
+  if (
+    !v ||
+    !sameTime(v.as_of, at) ||
+    !count(v.high) ||
+    !count(v.uncertain) ||
+    typeof v.history_incomplete !== 'boolean' ||
+    (v.counts_complete !== undefined && typeof v.counts_complete !== 'boolean')
+  )
+    throw new Error('风险计数未能完整返回。');
+  return v;
 }
 async function load(only?: string) {
   controller?.abort();
   const current = new AbortController();
   controller = current;
   const at = asOf.value;
-  const old = new Map(rows.value.map(r => [r.tenant_id, r]));
+  const previous = rows.value;
   rows.value = [];
   error.value = '';
   if (!at || Date.parse(at) > Date.now()) {
@@ -125,25 +116,15 @@ async function load(only?: string) {
   }
   busy.value = true;
   try {
-    const signal = current.signal,
-      list = await sources(at, signal);
-    if (signal.aborted) return;
-    const result: Row[] = list.map(c => (only && c.tenant_id !== only ? { ...old.get(c.tenant_id), ...c } : { ...c }));
-    const work = result.filter(r => !only || r.tenant_id === only);
-    // 分公司逐家出数，同一轮最多发起三个读取。读取结束后按仍生效的授权重新合计。
-    const queue = work.values();
-    async function run() {
-      for (const row of queue) {
-        if (signal.aborted) return;
-        await read(row, at, signal);
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(3, work.length) }, run));
-    if (signal.aborted) return;
-    const final = work.length ? await sources(at, signal) : list;
-    if (signal.aborted) return;
-    const byID = new Map(result.map(r => [r.tenant_id, r]));
-    rows.value = final.map(c => ({ ...byID.get(c.tenant_id), ...c }));
+    const { signal } = current;
+    const result = await readGroupContributions(
+      signal,
+      () => sources(at, signal),
+      row => read(row, at, signal),
+      previous,
+      only,
+    );
+    if (!signal.aborted) rows.value = result;
   } catch (cause) {
     if (!current.signal.aborted) error.value = cause instanceof Error ? cause.message : '集团风险统计暂不可用。';
   } finally {

@@ -26,7 +26,7 @@ export interface ImpactPage {
 const id = '[a-z0-9][a-z0-9_-]{0,63}';
 const alertRef = new RegExp(`^alert/${id}/[0-9a-f]{64}$`);
 const reviewRef = new RegExp(`^assessment/${id}/[1-9][0-9]*$`);
-function instant(value: string) {
+export function instant(value: string) {
   const fraction = /\.(\d{1,9})/.exec(value)?.[1] ?? '';
   return BigInt(Date.parse(value)) * 1000000n + BigInt(fraction.padEnd(9, '0').slice(3));
 }

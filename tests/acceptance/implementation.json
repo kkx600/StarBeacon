@@ -145,7 +145,9 @@
         "internal/store/group_assets.go",
         "web/platform/src/features/settings/GroupAssetGrants.vue",
         "internal/store/group_grants.go",
-        "migrations/00107_group_risk_grants.sql"
+        "migrations/00107_group_risk_grants.sql",
+        "migrations/00108_group_asset_impact_grants.sql",
+        "internal/store/group_statistics.go"
       ],
       "pages": [
         "platform:/login",
@@ -174,9 +176,10 @@
         "tests/integration/group_assets_test.go",
         "web/tests/groupAssetGrants.test.ts",
         "web/tests/navigation.test.ts",
-        "tests/integration/group_risk_test.go"
+        "tests/integration/group_risk_test.go",
+        "tests/integration/group_asset_impact_test.go"
       ],
-      "boundary": "本地 bcrypt 及独立平台／采集器会话沿用同源校验和限流。平台可按租户绑定 OIDC 签发者与外部用户，校验 PKCE、签名 ID 令牌和 MFA 等级，并以签名组映射现有账号。联邦会话最长 30 分钟，绑定与组映射修订撤销受影响会话。可信单层代理使用部署配置的 CIDR。企业生产身份源、高可用和真实客户端验收仍待开展。 子公司管理员在系统设置按接收租户签发限期登记资产数授权，支持撤销和重新签发。 事件风险汇总单独签发。连续续期保留共享起点，撤销或到期后重签重新起算。"
+      "boundary": "本地 bcrypt 及独立平台／采集器会话沿用同源校验和限流。平台可按租户绑定 OIDC 签发者与外部用户，校验 PKCE、签名 ID 令牌和 MFA 等级，并以签名组映射现有账号。联邦会话最长 30 分钟，绑定与组映射修订撤销受影响会话。可信单层代理使用部署配置的 CIDR。企业生产身份源、高可用和真实客户端验收仍待开展。 子公司管理员在系统设置按接收租户签发限期登记资产数授权，支持撤销和重新签发。 事件风险汇总单独签发。连续续期保留共享起点，撤销或到期后重签重新起算。 子公司可另行授权三项关键资产影响数量，共享从当前连续授权的生效时间起算。"
     },
     {
       "id": "sensors",
@@ -858,7 +861,12 @@
         "web/platform/src/features/overview/GroupAssetSummary.vue",
         "internal/platform/overview_group_risk.go",
         "internal/store/group_risk.go",
-        "web/platform/src/features/overview/GroupRiskSummary.vue"
+        "web/platform/src/features/overview/GroupRiskSummary.vue",
+        "internal/platform/overview_group_asset_impact.go",
+        "internal/store/group_asset_impact.go",
+        "internal/store/group_statistics.go",
+        "web/platform/src/features/overview/GroupAssetImpact.vue",
+        "web/platform/src/features/overview/groupContributions.ts"
       ],
       "pages": [
         "platform:/overview",
@@ -891,9 +899,11 @@
         "tests/integration/alert_source_periods_test.go",
         "tests/integration/group_assets_test.go",
         "tests/integration/group_risk_test.go",
-        "web/tests/groupRisk.test.ts"
+        "web/tests/groupRisk.test.ts",
+        "tests/integration/group_asset_impact_test.go",
+        "web/tests/groupAssetImpact.test.ts"
       ],
-      "boundary": "授权租户内告警趋势、级别、协议、规则、探针分布与登记资产/探针状态；真实 ES 聚合、PG 读取、Redis 缓存/跨实例锁/预算。全屏展示、隐藏页面停止自动刷新、失败保留明确标记的历史观测。处置/应用推断、投屏令牌、模板和离线报告仍在原范围外；真实 PG/Redis/ES 验证了窗口、租户、缓存、额度和异常结果。 总览按实际数据加载图表，空窗口展示计数与空态，单个趋势时间桶保留可见数据点。 资产监测覆盖率按窗口末授权在用资产、实际镜像流与主计量双端身份按资产去重；缺测、地址冲突及旧计量窗口保留证据不足，资产明细继承组织、网络域、时间窗与快照。 待处理高风险队列以六项证据得分的下界判定，跨过分界的事件单列；同一事件按当前授权和历史归属计分，明细回读相同快照。 受影响关键资产按独立端点或业务结果的发生期间去重。告警关联单列待核实，证据下钻沿用原范围和快照。 已有事件调查权限的用户可核对期末仍逾期的任务与所属事件，按当时修订统计，保留上期遗留。 证据采集异常按期末仍待处理的探针网卡或引擎异常统计，按相同快照查看本期确认恢复和历史状态待核实。镜像口旧记录沿用原有观测，新采样只从可比区间生效。 告警按统计期内应参与的登记来源核对。在同一检索快照匹配周期清单后给出完整总数，其余展示已观测数及来源进度。 集团按当前有效授权读取子公司登记数量，同一设备由各租户独立计数。 获授权集团可以核对子公司普通观测者口径的两项风险计数和统计时间，事件证据仍由本租户调查。"
+      "boundary": "授权租户内告警趋势、级别、协议、规则、探针分布与登记资产/探针状态；真实 ES 聚合、PG 读取、Redis 缓存/跨实例锁/预算。全屏展示、隐藏页面停止自动刷新、失败保留明确标记的历史观测。处置/应用推断、投屏令牌、模板和离线报告仍在原范围外；真实 PG/Redis/ES 验证了窗口、租户、缓存、额度和异常结果。 总览按实际数据加载图表，空窗口展示计数与空态，单个趋势时间桶保留可见数据点。 资产监测覆盖率按窗口末授权在用资产、实际镜像流与主计量双端身份按资产去重；缺测、地址冲突及旧计量窗口保留证据不足，资产明细继承组织、网络域、时间窗与快照。 待处理高风险队列以六项证据得分的下界判定，跨过分界的事件单列；同一事件按当前授权和历史归属计分，明细回读相同快照。 受影响关键资产按独立端点或业务结果的发生期间去重。告警关联单列待核实，证据下钻沿用原范围和快照。 已有事件调查权限的用户可核对期末仍逾期的任务与所属事件，按当时修订统计，保留上期遗留。 证据采集异常按期末仍待处理的探针网卡或引擎异常统计，按相同快照查看本期确认恢复和历史状态待核实。镜像口旧记录沿用原有观测，新采样只从可比区间生效。 告警按统计期内应参与的登记来源核对。在同一检索快照匹配周期清单后给出完整总数，其余展示已观测数及来源进度。 集团按当前有效授权读取子公司登记数量，同一设备由各租户独立计数。 获授权集团可以核对子公司普通观测者口径的两项风险计数和统计时间，事件证据仍由本租户调查。 集团按各公司实际授权期间核对三项关键资产数，跨生效时点的合计标明含部分期间。"
     },
     {
       "id": "analysis",
@@ -3481,7 +3491,8 @@
         "独立端点和业务不可用依据按发生日期归属，之后收到的原文和人工核实可补入历史首页",
         "集团授权登记资产汇总，每家子公司按本租户资产编号计数，列出各家贡献，静态资产组不继承整家公司份额",
         "集团按所选时点逐家核对待处理高风险与证据不足计数，合计区分已观测与完整结果",
-        "整租户风险队列核对期末前 24 小时的告警来源，受限组和筛选结果显示已观测。PDF 冻结各读者口径，集团仅接收完整性标记"
+        "整租户风险队列核对期末前 24 小时的告警来源，受限组和筛选结果显示已观测。PDF 冻结各读者口径，集团仅接收完整性标记",
+        "集团按各公司独立授权期间合计已核实受影响、仅关联告警和缺少证据的关键资产数，列明实际起止时间与部分期间"
       ],
       "remaining": [
         "其余处置与风险指标、全指标统一统计水位及生产容量验证",
@@ -3819,7 +3830,8 @@
       "implemented": [
         "证书/注册/事务隔离的租户基础",
         "子公司授权指定集团读取登记资产数，支持到期、撤销、重签及当前有效委托下重新下载已发布报告",
-        "风险委托与资产委托分别开通。仅共享原生效时点以后的风险汇总，出数后再核对当前授权"
+        "风险委托与资产委托分别开通。仅共享原生效时点以后的风险汇总，出数后再核对当前授权",
+        "关键资产影响单独授权。共享三项数量和实际统计期间，资产名称、IP 及证据留在子公司"
       ],
       "remaining": [
         "租户和组织树生命周期，其他业务数据的跨租户委托及撤回",

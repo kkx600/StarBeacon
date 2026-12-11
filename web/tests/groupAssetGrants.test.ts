@@ -96,8 +96,10 @@ describe('系统设置中的集团授权', () => {
       wrapper.unmount();
     }
   });
-  it('共享指标单独切换，风险授权列出本次起点并只撤销风险委托', async () => {
-    const riskPath = '/governance/group-risk-grants';
+  it.each([
+    ['risk', '/governance/group-risk-grants'],
+    ['impact', '/governance/group-asset-impact-grants'],
+  ])('共享指标 %s 列出起点并只撤销该项委托', async (metric, riskPath) => {
     const entry = {
       recipient_id: 'group_hq',
       name: '总部',
@@ -116,7 +118,7 @@ describe('系统设置中的集团授权', () => {
       await flushPromises();
       expect(w.get('label[for="group-grant-metric"]').text()).toBe('共享指标');
       expect(w.get('#group-grant-metric').attributes('role')).toBe('combobox');
-      w.getComponent(Select).vm.$emit('update:value', 'risk');
+      w.getComponent(Select).vm.$emit('update:value', metric);
       await flushPromises();
       expect(w.text()).toContain('共享起点');
       expect(w.text()).toContain('总部');
