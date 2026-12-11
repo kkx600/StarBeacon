@@ -43,66 +43,9 @@ func (p *Postgres) CollectionAnomalies(ctx context.Context, es *Elasticsearch, u
 			}
 			return err
 		}
-		cutoff := riskDBCutoff(q.End)
-		rows, err := tx.Query(ctx, `SELECT id,sensor_id,registration_id,created_at,document FROM sensor_quality_outbox
-WHERE tenant_id=$1 AND expires_at>now() AND created_at<$2 AND state<>'expired'`, u.TenantID, cutoff)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		needed := map[string]collectionRef{}
 		var readings analytics.CollectionReadings
-		start := cutoff
-		for rows.Next() {
-			var ref collectionRef
-			var raw []byte
-			if err := rows.Scan(&ref.id, &ref.sensor, &ref.registration, &ref.created, &raw); err != nil {
-				return err
-			}
-			if len(raw) == 0 {
-				needed[ref.id] = ref
-				if ref.created.Before(start) {
-					start = ref.created
-				}
-				continue
-			}
-			var doc model.Alert
-			if json.Unmarshal(raw, &doc) != nil {
-				return qualityevent.ErrEvent
-			}
-			e, err := ref.decode(doc, u.TenantID)
-			if err != nil {
-				return err
-			}
-			readings.Add(e, u.TenantID, q.End)
-		}
-		if err := rows.Err(); err != nil {
+		if err := readCollectionHistory(ctx, tx, es, u.TenantID, q.End, &readings); err != nil {
 			return err
-		}
-		if len(needed) > 0 {
-			if es == nil {
-				return analytics.ErrIncomplete
-			}
-			filter := []any{coverageDSL{"terms": coverageDSL{"event.dataset": []string{qualityevent.Dataset, qualityevent.SiteSampleDataset}}}}
-			_, err = es.scanEventPIT(ctx, u.TenantID, "context", model.SearchRequest{Start: start, End: cutoff}, []string{"quality"}, filter, 0, func(ctx context.Context) error { return ctx.Err() }, func(doc model.Alert) error {
-				ref, ok := needed[doc.EventID]
-				if !ok {
-					return nil
-				}
-				e, err := ref.decode(doc, u.TenantID)
-				if err != nil {
-					return err
-				}
-				readings.Add(e, u.TenantID, q.End)
-				delete(needed, doc.EventID)
-				return nil
-			}, true)
-			if err != nil {
-				return err
-			}
-			if len(needed) > 0 {
-				return analytics.ErrIncomplete
-			}
 		}
 		page = readings.Page(q, u.TenantID)
 		if q.Snapshot != "" && q.Snapshot != page.Snapshot {
@@ -111,4 +54,68 @@ WHERE tenant_id=$1 AND expires_at>now() AND created_at<$2 AND state<>'expired'`,
 		return nil
 	})
 	return page, err
+}
+
+func readCollectionHistory(ctx context.Context, tx pgx.Tx, es *Elasticsearch, tenant string, end time.Time, readings *analytics.CollectionReadings) error {
+	cutoff := riskDBCutoff(end)
+	rows, err := tx.Query(ctx, `SELECT id,sensor_id,registration_id,created_at,document FROM sensor_quality_outbox
+WHERE tenant_id=$1 AND expires_at>now() AND created_at<$2 AND state<>'expired'`, tenant, cutoff)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	needed := map[string]collectionRef{}
+	start := cutoff
+	for rows.Next() {
+		var ref collectionRef
+		var raw []byte
+		if err := rows.Scan(&ref.id, &ref.sensor, &ref.registration, &ref.created, &raw); err != nil {
+			return err
+		}
+		if len(raw) == 0 {
+			needed[ref.id] = ref
+			if ref.created.Before(start) {
+				start = ref.created
+			}
+			continue
+		}
+		var doc model.Alert
+		if json.Unmarshal(raw, &doc) != nil {
+			return qualityevent.ErrEvent
+		}
+		e, err := ref.decode(doc, tenant)
+		if err != nil {
+			return err
+		}
+		readings.Add(e, tenant, end)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(needed) > 0 {
+		if es == nil {
+			return analytics.ErrIncomplete
+		}
+		filter := []any{coverageDSL{"terms": coverageDSL{"event.dataset": []string{qualityevent.Dataset, qualityevent.SiteSampleDataset}}}}
+		_, err = es.scanEventPIT(ctx, tenant, "context", model.SearchRequest{Start: start, End: cutoff}, []string{"quality"}, filter, 0, func(ctx context.Context) error { return ctx.Err() }, func(doc model.Alert) error {
+			ref, ok := needed[doc.EventID]
+			if !ok {
+				return nil
+			}
+			e, err := ref.decode(doc, tenant)
+			if err != nil {
+				return err
+			}
+			readings.Add(e, tenant, end)
+			delete(needed, doc.EventID)
+			return nil
+		}, true)
+		if err != nil {
+			return err
+		}
+		if len(needed) > 0 {
+			return analytics.ErrIncomplete
+		}
+	}
+	return nil
 }

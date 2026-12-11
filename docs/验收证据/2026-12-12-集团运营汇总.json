@@ -1,0 +1,435 @@
+{
+  "日期": "2026-12-12",
+  "范围": "T56 集团运营汇总，独立授权和期末三项数量。",
+  "环境": "home_dev 隔离 PostgreSQL、Elasticsearch、实际运行角色和平台 HTTP。浏览器使用最终生产构建及受控 HTTP 夹具。",
+  "基础提交": "2189b10d1101049b81f201267f9012bc3043f3d0",
+  "后端源码摘要": "7ca1ca55a74e017f0332e3a0c2b237b5e2274f18c0b72bbc687e2806fffc51c0",
+  "前端源码摘要": "d4424d40856a035371c730adc676d9b6ec2f264f442b50307298d67c5995b8da",
+  "验收输入": {
+    "后端": 1172,
+    "前端": 570
+  },
+  "本机自检": {
+    "Go 编译": "通过",
+    "go vet": "通过",
+    "集成构建标签 go vet": "通过",
+    "gofmt": "零输出",
+    "平台与采集器类型": "通过",
+    "原型类型": "通过"
+  },
+  "远端发布核对": {
+    "核对日期": "2026-12-12",
+    "渠道": "GitHub MCP",
+    "主线": "b6d84b8a3d182a172c0151d5405bed93aa43a457",
+    "主线链接": "https://github.com/kkx600/StarBeacon/commit/b6d84b8a3d182a172c0151d5405bed93aa43a457",
+    "公开发行记录": [
+      {
+        "标签": "v1.0.0-rc.1",
+        "预发布": true,
+        "草稿": false,
+        "发布时间": "2026-12-03T09:43:01Z",
+        "链接": "https://github.com/kkx600/StarBeacon/releases/tag/v1.0.0-rc.1"
+      },
+      {
+        "标签": "v0.2.0-rc.1",
+        "预发布": true,
+        "草稿": false,
+        "发布时间": "2026-11-27T07:06:28Z",
+        "链接": "https://github.com/kkx600/StarBeacon/releases/tag/v0.2.0-rc.1"
+      },
+      {
+        "标签": "v0.1.0-rc.3",
+        "预发布": true,
+        "草稿": false,
+        "发布时间": "2026-10-13T17:08:20Z",
+        "链接": "https://github.com/kkx600/StarBeacon/releases/tag/v0.1.0-rc.3"
+      }
+    ]
+  },
+  "定向后端": {
+    "初版": {
+      "用例及耗时秒": {
+        "TestGroupOperationsGrantAndPermissions": 3.33,
+        "TestOverviewCollectionHistoryFromReceiptToIndex": 2.83,
+        "TestOverviewOverdueTasksAtPeriodEnd": 3
+      },
+      "日志摘要": "422f744603c49eae7703cd03cf0188e5324cf9afd1a262729851277995ec398a"
+    },
+    "最终": {
+      "用例及耗时秒": {
+        "TestGroupOperationsGrantAndPermissions": 3.07,
+        "TestOverviewCollectionHistoryFromReceiptToIndex": 2.74,
+        "TestOverviewOverdueTasksAtPeriodEnd": 2.94
+      },
+      "日志摘要": "06502c8b84b1b48c4e044258a467c6e85483149e18e4181d24d79f379e84e881"
+    }
+  },
+  "定向前端": {
+    "初版": {
+      "合计": "1 failed | 10 passed (11)",
+      "日志摘要": "9cc84a2d53f0ddd6630d282210dba4a1caaa6de1dece725c27d074fbf0ebfa4e"
+    },
+    "最终": {
+      "合计": "11 passed (11)",
+      "日志摘要": "a3a64f916d426f1ccd59060ecf5fc2fbaba6f8c9dbe6e7f24f1e1d1b0a8c3455"
+    },
+    "初版失败及修正": "初版断言包含表格组件用于测量宽度的空行。按两家公司的实际编号核对各自的错误状态后通过。"
+  },
+  "业务核对": [
+    "一次签发或撤销运营授权，集团整租户观测者只取得子公司身份、时点、三项数量和完整性。其他三种委托及资产组不能代替运营授权。",
+    "逾期任务按期末修订核对，完整时可报零，缺少修订则为未知。采集索引不可用时仍可核对任务数。",
+    "采集质量没有逐来源送齐回执。出现可比采样时返回已观测数量，历史状态待核实单列，缺少可比依据时返回未知。",
+    "授权生效前不可读。连续续期保留起点，撤销或到期后重签重新起算。计算中撤销会阻止返回。隔离库核对行级隔离和五条授权审计。撤去验收运行角色的既有表权限后，重跑角色初始化，模拟先迁移后建角色的安装顺序并通过实际接口核对权限。"
+  ],
+  "界面目视": {
+    "环境": "home_dev 最终前端生产构建、受控 HTTP 夹具和内置浏览器。",
+    "总览": {
+      "1440×900": {
+        "账号": "集团普通观测人员",
+        "页面可用宽度": 1440,
+        "页面内容宽度": 1440,
+        "控制台错误": 0
+      },
+      "1024×768": {
+        "账号": "管理员",
+        "页面可用宽度": 1024,
+        "页面内容宽度": 1024,
+        "控制台错误": 0
+      },
+      "合计": [
+        "逾期调查任务已观测 2（1／2 家有数）",
+        "期末采集异常已观测 1（1／2 家有数）",
+        "历史状态待核实已观测 2（2／2 家有数）"
+      ],
+      "东区子公司": [
+        "2",
+        "已观测 1",
+        "已观测 0"
+      ],
+      "西区子公司": [
+        "未知",
+        "未知",
+        "已观测 2"
+      ],
+      "逐家核对": "两档分别点击西区、东区的核对按钮后读回各自的数量。"
+    },
+    "系统设置": {
+      "1440×900": "页面宽 1440。共享起点与被授权公司可见，说明列出三项指标。对夹具星烽集团确认撤销，提交后列表显示已撤销。",
+      "1024×768": "页面宽 1024。共享指标可切换至运营汇总，集团行可见共享起点与已生效状态。",
+      "控制台错误": 0
+    },
+    "受限资产组": {
+      "视口": "1024×768",
+      "页面宽度": 1024,
+      "运营入口数": 0,
+      "控制台错误": 0,
+      "运营统计请求数": 0
+    },
+    "夹具统计接口请求数": {
+      "wide": 7,
+      "compact": 7,
+      "restricted": 0
+    },
+    "态势大屏": {
+      "1440×900": {
+        "页面可用宽度": 1440,
+        "页面内容宽度": 1440,
+        "控制台错误": 0
+      },
+      "1024×768": {
+        "页面可用宽度": 1024,
+        "页面内容宽度": 1024,
+        "控制台错误": 0
+      },
+      "实测": "两档均展开，逐家核对。三项已观测数为 2、1、2，分别有 1／2、1／2、2／2 家可核对。小屏历史待核实统计换行，表格两家贡献仍可读。"
+    }
+  },
+  "分组": {
+    "contract-first": {
+      "状态": "通过",
+      "批次": "remote-check-_mfkwdx9",
+      "质量用例": 109,
+      "脚本用例": 128,
+      "总数": 237,
+      "对齐": "passed",
+      "检查步骤回执摘要": "517b5436c99e18b58a20cc97244eb8a87a3ef70cb8cff5ffbb466f8c16138b44",
+      "标准入口回执摘要": "6eaf94099a67bdb6457b079df419c8740e7e342452d39e9771744491af736d8a"
+    },
+    "contract-final": {
+      "状态": "通过",
+      "批次": "remote-check-byzfu4ta",
+      "质量用例": 109,
+      "脚本用例": 128,
+      "总数": 237,
+      "对齐": "passed",
+      "检查步骤回执摘要": "5493b857d8345bb3c86d56085622e17a23535b0132c98f97736adcd7ba6ac82e",
+      "标准入口回执摘要": "35ebbf036a51e500574ca7843f166d8307801e1962d26c338a4ee569601c4f71"
+    },
+    "backend-full": {
+      "状态": "通过",
+      "批次": "remote-check-b4zdv0pm",
+      "入口结果": "passed",
+      "源码摘要": "7ca1ca55a74e017f0332e3a0c2b237b5e2274f18c0b72bbc687e2806fffc51c0",
+      "文件数": 1172,
+      "入口步骤": {
+        "sync": "passed",
+        "build-cached": "passed",
+        "run": "passed",
+        "fetch": "passed"
+      },
+      "基线": "passed",
+      "基线步骤": {
+        "migrate": "passed",
+        "runtime-role": "passed",
+        "go-unit": "passed",
+        "go-integration": "passed",
+        "go-cli-format": "passed",
+        "pcap-inspection-benchmark": "passed"
+      },
+      "基线回执摘要": "c6bae6f1f76b8f2d7366abb63d6eb54b76d101379c0623746eb7bfa488868304",
+      "原生重组用例": {
+        "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort/tcp_split/positive": {
+          "结果": "pass",
+          "耗时秒": 1.66
+        },
+        "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort": {
+          "结果": "pass",
+          "耗时秒": 20.13
+        }
+      },
+      "平台启动复验": {
+        "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/redis_unavailable": {
+          "结果": "pass",
+          "耗时秒": 1.78
+        },
+        "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials": {
+          "结果": "pass",
+          "耗时秒": 4.76
+        }
+      },
+      "Go单元": {
+        "顶层通过": 810,
+        "失败": [],
+        "跳过": []
+      },
+      "集成": {
+        "顶层通过": 222,
+        "失败": [],
+        "跳过": [],
+        "状态": "已执行",
+        "计划用例": 222,
+        "分组数": 4
+      },
+      "原生网卡": "passed",
+      "原生回执摘要": "0771c802600c2caf917a15e8b5e2b6321e142e41b364b7d5906f5ae79d291e83",
+      "原生网卡用例": {
+        "顶层通过": 1,
+        "失败": [],
+        "跳过": []
+      },
+      "重点用例": {
+        "TestGroupOperationsGrantAndPermissions": {
+          "结果": "pass",
+          "耗时秒": 15.16
+        },
+        "TestOverviewCollectionHistoryFromReceiptToIndex": {
+          "结果": "pass",
+          "耗时秒": 12.83
+        },
+        "TestOverviewOverdueTasksAtPeriodEnd": {
+          "结果": "pass",
+          "耗时秒": 16.57
+        }
+      },
+      "合并回执摘要": "d99025a896cf16b75690b2d17727b5951b724690b0c7e0dab4f73cb2dd328b5c",
+      "语句覆盖率": {
+        "covered": 42497,
+        "total": 50190,
+        "percentage": 84.67224546722454,
+        "minimum": 80
+      },
+      "标准入口回执摘要": "3a6c8d6a7365320b38f88347bab9b0d3b7bcc98322c7caf734918735f1dcff6b"
+    },
+    "frontend-full": {
+      "入口结果": "passed",
+      "批次": "remote-check-q01ba5jb",
+      "前端源码摘要": "d4424d40856a035371c730adc676d9b6ec2f264f442b50307298d67c5995b8da",
+      "进程数": 3,
+      "工程用例": {
+        "通过": 1478,
+        "总计": 1478,
+        "失败或跳过": []
+      },
+      "本项用例": [
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed"
+      ],
+      "工具用例": 9,
+      "步骤": {
+        "toolchain": "passed",
+        "web-install": "passed",
+        "prototype-install": "passed",
+        "web-format": "passed",
+        "prototype-format": "passed",
+        "frontend": "passed",
+        "prototype-tests": "passed",
+        "check-coverage": "passed",
+        "check-workspaces": "passed",
+        "check-collector": "passed",
+        "check-theme": "passed",
+        "build": "passed",
+        "check-screenshots": "passed"
+      },
+      "工程入口": {
+        "tool-tests": 0,
+        "coverage": 0,
+        "typecheck": 0,
+        "build": 0
+      },
+      "原始回执摘要": "65e5746448732af35c8deb124f4877285b211aa58115c5f2bbbfbf3993e5e1bb",
+      "截图清单": "截图清单核对通过，200 张 1440×900 JPEG 齐全。",
+      "原型用例": 20,
+      "标准入口回执摘要": "65e5746448732af35c8deb124f4877285b211aa58115c5f2bbbfbf3993e5e1bb"
+    }
+  },
+  "最终验收": {
+    "前端": "frontend-full",
+    "后端": "backend-full",
+    "契约": "contract-final",
+    "后台作业号": "b41b6bd1fc853711f9c1ff24228b9966",
+    "镜像摘要": "sha256:0b2220e8ff7a1be1eb1b3663c307564650789ea80fae3ba99f407e50175ebdea",
+    "阶段回执摘要": {
+      "baseline": "c6bae6f1f76b8f2d7366abb63d6eb54b76d101379c0623746eb7bfa488868304",
+      "capture": "0771c802600c2caf917a15e8b5e2b6321e142e41b364b7d5906f5ae79d291e83",
+      "combine": "d99025a896cf16b75690b2d17727b5951b724690b0c7e0dab4f73cb2dd328b5c"
+    }
+  },
+  "清理": {
+    "标准入口": {
+      "contract-first": {
+        "20261211T165340.539883Z.json": {
+          "类别": "工程文件",
+          "结果": "passed",
+          "删除文件": 0,
+          "逻辑字节": 0,
+          "跳过": 0,
+          "可用空间字节": 48151953408
+        },
+        "20261211T165339.203495Z.json": {
+          "类别": "docker",
+          "结果": "passed",
+          "核对容器": 47,
+          "回收镜像": 0,
+          "回收容器": 0
+        }
+      },
+      "contract-final": {
+        "20261211T165637.749762Z.json": {
+          "类别": "工程文件",
+          "结果": "passed",
+          "删除文件": 0,
+          "逻辑字节": 0,
+          "跳过": 0,
+          "可用空间字节": 47280951296
+        },
+        "20261211T165636.084724Z.json": {
+          "类别": "docker",
+          "结果": "passed",
+          "核对容器": 47,
+          "回收镜像": 0,
+          "回收容器": 0
+        }
+      },
+      "backend-full": {
+        "20261211T181534.212628Z.json": {
+          "类别": "工程文件",
+          "结果": "passed",
+          "删除文件": 0,
+          "逻辑字节": 0,
+          "跳过": 0,
+          "可用空间字节": 43405242368
+        },
+        "20261211T181516.992847Z.json": {
+          "类别": "工程文件",
+          "结果": "passed",
+          "删除文件": 1129,
+          "逻辑字节": 476250412,
+          "跳过": 0,
+          "可用空间字节": 42938183680
+        },
+        "20261211T181528.064866Z.json": {
+          "类别": "docker",
+          "结果": "passed",
+          "核对容器": 46,
+          "回收镜像": 0,
+          "回收容器": 0
+        },
+        "20261211T181532.393570Z.json": {
+          "类别": "build_cache",
+          "结果": "passed",
+          "回收缓存": 2,
+          "可用空间字节": 713091063808
+        }
+      },
+      "frontend-full": {
+        "20261211T170922.633163Z.json": {
+          "类别": "工程文件",
+          "结果": "passed",
+          "删除文件": 0,
+          "逻辑字节": 0,
+          "跳过": 0,
+          "可用空间字节": 47203844096
+        },
+        "20261211T170921.405659Z.json": {
+          "类别": "docker",
+          "结果": "passed",
+          "核对容器": 46,
+          "回收镜像": 0,
+          "回收容器": 0
+        }
+      }
+    },
+    "专属临时副本": [
+      {
+        "deleted": 36979,
+        "logical_bytes": 1403100456,
+        "free_before": 713060958208,
+        "free_after": 714213175296,
+        "skipped": [],
+        "plan_sha256": "96782d192e37c6bde30e023f3eb2f33659d2edf528a791526db78c163a6faa2e",
+        "记录": "20261212T010134725570-group-operations-PVoVegEv.json"
+      },
+      {
+        "deleted": 30395,
+        "logical_bytes": 386985491,
+        "free_before": 712145833984,
+        "free_after": 712249380864,
+        "skipped": [],
+        "plan_sha256": "6bf0863f72b2f5e8906098bfadbcf933d859f988d628113658bb6b948ecbbefb",
+        "记录": "20261212T011656348459-group-operations-frSVmYEX.json"
+      }
+    ],
+    "目视服务及隧道": [
+      {
+        "记录": "20261211T170204132516Z-group-operations-browser.json",
+        "回收夹具": 1,
+        "回收隧道": 1
+      },
+      {
+        "记录": "20261211T170446977603Z-group-operations-browser.json",
+        "回收夹具": 1,
+        "回收隧道": 1
+      }
+    ]
+  },
+  "本轮未验": "逐来源采集质量送齐协议、生产规模与跨数据单元、商用现场、正式候选双发行包和七档全路由。"
+}

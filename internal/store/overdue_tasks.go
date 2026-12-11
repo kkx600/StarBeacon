@@ -48,33 +48,8 @@ func (p *Postgres) OverdueTasks(ctx context.Context, u model.Principal, q analyt
 			}
 			return err
 		}
-		rows, err := tx.Query(ctx, overdueTaskVersions, u.TenantID, riskDBCutoff(q.End))
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
 		tasks := []analytics.OverdueTask{}
-		for rows.Next() {
-			var t analytics.OverdueTask
-			var known bool
-			var due string
-			if err := rows.Scan(&t.ID, &t.IncidentID, &t.Revision, &known, &t.Title, &t.Status, &t.AssigneeName, &due); err != nil {
-				return err
-			}
-			if !known || t.Revision < 1 || !incident.Text(t.Title, 120, false) || t.Title == "" {
-				return ErrTaskHistoryIncomplete
-			}
-			// 截止时间在任务原文中可精确到纳秒，不在 PostgreSQL 中舍入到微秒。
-			t.DueAt, err = time.Parse(time.RFC3339Nano, due)
-			if err != nil {
-				return ErrTaskHistoryIncomplete
-			}
-			if t.DueAt.Before(q.End) {
-				t.DueAt = t.DueAt.UTC()
-				tasks = append(tasks, t)
-			}
-		}
-		if err := rows.Err(); err != nil {
+		if err := visitOverdueTasks(ctx, tx, u.TenantID, q.End, func(t analytics.OverdueTask) { tasks = append(tasks, t) }); err != nil {
 			return err
 		}
 		page = analytics.OverdueTasksAt(q, u.TenantID, tasks)
@@ -84,4 +59,34 @@ func (p *Postgres) OverdueTasks(ctx context.Context, u model.Principal, q analyt
 		return nil
 	})
 	return page, err
+}
+
+// 调查明细和受托计数沿用同一条期末修订时间线。受托读取方只累计数量。
+func visitOverdueTasks(ctx context.Context, tx pgx.Tx, tenant string, end time.Time, visit func(analytics.OverdueTask)) error {
+	rows, err := tx.Query(ctx, overdueTaskVersions, tenant, riskDBCutoff(end))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t analytics.OverdueTask
+		var known bool
+		var due string
+		if err := rows.Scan(&t.ID, &t.IncidentID, &t.Revision, &known, &t.Title, &t.Status, &t.AssigneeName, &due); err != nil {
+			return err
+		}
+		if !known || t.Revision < 1 || !incident.Text(t.Title, 120, false) || t.Title == "" {
+			return ErrTaskHistoryIncomplete
+		}
+		// 截止时间在任务原文中可精确到纳秒，不在 PostgreSQL 中舍入到微秒。
+		t.DueAt, err = time.Parse(time.RFC3339Nano, due)
+		if err != nil {
+			return ErrTaskHistoryIncomplete
+		}
+		if t.DueAt.Before(end) {
+			t.DueAt = t.DueAt.UTC()
+			visit(t)
+		}
+	}
+	return rows.Err()
 }

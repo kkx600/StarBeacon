@@ -99,6 +99,7 @@ describe('系统设置中的集团授权', () => {
   it.each([
     ['risk', '/governance/group-risk-grants'],
     ['impact', '/governance/group-asset-impact-grants'],
+    ['operations', '/governance/group-operations-grants'],
   ])('共享指标 %s 列出起点并只撤销该项委托', async (metric, riskPath) => {
     const entry = {
       recipient_id: 'group_hq',

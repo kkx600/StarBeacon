@@ -23,6 +23,7 @@ const metrics = {
   assets: { label: '登记资产数', path: '/governance/group-asset-grants' },
   risk: { label: '风险汇总', path: '/governance/group-risk-grants' },
   impact: { label: '关键资产影响', path: '/governance/group-asset-impact-grants' },
+  operations: { label: '运营汇总', path: '/governance/group-operations-grants' },
 };
 const metric = ref<keyof typeof metrics>('assets');
 const hasStart = computed(() => metric.value !== 'assets');
@@ -150,6 +151,9 @@ onScopeDispose(() => {
           <template v-if="hasStart"
             ><p v-if="metric === 'risk'">
               集团可查看本公司普通观测者在同一时点看到的待处理高风险数和证据不足数。事件调查留在本公司。
+            </p>
+            <p v-else-if="metric === 'operations'">
+              集团观测人员可核对逾期调查任务、采集异常和历史状态待核实的数量。一次撤销对三项同时生效，明细留在本公司。
             </p>
             <p v-else>
               集团可查看授权期间已核实受影响、仅关联告警和缺少证据的关键资产数。资产名称、IP 和证据留在本公司。

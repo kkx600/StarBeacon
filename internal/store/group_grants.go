@@ -38,6 +38,7 @@ const (
 	RegisteredAssetGrants GroupGrantMetric = iota
 	IncidentRiskGrants
 	CriticalAssetImpactGrants
+	GroupOperationsGrants
 )
 
 type grantColumns struct{ table, metric, lock, title, effective, renewal string }
@@ -52,6 +53,9 @@ func (m GroupGrantMetric) columns() (grantColumns, error) {
 	case CriticalAssetImpactGrants:
 		return grantColumns{table: "group_asset_impact_grants", metric: "group_asset_impact", lock: "group-asset-impact", title: "关键资产影响汇总", effective: "effective_from",
 			renewal: ",effective_from=CASE WHEN group_asset_impact_grants.grant_id=EXCLUDED.grant_id THEN group_asset_impact_grants.effective_from ELSE EXCLUDED.effective_from END"}, nil
+	case GroupOperationsGrants:
+		return grantColumns{table: "group_operations_grants", metric: "group_operations", lock: "group-operations", title: "运营汇总", effective: "effective_from",
+			renewal: ",effective_from=CASE WHEN group_operations_grants.grant_id=EXCLUDED.grant_id THEN group_operations_grants.effective_from ELSE EXCLUDED.effective_from END"}, nil
 	default:
 		return grantColumns{}, governance.ErrInput
 	}

@@ -18,6 +18,7 @@ import { countText, percentage, severityName, type Bucket, type Distribution } f
 import { useOverview } from './useOverview';
 import AlertSourceProgress from './AlertSourceProgress.vue';
 const GroupAssetImpact = defineAsyncComponent(() => import('./GroupAssetImpact.vue'));
+const GroupOperations = defineAsyncComponent(() => import('./GroupOperations.vue'));
 const GroupRiskSummary = defineAsyncComponent(() => import('./GroupRiskSummary.vue'));
 const GroupAssetSummary = defineAsyncComponent(() => import('./GroupAssetSummary.vue'));
 const AssetImpact = defineAsyncComponent(() => import('./AssetImpact.vue'));
@@ -168,6 +169,7 @@ function alerts() {
         <GroupAssetSummary v-if="data.group_assets && !error" v-show="!pending" :summary="data.group_assets" />
         <GroupRiskSummary v-if="!error && !pending" :as-of="data.window.end" />
         <GroupAssetImpact v-if="!error && !pending" :window="data.window" />
+        <GroupOperations v-if="!error && !pending" :window="data.window" />
         <div class="overview-metrics">
           <a-button
             v-for="metric in metrics"

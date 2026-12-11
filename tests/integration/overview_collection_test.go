@@ -59,6 +59,8 @@ VALUES($1,$2,$3,$4,($5::timestamptz AT TIME ZONE 'UTC')::date,$6,$7,'pending',$5
 		t.Fatal("旧镜像口历史被推为期末未恢复", page)
 	}
 	firstSnapshot := page.Snapshot
+	parent, group := shareOperationsFixture(t, f, es, client, tenant, q.Start)
+	expectGroupOperations(t, group, tenant, q.Window, "0", "", "1")
 	h.ObservedAt = now.Add(-20 * time.Second)
 	require(t, f.Runtime.Heartbeat(ctx, id, h))
 	q.End = time.Now().UTC()
@@ -68,6 +70,7 @@ VALUES($1,$2,$3,$4,($5::timestamptz AT TIME ZONE 'UTC')::date,$6,$7,'pending',$5
 		t.Fatal("新观测未确认跨期异常", page)
 	}
 	openAt := q.End
+	expectGroupOperations(t, group, tenant, q.Window, "0", "1", "0")
 	up := true
 	h.NetworkInterfaces = []model.NetworkInterface{{Name: "mirror0", Index: 2, Up: true, Carrier: &up}}
 	h.ObservedAt = now.Add(-5 * time.Second)
@@ -83,6 +86,7 @@ VALUES($1,$2,$3,$4,($5::timestamptz AT TIME ZONE 'UTC')::date,$6,$7,'pending',$5
 		t.Fatal("本期恢复回执未保留", page)
 	}
 	recoveredSnapshot := page.Snapshot
+	expectGroupOperations(t, group, tenant, q.Window, "0", "0", "0")
 	// 已索引和暂存原文从同一目录读取。索引缺项时整个指标暂不可用。
 	noES := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, tenant, password)
 	for {
@@ -116,6 +120,12 @@ VALUES($1,$2,$3,$4,($5::timestamptz AT TIME ZONE 'UTC')::date,$6,$7,'pending',$5
 		resp.Body.Close()
 	}
 	noES.request("POST", path, "", q, nil, 503)
+	partial, err := f.Runtime.GroupOperations(ctx, nil, parent, tenant, q.Window)
+	require(t, err)
+	if partial.Overdue.Count == nil || *partial.Overdue.Count != 0 || partial.Open.Count != nil || partial.Unverified.Count != nil {
+		t.Fatal("索引暂不可读时应保留已核对的逾期数", partial)
+	}
+	expectGroupOperations(t, group, tenant, q.Window, "0", "0", "0")
 	q.Snapshot = recoveredSnapshot
 	client.request("POST", path, "", q, &page, 200)
 	if page.Snapshot != recoveredSnapshot || page.Recovered != 1 {

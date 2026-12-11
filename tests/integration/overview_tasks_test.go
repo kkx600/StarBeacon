@@ -72,6 +72,8 @@ func TestOverviewOverdueTasksAtPeriodEnd(t *testing.T) {
 		t.Fatal("期初遗留、已办结、取消或延期统计错误", page)
 	}
 	viewer.request("POST", path, "", q, nil, 403)
+	_, group := shareOperationsFixture(t, f, nil, client, tenant, q.Start)
+	expectGroupOperations(t, group, tenant, q.Window, "1", "", "")
 	var empty analytics.OverdueTasksPage
 	foreign.request("POST", path, "", q, &empty, 200)
 	if empty.Total != 0 || empty.Items == nil || empty.Snapshot == page.Snapshot {
@@ -116,6 +118,7 @@ func TestOverviewOverdueTasksAtPeriodEnd(t *testing.T) {
 		t.Fatal("截止边界丢失纳秒精度", page)
 	}
 	seed("due_missing_history", past, reopened.RecordedAt, 2)
+	expectGroupOperations(t, group, tenant, q.Window, "", "", "")
 	client.request("POST", path, "", q, nil, 422)
 	scoped := user
 	scoped.Access = &model.AccessProfile{Permissions: []string{model.IncidentAccess}, AssetGroup: "group"}

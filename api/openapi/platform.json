@@ -7005,6 +7005,395 @@
         "description": "按窗口末事件状态与当前授权重算六项评分。跨组事件仅采用组内可核实证据。下钻和分页固定同一统计时点、范围及快照。"
       }
     },
+    "/api/v1/governance/group-operations-grants": {
+      "get": {
+        "summary": "查看本公司授出的集团运营汇总授权",
+        "description": "子公司管理员查看共享起点、期限、状态和当前修订。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/GroupGrantWithStart"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "签发、续期或撤销集团运营汇总授权",
+        "description": "一期委托同时共享期末逾期调查任务、采集异常及历史待核实数量。首签从生效时点起共享，连续续期延续起点，撤销或到期后重签重新起算。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupGrantWithStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "recipient_id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "action": {
+                    "enum": [
+                      "grant",
+                      "revoke"
+                    ]
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "recipient_id",
+                  "expected_revision",
+                  "action"
+                ],
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "action": {
+                          "const": "grant"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "expires_at"
+                      ]
+                    },
+                    "else": {
+                      "not": {
+                        "required": [
+                          "expires_at"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/overview/group-operations": {
+      "post": {
+        "summary": "列出在所选期末授权运营汇总的子公司",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupOperationsSources"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisWindow"
+              }
+            }
+          }
+        },
+        "description": "集团整租户观测人员按当前有效委托读取子公司编号和名称。"
+      }
+    },
+    "/api/v1/overview/group-operations/{source}": {
+      "post": {
+        "summary": "核对一家子公司期末运营汇总",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupOperationsCounts"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "该期末无可用的运营汇总委托。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisWindow"
+              }
+            }
+          }
+        },
+        "description": "按期末任务修订核对逾期数。采集质量仅标记已观测，缺少可比采样或无法核实的数量为未知。独立核对当前委托后只返回数量、统计时间与完整性。"
+      }
+    },
     "/api/v1/overview/group-asset-impact": {
       "post": {
         "summary": "读取授权期间与查询期间重叠的子公司",
@@ -30474,6 +30863,124 @@
           "state",
           "effective_from"
         ]
+      },
+      "GroupOperationsSources": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "items"
+        ],
+        "properties": {
+          "window": {
+            "$ref": "#/components/schemas/AnalysisWindow"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "tenant_id",
+                "name"
+              ],
+              "properties": {
+                "tenant_id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "GroupOperationUnknown": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "count"
+        ],
+        "properties": {
+          "status": {
+            "const": "unknown"
+          },
+          "count": {
+            "type": "null"
+          }
+        }
+      },
+      "GroupObservedOperation": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "count"
+            ],
+            "properties": {
+              "status": {
+                "const": "observed"
+              },
+              "count": {
+                "type": "string",
+                "pattern": "^(0|[1-9][0-9]{0,18})$"
+              }
+            }
+          },
+          {
+            "$ref": "#/components/schemas/GroupOperationUnknown"
+          }
+        ]
+      },
+      "GroupOperationsCounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "overdue",
+          "open",
+          "unverified"
+        ],
+        "properties": {
+          "window": {
+            "$ref": "#/components/schemas/AnalysisWindow"
+          },
+          "overdue": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "count"
+                ],
+                "properties": {
+                  "status": {
+                    "const": "complete"
+                  },
+                  "count": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]{0,18})$"
+                  }
+                }
+              },
+              {
+                "$ref": "#/components/schemas/GroupOperationUnknown"
+              }
+            ]
+          },
+          "open": {
+            "$ref": "#/components/schemas/GroupObservedOperation"
+          },
+          "unverified": {
+            "$ref": "#/components/schemas/GroupObservedOperation"
+          }
+        }
       },
       "GroupAssetImpactSources": {
         "type": "object",

@@ -196,29 +196,43 @@ func (r *CollectionReadings) Add(e qualityevent.Event, tenant string, cutoff tim
 }
 
 // 按来源、注册代次、网卡或引擎运行身份和异常原因跟踪。重复提醒不会增加期末条数。
-func (r *CollectionReadings) Page(q CollectionQuery, tenant string) CollectionPage {
-	h := collectionHistory{active: make(map[CollectionOrigin]*collectionEpisode), window: q.Window}
+func (r *CollectionReadings) history(window Window) collectionHistory {
+	h := collectionHistory{active: make(map[CollectionOrigin]*collectionEpisode), window: window}
 	slices.SortStableFunc(r.readings, func(a, b collectionReading) int { return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.id, b.id)) })
 	for _, v := range r.readings {
 		h.observe(v.origin, v.site, v.id, v.at, v.measured, v.affected)
 	}
+	return h
+}
+
+func (h collectionHistory) counts() (observed bool, open, unverified int) {
+	for _, episode := range h.active {
+		switch episode.item.State {
+		case "open":
+			open++
+		case "unverified":
+			unverified++
+		}
+	}
+	return h.observed || open > 0, open, unverified
+}
+
+// 集团只读取期末计数，无须构造明细分页或序列化证据快照。
+func (r *CollectionReadings) Counts(window Window) (observed bool, open, unverified int) {
+	return r.history(window).counts()
+}
+
+func (r *CollectionReadings) Page(q CollectionQuery, tenant string) CollectionPage {
+	h := r.history(q.Window)
 	all := h.recovered
 	for _, episode := range h.active {
 		all = append(all, episode.item)
 	}
 	slices.SortFunc(all, func(a, b CollectionAnomaly) int { return cmp.Or(b.Updated.Compare(a.Updated), cmp.Compare(a.ID, b.ID)) })
-	p := CollectionPage{Definition: CollectionDefinition, Tenant: tenant, Window: q.Window, Queue: q.Queue, Observed: h.observed, Page: q.Page, Limit: q.Limit, Items: []CollectionAnomaly{}}
+	p := CollectionPage{Definition: CollectionDefinition, Tenant: tenant, Window: q.Window, Queue: q.Queue, Recovered: len(h.recovered), Page: q.Page, Limit: q.Limit, Items: []CollectionAnomaly{}}
+	p.Observed, p.Open, p.Unverified = h.counts()
 	items := make([]CollectionAnomaly, 0)
 	for _, row := range all {
-		switch row.State {
-		case "open":
-			p.Open++
-			p.Observed = true
-		case "recovered":
-			p.Recovered++
-		case "unverified":
-			p.Unverified++
-		}
 		if row.State == q.Queue {
 			items = append(items, row)
 		}
