@@ -15,7 +15,7 @@ import tarfile
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SOURCE_PATHS = ("go.mod", "go.sum", "cmd", "internal", "migrations", "api/sensor", "tests", "scripts/check_go_coverage.py", "scripts/init_step_ca.py", "deploy/step-ca", "deploy/Dockerfile.acceptance", "deploy/Dockerfile.acceptance.dockerignore", "deploy/security")
+SOURCE_PATHS = ("go.mod", "go.sum", "cmd", "internal", "migrations", "api/sensor", "tests", "scripts/check_go_coverage.py", "scripts/init_step_ca.py", "scripts/remote_acceptance.py", "scripts/remote_backend_job.py", "scripts/remote_validation.py", "deploy/step-ca", "deploy/Dockerfile.acceptance", "deploy/Dockerfile.acceptance.dockerignore", "deploy/security")
 STEP_CA_IMAGE = "cr.smallstep.com/smallstep/step-ca:0.30.2@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270"
 PERSISTENT_DIRECTORY = "/var/lib/starbeacon-acceptance"
 
@@ -177,7 +177,7 @@ def build_local(state):
     compress = subprocess.Popen(["gzip", "-1"], stdin=save.stdout, stdout=subprocess.PIPE)
     save.stdout.close()
     try:
-        ssh(state["host"], ["docker", "load"], stdin=compress.stdout, timeout=1800)
+        ssh(state["host"], guarded(state, ["docker", "load"]), stdin=compress.stdout, timeout=1800)
         compress.stdout.close()
         if compress.wait(timeout=30) != 0 or save.wait(timeout=30) != 0:
             raise ValueError("验收镜像传输没有完整结束")
@@ -187,6 +187,25 @@ def build_local(state):
                 process.terminate()
                 process.wait(timeout=30)
     verify_image(state)
+
+# 与后台作业的启动互斥。已结束的回执在发起方取回前也不能被下一份源码覆盖。
+PROJECT_WRITE = """
+import fcntl,json,os,pathlib,sys
+root=pathlib.Path(sys.argv[1])
+lock=(root/'backend-admission.lock').open('a')
+fcntl.flock(lock,fcntl.LOCK_EX)
+record=root/'backend-job.json'
+if record.exists() and not json.loads(record.read_bytes()).get('acknowledged'):
+    raise SystemExit('验收项目有正在执行或等待取回的后端作业')
+if len(sys.argv)>2:
+    os.set_inheritable(lock.fileno(),True)
+    os.execvp(sys.argv[2],sys.argv[2:])
+"""
+
+
+def guarded(state, arguments):
+    return ["python3", "-c", PROJECT_WRITE, state["directory"], *arguments]
+
 
 def build_cached(state, download_modules=False):
     """仅复用本项目已核验的运行依赖，源码目录整体替换，模块缺失时拒绝离线构建。"""
@@ -236,7 +255,7 @@ ENTRYPOINT ["python3", "/source/tests/acceptance/baseline.py"]
 '''
     context = state["directory"] + "/source-" + checksum
     ssh(state["host"], ["tee", context + "/Dockerfile.cached"], input=definition.encode(), stdout=subprocess.DEVNULL, timeout=15)
-    ssh(state["host"], ["docker", "build", "--builder", "default", "--pull=false", "--network=" + ("default" if download_modules else "none"), "--progress=plain", "-f", context + "/Dockerfile.cached", "-t", image_name(state), context], timeout=600)
+    ssh(state["host"], guarded(state, ["docker", "build", "--builder", "default", "--pull=false", "--network=" + ("default" if download_modules else "none"), "--progress=plain", "-f", context + "/Dockerfile.cached", "-t", image_name(state), context]), timeout=600)
     verify_image(state)
     if not cached:
         # 构建中已下载或离线核验全部锁定模块；基座只在成功后登记。
@@ -255,7 +274,7 @@ def read_state(path):
 def compose(state, command, **options):
     return ssh(state["host"], ["docker", "compose", "--env-file", state["directory"] + "/dependencies.env", "-p", state["project"], "-f", state["directory"] + "/compose.json", *command], **options)
 
-def store_report_bundle(data, output, expected_source):
+def store_report_bundle(data, output, expected_source, expected_job=None):
     """完整替换本轮报告，保留旧证据；失败运行不得继承已不存在的成功报告。"""
     if not re.fullmatch(r"[a-f0-9]{64}", expected_source) or len(data) > 256 * 1024 * 1024:
         raise ValueError("报告包身份或大小无效")
@@ -284,6 +303,9 @@ def store_report_bundle(data, output, expected_source):
         source = json.loads((reports / "source.json").read_text())
         if source.get("workspace_sha256") != expected_source:
             raise ValueError("回传报告不是当前源码快照")
+        if expected_job is not None:
+            import remote_backend_job as jobs
+            jobs.verify_bundle(reports, expected_job)
         for name in ("baseline.json", "backend.json", "capture/capture.json"):
             path = reports / name
             if path.exists() and json.loads(path.read_text()).get("workspace_sha256") != expected_source:
@@ -300,31 +322,32 @@ def store_report_bundle(data, output, expected_source):
             raise
     return target
 
-def run_backend(state):
-    """功能与网卡测试依次使用同一镜像和专属依赖，拒绝并发更换测试数据。"""
-    running = compose(state, ["ps", "--status", "running", "-q", "runner", "capture-runner"], stdout=subprocess.PIPE, timeout=15)
+def run_backend(state, *, compose_phase=None, host_call=None):
+    """预编译、基线、真实网卡与覆盖合并共用一套执行步骤。"""
+    run = compose_phase or (lambda phase, args, **options: compose(state, args, **options))
+    host = host_call or (lambda args, **options: ssh(state["host"], args, **options))
+    running = run("check-runners", ["ps", "--status", "running", "-q", "runner", "capture-runner"], stdout=subprocess.PIPE, timeout=15)
     if running.stdout.strip():
         raise ValueError("验收执行器仍在运行，不能并发重用测试数据")
-    # 失败运行不得沿用上一次通过报告。只清除本项目的组合结论，原始证据保留。
-    stale = ("backend.json", "go-live-merged.cover", "go-live-coverage.json", "go-capture-cli.cover", "capture/capture.json")
-    ssh(state["host"], ["rm", "-f", *(state["directory"] + "/reports/" + name for name in stale)], timeout=15)
+    stale = ("backend-job.json", "baseline.json", "backend.json", "go-live-merged.cover", "go-live-coverage.json", "go-capture-cli.cover", "capture/capture.json")
+    host(["rm", "-f", *(state["directory"] + "/reports/" + name for name in stale)], timeout=15)
     for name, owner in (("go-build-cache", "65532:65532"), ("capture-go-build-cache", "0:0")):
         cache = state["directory"] + "/" + name
-        ssh(state["host"], ["mkdir", "-p", "-m", "700", cache], timeout=15)
-        ssh(state["host"], ["chown", owner, cache], timeout=15)
-    # 编译与测试二进制启动独立准备；不让冷编译争用原生命令的业务期限。
-    # 不执行用例、不生成通过报告；实际测试仍以 -count=1 和原期限重新执行。
-    compose(state, ["run", "--rm", "--no-deps", "--volume", state["directory"] + "/go-build-cache:/tmp/go-cache", "--entrypoint", "go", "runner", "test", "-race", "-json", "-count=1", "-coverpkg=./cmd/...,./internal/...", "-run=^$", "./cmd/...", "./internal/..."], timeout=600)
-    # 总观察时限覆盖单元、顺序集成各组及覆盖整理，各组仍按原用例时限执行。
-    compose(state, ["run", "--rm", "--no-deps", "--volume", state["directory"] + "/go-build-cache:/tmp/go-cache", "runner"], timeout=3000)
+        host(["mkdir", "-p", "-m", "700", cache], timeout=15)
+        host(["chown", owner, cache], timeout=15)
+    go_cache = state["directory"] + "/go-build-cache:/tmp/go-cache"
+    capture_cache = state["directory"] + "/capture-go-build-cache:/tmp/go-cache"
+    run("prepare-go", ["run", "--rm", "--no-deps", "--volume", go_cache, "--entrypoint", "go", "runner", "test", "-race", "-json", "-count=1", "-coverpkg=./cmd/...,./internal/...", "-run=^$", "./cmd/...", "./internal/..."], timeout=600)
+    run("baseline", ["run", "--rm", "--no-deps", "--volume", go_cache, "runner"], timeout=3000)
     try:
-        compose(state, ["up", "-d", "--no-build", "capture-fixture"], timeout=60)
-        compose(state, ["run", "--rm", "--no-deps", "--volume", state["directory"] + "/capture-go-build-cache:/tmp/go-cache", "--entrypoint", "go", "capture-runner", "test", "-race", "-json", "-count=1", "-tags=integration,captureintegration", "-coverpkg=./cmd/...,./internal/...", "-run=^$", "./tests/integration"], timeout=600)
-        compose(state, ["run", "--rm", "--no-deps", "--volume", state["directory"] + "/capture-go-build-cache:/tmp/go-cache", "capture-runner"], timeout=360)
+        run("start-fixture", ["up", "-d", "--no-build", "capture-fixture"], timeout=60)
+        run("prepare-capture", ["run", "--rm", "--no-deps", "--volume", capture_cache, "--entrypoint", "go", "capture-runner", "test", "-race", "-json", "-count=1", "-tags=integration,captureintegration", "-coverpkg=./cmd/...,./internal/...", "-run=^$", "./tests/integration"], timeout=600)
+        run("capture", ["run", "--rm", "--no-deps", "--volume", capture_cache, "capture-runner"], timeout=360)
     finally:
-        compose(state, ["stop", "capture-fixture"], timeout=30)
-        compose(state, ["rm", "-f", "-v", "capture-fixture"], timeout=30)
-    compose(state, ["run", "--rm", "--no-deps", "--entrypoint", "python3", "runner", "/source/tests/acceptance/combine_backend.py"], timeout=180)
+        run("stop-fixture", ["stop", "capture-fixture"], timeout=30)
+        run("remove-fixture", ["rm", "-f", "-v", "capture-fixture"], timeout=30)
+    run("combine", ["run", "--rm", "--no-deps", "--volume", go_cache, "--entrypoint", "python3", "runner", "/source/tests/acceptance/combine_backend.py"], timeout=180)
+
 
 def step_ca_service(state):
     base=state["directory"]+"/pki/ca"
@@ -411,6 +434,7 @@ def stage(host, path, step_ca_image=STEP_CA_IMAGE):
 
 def sync(path):
     state = read_state(path)
+    ssh(state["host"], guarded(state, []), timeout=15)
     definition = json.loads(ssh(state["host"], ["cat", state["directory"] + "/compose.json"], stdout=subprocess.PIPE).stdout)
     runners = [name for name in ("runner", "capture-runner") if name in definition["services"]]
     result = compose(state, ["ps", "--status", "running", "-q", *runners], stdout=subprocess.PIPE)
@@ -433,7 +457,7 @@ def sync(path):
             for name, contents in (("compose.json", definition), ("reports/source.json", state)):
                 archive_bytes(output, name, (json.dumps(contents, indent=2) + "\n").encode())
         with archive.open("rb") as file:
-            ssh(state["host"], ["tar", "-xzf", "-", "--no-same-owner", "-C", state["directory"]], stdin=file)
+            ssh(state["host"], guarded(state, ["tar", "-xzf", "-", "--no-same-owner", "-C", state["directory"]]), stdin=file)
     path.write_text(json.dumps(state, indent=2) + "\n")
     print(json.dumps({"project": state["project"], "workspace_sha256": state["workspace_sha256"], "clean_commit": state["clean_commit"]}, indent=2))
 
@@ -461,25 +485,43 @@ def main():
     elif args.action == "build-cached":
         build_cached(state,args.download_modules)
     elif args.action == "run":
-        definition = json.loads(ssh(state["host"], ["cat", state["directory"] + "/compose.json"], stdout=subprocess.PIPE).stdout)
-        context = definition["services"]["runner"]["build"]["context"]
-        if context != "." and context != "./source-" + state["workspace_sha256"]:
-            raise ValueError("构建上下文与源码摘要不一致")
-        source = state["directory"] + ("" if context == "." else "/" + context.removeprefix("./"))
-        if args.build_location == "local":
-            build_local(state)
-        elif args.build_location == "remote":
-            ssh(state["host"], ["docker", "build", "--builder", "default", "--progress", "plain", "--build-arg", "SB_SOURCE_SHA256=" + state["workspace_sha256"], "--build-arg", "SB_SOURCE_COMMIT=" + state["commit"], "-f", source + "/deploy/Dockerfile.acceptance", "-t", image_name(state), source], timeout=1800)
-        verify_image(state)
-        compose(state, ["up", "-d", "--wait", "--wait-timeout", "300", "postgres", "redis", "nats", "elasticsearch", *(["step-ca"] if state.get("step_ca_image") else [])])
-        verify_architecture(state)
-        run_backend(state)
+        import remote_backend_job as jobs
+        pending = jobs.ticket_path(args.state)
+        if pending.exists():
+            ticket = jobs.read(pending)
+            jobs.check_state(ticket, state)
+        else:
+            definition = json.loads(ssh(state["host"], ["cat", state["directory"] + "/compose.json"], stdout=subprocess.PIPE).stdout)
+            context = definition["services"]["runner"]["build"]["context"]
+            if context != "." and context != "./source-" + state["workspace_sha256"]:
+                raise ValueError("构建上下文与源码摘要不一致")
+            source = state["directory"] + ("" if context == "." else "/" + context.removeprefix("./"))
+            ssh(state["host"], ["test", "-f", source + "/scripts/remote_backend_job.py"], timeout=15)
+            if args.build_location == "local":
+                build_local(state)
+            elif args.build_location == "remote":
+                ssh(state["host"], guarded(state, ["docker", "build", "--builder", "default", "--progress", "plain", "--build-arg", "SB_SOURCE_SHA256=" + state["workspace_sha256"], "--build-arg", "SB_SOURCE_COMMIT=" + state["commit"], "-f", source + "/deploy/Dockerfile.acceptance", "-t", image_name(state), source]), timeout=1800)
+            verify_image(state)
+            compose(state, ["up", "-d", "--wait", "--wait-timeout", "300", "postgres", "redis", "nats", "elasticsearch", *(["step-ca"] if state.get("step_ca_image") else [])])
+            verify_architecture(state)
+            image = ssh(state["host"], ["docker", "image", "inspect", "--format", "{{.Id}}", image_name(state)], stdout=subprocess.PIPE, timeout=15).stdout.decode().strip()
+            ticket = jobs.make_ticket(state, context, image)
+            jobs.check_state(ticket, state)
+            jobs.atomic_json(pending, ticket)
+        jobs.follow(ssh, state, args.state, ticket)
     elif args.action == "status":
         compose(state, ["ps", "--all", "--format", "json"])
     else:
+        import remote_backend_job as jobs
+        pending = jobs.ticket_path(args.state)
+        ticket = jobs.read(pending) if pending.exists() else None
+        if ticket is not None:
+            jobs.check_state(ticket, state)
+            if ticket.get("status") not in jobs.TERMINAL:
+                raise ValueError("远程后端作业尚未取得终态，请通过原入口接续")
         output = args.report_output or args.state.parent / state["project"]
         result = ssh(state["host"], ["tar", "-czf", "-", "-C", state["directory"], "reports"], stdout=subprocess.PIPE)
-        reports = store_report_bundle(result.stdout, output, state["workspace_sha256"])
+        reports = store_report_bundle(result.stdout, output, state["workspace_sha256"], ticket)
         from cleanup_acceptance import cleanup_local
         keep = [reports]
         if args.state.absolute().is_relative_to(ROOT / ".local/acceptance"):
@@ -497,6 +539,9 @@ def main():
             completed = subprocess.run([sys.executable, str(ROOT / "scripts/cleanup_acceptance.py"), "cache", "--host", state["host"], "--directory", state["directory"], "--project", state["project"], "--apply"], check=False, timeout=3720)
             if completed.returncode:
                 print("远程专属编译缓存清理待完成，请查看 .local/cleanup/ 记录。")
+        if ticket is not None:
+            jobs.request(ssh, state, ticket, "ack")
+            pending.unlink()
         print(f"验收报告：{reports}")
 
 if __name__ == "__main__":

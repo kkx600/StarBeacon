@@ -17,6 +17,7 @@ import tempfile
 import time
 
 import remote_acceptance as acceptance
+import remote_backend_job as jobs
 from cleanup_acceptance import cleanup_local, save_report
 from source_snapshot import snapshot, verify
 
@@ -101,6 +102,11 @@ def step(directory, report, name, action):
     with (directory / row["log"]).open("wb") as log:
         try:
             action(log)
+        except KeyboardInterrupt:
+            row.update(status="interrupted", duration_seconds=round(time.monotonic() - started, 3))
+            report.append(row)
+            log.write("本地验收命令已中断。\n".encode())
+            raise
         except ERRORS as error:
             row["status"] = "failed"
             row["error"] = str(error)
@@ -134,17 +140,29 @@ def backend_checks(args, output, result, expected_source=None):
             return False
         if acceptance.read_state(state)["host"] != args.host:
             raise ValueError("后端状态文件与指定 SSH 主机不同")
-        if not run("sync"):
+        pending = jobs.ticket_path(state)
+        resume = pending.exists()
+        if not resume and not run("sync"):
             return False
         observed = acceptance.read_state(state)
         result["source_sha256"] = observed["workspace_sha256"]
         result["commit"] = observed["commit"]
-        if expected_source is not None and (observed["commit"], observed["workspace_sha256"]) != expected_source:
+        identity = (observed["commit"], observed["workspace_sha256"])
+        if expected_source is not None and identity != expected_source:
             raise ValueError("同步期间后端源码发生变化，请重新执行整轮验收")
-
-        ready = args.backend_build != "cached" or run("build-cached")
-        location = "loaded" if args.backend_build == "cached" else "remote"
+        if resume:
+            ticket = jobs.read(pending)
+            jobs.check_state(ticket, observed)
+            current = (git("rev-parse", "HEAD", stdout=subprocess.PIPE, text=True).stdout.strip(), acceptance.snapshot_sources()[1])
+            if identity != current:
+                raise ValueError("当前工作区与待接续的后端作业不同，请在原源码工作区取回结果")
+            result["resumed_job"] = ticket["job_id"]
+        ready = resume or args.backend_build != "cached" or run("build-cached")
+        location = "loaded" if resume or args.backend_build == "cached" else "remote"
         passed = ready and run("run", "--build-location", location)
+        if pending.exists() and jobs.read(pending).get("status") not in jobs.TERMINAL:
+            result["pending_job"] = jobs.read(pending)["job_id"]
+            return False
         fetched = run("fetch", "--report-output", str(output))
         return passed and fetched
 
@@ -310,6 +328,17 @@ def run_selected_groups(args, output, report):
             mark = time.monotonic()
             try:
                 passed = backend_checks(args, output / "backend", result, expected_backend)
+            except KeyboardInterrupt:
+                result.update(status="interrupted", duration_seconds=round(time.monotonic() - mark, 3))
+                try:
+                    ticket = jobs.read(jobs.ticket_path(args.backend_state))
+                    jobs.check_state(ticket, acceptance.read_state(args.backend_state))
+                    result["pending_job"] = ticket["job_id"]
+                except FileNotFoundError:
+                    pass  # 中断发生在后台登记之前或回传确认之后。
+                except ERRORS as error:
+                    result["error"] = str(error)
+                raise
             except ERRORS as error:
                 passed = False
                 result["error"] = str(error)
@@ -352,6 +381,9 @@ def main():
         print(f"远程验收报告目录：{output}", flush=True)
         passed = run_selected_groups(args, output, report)
         report["status"] = "passed" if passed else "failed"
+    except KeyboardInterrupt:
+        report["status"] = "interrupted"
+        raise
     finally:
         report["duration_seconds"] = round(time.monotonic() - started, 3)
         try:

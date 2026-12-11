@@ -83,6 +83,14 @@ class LocalCleanupTests(unittest.TestCase):
         self.assertEqual(plan["retained_package_directories"], ["current"])
         self.assertEqual(plan["files"], [])
 
+    def test_uncollected_backend_job_protects_its_old_state_directory(self):
+        project = "sbacc_" + "a" * 16
+        state = {"host": "home_dev", "project": project, "directory": "/var/lib/starbeacon-acceptance/" + project}
+        self.file("custom/remote.json", json.dumps(state))
+        self.file("custom/remote.backend-job.json", json.dumps(dict(state, job_id="b" * 32)))
+        self.file("finished/old.log")
+        self.assertEqual([row["path"] for row in self.plan()["files"]], ["finished/old.log"])
+
     def test_future_release_candidate_is_not_deleted_as_old_content(self):
         value = json.dumps({"version": "v0.6.0", "archives": [{"name": "a.zip"}, {"name": "b.zip"}]})
         self.file("future/checksums.json", value)

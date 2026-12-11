@@ -146,6 +146,8 @@ def local_plan(root=ROOT, *, current=None, keep=(), now=None):
         protected.append(path)
     # 部署状态保留定位信息及凭据，不因其最初生成于旧版本而失去恢复依据。
     protected += [p for p in files if p.parent == directory and p.suffix == ".json" and state_file(p)]
+    # 自定义状态目录可能在断线数日后接续，作业取回前仍需保留该目录内的状态和凭据。
+    protected.extend(p.parent for p in files if p.parent != directory and p.name.endswith(".backend-job.json") and state_file(p))
     report_sets = []
     packages = {}
     for path in files:
