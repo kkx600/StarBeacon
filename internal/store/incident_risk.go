@@ -262,9 +262,20 @@ func freezeRiskReaders(ctx context.Context, tx pgx.Tx, es *Elasticsearch, tenant
 			v.gap = v.gap || gap
 		}
 	}
+	var progress *analytics.AlertProgress
+	if slices.ContainsFunc(states, func(v riskReader) bool { return !v.filtered }) {
+		progress, err = riskAlertProgress(ctx, tx, es, tenant, q.End)
+		if err != nil {
+			return nil, err
+		}
+	}
 	out := make([]analytics.RiskSnapshot, len(states))
 	for i, v := range states {
-		out[i] = analytics.FreezeIncidentRisk(q, v.scope, v.rows, v.gap)
+		var visible *analytics.AlertProgress
+		if !v.filtered {
+			visible = progress
+		}
+		out[i] = analytics.FreezeIncidentRisk(q, v.scope, v.rows, v.gap, visible)
 	}
 	return out, nil
 }

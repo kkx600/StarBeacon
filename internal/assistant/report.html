@@ -54,8 +54,7 @@
     {{range .Job.ReportSources}}
     <h2>未送齐的告警来源</h2>
     <p>{{.Window.Start.Format "2006-01-02T15:04:05Z07:00"}} 至 {{.Window.End.Format "2006-01-02T15:04:05Z07:00"}}</p>
-    <table><thead><tr><th>来源</th><th>最后收到告警</th><th>来源已声明至</th><th>已核实送齐至</th></tr></thead>
-    <tbody>{{range .Pending}}<tr><td>{{.Name}}（{{.ID}}）</td><td>{{with .LastDelivery}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}暂无回执{{end}}</td><td>{{with .DeclaredThrough}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}暂无声明{{end}}</td><td>{{with .ConfirmedThrough}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}尚未确认{{end}}</td></tr>{{end}}</tbody></table>
+    {{template "sourceTable" .Pending}}
     {{end}}{{end}}
     {{with .Job.ReportGroupAssets}}
     <h2>集团授权登记资产</h2>
@@ -85,7 +84,9 @@
     {{with .Job.ReportRisk}}
     <h2>待处理事件风险评分</h2>
     <p>{{if .Scope.Group}}资产组 {{.Scope.Group}}{{else}}租户授权范围{{end}} · 评分版本 {{.Definition}}</p>
-    <p>高风险 <strong>{{.High}}</strong> 条，证据不足 <strong>{{.Uncertain}}</strong> 条。本报告展开 <strong>{{len .Items}}</strong> 条，按分数下界、上界从高到低排列，同分按事件编号排序。</p>
+    <p>{{if .CountsComplete}}完整总数{{else}}已观测{{end}} · 高风险 <strong>{{.High}}</strong> 条，证据不足 <strong>{{.Uncertain}}</strong> 条。本报告展开 <strong>{{len .Items}}</strong> 条，按分数下界、上界从高到低排列，同分按事件编号排序。</p>
+    {{with .AlertProgress}}<p>期末前 24 小时的告警来源：{{if eq .State "unknown"}}缺少可核实的来源范围{{else if eq .State "unlisted"}}索引内另有清单外告警{{else if eq .State "unmonitored"}}部分时段没有登记来源{{else}}已确认送齐 {{.Confirmed}} / {{.Expected}} 个来源{{end}}。</p>
+    {{if .Pending}}{{template "sourceTable" .Pending}}{{end}}{{end}}
     {{if .HistoryIncomplete}}<p class="notice">部分事件缺少可核实的历史修订，统计仅覆盖已核实的记录。</p>{{end}}
     {{range .Items}}
     <h3>事件 {{.ID}} · {{if ge .Lower 80}}高风险{{else}}证据不足{{end}} · {{.Lower}}{{if ne .Lower .Upper}}–{{.Upper}}{{end}} 分</h3>
@@ -121,3 +122,6 @@
   </main>
 </body>
 </html>
+
+{{define "sourceTable"}}<table><thead><tr><th>来源</th><th>最后收到告警</th><th>来源已声明至</th><th>已核实送齐至</th></tr></thead>
+    <tbody>{{range .}}<tr><td>{{.Name}}（{{.ID}}）</td><td>{{with .LastDelivery}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}暂无回执{{end}}</td><td>{{with .DeclaredThrough}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}暂无声明{{end}}</td><td>{{with .ConfirmedThrough}}{{.Format "2006-01-02T15:04:05Z07:00"}}{{else}}尚未确认{{end}}</td></tr>{{end}}</tbody></table>{{end}}

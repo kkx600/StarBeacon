@@ -35,7 +35,13 @@ describe('集团风险逐家对账', () => {
       expect(options.body).toEqual({ as_of: at });
       if (url === path) return { as_of: at, items: [east, west] };
       if (url === path + '/west' && failed) throw new Error('来源暂不可用');
-      return { as_of: at, high: url.endsWith('/west') ? '0' : '12', uncertain: '1', history_incomplete: false };
+      return {
+        as_of: at,
+        high: url.endsWith('/west') ? '0' : '12',
+        uncertain: '1',
+        history_incomplete: false,
+        counts_complete: true,
+      };
     });
     const w = await open();
     expect(w.text()).toContain('已观测 · 待处理高风险 12 · 证据不足 1');
@@ -45,6 +51,23 @@ describe('集团风险逐家对账', () => {
     await flushPromises();
     expect(w.text()).toContain('合计 · 待处理高风险 12 · 证据不足 2');
     expect(w.text()).toContain('已核对 2／2 家');
+  });
+  it('两家均已响应时，缺少来源回执的公司只计入已观测', async () => {
+    request.mockImplementation(async (url: string) =>
+      url === path
+        ? { as_of: at, items: [east, west] }
+        : {
+            as_of: at,
+            high: '2',
+            uncertain: '1',
+            history_incomplete: false,
+            ...(url.endsWith('/east') ? { counts_complete: false } : {}),
+          },
+    );
+    const w = await open();
+    expect(w.text()).toContain('已观测 · 待处理高风险 4 · 证据不足 2');
+    expect(w.text()).toContain('已核对 2／2 家');
+    expect(w.text()).not.toContain('合计');
   });
   it('以返回时的授权名单剔除已撤销公司，变更时点后清空旧结果', async () => {
     let lists = 0;

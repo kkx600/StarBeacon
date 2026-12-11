@@ -30114,7 +30114,8 @@
           "as_of",
           "high",
           "uncertain",
-          "history_incomplete"
+          "history_incomplete",
+          "counts_complete"
         ],
         "properties": {
           "as_of": {
@@ -30128,6 +30129,10 @@
           "uncertain": {
             "type": "string",
             "pattern": "^(0|[1-9][0-9]{0,18})$"
+          },
+          "counts_complete": {
+            "type": "boolean",
+            "description": "子公司案件历史与期末前 24 小时来源均已核齐。"
           },
           "history_incomplete": {
             "type": "boolean",
@@ -33418,6 +33423,65 @@
           }
         }
       },
+      "AlertDeliveryProgress": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "expected",
+          "confirmed"
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "unknown",
+              "pending",
+              "complete",
+              "unlisted",
+              "unmonitored"
+            ]
+          },
+          "expected": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "confirmed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "last_delivery": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "declared_through": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "confirmed_through": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
       "IncidentRiskPage": {
         "type": "object",
         "additionalProperties": false,
@@ -33506,6 +33570,10 @@
           "uncertain": {
             "type": "integer",
             "minimum": 0
+          },
+          "alert_progress": {
+            "$ref": "#/components/schemas/AlertDeliveryProgress",
+            "description": "全租户无筛选时核对期末前 24 小时的来源。受限或筛选口径仅显示已观测数量。"
           },
           "history_incomplete": {
             "type": "boolean"
@@ -33875,63 +33943,7 @@
             }
           },
           "alert_progress": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "state",
-              "expected",
-              "confirmed"
-            ],
-            "properties": {
-              "state": {
-                "enum": [
-                  "unknown",
-                  "pending",
-                  "complete",
-                  "unlisted",
-                  "unmonitored"
-                ]
-              },
-              "expected": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "confirmed": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "pending": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "id",
-                    "name"
-                  ],
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "last_delivery": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "declared_through": {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    "confirmed_through": {
-                      "type": "string",
-                      "format": "date-time"
-                    }
-                  }
-                }
-              }
-            }
+            "$ref": "#/components/schemas/AlertDeliveryProgress"
           },
           "observed_at": {
             "type": "string",

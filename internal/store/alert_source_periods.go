@@ -67,59 +67,66 @@ type expectedAlertSource struct {
 func (p *Postgres) expectedAlertSources(ctx context.Context, tenant string, w analytics.Window) ([]*expectedAlertSource, error) {
 	var out []*expectedAlertSource
 	err := p.tenantTx(ctx, tenant, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT s.id,s.name,s.sensor_id,s.registration_id,split_part(s.source_key,'/',1),split_part(s.source_key,'/',2),s.last_alert_delivery_at,
-		 (SELECT max(h.ends_at) FROM alert_source_periods h WHERE h.tenant_id=s.tenant_id AND h.source_id=s.id
-		  AND h.verified_at IS NOT NULL AND NOT h.conflicted AND h.ends_at<=$2 AND h.expires_at>now()),
-		 greatest(m.started_at,$2),least(coalesce(m.ended_at,$3),$3)
-		 FROM ingest_sources s JOIN alert_source_memberships m ON m.tenant_id=s.tenant_id AND m.source_id=s.id
-		 WHERE s.tenant_id=$1 AND m.started_at<$3 AND (m.ended_at IS NULL OR m.ended_at>$2) AND m.ended_at IS DISTINCT FROM m.started_at
-		 ORDER BY s.id,m.started_at`, tenant, w.Start, w.End)
-		if err != nil {
-			return err
-		}
-		members := map[string]*expectedAlertSource{}
-		var ids []string
-		for rows.Next() {
-			var next expectedAlertSource
-			var span analytics.Window
-			if err := rows.Scan(&next.ID, &next.Name, &next.sensor, &next.registration, &next.plugin, &next.device, &next.LastDelivery, &next.ConfirmedThrough, &span.Start, &span.End); err != nil {
-				rows.Close()
-				return err
-			}
-			s := members[next.ID]
-			if s == nil {
-				s = &next
-				members[s.ID] = s
-				out = append(out, s)
-				ids = append(ids, s.ID)
-			}
-			s.spans = append(s.spans, span)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil || len(ids) == 0 {
-			return err
-		}
-		// 同一读快照包含窗口内声明和上一个周期的实际进度，迟到补送可以单独补齐空档。
-		rows, err = tx.Query(ctx, `SELECT s.id,p.starts_at,p.ends_at,p.event_ids,p.conflicted,p.receipt_id,p.verified_at IS NOT NULL FROM ingest_sources s
-		 CROSS JOIN LATERAL (
-		  SELECT starts_at,ends_at,event_ids,conflicted,receipt_id,verified_at FROM alert_source_periods
-		   WHERE tenant_id=$1 AND source_id=s.id AND expires_at>now() AND starts_at<$3 AND ends_at>$2
-		  UNION ALL (SELECT starts_at,ends_at,event_ids,conflicted,receipt_id,verified_at FROM alert_source_periods
-		   WHERE tenant_id=$1 AND source_id=s.id AND expires_at>now() AND ends_at<=$2 ORDER BY ends_at DESC LIMIT 1)
-		 ) p WHERE s.tenant_id=$1 AND s.id=ANY($4) ORDER BY s.id,p.starts_at,p.ends_at`, tenant, w.Start, w.End, ids)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			var d sourceDeclaration
-			if err := rows.Scan(&id, &d.Start, &d.End, &d.ids, &d.conflict, &d.receipt, &d.verified); err != nil {
-				return err
-			}
-			members[id].periods = append(members[id].periods, d)
-		}
-		return rows.Err()
+		var err error
+		out, err = expectedAlertSourcesTx(ctx, tx, tenant, w)
+		return err
 	})
 	return out, err
+}
+
+func expectedAlertSourcesTx(ctx context.Context, tx pgx.Tx, tenant string, w analytics.Window) ([]*expectedAlertSource, error) {
+	var out []*expectedAlertSource
+	rows, err := tx.Query(ctx, `SELECT s.id,s.name,s.sensor_id,s.registration_id,split_part(s.source_key,'/',1),split_part(s.source_key,'/',2),s.last_alert_delivery_at,
+	 (SELECT max(h.ends_at) FROM alert_source_periods h WHERE h.tenant_id=s.tenant_id AND h.source_id=s.id
+	  AND h.verified_at IS NOT NULL AND NOT h.conflicted AND h.ends_at<=$2 AND h.expires_at>now()),
+	 greatest(m.started_at,$2),least(coalesce(m.ended_at,$3),$3)
+	 FROM ingest_sources s JOIN alert_source_memberships m ON m.tenant_id=s.tenant_id AND m.source_id=s.id
+	 WHERE s.tenant_id=$1 AND m.started_at<$3 AND (m.ended_at IS NULL OR m.ended_at>$2) AND m.ended_at IS DISTINCT FROM m.started_at
+	 ORDER BY s.id,m.started_at`, tenant, w.Start, w.End)
+	if err != nil {
+		return nil, err
+	}
+	members := map[string]*expectedAlertSource{}
+	var ids []string
+	for rows.Next() {
+		var next expectedAlertSource
+		var span analytics.Window
+		if err := rows.Scan(&next.ID, &next.Name, &next.sensor, &next.registration, &next.plugin, &next.device, &next.LastDelivery, &next.ConfirmedThrough, &span.Start, &span.End); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		s := members[next.ID]
+		if s == nil {
+			s = &next
+			members[s.ID] = s
+			out = append(out, s)
+			ids = append(ids, s.ID)
+		}
+		s.spans = append(s.spans, span)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(ids) == 0 {
+		return out, err
+	}
+	// 同一读快照包含窗口内声明和上一个周期的实际进度，迟到补送可以单独补齐空档。
+	rows, err = tx.Query(ctx, `SELECT s.id,p.starts_at,p.ends_at,p.event_ids,p.conflicted,p.receipt_id,p.verified_at IS NOT NULL FROM ingest_sources s
+	 CROSS JOIN LATERAL (
+	  SELECT starts_at,ends_at,event_ids,conflicted,receipt_id,verified_at FROM alert_source_periods
+	   WHERE tenant_id=$1 AND source_id=s.id AND expires_at>now() AND starts_at<$3 AND ends_at>$2
+	  UNION ALL (SELECT starts_at,ends_at,event_ids,conflicted,receipt_id,verified_at FROM alert_source_periods
+	   WHERE tenant_id=$1 AND source_id=s.id AND expires_at>now() AND ends_at<=$2 ORDER BY ends_at DESC LIMIT 1)
+	 ) p WHERE s.tenant_id=$1 AND s.id=ANY($4) ORDER BY s.id,p.starts_at,p.ends_at`, tenant, w.Start, w.End, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var d sourceDeclaration
+		if err := rows.Scan(&id, &d.Start, &d.End, &d.ids, &d.conflict, &d.receipt, &d.verified); err != nil {
+			return nil, err
+		}
+		members[id].periods = append(members[id].periods, d)
+	}
+	return out, rows.Err()
 }

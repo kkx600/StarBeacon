@@ -135,14 +135,16 @@ func TestAlertSourcePeriodObservedSearchableAndFrozen(t *testing.T) {
 	exec(`INSERT INTO ingest_sources(tenant_id,id,kind,source_key,sensor_id,registration_id,network_domain,name,owner_id,state,revision,events_per_second,bytes_per_second,verified_at,binding_sha256)
 	 SELECT tenant_id,'quiet_src',kind,'quiet_plugin/device',sensor_id,registration_id,network_domain,'静默设备',owner_id,state,revision,events_per_second,bytes_per_second,verified_at,binding_sha256
 	 FROM ingest_sources WHERE tenant_id=$1 AND id='period_src'`, tenant)
-	exec(`INSERT INTO alert_source_memberships(tenant_id,source_id,started_at) VALUES($1,'quiet_src',$2)`, tenant, w.Start)
-	quietSeal := func() *sensorv1.EventRecord {
-		quiet := contract.DeviceAlertPeriod{PluginID: "quiet_plugin", DeviceID: "device", Period: contract.AlertPeriod{Start: w.Start, End: w.End, IDs: []string{}}}
-		marker := record(quiet.ID(tenant, id.RegistrationID), w.End, quiet, "alert_period", contract.AlertPeriodSchema, nil)
+	exec(`INSERT INTO alert_source_memberships(tenant_id,source_id,started_at) VALUES($1,'quiet_src',$2)`, tenant, end.Add(-24*time.Hour))
+	quietPeriod := func(span analytics.Window) *sensorv1.EventRecord {
+		quiet := contract.DeviceAlertPeriod{PluginID: "quiet_plugin", DeviceID: "device", Period: contract.AlertPeriod{Start: span.Start, End: span.End, IDs: []string{}}}
+		marker := record(quiet.ID(tenant, id.RegistrationID), span.End, quiet, "alert_period", contract.AlertPeriodSchema, nil)
 		marker.SourceGenerationId = quiet.PluginID
 		return marker
 	}
-	require(t, indexer.Process(ctx, receive(quietSeal())))
+	quietSeal := func() *sensorv1.EventRecord { return quietPeriod(w) }
+	early := analytics.Window{Start: end.Add(-24 * time.Hour), End: w.Start}
+	require(t, indexer.Process(ctx, receive(quietPeriod(early), quietSeal())))
 	refresh()
 	var list []string
 	var first []*sensorv1.EventRecord
@@ -169,6 +171,19 @@ func TestAlertSourcePeriodObservedSearchableAndFrozen(t *testing.T) {
 	p = check("12", "pending")
 	if !p.Pending[0].DeclaredThrough.Equal(end) || p.Pending[0].ConfirmedThrough != nil {
 		t.Fatal("来源先行声明被解释为已可检索", p)
+	}
+	riskQuery := analytics.RiskQuery{CoverageQuery: analytics.CoverageQuery{Window: w}}
+	var pendingRisk analytics.RiskPage
+	client.request("POST", "/overview/incident-risk", "", riskQuery, &pendingRisk, 200)
+	if progress := pendingRisk.AlertProgress; progress == nil || progress.State != "pending" || len(progress.Pending) != 1 || progress.Pending[0].ID != "period_src" || !progress.Pending[0].DeclaredThrough.Equal(end) {
+		t.Fatal("风险队列未指出仍待索引的来源", progress)
+	}
+	filtered := riskQuery
+	filtered.NetworkDomain = "office"
+	var scopedRisk analytics.RiskPage
+	client.request("POST", "/overview/incident-risk", "", filtered, &scopedRisk, 200)
+	if scopedRisk.AlertProgress != nil {
+		t.Fatal("按网络域筛选的风险列表包含租户来源")
 	}
 	var job assistant.Job
 	client.request("POST", "/analysis/jobs", "period_partial", assistant.Request{Kind: "topic", Title: "来源进度", Timezone: "UTC", Window: w}, &job, 202)
@@ -200,6 +215,15 @@ func TestAlertSourcePeriodObservedSearchableAndFrozen(t *testing.T) {
 	require(t, indexer.Process(ctx, tail))
 	refresh()
 	check("13", "complete")
+	var confirmedRisk analytics.RiskPage
+	client.request("POST", "/overview/incident-risk", "", riskQuery, &confirmedRisk, 200)
+	if !confirmedRisk.AlertProgress.Complete() || confirmedRisk.Snapshot == pendingRisk.Snapshot || confirmedRisk.High != pendingRisk.High || confirmedRisk.Uncertain != pendingRisk.Uncertain {
+		t.Fatal("同一统计时点的风险来源送齐后未更新计数口径", confirmedRisk)
+	}
+	riskQuery.Snapshot = pendingRisk.Snapshot
+	client.request("POST", "/overview/incident-risk", "", riskQuery, nil, 409)
+	filtered.Snapshot = scopedRisk.Snapshot
+	client.request("POST", "/overview/incident-risk", "", filtered, &scopedRisk, 200)
 	// 模拟重启后的下一个到期时刻。两个平台实例同时领取，原报告只应产生一份独立草稿。
 	exec(`UPDATE report_publications SET next_alert_check_at=now() WHERE tenant_id=$1 AND report_id=$2`, tenant, job.ID)
 	results := make(chan error, 2)
@@ -224,7 +248,7 @@ func TestAlertSourcePeriodObservedSearchableAndFrozen(t *testing.T) {
 	}
 	revisedHTML, err := assistant.ReportHTML(revised)
 	require(t, err)
-	if !strings.Contains(string(revisedHTML), "完整总数</td><td>13") || !strings.Contains(string(revisedHTML), job.ID) ||
+	if revised.ReportRisk == nil || !revised.ReportRisk.CountsComplete() || !strings.Contains(string(revisedHTML), "完整总数 · 高风险") || !strings.Contains(string(revisedHTML), "完整总数</td><td>13") || !strings.Contains(string(revisedHTML), job.ID) ||
 		!strings.Contains(string(revisedHTML), "本次补算自修订 1") {
 		t.Fatal("补算报告缺少完整数或原报告出处")
 	}
@@ -241,7 +265,7 @@ func TestAlertSourcePeriodObservedSearchableAndFrozen(t *testing.T) {
 	require(t, err)
 	html, err := assistant.ReportHTML(part)
 	require(t, err)
-	if !strings.Contains(string(html), "办公区设备") || !strings.Contains(string(html), "已观测告警数</td><td>12") {
+	if part.ReportRisk == nil || part.ReportRisk.CountsComplete() || !strings.Contains(string(html), "已观测 · 高风险") || !strings.Contains(string(html), "办公区设备") || !strings.Contains(string(html), "已观测告警数</td><td>12") {
 		t.Fatal("重新下载部分报告丢失生成时的来源与计数")
 	}
 	auditor, auditorPassword := governanceMember(t, ctx, f.Owner, u, "audit_"+tenant)

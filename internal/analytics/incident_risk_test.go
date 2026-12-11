@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -51,5 +52,27 @@ func TestIncidentRiskPublishedExamplesAndQueueBoundaries(t *testing.T) {
 	q.Snapshot = strings.Repeat("a", 64)
 	if !q.Normalize(end) {
 		t.Fatal(q)
+	}
+}
+
+func TestRiskSourceProgressPreservesScoresAndLegacyReports(t *testing.T) {
+	end := time.Now().UTC()
+	q := RiskQuery{CoverageQuery: CoverageQuery{Window: Window{Start: end.Add(-time.Hour), End: end}}}
+	scope := CoverageScope{Tenant: "tenant_a"}
+	var inputs [6]RiskInput
+	for i := range inputs {
+		inputs[i] = RiskInput{Lower: 75, Upper: 100, Reason: "待核实"}
+	}
+	row := ScoreIncident("case_a", 1, inputs, scope, "", end)
+	sealed := &AlertProgress{State: "complete", Confirmed: 1, Expected: 1}
+	before := FreezeIncidentRisk(q, scope, []RiskRow{row}, false, &AlertProgress{State: "pending", Expected: 1})
+	after := FreezeIncidentRisk(q, scope, []RiskRow{row}, false, sealed)
+	gap := FreezeIncidentRisk(q, scope, []RiskRow{row}, true, sealed)
+	if before.CountsComplete() || !after.CountsComplete() || gap.CountsComplete() || before.Snapshot == after.Snapshot || before.Uncertain != 1 || after.Uncertain != 1 || before.Items[0].Receipt != after.Items[0].Receipt {
+		t.Fatal("来源回执改变了事件评分，或历史缺口被误计为完整", before, after, gap)
+	}
+	var legacy RiskSnapshot
+	if err := json.Unmarshal([]byte(`{"high":3,"uncertain":2,"history_incomplete":false}`), &legacy); err != nil || legacy.CountsComplete() || legacy.High != 3 || legacy.Uncertain != 2 {
+		t.Fatal("旧报告的数量和已观测口径未保留", legacy, err)
 	}
 }

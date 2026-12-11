@@ -70,7 +70,7 @@ func TestGroupRiskGrantCutoffAndRevocation(t *testing.T) {
 		group.request("POST", path, "", q, &wire, 200)
 		var cutoff time.Time
 		require(t, json.Unmarshal(wire["as_of"], &cutoff))
-		if len(wire) != 4 || !cutoff.Equal(at) || string(wire["high"]) != `"0"` || string(wire["uncertain"]) != `"0"` || string(wire["history_incomplete"]) != "false" {
+		if len(wire) != 5 || string(wire["counts_complete"]) != "false" || !cutoff.Equal(at) || string(wire["high"]) != `"0"` || string(wire["uncertain"]) != `"0"` || string(wire["history_incomplete"]) != "false" {
 			t.Fatal("已核对的空队列或对外字段不符", wire)
 		}
 	}
@@ -181,7 +181,7 @@ func verifyGroupRiskObserverCounts(t *testing.T, f *isolatedDatabase, es *store.
 	}
 	var out store.GroupRiskCounts
 	group.request("POST", "/overview/group-risk/"+u.TenantID, "", map[string]time.Time{"as_of": at}, &out, 200)
-	if !out.AsOf.Equal(at) || out.High != viewer.High || out.Uncertain != viewer.Uncertain || out.HistoryIncomplete != viewer.HistoryIncomplete {
+	if !out.AsOf.Equal(at) || out.High != viewer.High || out.Uncertain != viewer.Uncertain || out.HistoryIncomplete != viewer.HistoryIncomplete || out.CountsComplete != (viewer.AlertProgress.Complete() && !viewer.HistoryIncomplete) {
 		t.Fatalf("集团与普通观测口径不符，集团 %+v，观测 %d/%d", out, viewer.High, viewer.Uncertain)
 	}
 	group.request("GET", "/incidents/case_cross", "", nil, nil, 404)

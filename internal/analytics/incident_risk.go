@@ -50,18 +50,19 @@ type RiskRow struct {
 }
 
 type RiskPage struct {
-	Definition        string        `json:"definition"`
-	Window            Window        `json:"window"`
-	Scope             CoverageScope `json:"scope"`
-	Criticality       string        `json:"criticality"`
-	Queue             string        `json:"queue"`
-	High              int           `json:"high"`
-	Uncertain         int           `json:"uncertain"`
-	HistoryIncomplete bool          `json:"history_incomplete"`
-	Snapshot          string        `json:"snapshot"`
-	Page              int           `json:"page"`
-	Limit             int           `json:"limit"`
-	Items             []RiskRow     `json:"items"`
+	Definition        string         `json:"definition"`
+	Window            Window         `json:"window"`
+	Scope             CoverageScope  `json:"scope"`
+	Criticality       string         `json:"criticality"`
+	Queue             string         `json:"queue"`
+	High              int            `json:"high"`
+	Uncertain         int            `json:"uncertain"`
+	HistoryIncomplete bool           `json:"history_incomplete"`
+	AlertProgress     *AlertProgress `json:"alert_progress,omitempty"`
+	Snapshot          string         `json:"snapshot"`
+	Page              int            `json:"page"`
+	Limit             int            `json:"limit"`
+	Items             []RiskRow      `json:"items"`
 }
 
 func ScoreIncident(id string, revision int64, inputs [6]RiskInput, scope CoverageScope, criticality string, cutoff time.Time) RiskRow {
@@ -88,14 +89,15 @@ func ScoreIncident(id string, revision int64, inputs [6]RiskInput, scope Coverag
 
 // RiskSnapshot 保存生成时所有授权事件的评分，包括没有进入两个待处理队列的事件。
 type RiskSnapshot struct {
-	Definition        string        `json:"definition"`
-	Window            Window        `json:"window"`
-	Scope             CoverageScope `json:"scope"`
-	High              int           `json:"high"`
-	Uncertain         int           `json:"uncertain"`
-	HistoryIncomplete bool          `json:"history_incomplete"`
-	Snapshot          string        `json:"snapshot"`
-	Items             []RiskRow     `json:"items"`
+	Definition        string         `json:"definition"`
+	Window            Window         `json:"window"`
+	Scope             CoverageScope  `json:"scope"`
+	High              int            `json:"high"`
+	Uncertain         int            `json:"uncertain"`
+	HistoryIncomplete bool           `json:"history_incomplete"`
+	AlertProgress     *AlertProgress `json:"alert_progress,omitempty"`
+	Snapshot          string         `json:"snapshot"`
+	Items             []RiskRow      `json:"items"`
 }
 
 type ReportRiskProjection struct {
@@ -108,8 +110,8 @@ type ReportRiskProjection struct {
 
 const ReportRiskLimit = 20
 
-func FreezeIncidentRisk(q RiskQuery, scope CoverageScope, rows []RiskRow, incomplete bool) RiskSnapshot {
-	p := RiskSnapshot{Definition: IncidentRiskDefinition, Window: q.Window, Scope: scope, HistoryIncomplete: incomplete, Items: rows}
+func FreezeIncidentRisk(q RiskQuery, scope CoverageScope, rows []RiskRow, incomplete bool, progress *AlertProgress) RiskSnapshot {
+	p := RiskSnapshot{Definition: IncidentRiskDefinition, Window: q.Window, Scope: scope, HistoryIncomplete: incomplete, AlertProgress: progress, Items: rows}
 	slices.SortFunc(rows, func(a, b RiskRow) int {
 		return cmp.Or(cmp.Compare(b.Lower, a.Lower), cmp.Compare(b.Upper, a.Upper), cmp.Compare(a.ID, b.ID))
 	})
@@ -125,15 +127,20 @@ func FreezeIncidentRisk(q RiskQuery, scope CoverageScope, rows []RiskRow, incomp
 			p.Uncertain++
 		}
 	}
-	b, _ := json.Marshal([]any{p.Definition, p.Window, scope, q.Criticality, incomplete, receipts})
+	// 日常交付心跳不会重排队列。来源送齐或重新出现缺口时，旧分页必须重新核对。
+	b, _ := json.Marshal([]any{p.Definition, p.Window, scope, q.Criticality, incomplete, p.CountsComplete(), receipts})
 	p.Snapshot = control.Digest(b)
 	return p
 }
 
-// 两个队列共享同一摘要。摘要仅由授权后可见的评分回执组成。
+func (s RiskSnapshot) CountsComplete() bool {
+	return s.Scope.Group == "" && !s.HistoryIncomplete && s.AlertProgress.Complete()
+}
+
+// 两个队列共享授权评分和完整性摘要。
 func (s RiskSnapshot) Page(q RiskQuery) RiskPage {
 	p := RiskPage{Definition: s.Definition, Window: s.Window, Scope: s.Scope, Criticality: q.Criticality, Queue: q.Queue,
-		High: s.High, Uncertain: s.Uncertain, HistoryIncomplete: s.HistoryIncomplete, Snapshot: s.Snapshot, Page: q.Page, Limit: q.Limit, Items: []RiskRow{}}
+		High: s.High, Uncertain: s.Uncertain, HistoryIncomplete: s.HistoryIncomplete, AlertProgress: s.AlertProgress, Snapshot: s.Snapshot, Page: q.Page, Limit: q.Limit, Items: []RiskRow{}}
 	for _, r := range s.Items {
 		if r.Upper >= 80 && (r.Lower >= 80) == (q.Queue == "high") {
 			p.Items = append(p.Items, r)
@@ -145,5 +152,5 @@ func (s RiskSnapshot) Page(q RiskQuery) RiskPage {
 }
 
 func IncidentRiskPage(q RiskQuery, scope CoverageScope, rows []RiskRow, incomplete bool) RiskPage {
-	return FreezeIncidentRisk(q, scope, rows, incomplete).Page(q)
+	return FreezeIncidentRisk(q, scope, rows, incomplete, nil).Page(q)
 }

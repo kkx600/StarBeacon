@@ -11,11 +11,11 @@ import {
 import { registerAnt } from '../packages/shared/src/ant';
 import { deferred } from './fixtures';
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+const { request, access } = vi.hoisted(() => ({ request: vi.fn(), access: { asset_group_id: 'group_a' } }));
 vi.mock('../platform/src/session', () => ({
   session: {
     api: { request },
-    current: { value: { tenant_id: 'tenant', id: 'viewer', role: 'viewer', access: { asset_group_id: 'group_a' } } },
+    current: { value: { tenant_id: 'tenant', id: 'viewer', role: 'viewer', access } },
   },
 }));
 const window = { start: '2026-11-15T01:00:00Z', end: '2026-11-16T01:00:00Z' };
@@ -62,7 +62,10 @@ function report(queue: Queue): RiskPage {
 }
 const wrapper = () =>
   mount(IncidentRisk, { props: { window }, global: { plugins: [registerAnt] }, attachTo: document.body });
-beforeEach(() => request.mockReset());
+beforeEach(() => {
+  request.mockReset();
+  access.asset_group_id = 'group_a';
+});
 describe('待处理高风险事件', () => {
   it('队列、六项评分下钻与刷新使用同一授权和统计时点', async () => {
     request
@@ -72,6 +75,8 @@ describe('待处理高风险事件', () => {
     const w = wrapper();
     try {
       await flushPromises();
+      expect(w.text()).toContain('已观测');
+      expect(w.text()).not.toContain('核对期末前');
       expect(w.text()).toContain('80–90');
       await w.get('button[aria-pressed="false"]').trigger('click');
       await flushPromises();
@@ -85,6 +90,41 @@ describe('待处理高风险事件', () => {
       for (const name of riskFactors) expect(document.body.textContent).toContain(name[1]);
       for (const [, opts] of request.mock.calls.slice(1))
         expect(opts.body).toMatchObject({ ...window, queue: 'uncertain', snapshot: 'a'.repeat(64) });
+    } finally {
+      w.unmount();
+    }
+  });
+  it('整租户核对迟到来源，送齐后只在历史完整时显示完整总数', async () => {
+    access.asset_group_id = '';
+    const base = { ...report('high'), scope: { ...scope, asset_group_id: '' }, high: 0, items: [] };
+    const sealed = { state: 'complete', confirmed: 2, expected: 2 };
+    request
+      .mockResolvedValueOnce({
+        ...base,
+        alert_progress: {
+          state: 'pending',
+          confirmed: 1,
+          expected: 2,
+          pending: [{ id: 'office', name: '办公区设备', declared_through: window.end }],
+        },
+      })
+      .mockResolvedValueOnce({ ...base, alert_progress: sealed, history_incomplete: true })
+      .mockResolvedValueOnce({ ...base, alert_progress: sealed });
+    const w = wrapper();
+    try {
+      await flushPromises();
+      expect(w.text()).toContain('办公区设备');
+      expect(w.text()).toContain('已观测');
+      expect(w.text()).toContain('暂未观测');
+      await w.get('form').trigger('submit');
+      await flushPromises();
+      expect(w.text()).toContain('部分历史修订已缺失');
+      expect(w.text()).not.toContain('完整总数');
+      await w.get('form').trigger('submit');
+      await flushPromises();
+      expect(w.text()).toContain('完整总数');
+      expect(w.text()).toContain('当前范围没有已确认');
+      expect(w.text()).not.toContain('办公区设备');
     } finally {
       w.unmount();
     }
@@ -109,7 +149,7 @@ describe('待处理高风险事件', () => {
       old.resolve(report('high'));
       await flushPromises();
       expect(w.text()).not.toContain('case_a');
-      expect(w.text()).toContain('当前范围没有已确认');
+      expect(w.text()).toContain('当前范围暂未观测');
       request.mockRejectedValueOnce(new Error('范围或证据已变化'));
       await w.get('button[aria-pressed="false"]').trigger('click');
       await flushPromises();
@@ -133,6 +173,9 @@ describe('待处理高风险事件', () => {
       { scope: { ...scope, asset_group_id: 'b' } },
       { items: [{ ...report('high').items[0], incident_revision: 2 }] },
       { items: [{ ...report('high').items[0], lower: 95 }] },
+      {
+        alert_progress: { state: 'pending', expected: 1, confirmed: 0, pending: [{ id: 'hidden', name: '组外来源' }] },
+      },
     ]) {
       expect(validRiskPage({ ...report('high'), ...change }, scope, window, '', 'high', 1, 20)).toBe(false);
     }

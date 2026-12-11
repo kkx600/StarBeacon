@@ -6,6 +6,7 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
+import AlertSourceProgress from './AlertSourceProgress.vue';
 import { session } from '../../session';
 import type { CoverageWindow } from './coverage';
 import {
@@ -131,6 +132,7 @@ const options = [
   { value: 'normal', label: '普通' },
   { value: 'low', label: '低' },
 ];
+const complete = computed(() => data.value?.alert_progress?.state === 'complete' && !data.value.history_incomplete);
 const scopeText = computed(() => {
   const p = data.value;
   return p
@@ -151,7 +153,8 @@ const scopeText = computed(() => {
         <PageHelp title="待处理高风险事件"
           ><p>
             统计窗口结束时仍待处理的事件，包括更早打开的事件。仅使用授权范围内的证据。最低可能分达到 80
-            分时计入高风险；区间跨过 80 分时单列为证据不足。
+            分时计入高风险，区间跨过 80 分时单列为证据不足。全租户核对期末前 24
+            小时的告警来源。按资产组、组织、网络域或重要性筛选时显示已观测数量。
           </p></PageHelp
         >
       </h2>
@@ -175,6 +178,9 @@ const scopeText = computed(() => {
     </form>
     <StatePanel :loading="pending && !data" :error="error" :empty="false" @retry="refresh">
       <template v-if="data">
+        <p aria-live="polite">
+          <strong>{{ complete ? '完整总数' : '已观测' }}</strong>
+        </p>
         <div class="filter-actions">
           <a-button
             :type="data.queue === 'high' ? 'primary' : 'default'"
@@ -193,6 +199,10 @@ const scopeText = computed(() => {
         </div>
         <p v-if="data.history_incomplete" class="muted">部分历史修订已缺失，以上仅计入可核实的事件。</p>
         <p class="muted">统计截至 {{ formatTime(data.window.end) }} · {{ scopeText }}</p>
+        <details v-if="data.alert_progress && data.alert_progress.state !== 'complete'">
+          <summary>核对期末前 24 小时的告警来源</summary>
+          <AlertSourceProgress :progress="data.alert_progress" />
+        </details>
         <template v-if="data.items.length">
           <a-table :columns="columns" :data-source="data.items" row-key="id" size="small" :pagination="false">
             <template #bodyCell="{ column, record }"
@@ -213,7 +223,11 @@ const scopeText = computed(() => {
         </template>
         <p v-else class="muted">
           {{
-            data.queue === 'high' ? '当前范围没有已确认的待处理高风险事件。' : '当前范围没有跨越高风险分界的待核事件。'
+            complete
+              ? data.queue === 'high'
+                ? '当前范围没有已确认的待处理高风险事件。'
+                : '当前范围没有跨越高风险分界的待核事件。'
+              : '当前范围暂未观测到此类事件。'
           }}
         </p>
       </template>

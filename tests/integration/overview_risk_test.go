@@ -179,6 +179,9 @@ func TestIncidentRiskScopedEvidenceCutoffAndReceipt(t *testing.T) {
 	q.Queue = "high"
 	b := read(readers[1], q)
 	adminView := read(full, q)
+	if a.AlertProgress != nil || b.AlertProgress != nil || adminView.AlertProgress == nil {
+		t.Fatal("组内风险统计继承了租户来源，或整租户缺少来源状态")
+	}
 	if b.High != 1 || len(b.Items) != 1 || b.Items[0].Lower != 80 || b.Items[0].Factors[4].Lower != 100 || b.Items[0].Revision != 0 || len(adminView.Items) != 1 || adminView.Items[0].Revision != 2 {
 		t.Fatalf("B 组或整案评分不符 %+v %+v", b, adminView)
 	}

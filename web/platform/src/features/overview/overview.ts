@@ -51,9 +51,37 @@ export interface GroupAssets {
   total: string;
   items: readonly { tenant_id: string; name: string; assets: string }[];
 }
+const record = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
+export function validAlertProgress(p: unknown): p is AlertProgress {
+  return !(
+    !record(p) ||
+    !['unknown', 'pending', 'complete', 'unlisted', 'unmonitored'].includes(String(p.state)) ||
+    typeof p.expected !== 'number' ||
+    !Number.isSafeInteger(p.expected) ||
+    p.expected < 0 ||
+    typeof p.confirmed !== 'number' ||
+    !Number.isSafeInteger(p.confirmed) ||
+    p.confirmed < 0 ||
+    p.confirmed > p.expected ||
+    (p.state === 'complete' && (!p.expected || p.confirmed !== p.expected)) ||
+    (p.state === 'pending' && p.confirmed === p.expected) ||
+    (p.state === 'unknown' && p.expected !== 0) ||
+    (p.pending !== undefined &&
+      (!Array.isArray(p.pending) ||
+        p.pending.length > p.expected - p.confirmed ||
+        !p.pending.every(
+          item =>
+            record(item) &&
+            typeof item.id === 'string' &&
+            typeof item.name === 'string' &&
+            ['last_delivery', 'declared_through', 'confirmed_through'].every(
+              k => item[k] === undefined || date(item[k]),
+            ),
+        )))
+  );
+}
 export function validOverview(value: unknown): value is Overview {
-  const record = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-  const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
   const count = (v: unknown) =>
     typeof v === 'string' && /^(0|[1-9][0-9]{0,18})$/.test(v) && BigInt(v) <= 9223372036854775807n;
   if (
@@ -81,36 +109,7 @@ export function validOverview(value: unknown): value is Overview {
     )
   )
     return false;
-  if (value.alert_progress !== undefined) {
-    const p = value.alert_progress;
-    if (
-      !record(p) ||
-      !['unknown', 'pending', 'complete', 'unlisted', 'unmonitored'].includes(String(p.state)) ||
-      typeof p.expected !== 'number' ||
-      !Number.isSafeInteger(p.expected) ||
-      p.expected < 0 ||
-      typeof p.confirmed !== 'number' ||
-      !Number.isSafeInteger(p.confirmed) ||
-      p.confirmed < 0 ||
-      p.confirmed > p.expected ||
-      (p.state === 'complete' && (!p.expected || p.confirmed !== p.expected)) ||
-      (p.state === 'pending' && p.confirmed === p.expected) ||
-      (p.state === 'unknown' && p.expected !== 0) ||
-      (p.pending !== undefined &&
-        (!Array.isArray(p.pending) ||
-          p.pending.length > p.expected - p.confirmed ||
-          !p.pending.every(
-            item =>
-              record(item) &&
-              typeof item.id === 'string' &&
-              typeof item.name === 'string' &&
-              ['last_delivery', 'declared_through', 'confirmed_through'].every(
-                k => item[k] === undefined || date(item[k]),
-              ),
-          )))
-    )
-      return false;
-  }
+  if (value.alert_progress !== undefined && !validAlertProgress(value.alert_progress)) return false;
   if (value.group_assets !== undefined) {
     const group = value.group_assets;
     if (

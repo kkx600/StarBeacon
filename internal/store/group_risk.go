@@ -24,6 +24,7 @@ type GroupRiskCounts struct {
 	High              int       `json:"high,string"`
 	Uncertain         int       `json:"uncertain,string"`
 	HistoryIncomplete bool      `json:"history_incomplete"`
+	CountsComplete    bool      `json:"counts_complete"`
 }
 
 const activeGroupRiskGrants = ` FROM group_risk_grants g
@@ -88,7 +89,7 @@ func (p *Postgres) GroupRiskAt(ctx context.Context, es *Elasticsearch, actor mod
 		if err != nil {
 			return err
 		}
-		out = GroupRiskCounts{AsOf: end, High: risks[0].High, Uncertain: risks[0].Uncertain, HistoryIncomplete: risks[0].HistoryIncomplete}
+		out = GroupRiskCounts{AsOf: end, High: risks[0].High, Uncertain: risks[0].Uncertain, HistoryIncomplete: risks[0].HistoryIncomplete, CountsComplete: risks[0].CountsComplete()}
 		return nil
 	})
 	if err != nil {

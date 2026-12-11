@@ -99,7 +99,7 @@ func verifyScopedRiskReport(t *testing.T, f *isolatedDatabase, api *platform.API
 		!strings.Contains(b, "已核实影响</td><td>1</td>") || !strings.Contains(b, "仅有关联告警</td><td>0</td>") || !strings.Contains(b, "（asset_group_b）") || strings.Contains(b, "（asset_group_a）") {
 		t.Fatal("组内报告没有分开已核实影响与仅有关联告警，或收录了组外资产")
 	}
-	if !strings.Contains(a, receiptA) || strings.Contains(a, privateRef) || strings.Contains(a, receiptB) || !strings.Contains(a, "证据不足 <strong>22</strong>") || !strings.Contains(a, "48–83 分") || !strings.Contains(b, receiptB) || !strings.Contains(b, "高风险 <strong>22</strong>") || strings.Contains(b, receiptA) {
+	if !strings.Contains(a, "已观测 · 高风险") || !strings.Contains(b, "已观测 · 高风险") || strings.Contains(a, "期末前 24 小时的告警来源") || strings.Contains(b, "期末前 24 小时的告警来源") || !strings.Contains(a, receiptA) || strings.Contains(a, privateRef) || strings.Contains(a, receiptB) || !strings.Contains(a, "证据不足 <strong>22</strong>") || !strings.Contains(a, "48–83 分") || !strings.Contains(b, receiptB) || !strings.Contains(b, "高风险 <strong>22</strong>") || strings.Contains(b, receiptA) {
 		t.Fatal("两个组的评分与已核实回执不符")
 	}
 	for _, html := range []string{a, b} {

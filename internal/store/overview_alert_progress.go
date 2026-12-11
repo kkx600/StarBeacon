@@ -21,21 +21,7 @@ func (p *Postgres) OverviewAlertEvents(ctx context.Context, es *Elasticsearch, t
 	if err != nil {
 		return analytics.Events{}, nil, err
 	}
-	expected := map[string]*expectedAlertSource{}
-	hasDeclaration := false
-	for _, source := range sources {
-		for _, period := range source.periods {
-			if !period.End.After(w.Start) {
-				continue
-			}
-			hasDeclaration = true
-			if !period.conflict {
-				for _, id := range period.ids {
-					expected[id] = source
-				}
-			}
-		}
-	}
+	expected, hasDeclaration := declaredAlertIDs(w, sources)
 	var events analytics.Events
 	found := map[string]time.Time{}
 	if hasDeclaration {
@@ -50,15 +36,7 @@ func (p *Postgres) OverviewAlertEvents(ctx context.Context, es *Elasticsearch, t
 					return analytics.Events{}, nil, errors.Join(err, readErr)
 				}
 			}
-			progress := &analytics.AlertProgress{State: "pending", Expected: len(sources)}
-			for _, source := range sources {
-				row := source.SourceProgress
-				for _, d := range source.periods {
-					row.DeclaredThrough = laterProgress(row.DeclaredThrough, d.End)
-				}
-				progress.Pending = append(progress.Pending, row)
-			}
-			return observed, progress, nil
+			return observed, pendingAlertSources(sources), nil
 		}
 	} else {
 		events, err = es.OverviewEvents(ctx, tenant, w)
@@ -86,6 +64,60 @@ func (p *Postgres) OverviewAlertEvents(ctx context.Context, es *Elasticsearch, t
 		}
 	}
 	return events, progress, nil
+}
+
+func declaredAlertIDs(w analytics.Window, sources []*expectedAlertSource) (map[string]*expectedAlertSource, bool) {
+	expected := map[string]*expectedAlertSource{}
+	hasDeclaration := false
+	for _, source := range sources {
+		for _, period := range source.periods {
+			if !period.End.After(w.Start) {
+				continue
+			}
+			hasDeclaration = true
+			if !period.conflict {
+				for _, id := range period.ids {
+					expected[id] = source
+				}
+			}
+		}
+	}
+	return expected, hasDeclaration
+}
+
+func pendingAlertSources(sources []*expectedAlertSource) *analytics.AlertProgress {
+	progress := &analytics.AlertProgress{State: "pending", Expected: len(sources)}
+	for _, source := range sources {
+		row := source.SourceProgress
+		for _, d := range source.periods {
+			row.DeclaredThrough = laterProgress(row.DeclaredThrough, d.End)
+		}
+		progress.Pending = append(progress.Pending, row)
+	}
+	return progress
+}
+
+// 风险队列按期末前 24 小时核对来源。登记和案件共用数据库快照，清单按当前可检索的原文核对。
+func riskAlertProgress(ctx context.Context, tx pgx.Tx, es *Elasticsearch, tenant string, end time.Time) (*analytics.AlertProgress, error) {
+	w := analytics.Window{Start: end.Add(-24 * time.Hour), End: end}
+	sources, err := expectedAlertSourcesTx(ctx, tx, tenant, w)
+	if err != nil {
+		return nil, err
+	}
+	if len(sources) == 0 {
+		return &analytics.AlertProgress{State: "unknown"}, nil
+	}
+	expected, hasDeclaration := declaredAlertIDs(w, sources)
+	if !hasDeclaration || es == nil {
+		return pendingAlertSources(sources), nil
+	}
+	found := map[string]time.Time{}
+	events, err := es.readDeclaredAlerts(ctx, tenant, w, sources, expected, found)
+	if err != nil {
+		// 已经取得的案件评分仍可展示。下一次核对从新的索引快照读取。
+		return pendingAlertSources(sources), ctx.Err()
+	}
+	return summarizeAlertProgress(w, events.Total, sources, found), nil
 }
 
 func (s *Elasticsearch) readDeclaredAlerts(ctx context.Context, tenant string, w analytics.Window, sources []*expectedAlertSource, expected map[string]*expectedAlertSource, found map[string]time.Time) (events analytics.Events, err error) {

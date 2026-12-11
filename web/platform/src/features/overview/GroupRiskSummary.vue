@@ -17,6 +17,7 @@ interface Counts {
   high: string;
   uncertain: string;
   history_incomplete: boolean;
+  counts_complete?: boolean;
 }
 interface Row extends Company {
   counts?: Counts;
@@ -39,6 +40,7 @@ const columns = [
   { title: '证据不足', key: 'uncertain', width: 102 },
   { title: '操作', key: 'check', width: 80 },
 ];
+const complete = (counts: Counts) => counts.counts_complete === true && !counts.history_incomplete;
 const totals = computed(() => {
   let high = 0n,
     uncertain = 0n,
@@ -49,7 +51,7 @@ const totals = computed(() => {
       high += BigInt(row.counts.high);
       uncertain += BigInt(row.counts.uncertain);
       checked++;
-      partial ||= row.counts.history_incomplete;
+      partial ||= !complete(row.counts);
     }
   return {
     high: formatNumber(high),
@@ -99,7 +101,8 @@ async function read(row: Row, at: string, signal: AbortSignal) {
       !sameTime(v.as_of, at) ||
       !count(v.high) ||
       !count(v.uncertain) ||
-      typeof v.history_incomplete !== 'boolean'
+      typeof v.history_incomplete !== 'boolean' ||
+      (v.counts_complete !== undefined && typeof v.counts_complete !== 'boolean')
     )
       throw new Error('风险计数未能完整返回。');
     row.counts = v;
@@ -176,7 +179,10 @@ onScopeDispose(clear);
         <h2>
           子公司风险
           <PageHelp title="子公司风险"
-            ><p>两项计数与子公司普通观测者的期末队列对账。历史记录不足时显示已观测数量。可逐家重新核对。</p></PageHelp
+            ><p>
+              两项计数与子公司普通观测者的期末队列对账。案件历史或期末前 24
+              小时告警来源未核齐时显示已观测数量。可逐家重新核对。
+            </p></PageHelp
           >
         </h2>
         <div class="filter-actions">
@@ -198,7 +204,7 @@ onScopeDispose(clear);
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'high' || column.key === 'uncertain'"
               ><span v-if="record.counts"
-                >{{ record.counts.history_incomplete ? '已观测 ' : ''
+                >{{ complete(record.counts) ? '' : '已观测 '
                 }}{{ formatNumber(BigInt(record.counts[column.key])) }}</span
               ><span v-else :title="record.error">{{ record.error ? '暂不可用' : '待核对' }}</span></template
             >

@@ -1,4 +1,5 @@
 import type { CoverageScope, CoverageWindow } from './coverage';
+import { validAlertProgress, type AlertProgress } from './overview';
 export const riskFactors = [
   ['detection', '检测严重度', 25],
   ['asset', '资产重要性', 25],
@@ -34,6 +35,7 @@ export interface RiskPage {
   high: number;
   uncertain: number;
   history_incomplete: boolean;
+  alert_progress?: AlertProgress;
   snapshot: string;
   page: number;
   limit: number;
@@ -83,6 +85,12 @@ export function validRiskPage(
     raw.limit !== limit ||
     !hash(raw.snapshot) ||
     typeof raw.history_incomplete !== 'boolean' ||
+    (raw.alert_progress !== undefined &&
+      (!!scope.asset_group_id ||
+        !!scope.organization_id ||
+        !!scope.network_domain ||
+        !!criticality ||
+        !validAlertProgress(raw.alert_progress))) ||
     !integer(raw.high) ||
     !integer(raw.uncertain) ||
     !Array.isArray(raw.items) ||
