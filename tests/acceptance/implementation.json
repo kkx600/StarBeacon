@@ -690,6 +690,9 @@
         "internal/llm/capabilities.go",
         "internal/llm/pricing.go",
         "internal/store/model_routes.go",
+        "tests/acceptance/model_eval/main.go",
+        "tests/acceptance/model_eval/review.go",
+        "tests/acceptance/reconcile_model_eval.py",
         "migrations/00089_model_task_routes.sql",
         "migrations/00090_model_probes.sql"
       ],
@@ -707,9 +710,10 @@
         "internal/llm/decision_test.go",
         "internal/llm/capabilities_test.go",
         "tests/acceptance/model_eval/main_test.go",
-        "tests/acceptance/model_eval/script_linux_test.go"
+        "tests/acceptance/model_eval/script_linux_test.go",
+        "tests/quality/test_reconcile_model_eval.py"
       ],
-      "boundary": "固定提供方修订和加密凭据。OpenAI Responses／Chat 兼容生成，Jev／Laya System One 有限分类。按任务选择默认模型，保存结构化输出、工具调用、流式取消和已标注样本的实际评测。费用按提供方实际用量和固定价格修订计量；真实供应商准确率、校准、账单与漂移留给实机。 五类合成样本使用独立离线评分。回执记录实际请求摘要、返回模型、冻结修订、用量完整性和待人工复核数。"
+      "boundary": "固定提供方修订和加密凭据。OpenAI Responses／Chat 兼容生成，Jev／Laya System One 有限分类。按任务选择默认模型，保存结构化输出、工具调用、流式取消和已标注样本的实际评测。运行费用按提供方实际用量和固定价格修订计量。五类评测可离线核对原始语料、逐题评分、人工复核和逐次费用明细。缺少账单时保留未知，部分费用只列已知小计。真实供应商账单、独立真值、准确率、校准与漂移仍待现场验收。"
     },
     {
       "id": "retention",
@@ -3403,7 +3407,8 @@
         "连接验证与统计业务作业共享提交额度和跨实例并发门控",
         "固定样本核对结构化输出、工具调用、流式取消和已标注领域样本",
         "任务默认模型、Jev/Laya 有限分类、实际 Token 费用与单次及每日研判预算",
-        "离线评测工具按五种业务任务复用生产提示词和解码，冻结修订、请求及答案摘要，区分协议拒答、业务答案、人工标注和未知用量"
+        "离线评测工具按五种业务任务复用生产提示词和解码，冻结修订、请求及答案摘要，区分协议拒答、业务答案、人工标注和未知用量",
+        "按原始回执和语料逐题复算质量、用量及时延，核对人工复核前后的调用身份，区分未出账、部分出账和已核对的零费用"
       ],
       "remaining": [
         "授权商用模型、独立领域真值、实际供应商账单与质量验收"

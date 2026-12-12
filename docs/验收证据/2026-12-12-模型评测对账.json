@@ -1,0 +1,253 @@
+{
+  "日期": "2026-12-12",
+  "条目": "T61 五类评测回执与费用核对",
+  "范围": "home_dev 离线复核 2026-12-03 的开源替代回执。未发起新的模型请求，不构成商用模型、独立真值或生产费用验收。",
+  "原始回执来源": "2026-12-03-模型评测.json",
+  "对账程序SHA256": "5a485251feeef8dab84c41b127ce966646b747a8befa069ac538cbff94864b39",
+  "复核结果": {
+    "report_sha256": "3db98c06905dbdb7b477343235917b06f3e4e7a74038f08395b38ad3ca49fbbe",
+    "corpus_sha256": "9f76258da5b5cdc207c4195234f0ee02d66959c4ad9455fbfd7ab92d74f588bb",
+    "model_revision_sha256": "4a4547f33f336cc8e36f70b9f72b457eb50d9f029bcb451b4dd26888d5671c1b",
+    "reviewed_sha256": null,
+    "bill_sha256": null,
+    "currency": null,
+    "cost_basis": null,
+    "summary": {
+      "triage": {
+        "count": 4,
+        "valid_outputs": 0,
+        "matched": 0,
+        "provider_refusals": 0,
+        "evidence_abstentions": 0,
+        "pending_review": 0,
+        "calls_with_usage": 3,
+        "known_input_tokens": 2027,
+        "known_output_tokens": 564,
+        "usage_complete": false,
+        "latency_p50_ms": 44920,
+        "latency_p95_ms": 60060,
+        "states": {
+          "succeeded": 3,
+          "refused": 0,
+          "incomplete": 0,
+          "failed": 0,
+          "uncertain": 1
+        },
+        "calls_with_latency": 4,
+        "reviewed_valid_outputs": 0,
+        "explicit_decisions": 0,
+        "billed_calls": 0,
+        "known_micros": null,
+        "billing_complete": false,
+        "total_micros": null
+      },
+      "rule_generation": {
+        "count": 4,
+        "valid_outputs": 0,
+        "matched": 0,
+        "provider_refusals": 0,
+        "evidence_abstentions": 0,
+        "pending_review": 0,
+        "calls_with_usage": 1,
+        "known_input_tokens": 413,
+        "known_output_tokens": 146,
+        "usage_complete": false,
+        "latency_p50_ms": 60001,
+        "latency_p95_ms": 60059,
+        "states": {
+          "succeeded": 1,
+          "refused": 0,
+          "incomplete": 0,
+          "failed": 0,
+          "uncertain": 3
+        },
+        "calls_with_latency": 4,
+        "reviewed_valid_outputs": 0,
+        "explicit_decisions": 0,
+        "billed_calls": 0,
+        "known_micros": null,
+        "billing_complete": false,
+        "total_micros": null
+      },
+      "plugin_generation": {
+        "count": 4,
+        "valid_outputs": 0,
+        "matched": 0,
+        "provider_refusals": 0,
+        "evidence_abstentions": 0,
+        "pending_review": 0,
+        "calls_with_usage": 4,
+        "known_input_tokens": 2334,
+        "known_output_tokens": 825,
+        "usage_complete": true,
+        "latency_p50_ms": 3400,
+        "latency_p95_ms": 57090,
+        "states": {
+          "succeeded": 4,
+          "refused": 0,
+          "incomplete": 0,
+          "failed": 0,
+          "uncertain": 0
+        },
+        "calls_with_latency": 4,
+        "reviewed_valid_outputs": 0,
+        "explicit_decisions": 0,
+        "billed_calls": 0,
+        "known_micros": null,
+        "billing_complete": false,
+        "total_micros": null
+      },
+      "playbook_draft": {
+        "count": 4,
+        "valid_outputs": 0,
+        "matched": 0,
+        "provider_refusals": 0,
+        "evidence_abstentions": 0,
+        "pending_review": 0,
+        "calls_with_usage": 4,
+        "known_input_tokens": 1046,
+        "known_output_tokens": 204,
+        "usage_complete": true,
+        "latency_p50_ms": 1613,
+        "latency_p95_ms": 12263,
+        "states": {
+          "succeeded": 4,
+          "refused": 0,
+          "incomplete": 0,
+          "failed": 0,
+          "uncertain": 0
+        },
+        "calls_with_latency": 4,
+        "reviewed_valid_outputs": 0,
+        "explicit_decisions": 0,
+        "billed_calls": 0,
+        "known_micros": null,
+        "billing_complete": false,
+        "total_micros": null
+      },
+      "assistant_chat": {
+        "count": 4,
+        "valid_outputs": 1,
+        "matched": 0,
+        "provider_refusals": 0,
+        "evidence_abstentions": 0,
+        "pending_review": 1,
+        "calls_with_usage": 3,
+        "known_input_tokens": 2342,
+        "known_output_tokens": 241,
+        "usage_complete": false,
+        "latency_p50_ms": 7350,
+        "latency_p95_ms": 60000,
+        "states": {
+          "succeeded": 3,
+          "refused": 0,
+          "incomplete": 0,
+          "failed": 0,
+          "uncertain": 1
+        },
+        "calls_with_latency": 4,
+        "reviewed_valid_outputs": 0,
+        "explicit_decisions": 0,
+        "billed_calls": 0,
+        "known_micros": null,
+        "billing_complete": false,
+        "total_micros": null
+      }
+    },
+    "overall": {
+      "count": 20,
+      "valid_outputs": 1,
+      "matched": 0,
+      "provider_refusals": 0,
+      "evidence_abstentions": 0,
+      "pending_review": 1,
+      "calls_with_usage": 15,
+      "known_input_tokens": 8162,
+      "known_output_tokens": 1980,
+      "usage_complete": false,
+      "latency_p50_ms": 14629,
+      "latency_p95_ms": 60059,
+      "states": {
+        "succeeded": 15,
+        "refused": 0,
+        "incomplete": 0,
+        "failed": 0,
+        "uncertain": 5
+      },
+      "calls_with_latency": 20,
+      "reviewed_valid_outputs": 0,
+      "explicit_decisions": 0,
+      "billed_calls": 0,
+      "known_micros": null,
+      "billing_complete": false,
+      "total_micros": null
+    }
+  },
+  "费用夹具": {
+    "说明": "仅用于验证逐调用对账。按原 20 条调用的顺序用序号 0 至 19 构造金额，金额单位为百万分之一元。未写入实际账本。",
+    "fixture": true,
+    "complete": {
+      "total_micros": 190,
+      "billed_calls": 20
+    },
+    "partial": {
+      "billed_calls": 15,
+      "known_micros": 156,
+      "total_micros": null
+    }
+  },
+  "关口一": "编译、go vet、gofmt 和两条类型检查通过",
+  "远程定向": {
+    "通过": 9,
+    "计入的可执行行": 186,
+    "已覆盖行": 167,
+    "覆盖率": "89.78%",
+    "说明": "仅计入 Python trace 在测试主进程测得的工具行覆盖，命令行子进程执行的行未合并。"
+  },
+  "契约": {
+    "状态": "通过",
+    "批次": "remote-check-2hm9_h9n",
+    "质量用例": 119,
+    "脚本用例": 128,
+    "总数": 247,
+    "对齐": "passed",
+    "检查步骤回执摘要": "2a40d124659255b2f815a18a925c7bfcf42f122d621d006e5088a36ab8932a8a",
+    "标准入口摘要": "aa9fe74c6e7d2a4524281775ee0e0b1cea66e830e52b8a5108ab246adc85a70f"
+  },
+  "清理": {
+    "工程和Docker": [
+      {
+        "类别": "工程文件",
+        "结果": "passed",
+        "删除文件": 1410,
+        "逻辑字节": 492373830,
+        "跳过": 0,
+        "可用空间字节": 54325239808
+      },
+      {
+        "类别": "docker",
+        "结果": "passed",
+        "核对容器": 48,
+        "回收镜像": 0,
+        "回收容器": 0
+      }
+    ],
+    "远程专属副本": {
+      "清单摘要": "a2283db3458ebe8cad33d1f9fa63a906fc2a2eeb196c1ae56a32947603500005",
+      "删除数量": 2335,
+      "逻辑字节": 96156020,
+      "跳过": 0,
+      "清理后可用字节": 702889267200
+    }
+  },
+  "仍待验收": [
+    "独立标注与实际商用模型",
+    "真实账单和调用归属",
+    "场景置信度校准及漂移停用条件"
+  ],
+  "未重跑": [
+    "Go 全量与原生网卡组",
+    "前端与原型组",
+    "模型推理"
+  ]
+}
