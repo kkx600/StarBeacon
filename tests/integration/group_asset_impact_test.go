@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/admin"
 	"github.com/kkx600/StarBeacon/internal/analytics"
 	"github.com/kkx600/StarBeacon/internal/governance"
 	"github.com/kkx600/StarBeacon/internal/model"
@@ -24,6 +25,17 @@ const groupImpactPath = "/overview/group-asset-impact"
 func TestGroupAssetImpactPeriodsAndPermissions(t *testing.T) {
 	ctx := t.Context()
 	f := newIsolatedDatabase(t, ctx)
+	// 模拟先迁移后创建角色。仅撤掉独立测试库中既有角色在本表上的授权。
+	_, err := f.Owner.Pool.Exec(ctx, `REVOKE ALL ON group_asset_impact_grants FROM starbeacon_app`)
+	require(t, err)
+	runtime, err := pgx.ParseConfig(f.RuntimeDSN)
+	require(t, err)
+	require(t, admin.CreateRuntimeRole(ctx, f.Owner, runtime.Password))
+	var destructive bool
+	require(t, f.Runtime.Pool.QueryRow(ctx, `SELECT has_table_privilege(current_user,'group_asset_impact_grants','DELETE,TRUNCATE')`).Scan(&destructive))
+	if destructive {
+		t.Fatal("运行角色不应能物理删除或清空授权记录")
+	}
 	es, err := store.OpenES(os.Getenv("SB_ES_URL"), os.Getenv("SB_ES_API_KEY"))
 	require(t, err)
 	parent, group := groupRiskCompany(t, f, es, "集团")
@@ -79,6 +91,13 @@ func TestGroupAssetImpactPeriodsAndPermissions(t *testing.T) {
 	first := change(impactGrantsPath, "grant", 0, &until)
 	if first.EffectiveFrom == nil {
 		t.Fatal("缺少共享起点")
+	}
+	var grants struct {
+		Items []store.GroupGrant `json:"items"`
+	}
+	issuer.request("GET", impactGrantsPath, "", nil, &grants, 200)
+	if len(grants.Items) != 1 || grants.Items[0].RecipientID != parent.TenantID || grants.Items[0].State != "active" || grants.Items[0].Revision != first.Revision {
+		t.Fatal("新安装后签发方未读到当前关键资产影响授权", grants.Items)
 	}
 	list(width(*first.EffectiveFrom), nil)
 	list(width(first.EffectiveFrom.Add(time.Nanosecond)), first.EffectiveFrom)

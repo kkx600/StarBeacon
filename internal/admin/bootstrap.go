@@ -156,7 +156,7 @@ func CreateRuntimeRole(ctx context.Context, p *store.Postgres, password string) 
 		GRANT SELECT,INSERT ON rule_release_artifacts TO starbeacon_app`); e != nil {
 		return e
 	}
-	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON inventory_objects,group_asset_grants,group_risk_grants,group_operations_grants,registered_asset_counts TO starbeacon_app;
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON inventory_objects,group_asset_grants,group_risk_grants,group_asset_impact_grants,group_operations_grants,registered_asset_counts TO starbeacon_app;
 	 GRANT SELECT,INSERT ON inventory_history,report_group_assets TO starbeacon_app`); e != nil {
 		return e
 	}

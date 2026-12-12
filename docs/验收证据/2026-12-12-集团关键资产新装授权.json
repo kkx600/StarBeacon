@@ -1,0 +1,214 @@
+{
+  "日期": "2026-12-12",
+  "范围": "T56 集团关键资产影响授权的新安装权限。",
+  "基础提交": "d245c3ff621477ab1d714a02b26cc587780f784b",
+  "后端源码摘要": "11f12bfd306b1a34bee24c7c1a8c1382bedbd5135f37b4e149ee5a720bab5637",
+  "验收输入文件数": 1178,
+  "本机自检": {
+    "Go 编译": "通过",
+    "go vet": "通过",
+    "集成构建标签 go vet": "通过",
+    "gofmt": "零输出",
+    "平台与采集器类型": "通过",
+    "原型类型": "通过"
+  },
+  "条件": "home_dev 隔离 PostgreSQL、Elasticsearch 和真实平台 HTTP。每次建立独立库。集群中已存在运行角色，迁移后只撤销此库关键资产影响授权表的既有权限，再通过运行角色初始化模拟新安装。未删除或替换集群角色。",
+  "对照": {
+    "测试": "TestGroupAssetImpactPeriodsAndPermissions",
+    "旧版初始化文件摘要": "d40e316b0a496a89f4119541391b61fd2dfb48939e35c48e8c39802e6e08a7a2",
+    "修复版初始化文件摘要": "761f457f1ac42ab5530404b3ed6f53537002e74101215d534175113fc7b4cab9",
+    "修复前": "未取得本表授权。POST /overview/group-asset-impact 返回 503，错误码 group_impact_unavailable，预期为 200。",
+    "旧版回执摘要": "55e501cc8c9eaa40b334f2f0753f5c36bdfb9f4389d8343f54bf54fa601972ef",
+    "修复后": {
+      "用例及耗时秒": {
+        "TestGroupAssetImpactPeriodsAndPermissions": 3
+      },
+      "日志摘要": "0cb7f294f660f489d96777449e22391218550faca29ef40059001ce9ccbbe63b"
+    }
+  },
+  "工程核对": [
+    "运行角色可查询、新增、更新授权记录，无物理删除或清空权限。",
+    "签发方可读取刚签发的授权，续期保持起点，统计中途撤销立即生效，重签重新起算。",
+    "集团接收方不可更新签发方记录。受限观测者不可查询集团统计。授权写入与审计一致。"
+  ],
+  "早期轮次": {
+    "contract-first": {
+      "状态": "通过",
+      "批次": "remote-check-7_1jzrlg",
+      "质量用例": 109,
+      "脚本用例": 128,
+      "总数": 237,
+      "对齐": "passed",
+      "检查步骤回执摘要": "5e5ae9f23c69fe884ddfe784e94f72ecec5843f5ea8c0e9dc4414087aadfda3c"
+    }
+  },
+  "契约": {
+    "状态": "通过",
+    "批次": "remote-check-39lim4y1",
+    "质量用例": 109,
+    "脚本用例": 128,
+    "总数": 237,
+    "对齐": "passed",
+    "检查步骤回执摘要": "293b3b83cc8a8a27803c4a7bf8368b6ebaf180e2b57ae55210eef84c474037c6",
+    "标准入口回执摘要": "07ea2f2398a852ed569152260428ebc04b7520a91e114ae0924ad4d61772f50e"
+  },
+  "后端": {
+    "状态": "通过",
+    "批次": "remote-check-geuayh75",
+    "入口结果": "passed",
+    "源码摘要": "11f12bfd306b1a34bee24c7c1a8c1382bedbd5135f37b4e149ee5a720bab5637",
+    "文件数": 1178,
+    "入口步骤": {
+      "sync": "passed",
+      "build-cached": "passed",
+      "run": "passed",
+      "fetch": "passed"
+    },
+    "基线": "passed",
+    "基线步骤": {
+      "migrate": "passed",
+      "runtime-role": "passed",
+      "go-unit": "passed",
+      "go-integration": "passed",
+      "go-cli-format": "passed",
+      "pcap-inspection-benchmark": "passed"
+    },
+    "基线回执摘要": "22304b48c8257f07163e6870a76877e9e476ee6b80dfe444e47b8f5045255c70",
+    "原生重组用例": {
+      "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort/tcp_split/positive": {
+        "结果": "pass",
+        "耗时秒": 1.62
+      },
+      "TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort": {
+        "结果": "pass",
+        "耗时秒": 20
+      }
+    },
+    "平台启动复验": {
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials/redis_unavailable": {
+        "结果": "pass",
+        "耗时秒": 1.78
+      },
+      "TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials": {
+        "结果": "pass",
+        "耗时秒": 4.98
+      }
+    },
+    "Go单元": {
+      "顶层通过": 813,
+      "失败": [],
+      "跳过": []
+    },
+    "集成": {
+      "顶层通过": 223,
+      "失败": [],
+      "跳过": [],
+      "状态": "已执行",
+      "计划用例": 223,
+      "分组数": 4
+    },
+    "原生网卡": "passed",
+    "原生回执摘要": "6776fa7bd0bc2f384a2f07f5bbf773ae212720768edfa30757eb429765027317",
+    "原生网卡用例": {
+      "顶层通过": 1,
+      "失败": [],
+      "跳过": []
+    },
+    "重点用例": {
+      "TestGroupAssetImpactPeriodsAndPermissions": {
+        "结果": "pass",
+        "耗时秒": 15.1
+      }
+    },
+    "合并回执摘要": "8491154cf16fd4d3ee55320f0c1efcb8f6b6a8763d014bc52bdbbfc76ebbac18",
+    "语句覆盖率": {
+      "covered": 42732,
+      "total": 50450,
+      "percentage": 84.70168483647176,
+      "minimum": 80
+    },
+    "标准入口回执摘要": "5218fc60b035ad6d5549aebc5fc640684f4c710811ae7de232f74a29d61e6d65"
+  },
+  "清理": {
+    "标准入口": {
+      "backend-full": {
+        "20261212T031146.247747Z.json": {
+          "类别": "工程文件",
+          "结果": "passed",
+          "删除文件": 0,
+          "逻辑字节": 0,
+          "跳过": 0,
+          "可用空间字节": 25716449280
+        },
+        "20261212T031130.433353Z.json": {
+          "类别": "工程文件",
+          "结果": "passed",
+          "删除文件": 15,
+          "逻辑字节": 43727,
+          "跳过": 0,
+          "可用空间字节": 25716654080
+        },
+        "20261212T031140.138588Z.json": {
+          "类别": "docker",
+          "结果": "passed",
+          "核对容器": 46,
+          "回收镜像": 0,
+          "回收容器": 0
+        },
+        "20261212T031144.404318Z.json": {
+          "类别": "build_cache",
+          "结果": "passed",
+          "回收缓存": 2,
+          "可用空间字节": 706530234368
+        }
+      },
+      "contract-final": {
+        "20261212T031227.643332Z.json": {
+          "类别": "工程文件",
+          "结果": "passed",
+          "删除文件": 0,
+          "逻辑字节": 0,
+          "跳过": 0,
+          "可用空间字节": 25718452224
+        },
+        "20261212T031226.085850Z.json": {
+          "类别": "docker",
+          "结果": "passed",
+          "核对容器": 46,
+          "回收镜像": 0,
+          "回收容器": 0
+        }
+      },
+      "contract-first": {
+        "20261212T020223.121625Z.json": {
+          "类别": "工程文件",
+          "结果": "passed",
+          "删除文件": 0,
+          "逻辑字节": 0,
+          "跳过": 0,
+          "可用空间字节": 32922378240
+        },
+        "20261212T020221.426832Z.json": {
+          "类别": "docker",
+          "结果": "passed",
+          "核对容器": 47,
+          "回收镜像": 0,
+          "回收容器": 0
+        }
+      }
+    },
+    "专属临时副本": {
+      "deleted": 8801,
+      "logical_bytes": 1072676779,
+      "free_before": 706714644480,
+      "free_after": 707805581312,
+      "skipped": [],
+      "plan_sha256": "cf63868371c9841f9dccb0f5aeca425e8bfcadbe22fa82ec085e801f4434b52e",
+      "记录": "20261212T100517025777-group-impact-install-kL9aaj6B.json"
+    }
+  },
+  "未执行": [
+    "本项没有界面改动，未重跑前端全量、原型和浏览器目视。",
+    "未在生产库执行初始化，未验生产现场或双发行包。"
+  ]
+}
