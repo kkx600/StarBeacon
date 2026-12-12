@@ -16,6 +16,7 @@ import { useOverview } from '../platform/src/features/overview/useOverview';
 import { useAlerts } from '../platform/src/features/alerts/useAlerts';
 import OverviewWorkspace from '../platform/src/features/overview/OverviewWorkspace.vue';
 import OverviewChart from '../platform/src/features/overview/OverviewChart.vue';
+import { palette, screenChartPalette } from '../packages/shared/src/theme';
 const { request, setOption, resize, dispose, chartInit } = vi.hoisted(() => ({
   request: vi.fn(),
   setOption: vi.fn(),
@@ -214,6 +215,36 @@ describe('态势数据范围与交互', () => {
     await wrapper.findAll('.overview-metric')[1]!.trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/inventory/list');
+  });
+  it('仅大屏使用投屏配色，切回总览时统计与图表标签不变', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/:pathMatch(.*)*', component: { render: () => h('div') } }],
+    });
+    const wrapper = mount(OverviewWorkspace, {
+      props: { screen: true },
+      global: { plugins: [registerAnt, router] },
+    });
+    try {
+      await vi.waitFor(() => expect(wrapper.findAllComponents(OverviewChart)).toHaveLength(3));
+      const charts = wrapper.findAllComponents(OverviewChart);
+      expect(wrapper.classes()).toContain('overview-screen');
+      const labels = charts.map(chart => chart.props('label'));
+      for (const [i, chart] of charts.entries())
+        expect(chart.props('option')).toMatchObject({
+          xAxis: { axisLabel: { color: palette.screenMuted } },
+          yAxis: { axisLabel: { color: palette.screenMuted } },
+          series: [{ itemStyle: { color: screenChartPalette[i] } }],
+        });
+      await wrapper.setProps({ screen: false });
+      expect(wrapper.classes()).not.toContain('overview-screen');
+      await vi.waitFor(() => expect(wrapper.findAllComponents(OverviewChart)).toHaveLength(3));
+      const dashboard = wrapper.findAllComponents(OverviewChart);
+      expect(dashboard.map(chart => chart.props('label'))).toEqual(labels);
+      expect(dashboard[0]!.props('option')).toMatchObject({ series: [{ lineStyle: { color: palette.primary } }] });
+    } finally {
+      wrapper.unmount();
+    }
   });
   it('空数据大屏不伪造流量，支持全屏的成功、退出与失败反馈', async () => {
     const empty: Overview = structuredClone(overview);

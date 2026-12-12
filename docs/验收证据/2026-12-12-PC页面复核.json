@@ -1,0 +1,664 @@
+{
+  "日期": "2026-12-12",
+  "条目": "T67 两端 PC 全页面复核",
+  "性质": "隔离工程环境。实际数据和浏览器受控夹具分别记录，不作正式发行包或现场验收。",
+  "基线": "0f37095d57b06e8099bf72e76183814c3fecc3df",
+  "后端业务代码": "3b5b6fae01b43b64044566b51092ee407590e03456b857cd976da0658297d915",
+  "界面构建": {
+    "改前": {
+      "source": "6fe906ea6ccb91b2028afc49a687a3767f4bdde7c54477ea014a582485b3808a",
+      "dist": "371f08e25038a3b31d76028e1a9d8f213af857c9ca94f96c3460309724eac40c"
+    },
+    "最终": {
+      "source": "86fdecf52ad45ea51fc6e59f8f6da1719dfc474384ee50d590a7ecdad7649e7f",
+      "dist": "57197f2d8d01abe79a19ad349f6605ddbec28e52719346d78c759d59b8561c42"
+    }
+  },
+  "关口一": {
+    "编译": 0,
+    "静态检查": 0,
+    "格式差异文件": 0,
+    "工程类型检查": 0,
+    "原型类型检查": 0
+  },
+  "定向": {
+    "第一次": "120/120",
+    "增加投屏用例后": "120/121，读取了切换主题前的组件",
+    "修正后总览": "11/11"
+  },
+  "契约": {
+    "首次": {
+      "状态": "未通过",
+      "批次": "remote-check-q6egkdi6",
+      "质量用例": 110,
+      "脚本用例": 0,
+      "总数": 110,
+      "对齐": "passed",
+      "检查步骤回执摘要": "7abf8d866e23e7906b4f82b29d26df363fe6e1db373b3b0cabe20b9da0fa0a62",
+      "说明": "质量检查未通过，新路由断言混淆采集器定位参数和设置分区。后续脚本未执行。"
+    },
+    "复验": {
+      "状态": "通过",
+      "批次": "remote-check-30hk9e2e",
+      "质量用例": 110,
+      "脚本用例": 128,
+      "总数": 238,
+      "对齐": "passed",
+      "检查步骤回执摘要": "432b030dece3c855bc69538eb0702dbe0307e686895113d5c7a2961185569509"
+    }
+  },
+  "完整前端": [
+    {
+      "版本": "调整展开布局前",
+      "结果": "passed",
+      "批次": "remote-check-r6463t4k",
+      "前端源码摘要": "1ee5de9cd5fad0381c8cb8b6816048b9357f168ccd8dcb77a3d4bf9d55814505",
+      "进程数": 3,
+      "用例阶段秒数": 453.671,
+      "工程用例": {
+        "通过": 1488,
+        "总计": 1488,
+        "失败或跳过": []
+      },
+      "总览留存和两端导航通过": 121,
+      "工具用例": 9,
+      "原型用例": 20,
+      "截图清单": "截图清单核对通过，200 张 1440×900 JPEG 齐全。",
+      "步骤": {
+        "toolchain": "passed",
+        "web-install": "passed",
+        "prototype-install": "passed",
+        "web-format": "passed",
+        "prototype-format": "passed",
+        "frontend": "passed",
+        "prototype-tests": "passed",
+        "check-coverage": "passed",
+        "check-workspaces": "passed",
+        "check-collector": "passed",
+        "check-theme": "passed",
+        "build": "passed",
+        "check-screenshots": "passed"
+      },
+      "回执摘要": "0cb037afd76a7b7b5672665ad914bdc51533804fdd36b8fa2473fe1659dcbb09"
+    },
+    {
+      "版本": "最终",
+      "结果": "passed",
+      "批次": "remote-check-gy1dva3a",
+      "前端源码摘要": "86fdecf52ad45ea51fc6e59f8f6da1719dfc474384ee50d590a7ecdad7649e7f",
+      "进程数": 3,
+      "用例阶段秒数": 448.772,
+      "工程用例": {
+        "通过": 1488,
+        "总计": 1488,
+        "失败或跳过": []
+      },
+      "总览留存和两端导航通过": 121,
+      "工具用例": 9,
+      "原型用例": 20,
+      "截图清单": "截图清单核对通过，200 张 1440×900 JPEG 齐全。",
+      "步骤": {
+        "toolchain": "passed",
+        "web-install": "passed",
+        "prototype-install": "passed",
+        "web-format": "passed",
+        "prototype-format": "passed",
+        "frontend": "passed",
+        "prototype-tests": "passed",
+        "check-coverage": "passed",
+        "check-workspaces": "passed",
+        "check-collector": "passed",
+        "check-theme": "passed",
+        "build": "passed",
+        "check-screenshots": "passed"
+      },
+      "回执摘要": "8eb3bdd2731892ff7275d54454a09ffb7a68857ec991a3a2329c780ee2475155"
+    }
+  ],
+  "工程回归范围": {
+    "测试文件": 105,
+    "工程用例合计": 1488,
+    "说明": "下表按文件统计通过数，文件可能包含共享行为或原型检查，不能折算为独立业务功能。",
+    "每个测试文件通过数": {
+      "ai-ops.test.ts": 13,
+      "analysis.test.ts": 20,
+      "ant-bindings.test.ts": 285,
+      "api.test.ts": 13,
+      "application-deployment.test.ts": 15,
+      "application-metrics.test.ts": 2,
+      "application-rules.test.ts": 17,
+      "application.test.ts": 28,
+      "assessment.test.ts": 7,
+      "capture-configuration.test.ts": 8,
+      "capture.test.ts": 8,
+      "collector-identity.test.ts": 3,
+      "collector-navigation.test.ts": 38,
+      "composables.test.ts": 11,
+      "continuous-decisions.test.ts": 14,
+      "correlation-workspace.test.ts": 15,
+      "correlation.test.ts": 14,
+      "data-sources.test.ts": 2,
+      "decision-evaluations.test.ts": 7,
+      "decision-policies.test.ts": 11,
+      "decision-responses.test.ts": 10,
+      "detection-quality.test.ts": 5,
+      "discovery.test.ts": 28,
+      "display-format.test.ts": 5,
+      "engine-health.test.ts": 3,
+      "evidence.test.ts": 8,
+      "filter-completion.test.ts": 9,
+      "gateway-blocks.test.ts": 8,
+      "governance.test.ts": 5,
+      "groupAssetGrants.test.ts": 5,
+      "groupAssetImpact.test.ts": 3,
+      "groupOperations.test.ts": 3,
+      "groupRisk.test.ts": 4,
+      "host-isolation.test.ts": 7,
+      "incident-notes.test.ts": 25,
+      "incident-tasks.test.ts": 19,
+      "incidents.test.ts": 17,
+      "intelligence.test.ts": 4,
+      "inventory-components.test.ts": 9,
+      "list-components.test.ts": 6,
+      "local-task-detail.test.ts": 8,
+      "mcp-resources-ui.test.ts": 6,
+      "mcp.test.ts": 13,
+      "metric-bar.test.ts": 3,
+      "models.test.ts": 10,
+      "navigation.test.ts": 45,
+      "notifications.test.ts": 22,
+      "operations.test.ts": 9,
+      "overview.test.ts": 11,
+      "overviewAssetImpact.test.ts": 4,
+      "overviewCollectionAnomalies.test.ts": 4,
+      "overviewCoverage.test.ts": 3,
+      "overviewIncidentRisk.test.ts": 4,
+      "overviewOverdueTasks.test.ts": 3,
+      "overviewPriorities.test.ts": 2,
+      "packet-analysis.test.ts": 3,
+      "packet-archives.test.ts": 30,
+      "packet-flow-workspaces.test.ts": 8,
+      "packet-inspection.test.ts": 10,
+      "page-header.test.ts": 2,
+      "pagination.test.ts": 9,
+      "passwords.test.ts": 17,
+      "playbooks.test.ts": 12,
+      "plugin-generation.test.ts": 5,
+      "probe-pki-components.test.ts": 11,
+      "probe-pki.test.ts": 9,
+      "protocol-capabilities.test.ts": 7,
+      "protocol-qualification.test.ts": 1,
+      "prototype-packet-inspection.test.ts": 12,
+      "prototype-response.test.ts": 5,
+      "prototype-workspaces.test.ts": 55,
+      "quality-events.test.ts": 26,
+      "replay-components.test.ts": 12,
+      "report-plans.test.ts": 16,
+      "response-catalog.test.ts": 9,
+      "response-devices.test.ts": 10,
+      "response-plugins.test.ts": 11,
+      "response-protection.test.ts": 5,
+      "response.test.ts": 10,
+      "retention.test.ts": 7,
+      "rule-generation.test.ts": 34,
+      "rule-publications.test.ts": 4,
+      "rule-reconciliation.test.ts": 7,
+      "rule-release.test.ts": 11,
+      "rule-rollouts.test.ts": 18,
+      "rule-sync.test.ts": 12,
+      "rules-components.test.ts": 11,
+      "saved-searches.test.ts": 21,
+      "search-exports.test.ts": 10,
+      "sensor-health-settings.test.ts": 3,
+      "sensor-management.test.ts": 14,
+      "shared-components.test.ts": 11,
+      "status-tag.test.ts": 5,
+      "syslog.test.ts": 9,
+      "task-detail.test.ts": 12,
+      "teardown.test.ts": 1,
+      "terms.test.ts": 4,
+      "theme.test.ts": 4,
+      "traffic.test.ts": 13,
+      "triage.test.ts": 13,
+      "users.test.ts": 16,
+      "watchlist-hits.test.ts": 34,
+      "watchlists-contract.test.ts": 12,
+      "watchlists-workspace.test.ts": 26,
+      "workspaces.test.ts": 20
+    }
+  },
+  "浏览器": {
+    "环境": "home_dev 专用隔离实例，Chromium 156.0.8078.80，简体中文，Asia/Shanghai，占位滚动条，减少动画",
+    "依据": "按端与入口逐档访问。除登录页面预期的匿名会话外，检查请求和浏览器错误。含跳转和占位页面，仅在工程页面和授权验收会话内检查。",
+    "原始回执SHA256": {
+      "ops2-rows.jsonl": "69140531dd10bc8d7c49e32a265b7f41f9292bcd015165e66242a8f43acf9068",
+      "fixture2-rows.jsonl": "300840611ac7c90c8e842cc2ab71f9677967518743495223e6a21787660ae9a8",
+      "labels1-rows.jsonl": "0c6989aff92e4bb3345431c01be23167e2d164312d29fbf551d7575d5f685c8e",
+      "matrix3-rows.jsonl": "69bcd434c6bb325f34500eed0c58d639bd079bfe8e9659118b73de5a504cf0b2",
+      "tables1-rows.jsonl": "83077252ab08e9a6c931188b0890c2ea325da8cf3e794b358edc36350f564518",
+      "before-rows.jsonl": "e1d29c9e4e3ea2133f4eca08e76a47838f4bfbeba4a36f9846bac9469b9e0d11",
+      "screens/before/sha256.json": "9bbf3c80d28e5cdb62bc47ef67e48d6085075e850fda490d65382c718e3db56f",
+      "screens/fixture2/sha256.json": "03a4e1472e18977bb51b100cf2c391461be7f3551af80ee1d7c26e7b5a6daf2e",
+      "screens/matrix3/sha256.json": "da7712cd333f2f79c1016338e0232adc8c7c1f984fa1b7df3b8c08c6b06d1a15",
+      "screens/ops2/sha256.json": "52cf0cae14af7b86ec692f1ffad7e3434b816e81facd02487e93565d3ecf21c4"
+    },
+    "七档": [
+      {
+        "尺寸": "1024×768",
+        "平台": 115,
+        "采集器": 18,
+        "通过": 133,
+        "异常请求": 0,
+        "页面最大横向溢出像素": 0,
+        "需要表内横滚的非跳转入口": 11,
+        "控件警示": 0
+      },
+      {
+        "尺寸": "1152×768",
+        "平台": 115,
+        "采集器": 18,
+        "通过": 133,
+        "异常请求": 0,
+        "页面最大横向溢出像素": 0,
+        "需要表内横滚的非跳转入口": 8,
+        "控件警示": 0
+      },
+      {
+        "尺寸": "1280×800",
+        "平台": 115,
+        "采集器": 18,
+        "通过": 133,
+        "异常请求": 0,
+        "页面最大横向溢出像素": 0,
+        "需要表内横滚的非跳转入口": 6,
+        "控件警示": 0
+      },
+      {
+        "尺寸": "1366×768",
+        "平台": 115,
+        "采集器": 18,
+        "通过": 133,
+        "异常请求": 0,
+        "页面最大横向溢出像素": 0,
+        "需要表内横滚的非跳转入口": 3,
+        "控件警示": 0
+      },
+      {
+        "尺寸": "1440×900",
+        "平台": 115,
+        "采集器": 18,
+        "通过": 133,
+        "异常请求": 0,
+        "页面最大横向溢出像素": 0,
+        "需要表内横滚的非跳转入口": 2,
+        "控件警示": 0
+      },
+      {
+        "尺寸": "1600×900",
+        "平台": 115,
+        "采集器": 18,
+        "通过": 133,
+        "异常请求": 0,
+        "页面最大横向溢出像素": 0,
+        "需要表内横滚的非跳转入口": 0,
+        "控件警示": 0
+      },
+      {
+        "尺寸": "1920×1080",
+        "平台": 115,
+        "采集器": 18,
+        "通过": 133,
+        "异常请求": 0,
+        "页面最大横向溢出像素": 0,
+        "需要表内横滚的非跳转入口": 0,
+        "控件警示": 0
+      }
+    ],
+    "目视": {
+      "尺寸": [
+        "1024×768",
+        "1440×900"
+      ],
+      "非跳转入口": 102,
+      "首屏截图": 204,
+      "本机图册图片总数": 224,
+      "说明": "另含改动前 6 张、重点操作 6 张和有数据夹具 8 张。图册仅在本机保留。"
+    },
+    "标题及帮助": {
+      "核对": 88,
+      "浏览器标题与当前视图一致": 88,
+      "按活动页签或分类核对": 15,
+      "标题说明键盘开关": 85,
+      "正文说明由七档另验": [
+        "登录与会话",
+        "角色与授权",
+        "服务身份"
+      ]
+    },
+    "宽表": [
+      {
+        "页面": "联动插件",
+        "宽度": 1024,
+        "表内横滚像素": 406,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "探针列表",
+        "宽度": 1024,
+        "表内横滚像素": 270,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "版本发布",
+        "宽度": 1024,
+        "表内横滚像素": 244,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "系统设置",
+        "宽度": 1024,
+        "表内横滚像素": 408,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "用户管理",
+        "宽度": 1024,
+        "表内横滚像素": 408,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "数据留存",
+        "宽度": 1024,
+        "表内横滚像素": 336,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "操作日志",
+        "宽度": 1024,
+        "表内横滚像素": 297,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "角色与授权",
+        "宽度": 1024,
+        "表内横滚像素": 80,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "登录日志",
+        "宽度": 1024,
+        "表内横滚像素": 99,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "网卡列表",
+        "宽度": 1024,
+        "表内横滚像素": 110,
+        "到达末列并返回首列": true
+      },
+      {
+        "页面": "功能目录",
+        "宽度": 1024,
+        "表内横滚像素": 180,
+        "到达末列并返回首列": true
+      }
+    ],
+    "改动前后": [
+      {
+        "页面": "态势总览",
+        "宽度": 1024,
+        "原页面高度": 2759,
+        "现页面高度": 1919,
+        "减少像素": 840,
+        "原可见交互元素数": 32,
+        "现可见交互元素数": 22,
+        "首屏优先指标": 4,
+        "图表区上沿": 557
+      },
+      {
+        "页面": "态势总览",
+        "宽度": 1440,
+        "原页面高度": 2468,
+        "现页面高度": 1650,
+        "减少像素": 818,
+        "原可见交互元素数": 32,
+        "现可见交互元素数": 22,
+        "首屏优先指标": 4,
+        "图表区上沿": 481
+      },
+      {
+        "页面": "态势大屏",
+        "宽度": 1024,
+        "原页面高度": 2791,
+        "现页面高度": 2063,
+        "减少像素": 728,
+        "原可见交互元素数": 32,
+        "现可见交互元素数": 22,
+        "首屏优先指标": 4,
+        "图表区上沿": 622
+      },
+      {
+        "页面": "态势大屏",
+        "宽度": 1440,
+        "原页面高度": 2500,
+        "现页面高度": 1779,
+        "减少像素": 721,
+        "原可见交互元素数": 32,
+        "现可见交互元素数": 22,
+        "首屏优先指标": 4,
+        "图表区上沿": 532
+      }
+    ],
+    "展开稳定性": {
+      "样本": 14,
+      "最大宽度变化": 0,
+      "最右侧最大余量": 1
+    },
+    "重点操作": {
+      "宽度": [
+        1024,
+        1440
+      ],
+      "通过": 46,
+      "场景": [
+        "协议能力打开与关闭",
+        "导航收展和键盘说明",
+        "展开待处理高风险事件",
+        "检测质量打开与关闭",
+        "展开受影响关键资产",
+        "展开逾期调查任务",
+        "展开证据采集异常",
+        "分布详情与关闭",
+        "读取采集目标和留存策略",
+        "已索引告警携统计时间跳转",
+        "错误地址返回采集器工作区",
+        "从总览进入大屏并全屏",
+        "全屏切换统计时间",
+        "全屏分布弹窗可见且可关闭",
+        "安全日志预览后关闭并核对保留期未改",
+        "高级检索查看字段目录并检索",
+        "创建资产打开并取消",
+        "创建规则包打开并取消",
+        "创建策略打开并取消",
+        "生成报告打开并取消",
+        "创建计划打开并取消",
+        "创建角色打开并取消",
+        "逐项切换九个设置分区并返回用户管理"
+      ]
+    },
+    "有数据夹具": {
+      "来源": "浏览器受控响应，不写入真实告警",
+      "告警": 66,
+      "逾期任务": 1,
+      "页面": [
+        "态势总览",
+        "全屏态势大屏"
+      ],
+      "宽度": [
+        1024,
+        1440
+      ],
+      "通过": 4,
+      "核对": "每页 3 个图表，展开逾期任务携带快照并显示任务，展开前后宽度稳定。"
+    },
+    "验收范围": {
+      "平台业务页": 70,
+      "采集器业务页": 9,
+      "其他设置分区": 9,
+      "两端登录": 2,
+      "权限和错误页": 4,
+      "重定向": 31,
+      "仅提供缺省提示": 8,
+      "合计": 133,
+      "分辨率及入口组合": 931
+    },
+    "留存": {
+      "修复前": "目录只识别 11 类，接口正常返回 12 类时页面要求重试。",
+      "修复后": "七档均显示 12 行，包含安全日志。两档更改期限预览后取消，核对原策略未变。",
+      "发布": false
+    },
+    "未计入最终结果": [
+      "改前 266 项只用于对照，未检出留存目录错误。",
+      "首轮空追踪查询被误判，发现展开空列后中止。",
+      "两次启动与占用的回环端口冲突，未执行用例。",
+      "改为串行，补充业务状态和布局断言后完整重跑。"
+    ]
+  },
+  "需求状态": {
+    "总数": 107,
+    "部分实现": 70,
+    "待实现": 31,
+    "实现待验收": 6,
+    "正式版范围": 54,
+    "正式版部分实现": 48,
+    "正式版实现待验收": 6,
+    "正式发布条件满足": false
+  },
+  "未验": [
+    "Go 全量与原生网卡组",
+    "正式候选双发行包、生产部署和多浏览器",
+    "全角色和全部业务写入",
+    "现场设备、商业模型、真实通知与物理镜像"
+  ],
+  "清理": {
+    "验收批次": [
+      {
+        "批次": "remote-check-q6egkdi6",
+        "记录": [
+          {
+            "类别": "工程文件",
+            "结果": "passed",
+            "删除文件": 0,
+            "逻辑字节": 0,
+            "跳过": 0,
+            "可用空间字节": 60508561408
+          },
+          {
+            "类别": "docker",
+            "结果": "passed",
+            "核对容器": 48,
+            "回收镜像": 0,
+            "回收容器": 0
+          }
+        ]
+      },
+      {
+        "批次": "remote-check-30hk9e2e",
+        "记录": [
+          {
+            "类别": "工程文件",
+            "结果": "passed",
+            "删除文件": 0,
+            "逻辑字节": 0,
+            "跳过": 0,
+            "可用空间字节": 60605308928
+          },
+          {
+            "类别": "docker",
+            "结果": "passed",
+            "核对容器": 49,
+            "回收镜像": 0,
+            "回收容器": 0
+          }
+        ]
+      },
+      {
+        "批次": "remote-check-r6463t4k",
+        "记录": [
+          {
+            "类别": "工程文件",
+            "结果": "passed",
+            "删除文件": 0,
+            "逻辑字节": 0,
+            "跳过": 0,
+            "可用空间字节": 60565434368
+          },
+          {
+            "类别": "docker",
+            "结果": "passed",
+            "核对容器": 49,
+            "回收镜像": 0,
+            "回收容器": 0
+          }
+        ]
+      },
+      {
+        "批次": "remote-check-gy1dva3a",
+        "记录": [
+          {
+            "类别": "工程文件",
+            "结果": "passed",
+            "删除文件": 0,
+            "逻辑字节": 0,
+            "跳过": 0,
+            "可用空间字节": 60508168192
+          },
+          {
+            "类别": "docker",
+            "结果": "passed",
+            "核对容器": 48,
+            "回收镜像": 0,
+            "回收容器": 0
+          }
+        ]
+      }
+    ],
+    "专项": [
+      {
+        "范围": "专属源码副本",
+        "清单摘要": "83bafba613070cfa40c72023e5cbb05118b5a672c9fe356fb1462c97fae26d99",
+        "删除数量": 30449,
+        "逻辑字节": 388941613,
+        "剩余可用字节": 703364009984,
+        "跳过": 0
+      },
+      {
+        "范围": "远程浏览器材料",
+        "清单摘要": "9dc536ec99b743c922cbac3ce52b6c4c5f52378583ee5a185295fcc6a69b59f2",
+        "删除数量": 876,
+        "逻辑字节": 56693144,
+        "剩余可用字节": 703526281216,
+        "跳过": 0
+      },
+      {
+        "范围": "本机临时静态制品及链接",
+        "清单摘要": "a83fde45ed313455736e18f0a2aa5cf67a0e14e6d47f12b107db26e7a701345f",
+        "删除数量": 1028,
+        "逻辑字节": 22025707,
+        "剩余可用字节": 60547887104,
+        "跳过": 0
+      }
+    ],
+    "专属服务": "图册服务与本机隧道已关闭，隔离后端和前端两个容器已确认退出。保留原部署和业务数据。",
+    "末次": {
+      "本机": "passed",
+      "本机删除文件": 0,
+      "剩余可用字节": 60518141952,
+      "Docker": "passed",
+      "核对容器": 48,
+      "回收镜像": 0,
+      "回收容器": 0,
+      "未完成事项": []
+    }
+  }
+}

@@ -67,6 +67,26 @@ beforeEach(() => {
   access.asset_group_id = 'group_a';
 });
 describe('待处理高风险事件', () => {
+  it('在首屏保留已观测和证据不足数，展开与收起复用已核实的结果', async () => {
+    request.mockResolvedValue(report('high'));
+    const w = mount(IncidentRisk, { props: { window, mode: 'summary' }, global: { plugins: [registerAnt] } });
+    try {
+      await flushPromises();
+      const button = w.get('button[aria-expanded="false"]');
+      expect(button.text()).toContain('已观测');
+      expect(button.text()).toContain('证据不足 1');
+      expect(w.find('form').exists()).toBe(false);
+      await button.trigger('click');
+      expect(w.emitted('toggle')).toHaveLength(1);
+      await w.setProps({ mode: 'detail' });
+      expect(w.text()).toContain('80–90');
+      await w.setProps({ mode: 'summary' });
+      expect(w.text()).not.toContain('80–90');
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      w.unmount();
+    }
+  });
   it('队列、六项评分下钻与刷新使用同一授权和统计时点', async () => {
     request
       .mockResolvedValueOnce(report('high'))

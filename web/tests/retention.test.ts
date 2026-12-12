@@ -28,14 +28,15 @@ const ids = [
   'asset_history',
   'models',
   'incidents',
+  'security_logs',
 ];
 const page: RetentionPage = {
   default_days: 180,
   items: ids.map(category => ({ category, days: 180, revision: 1, updated_at: '2026-10-03T00:00:00Z' })),
   catalog: ids.map(id => ({
     id,
-    name: id === 'alerts' ? '告警数据' : id === 'pcap' ? 'PCAP 数据' : id,
-    scope: id === 'files' ? 'pending_pipeline' : 'new_records',
+    name: id === 'alerts' ? '告警数据' : id === 'pcap' ? 'PCAP 数据' : id === 'security_logs' ? '安全日志' : id,
+    scope: id === 'files' ? 'pending_pipeline' : id === 'security_logs' ? 'new_indices' : 'new_records',
     boundary: '首次创建时固化保留期。',
   })),
 };
@@ -71,6 +72,15 @@ function host() {
 }
 
 describe('分类留存策略与交互', () => {
+  it('接受包含安全日志的完整目录，拒绝双边同时缺项、重复或错配的策略', () => {
+    const withoutLogs = { ...page, items: page.items.slice(0, -1), catalog: page.catalog.slice(0, -1) };
+    expect(validPage(withoutLogs)).toBe(false);
+    expect(validPage({ ...page, items: [...withoutLogs.items, page.items[0]] })).toBe(false);
+    expect(validPage({ ...page, catalog: [...withoutLogs.catalog, page.catalog[0]] })).toBe(false);
+    expect(validPage({ ...page, catalog: [...page.catalog].reverse() })).toBe(true);
+    expect(validPolicy({ ...saved, category: 'security_logs' })).toBe(true);
+    expect(validPolicy({ ...saved, category: 'unknown' })).toBe(false);
+  });
   it('缺失类别、无效期限和不匹配预览不能被采用', () => {
     expect(validPage(page)).toBe(true);
     expect(validPolicy(saved)).toBe(true);
@@ -195,6 +205,9 @@ describe('分类留存策略与交互', () => {
     initial.resolve(page);
     await flushPromises();
     expect(document.body.querySelectorAll('.ant-table')).toHaveLength(1);
+    expect(wrapper.text()).toContain('12 类');
+    expect(wrapper.text()).toContain('安全日志');
+    expect(wrapper.text()).toContain('新建索引');
     expect(wrapper.text()).toContain('相应存储流程未提供');
     await click('配置');
     expect(button('发布策略').disabled).toBe(true);

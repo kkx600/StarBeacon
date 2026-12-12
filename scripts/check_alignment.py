@@ -384,12 +384,23 @@ def collector_navigation_routes(root):
     return collector_route_paths((root / "web/collector/src/router.ts").read_text())
 
 
+def platform_settings_routes(root):
+    """用户管理有独立路径，其余分类按设置导航的键分别验收。"""
+    source = (root / "web/platform/src/features/settings/SettingsWorkspace.vue").read_text()
+    sections = re.search(r"\bconst\s+sections\s*=\s*\[(.*?)\]\s*;", source, re.S)
+    keys = re.findall(r"\{\s*key:\s*['\"]([a-z0-9-]+)['\"]", sections[1]) if sections else []
+    if "users" not in keys or len(keys) != len(set(keys)) or len(keys) < 2:
+        raise ValueError("系统设置分类缺失或重复")
+    return {f"/system/settings?section={key}" for key in keys if key != "users"}
+
+
 def validate_routes(root, routes, inventory):
     for role in ("platform", "collector"):
         source = (root / f"web/{role}/src/router.ts").read_text()
-        declared = collector_route_paths(source) if role == "collector" else set(re.findall(r"path:\s*['\"]([^'\"]+)['\"]", source)) - {"/", "/:pathMatch(.*)*"}
+        declared = collector_route_paths(source) if role == "collector" else set(re.findall(r"path:\s*['\"]([^'\"]+)['\"]", source)) - {"/:pathMatch(.*)*"}
         if role == "platform" and "...platformRoutes()" in source:
             declared |= platform_navigation_routes(root)
+            declared |= platform_settings_routes(root)
         listed = routes[role]
         if len(set(listed)) != len(listed) or "/invalid-page" not in listed:
             raise ValueError(f"{role} 验收路由重复或缺少访问边界")
@@ -398,7 +409,10 @@ def validate_routes(root, routes, inventory):
             parsed = urllib.parse.urlsplit(route)
             if parsed.scheme or parsed.netloc or parsed.fragment or not route.startswith("/"):
                 raise ValueError(f"{role} 验收路由格式无效")
-            if parsed.path != "/invalid-page":
+            # 设置分类代表不同页面。其他页面的筛选和定位参数不改变路由归属。
+            if role == "platform" and parsed.path in {"/", "/system/settings"}:
+                bases.add(route)
+            elif parsed.path != "/invalid-page":
                 bases.add(parsed.path)
         if bases != declared:
             raise ValueError(f"{role} 工程路由未完整列入验收：{sorted(declared-bases)}；未实现：{sorted(bases-declared)}")
@@ -468,7 +482,7 @@ def render(root, registry, inventory, api, routes):
         lines += [f"### {cap['name']}", "", cap["boundary"], "", "代码：" + "、".join(f"[{path}](../{path})" for path in cap["code"]) + "。", "", "测试入口：" + "、".join(f"[{path}](../{path})" for path in cap["tests"]) + "。", ""]
         if cap["pages"]:
             lines += ["工程页面：" + "、".join(f"`{page}`" for page in cap["pages"]) + "。", ""]
-    lines += ["## 当前 HTTP 与工程页面", "", f"[平台 OpenAPI](../api/openapi/platform.json) 包含 {len(api['platform'])} 个业务操作；[采集器 OpenAPI](../api/openapi/collector.json) 包含 {len(api['collector'])} 个业务操作。注册方法与路径逐项比对，认证、CSRF、写入只读凭据、修订冲突和未知结果见接口契约。`/healthz`、`/readyz`、`/metrics` 属于独立运维入口。", "", "[工程验收路由](../tests/acceptance/routes.json) 包含平台 " + str(len(routes["platform"])) + " 个路由/页签状态和采集器 " + str(len(routes["collector"])) + " 个，其中包括登录与 404。七档宽度和必要操作的逐路由证据见[PC 全路由验收](PC全路由验收.md)。", "", "## 逐项需求", "", "以下均为未完整验收。实现内容和缺口分别记录，不以一个已运行子流程代替整项复合需求。", "", "| 需求 ID／名称 | 范围 | 工程状态 | 实际子流程／能力引用 | 仍需交付和验收 |", "| --- | --- | --- | --- | --- |"]
+    lines += ["## 当前 HTTP 与工程页面", "", f"[平台 OpenAPI](../api/openapi/platform.json) 包含 {len(api['platform'])} 个业务操作；[采集器 OpenAPI](../api/openapi/collector.json) 包含 {len(api['collector'])} 个业务操作。注册方法与路径逐项比对，认证、CSRF、写入只读凭据、修订冲突和未知结果见接口契约。`/healthz`、`/readyz`、`/metrics` 属于独立运维入口。", "", "[工程验收路由](../tests/acceptance/routes.json) 包含平台 " + str(len(routes["platform"])) + " 个路由/页签状态和采集器 " + str(len(routes["collector"])) + " 个，其中包括登录与 404。七档宽度和必要操作见[本轮两端页面复核](PC全路由复核-2026-12-12.md)与[原 T66 部署验收](PC全路由验收.md)。", "", "## 逐项需求", "", "以下均为未完整验收。实现内容和缺口分别记录，不以一个已运行子流程代替整项复合需求。", "", "| 需求 ID／名称 | 范围 | 工程状态 | 实际子流程／能力引用 | 仍需交付和验收 |", "| --- | --- | --- | --- | --- |"]
     cap_names = {item["id"]: item["name"] for item in inventory["capabilities"]}
     for requirement in registry["requirements"]:
         item = by_id[requirement["id"]]

@@ -9,22 +9,23 @@ import {
   Checkbox as ACheckbox,
   Collapse as ACollapse,
   Select as ASelect,
+  ConfigProvider as AConfigProvider,
+  theme,
 } from 'ant-design-vue';
 import type { EChartsCoreOption } from 'echarts/core';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import { palette } from '@starbeacon/shared/theme.ts';
+import { palette, screenChartPalette } from '@starbeacon/shared/theme.ts';
 import { countText, percentage, severityName, type Bucket, type Distribution } from './overview';
 import { useOverview } from './useOverview';
+import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
+import { RightOutlined } from '@ant-design/icons-vue';
+import OverviewPriorities from './OverviewPriorities.vue';
 import AlertSourceProgress from './AlertSourceProgress.vue';
 const GroupAssetImpact = defineAsyncComponent(() => import('./GroupAssetImpact.vue'));
 const GroupOperations = defineAsyncComponent(() => import('./GroupOperations.vue'));
 const GroupRiskSummary = defineAsyncComponent(() => import('./GroupRiskSummary.vue'));
 const GroupAssetSummary = defineAsyncComponent(() => import('./GroupAssetSummary.vue'));
-const AssetImpact = defineAsyncComponent(() => import('./AssetImpact.vue'));
-const CollectionAnomalies = defineAsyncComponent(() => import('./CollectionAnomalies.vue'));
-const OverdueTasks = defineAsyncComponent(() => import('./OverdueTasks.vue'));
-const IncidentRisk = defineAsyncComponent(() => import('./IncidentRisk.vue'));
 const MonitoringCoverage = defineAsyncComponent(() => import('./MonitoringCoverage.vue'));
 const OverviewChart = defineAsyncComponent(() => import('./OverviewChart.vue'));
 const message = useFeedback();
@@ -34,47 +35,79 @@ const state = useOverview(),
   router = useRouter(),
   screenElement = ref<HTMLElement>(),
   { data, pending, error, hours, automatic } = state;
+// 全屏只呈现当前元素的子树，时间选择、说明与明细浮层需要留在大屏内。
+const screenContainer = () => screenElement.value ?? document.body;
+const screenTheme = {
+  inherit: false,
+  algorithm: theme.darkAlgorithm,
+  token: {
+    colorPrimary: palette.screenBlue,
+    colorLink: palette.screenLink,
+    colorBgContainer: palette.screenPanel,
+    colorBgElevated: palette.screenMetric,
+    colorBorderSecondary: palette.screenLine,
+    colorText: palette.screenText,
+    colorTextSecondary: palette.screenMuted,
+    colorTextHeading: palette.screenText,
+    borderRadius: 8,
+    controlHeight: 34,
+  },
+};
+const axis = computed(() =>
+  props.screen
+    ? {
+        axisLabel: { color: palette.screenMuted },
+        nameTextStyle: { color: palette.screenMuted },
+        axisLine: { lineStyle: { color: palette.screenLine } },
+        splitLine: { lineStyle: { color: palette.screenLine } },
+      }
+    : {},
+);
+const lineColor = computed(() => (props.screen ? screenChartPalette[0]! : palette.primary));
 const metrics = computed(() =>
   data.value
     ? [
-        { label: '已索引告警', value: data.value.events.total, tone: 'blue', path: '/alerts' },
-        { label: '登记资产', value: data.value.inventory.assets, tone: 'violet', path: '/inventory/list' },
-        { label: '在线探针', value: data.value.inventory.online, tone: 'green', path: '/sensors' },
-        { label: '离线探针', value: data.value.inventory.offline, tone: 'amber', path: '/sensors' },
+        { label: '已索引告警', value: data.value.events.total, path: '/alerts' },
+        { label: '登记资产', value: data.value.inventory.assets, path: '/inventory/list' },
+        { label: '在线探针', value: data.value.inventory.online, path: '/sensors' },
+        { label: '离线探针', value: data.value.inventory.offline, path: '/sensors' },
       ]
     : [],
 );
 const trend = computed<EChartsCoreOption>(() => ({
-  grid: { left: 50, right: 12, top: 18, bottom: 45 },
+  grid: { left: 50, right: 12, top: 32, bottom: 45 },
   xAxis: {
+    ...axis.value,
     type: 'category',
     data: data.value?.events.trend.map(b => formatTime(b.key, { timeZone: 'UTC' })) ?? [],
     axisLabel: {
+      ...axis.value.axisLabel,
       hideOverlap: true,
       formatter: (value: string) => (value.length >= 19 ? `${value.slice(5, 13)}时` : value),
     },
   },
-  yAxis: { type: 'value', min: 0, minInterval: 1, name: '告警数' },
+  yAxis: { ...axis.value, type: 'value', min: 0, minInterval: 1, name: '告警数' },
   series: [
     {
       type: 'line',
       data: data.value?.events.trend.map(b => Number(b.count)) ?? [],
       showSymbol: data.value?.events.trend.length === 1,
-      lineStyle: { color: palette.primary, width: 3 },
-      itemStyle: { color: palette.primary },
-      areaStyle: { color: palette.primary, opacity: 0.08 },
+      lineStyle: { color: lineColor.value, width: 3 },
+      itemStyle: { color: lineColor.value },
+      areaStyle: { color: lineColor.value, opacity: 0.08 },
     },
   ],
 }));
 function rankOption(buckets: readonly Bucket[], color: string): EChartsCoreOption {
   return {
     grid: { left: 100, right: 24, top: 12, bottom: 28, containLabel: false },
-    xAxis: { type: 'value', min: 0, minInterval: 1 },
+    xAxis: { ...axis.value, type: 'value', min: 0, minInterval: 1 },
     yAxis: {
+      ...axis.value,
       type: 'category',
       inverse: true,
       data: buckets.map(b => b.key),
-      axisLabel: { width: 85, overflow: 'truncate' },
+      axisLabel: { ...axis.value.axisLabel, width: 85, overflow: 'truncate' },
     },
     series: [
       {
@@ -86,8 +119,18 @@ function rankOption(buckets: readonly Bucket[], color: string): EChartsCoreOptio
     ],
   };
 }
-const protocolOption = computed(() => rankOption(data.value?.events.protocols.buckets ?? [], palette.teal));
-const ruleOption = computed(() => rankOption(data.value?.events.rules.buckets ?? [], palette.violet));
+const protocolOption = computed(() =>
+  rankOption(data.value?.events.protocols.buckets ?? [], props.screen ? screenChartPalette[1]! : palette.teal),
+);
+const ruleOption = computed(() =>
+  rankOption(data.value?.events.rules.buckets ?? [], props.screen ? screenChartPalette[2]! : palette.violet),
+);
+function severityColor(level: string) {
+  if (level === 'high') return props.screen ? palette.screenDanger : palette.dangerDot;
+  if (level === 'medium') return props.screen ? palette.screenAmber : palette.warningDot;
+  if (level === 'low') return lineColor.value;
+  return palette.chartNeutral;
+}
 const trendLabel = computed(() =>
   data.value
     ? `已索引告警趋势，UTC ${data.value.window.start} 至 ${data.value.window.end}，${data.value.events.interval === 'day' ? '按天' : '按小时'}汇总，${data.value.alert_progress?.state === 'complete' ? '共' : '已观测'} ${data.value.events.total} 条告警。图形用于近似展示。`
@@ -129,197 +172,190 @@ function alerts() {
 </script>
 <template>
   <section ref="screenElement" :class="['overview-workspace', { 'overview-screen': props.screen }]">
-    <header class="page-header">
-      <div>
-        <h1>{{ props.screen ? '态势大屏' : '态势总览' }}</h1>
-        <p class="page-description">汇总已索引告警、资产登记与探针状态，数据范围以实际观测为准。</p>
-      </div>
-      <div class="filter-actions">
-        <a-select
-          v-model:value="hours"
-          aria-label="统计时间范围"
-          :options="[
-            { label: '最近 24 小时', value: 24 },
-            { label: '最近 48 小时', value: 48 },
-            { label: '最近 7 天', value: 168 },
-            { label: '最近 30 天', value: 720 },
-          ]"
-          @change="state.refresh"
-        /><a-checkbox v-model:checked="automatic">自动刷新</a-checkbox
-        ><a-button :loading="pending" @click="state.refresh">刷新</a-button
-        ><a-button v-if="props.screen" :aria-pressed="isFullscreen" @click="fullscreen">{{
-          isFullscreen ? '退出全屏' : '全屏展示'
-        }}</a-button
-        ><a-button v-else @click="router.push('/overview/screen')">态势大屏</a-button>
-      </div>
-    </header>
-    <a-alert
-      v-if="error && data"
-      type="error"
-      :message="`${error}。下方为上次成功观测的数据。`"
-      show-icon
-      class="section-gap"
-    />
-    <StatePanel :loading="pending && !data" :error="!data ? error : ''" :empty="false" @retry="state.refresh">
-      <template v-if="data">
-        <IncidentRisk :window="data.window" />
-        <AssetImpact :window="data.window" />
-        <OverdueTasks :window="data.window" />
-        <CollectionAnomalies :window="data.window" />
-        <GroupAssetSummary v-if="data.group_assets && !error" v-show="!pending" :summary="data.group_assets" />
-        <GroupRiskSummary v-if="!error && !pending" :as-of="data.window.end" />
-        <GroupAssetImpact v-if="!error && !pending" :window="data.window" />
-        <GroupOperations v-if="!error && !pending" :window="data.window" />
-        <div class="overview-metrics">
-          <a-button
-            v-for="metric in metrics"
-            :key="metric.label"
-            :class="['overview-metric', metric.tone]"
-            @click="metric.path === '/alerts' ? alerts() : router.push(metric.path)"
-            ><span>{{ metric.label }}</span
-            ><strong :title="metric.value">{{
-              metric.path === '/alerts'
-                ? `${data.alert_progress?.state === 'complete' ? '共' : '已观测'} ${countText(metric.value)} 条`
-                : countText(metric.value)
-            }}</strong
-            ><small>查看记录 →</small></a-button
-          >
-        </div>
-        <AlertSourceProgress :progress="data.alert_progress" />
-        <p class="muted overview-observation">
-          统计范围：{{ formatTime(data.window.start) }} — {{ formatTime(data.window.end) }} · 观测时间：{{
-            formatTime(data.observed_at)
-          }}
-          · 探针状态为当前状态
-        </p>
-        <a-alert
-          v-if="data.events.total === '0'"
-          type="info"
-          message="该时间范围内暂无已索引告警，请核对监测范围与采集状态。"
-          show-icon
-          class="section-gap"
-        />
-        <div class="overview-grid">
-          <section class="panel overview-wide">
-            <div class="panel-header">
-              <h2>告警趋势</h2>
-              <span>{{ data.events.interval === 'day' ? '按天' : '按小时' }} · UTC</span>
-            </div>
-            <OverviewChart
-              v-if="data.events.total !== '0' && data.events.trend.length"
-              :option="trend"
-              :label="trendLabel"
-            />
-            <p v-else class="muted overview-empty">暂无告警趋势数据</p>
-          </section>
-          <section class="panel">
-            <div class="panel-header">
-              <h2>告警级别</h2>
-              <a-button type="link" size="small" @click="show('告警级别', data.events.severity)">查看分布</a-button>
-            </div>
-            <div class="overview-severities">
-              <div v-for="b in data.events.severity.buckets" :key="b.key">
-                <div class="distribution-label">
-                  <span>{{ severityName[b.key] ?? b.key }}</span><strong :title="b.count">{{
-                    countText(b.count)
-                  }}</strong>
-                </div>
-                <a-progress
-                  :percent="percentage(b.count, data.events.total)"
-                  :show-info="false"
-                  :stroke-color="
-                    b.key === 'high'
-                      ? palette.dangerDot
-                      : b.key === 'medium'
-                        ? palette.warningDot
-                        : b.key === 'low'
-                          ? palette.primary
-                          : palette.chartNeutral
-                  "
-                />
-              </div>
-              <p v-if="!data.events.severity.buckets.length" class="muted">暂无告警级别数据</p>
-            </div>
-          </section>
-          <section class="panel">
-            <div class="panel-header">
-              <h2>协议分布</h2>
-              <a-button type="link" size="small" @click="show('协议分布', data.events.protocols)">查看分布</a-button>
-            </div>
-            <OverviewChart
-              v-if="data.events.total !== '0' && data.events.protocols.buckets.length"
-              :option="protocolOption"
-              :label="distributionLabel('协议 Top 10 分布', data.events.protocols)"
-            />
-            <p v-else class="muted overview-empty">暂无协议数据</p>
-          </section>
-          <section class="panel">
-            <div class="panel-header">
-              <h2>规则命中分布</h2>
-              <a-button type="link" size="small" @click="show('规则命中分布', data.events.rules)">查看分布</a-button>
-            </div>
-            <OverviewChart
-              v-if="data.events.total !== '0' && data.events.rules.buckets.length"
-              :option="ruleOption"
-              :label="distributionLabel('规则 Top 10 分布', data.events.rules)"
-            />
-            <p v-else class="muted overview-empty">暂无规则命中数据</p>
-          </section>
-          <section class="panel">
-            <div class="panel-header">
-              <h2>监测范围</h2>
-              <a-button type="link" size="small" @click="show('探针告警分布', data.events.sensors)"
-                >探针告警分布</a-button
-              >
-            </div>
-            <dl class="overview-scope">
-              <div>
-                <dt>已登记资产组</dt>
-                <dd>{{ countText(data.inventory.groups) }}</dd>
-              </div>
-              <div>
-                <dt>已登记网段</dt>
-                <dd>{{ countText(data.inventory.networks) }}</dd>
-              </div>
-              <div>
-                <dt>已登记探针</dt>
-                <dd>{{ countText(data.inventory.sensors) }}</dd>
-              </div>
-              <div>
-                <dt>停用探针</dt>
-                <dd>{{ countText(data.inventory.disabled) }}</dd>
-              </div>
-            </dl>
-          </section>
-        </div>
-        <MonitoringCoverage :window="data.window" />
-        <a-collapse class="section-gap"
-          ><a-collapse-panel key="limits" header="统计口径与观测限制"
-            ><ul>
-              <li v-for="limit in data.limitations" :key="limit">{{ limit }}</li>
-            </ul>
-            <p>图形使用近似数值展示趋势；分布详情保留完整整数计数。</p></a-collapse-panel
-          ></a-collapse
-        >
-      </template>
-    </StatePanel>
-    <a-modal :open="!!detail" :title="detailTitle" :footer="null" :width="620" @cancel="detail = null"
-      ><template v-if="detail"
-        ><p class="muted">
-          其他：{{ countText(detail.other) }} · 分布误差上界：{{ countText(detail.error_upper_bound) }}
-        </p>
-        <div class="table-wrap">
-          <a-table
-            :data-source="[...detail.buckets]"
-            :columns="[
-              { title: '分布项', dataIndex: 'key' },
-              { title: '告警数', dataIndex: 'count' },
+    <a-config-provider
+      :theme="props.screen ? screenTheme : undefined"
+      :get-popup-container="props.screen ? screenContainer : undefined"
+    >
+      <PageHeader
+        :title="props.screen ? '态势大屏' : '态势总览'"
+        description="先核对风险事件、关键资产、逾期任务和采集异常。选择一项查看明细和统计范围。探针状态取当前观测。"
+      >
+        <div class="filter-actions">
+          <a-select
+            v-model:value="hours"
+            aria-label="统计时间范围"
+            :options="[
+              { label: '最近 24 小时', value: 24 },
+              { label: '最近 48 小时', value: 48 },
+              { label: '最近 7 天', value: 168 },
+              { label: '最近 30 天', value: 720 },
             ]"
-            row-key="key"
-            :pagination="false"
-            :scroll="{ x: 420 }"
-          /></div></template
-    ></a-modal>
+            @change="state.refresh"
+          /><a-checkbox v-model:checked="automatic">自动刷新</a-checkbox
+          ><a-button :loading="pending" @click="state.refresh">刷新</a-button
+          ><a-button v-if="props.screen" :aria-pressed="isFullscreen" @click="fullscreen">{{
+            isFullscreen ? '退出全屏' : '全屏展示'
+          }}</a-button
+          ><a-button v-else @click="router.push('/overview/screen')">态势大屏</a-button>
+        </div>
+      </PageHeader>
+      <a-alert
+        v-if="error && data"
+        type="error"
+        :message="`${error}。下方为上次成功观测的数据。`"
+        show-icon
+        class="section-gap"
+      />
+      <StatePanel :loading="pending && !data" :error="!data ? error : ''" :empty="false" @retry="state.refresh">
+        <template v-if="data">
+          <OverviewPriorities :window="data.window" />
+          <div class="panel overview-metrics">
+            <a-button
+              v-for="metric in metrics"
+              :key="metric.label"
+              class="overview-metric"
+              @click="metric.path === '/alerts' ? alerts() : router.push(metric.path)"
+              ><span>{{ metric.label }}</span
+              ><strong :title="metric.value">{{
+                metric.path === '/alerts'
+                  ? `${data.alert_progress?.state === 'complete' ? '共' : '已观测'} ${countText(metric.value)} 条`
+                  : countText(metric.value)
+              }}</strong
+              ><RightOutlined aria-hidden="true"
+            /></a-button>
+          </div>
+          <AlertSourceProgress :progress="data.alert_progress" />
+          <p class="muted overview-observation">
+            统计范围：{{ formatTime(data.window.start) }} — {{ formatTime(data.window.end) }} · 观测时间：{{
+              formatTime(data.observed_at)
+            }}
+            · 探针状态为当前状态
+          </p>
+          <a-alert
+            v-if="data.events.total === '0'"
+            type="info"
+            message="该时间范围内暂无已索引告警，请核对监测范围与采集状态。"
+            show-icon
+            class="section-gap"
+          />
+          <div class="overview-grid">
+            <section class="panel overview-wide">
+              <div class="panel-header">
+                <h2>告警趋势</h2>
+                <span>{{ data.events.interval === 'day' ? '按天' : '按小时' }} · UTC</span>
+              </div>
+              <OverviewChart
+                v-if="data.events.total !== '0' && data.events.trend.length"
+                :option="trend"
+                :label="trendLabel"
+              />
+              <p v-else class="muted overview-empty">暂无告警趋势数据</p>
+            </section>
+            <section class="panel">
+              <div class="panel-header">
+                <h2>告警级别</h2>
+                <a-button type="link" size="small" @click="show('告警级别', data.events.severity)">查看分布</a-button>
+              </div>
+              <div class="overview-severities">
+                <div v-for="b in data.events.severity.buckets" :key="b.key">
+                  <div class="distribution-label">
+                    <span>{{ severityName[b.key] ?? b.key }}</span><strong :title="b.count">{{
+                      countText(b.count)
+                    }}</strong>
+                  </div>
+                  <a-progress
+                    :percent="percentage(b.count, data.events.total)"
+                    :show-info="false"
+                    :stroke-color="severityColor(b.key)"
+                  />
+                </div>
+                <p v-if="!data.events.severity.buckets.length" class="muted">暂无告警级别数据</p>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="panel-header">
+                <h2>协议分布</h2>
+                <a-button type="link" size="small" @click="show('协议分布', data.events.protocols)">查看分布</a-button>
+              </div>
+              <OverviewChart
+                v-if="data.events.total !== '0' && data.events.protocols.buckets.length"
+                :option="protocolOption"
+                :label="distributionLabel('协议 Top 10 分布', data.events.protocols)"
+              />
+              <p v-else class="muted overview-empty">暂无协议数据</p>
+            </section>
+            <section class="panel">
+              <div class="panel-header">
+                <h2>规则命中分布</h2>
+                <a-button type="link" size="small" @click="show('规则命中分布', data.events.rules)">查看分布</a-button>
+              </div>
+              <OverviewChart
+                v-if="data.events.total !== '0' && data.events.rules.buckets.length"
+                :option="ruleOption"
+                :label="distributionLabel('规则 Top 10 分布', data.events.rules)"
+              />
+              <p v-else class="muted overview-empty">暂无规则命中数据</p>
+            </section>
+            <section class="panel">
+              <div class="panel-header">
+                <h2>监测范围</h2>
+                <a-button type="link" size="small" @click="show('探针告警分布', data.events.sensors)"
+                  >探针告警分布</a-button
+                >
+              </div>
+              <dl class="overview-scope">
+                <div>
+                  <dt>已登记资产组</dt>
+                  <dd>{{ countText(data.inventory.groups) }}</dd>
+                </div>
+                <div>
+                  <dt>已登记网段</dt>
+                  <dd>{{ countText(data.inventory.networks) }}</dd>
+                </div>
+                <div>
+                  <dt>已登记探针</dt>
+                  <dd>{{ countText(data.inventory.sensors) }}</dd>
+                </div>
+                <div>
+                  <dt>停用探针</dt>
+                  <dd>{{ countText(data.inventory.disabled) }}</dd>
+                </div>
+              </dl>
+            </section>
+          </div>
+          <GroupAssetSummary v-if="data.group_assets && !error" v-show="!pending" :summary="data.group_assets" />
+          <GroupRiskSummary v-if="!error && !pending" :as-of="data.window.end" />
+          <GroupAssetImpact v-if="!error && !pending" :window="data.window" />
+          <GroupOperations v-if="!error && !pending" :window="data.window" />
+          <MonitoringCoverage :window="data.window" />
+          <a-collapse class="section-gap"
+            ><a-collapse-panel key="limits" header="统计口径与观测限制"
+              ><ul>
+                <li v-for="limit in data.limitations" :key="limit">{{ limit }}</li>
+              </ul>
+              <p>图形使用近似数值展示趋势；分布详情保留完整整数计数。</p></a-collapse-panel
+            ></a-collapse
+          >
+        </template>
+      </StatePanel>
+      <a-modal :open="!!detail" :title="detailTitle" :footer="null" :width="620" @cancel="detail = null"
+        ><template v-if="detail"
+          ><p class="muted">
+            其他：{{ countText(detail.other) }} · 分布误差上界：{{ countText(detail.error_upper_bound) }}
+          </p>
+          <div class="table-wrap">
+            <a-table
+              :data-source="[...detail.buckets]"
+              :columns="[
+                { title: '分布项', dataIndex: 'key' },
+                { title: '告警数', dataIndex: 'count' },
+              ]"
+              row-key="key"
+              :pagination="false"
+              :scroll="{ x: 420 }"
+            /></div></template
+      ></a-modal>
+    </a-config-provider>
   </section>
 </template>
 <style scoped>
@@ -329,39 +365,44 @@ function alerts() {
 .overview-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  background: var(--line);
+  gap: 1px;
 }
 .overview-metric.ant-btn {
-  height: auto;
-  min-height: 114px;
-  white-space: normal;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  align-content: center;
   text-align: left;
-  padding: 16px;
-  border-color: var(--line);
-  border-top: 3px solid var(--primary);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  color: var(--text);
+  height: auto;
+  min-width: 0;
+  white-space: normal;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--muted);
   background: var(--surface);
+  padding: var(--related-gap) var(--panel-inset);
+}
+.overview-metric.ant-btn:hover {
+  background: var(--selection-surface);
+}
+.overview-metric.ant-btn:focus-visible {
+  outline-offset: -3px;
 }
 .overview-metric strong {
-  font-size: 24px;
-  line-height: 1.3;
+  grid-column: 1;
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1.35;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
-.overview-metric small {
-  color: var(--muted);
-}
-.overview-metric.violet {
-  border-top-color: var(--violet);
-}
-.overview-metric.green {
-  border-top-color: var(--success);
-}
-.overview-metric.amber {
-  border-top-color: var(--warning);
+.overview-metric :deep(.anticon) {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  font-size: 12px;
 }
 .overview-observation {
   font-size: 12px;
@@ -372,12 +413,14 @@ function alerts() {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+  margin-bottom: var(--section-gap);
 }
 .overview-wide {
   grid-column: span 2;
 }
 .overview-grid .panel {
   min-width: 0;
+  margin: 0;
 }
 .overview-severities {
   padding: 12px;
@@ -390,7 +433,7 @@ function alerts() {
   gap: 8px;
 }
 .overview-scope {
-  margin: 12px 0;
+  margin: 0 var(--panel-inset) var(--panel-inset);
   display: grid;
   gap: 14px;
 }
@@ -404,29 +447,75 @@ function alerts() {
   font-weight: 600;
 }
 .overview-empty {
-  min-height: 180px;
+  min-height: 116px;
   display: grid;
   place-items: center;
 }
 .overview-screen {
-  background: var(--workspace);
-  padding: 16px;
+  --text: var(--screen-text);
+  --muted: var(--screen-muted);
+  --surface: var(--screen-panel);
+  --line: var(--screen-line);
+  --primary: var(--screen-blue);
+  --link: var(--screen-link);
+  --row-hover: var(--screen-line);
+  --selection-surface: var(--screen-line);
+  --selection-text: var(--screen-text);
+  --metric-value: var(--screen-number);
+  --metric-size: 24px;
+  --metric-danger: var(--screen-danger);
+  --metric-warning: var(--screen-amber);
+  position: relative;
+  background: var(--screen-workspace);
+  color: var(--screen-text);
+  padding: var(--panel-inset);
+  border-radius: 8px;
+}
+.overview-screen :deep(.page-header) {
+  margin-bottom: var(--section-gap);
+}
+.overview-screen :deep(.page-heading h1) {
+  font-size: 24px;
+}
+.overview-screen :deep(.priority-toggle),
+.overview-screen .overview-metric.ant-btn {
+  background: var(--screen-metric);
+  padding-block: var(--panel-inset);
+}
+.overview-screen :deep(.priority-toggle:hover),
+.overview-screen :deep(.priority-toggle[aria-expanded='true']),
+.overview-screen .overview-metric.ant-btn:hover {
+  background: var(--screen-line);
+}
+.overview-screen .overview-metric strong,
+.overview-screen .overview-scope dd,
+.overview-screen .distribution-label strong {
+  color: var(--screen-number);
+  font-size: 24px;
 }
 .overview-screen:fullscreen {
+  padding: 30px;
+  border-radius: 0;
   overflow: auto;
 }
 .overview-screen .overview-chart {
   height: 280px;
 }
-@media (min-width: 1920px) {
-  .overview-screen .overview-grid {
-    gap: 16px;
-  }
+@media (min-width: 1650px) {
   .overview-screen .overview-chart {
     height: 340px;
   }
 }
 @media (max-width: 1180px) {
+  .overview-metrics {
+    grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
+  }
+  .overview-metric.ant-btn {
+    padding-inline: var(--related-gap);
+  }
+  .overview-metric strong {
+    font-size: 16px;
+  }
   .overview-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

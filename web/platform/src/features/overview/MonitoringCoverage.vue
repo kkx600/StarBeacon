@@ -123,40 +123,48 @@ const columns = [
       </h2>
       <a-button type="link" :disabled="!data?.total || pending" @click="detail = true">查看资产明细</a-button>
     </div>
-    <form class="filter-actions" @submit.prevent="filter">
-      <a-input v-model:value="organization" aria-label="组织编号" placeholder="组织编号" allow-clear :maxlength="64" />
-      <a-input v-model:value="domain" aria-label="网络域" placeholder="网络域" allow-clear :maxlength="128" />
-      <a-button html-type="submit">查询覆盖率</a-button>
-    </form>
-    <StatePanel
-      :loading="pending && !data"
-      :error="error"
-      :empty="!!data && !data.total"
-      description="所选范围和时间窗内没有在用登记资产。"
-      @retry="refresh"
-    >
-      <template v-if="data">
-        <dl class="coverage-values">
-          <div>
-            <dt>监测覆盖率</dt>
-            <dd>{{ rate }}</dd>
-          </div>
-          <div>
-            <dt>已观测 / 在用资产</dt>
-            <dd>{{ formatNumber(data.observed) }} / {{ formatNumber(data.total) }}</dd>
-          </div>
-          <div>
-            <dt>完整窗口内未观测</dt>
-            <dd>{{ formatNumber(data.unseen) }}</dd>
-          </div>
-          <div>
-            <dt>证据不足</dt>
-            <dd>{{ formatNumber(data.unknown) }}</dd>
-          </div>
-        </dl>
-        <p class="muted">数据截至 {{ data.watermark ? formatTime(data.watermark) : '—' }}</p>
-      </template>
-    </StatePanel>
+    <div class="panel-body">
+      <form class="filter-actions" @submit.prevent="filter">
+        <a-input
+          v-model:value="organization"
+          aria-label="组织编号"
+          placeholder="组织编号"
+          allow-clear
+          :maxlength="64"
+        />
+        <a-input v-model:value="domain" aria-label="网络域" placeholder="网络域" allow-clear :maxlength="128" />
+        <a-button html-type="submit">查询覆盖率</a-button>
+      </form>
+      <StatePanel
+        :loading="pending && !data"
+        :error="error"
+        :empty="!!data && !data.total"
+        description="所选范围和时间窗内没有在用登记资产。"
+        @retry="refresh"
+      >
+        <template v-if="data">
+          <dl class="coverage-values">
+            <div>
+              <dt>监测覆盖率</dt>
+              <dd>{{ rate }}</dd>
+            </div>
+            <div>
+              <dt>已观测 / 在用资产</dt>
+              <dd>{{ formatNumber(data.observed) }} / {{ formatNumber(data.total) }}</dd>
+            </div>
+            <div>
+              <dt>完整窗口内未观测</dt>
+              <dd>{{ formatNumber(data.unseen) }}</dd>
+            </div>
+            <div>
+              <dt>证据不足</dt>
+              <dd>{{ formatNumber(data.unknown) }}</dd>
+            </div>
+          </dl>
+          <p class="muted">数据截至 {{ data.watermark ? formatTime(data.watermark) : '—' }}</p>
+        </template>
+      </StatePanel>
+    </div>
     <a-modal v-model:open="detail" title="监测覆盖资产明细" :width="940" :footer="null">
       <template v-if="data">
         <p class="muted">

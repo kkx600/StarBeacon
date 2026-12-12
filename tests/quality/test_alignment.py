@@ -114,6 +114,19 @@ class AlignmentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             alignment.validate_routes(ROOT, routes, self.inventory)
 
+    def test_platform_root_and_settings_tabs_need_individual_visits(self):
+        routes = alignment.load(ROOT, "tests/acceptance/routes.json")
+        alignment.validate_routes(ROOT, routes, self.inventory)
+        for entry in ("/", "/system/settings", "/system/settings?section=gateway-block",
+                      "/system/settings?section=metering-domains"):
+            with self.subTest(entry=entry), self.assertRaisesRegex(ValueError, "工程路由未完整列入验收"):
+                changed = copy.deepcopy(routes)
+                changed["platform"].remove(entry)
+                alignment.validate_routes(ROOT, changed, self.inventory)
+        routes["platform"].append("/system/settings?section=unknown")
+        with self.assertRaisesRegex(ValueError, "未实现"):
+            alignment.validate_routes(ROOT, routes, self.inventory)
+
     def test_invalid_navigation_contract_is_rejected(self):
         original = alignment.load(ROOT, "web/packages/shared/src/navigation.json")
         for mutate in (lambda data: data["screens"].append(copy.deepcopy(data["screens"][0])),

@@ -15,13 +15,15 @@ const columns = [
 </script>
 <template>
   <section v-if="progress?.state !== 'complete'" class="panel section-gap">
-    <div class="panel-header"><h2>告警来源进度</h2></div>
-    <p class="source-summary" v-if="progress?.state === 'pending'">
-      已确认送齐 {{ progress.confirmed }} / {{ progress.expected }} 个来源。
-    </p>
-    <p class="source-summary" v-else-if="progress?.state === 'unlisted'">索引内另有清单未能核对的告警。</p>
-    <p class="source-summary" v-else-if="progress?.state === 'unmonitored'">本期有未登记告警来源的时段。</p>
-    <p class="source-summary" v-else>本期缺少可核实的告警来源范围。</p>
+    <div class="panel-header source-header">
+      <h2>告警来源进度</h2>
+      <p class="source-summary" v-if="progress?.state === 'pending'">
+        已确认送齐 {{ progress.confirmed }} / {{ progress.expected }} 个来源。
+      </p>
+      <p class="source-summary" v-else-if="progress?.state === 'unlisted'">索引内另有清单未能核对的告警。</p>
+      <p class="source-summary" v-else-if="progress?.state === 'unmonitored'">本期有未登记告警来源的时段。</p>
+      <p class="source-summary" v-else>本期缺少可核实的告警来源范围。</p>
+    </div>
     <ListTable
       v-if="progress?.pending?.length"
       :columns="columns"
@@ -45,8 +47,12 @@ const columns = [
   </section>
 </template>
 <style scoped>
+.source-header {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
 .source-summary {
-  margin: 8px 14px;
+  margin: 0;
   color: var(--muted);
 }
 </style>

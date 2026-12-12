@@ -3,6 +3,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { Input as AInput, Modal as AModal, Select as ASelect, Table as ATable } from 'ant-design-vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
+import PriorityPanel from './PriorityPanel.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -19,7 +20,8 @@ import {
   type RiskRow,
 } from './incidentRisk';
 
-const props = defineProps<{ window: CoverageWindow }>();
+const props = defineProps<{ window: CoverageWindow; mode?: 'summary' | 'detail' }>();
+const emit = defineEmits<{ toggle: [] }>();
 const organization = ref(''),
   domain = ref(''),
   criticality = ref('');
@@ -146,124 +148,143 @@ const scopeText = computed(() => {
 });
 </script>
 <template>
-  <section class="panel risk-panel section-gap" aria-label="待处理高风险事件">
-    <div class="panel-header">
-      <h2>
-        待处理高风险事件
-        <PageHelp title="待处理高风险事件"
-          ><p>
-            统计窗口结束时仍待处理的事件，包括更早打开的事件。仅使用授权范围内的证据。最低可能分达到 80
-            分时计入高风险，区间跨过 80 分时单列为证据不足。全租户核对期末前 24
-            小时的告警来源。按资产组、组织、网络域或重要性筛选时显示已观测数量。
-          </p></PageHelp
-        >
-      </h2>
-    </div>
-    <form class="filter-actions" @submit.prevent="apply">
-      <a-input
-        v-model:value="organization"
-        aria-label="风险统计组织编号"
-        placeholder="组织编号"
-        :maxlength="64"
-        allow-clear
-      /><a-input
-        v-model:value="domain"
-        aria-label="风险统计网络域"
-        placeholder="网络域"
-        :maxlength="128"
-        allow-clear
-      /><a-select v-model:value="criticality" aria-label="资产重要性" :options="options" /><a-button html-type="submit"
-        >查询事件风险</a-button
-      >
-    </form>
-    <StatePanel :loading="pending && !data" :error="error" :empty="false" @retry="refresh">
-      <template v-if="data">
-        <p aria-live="polite">
-          <strong>{{ complete ? '完整总数' : '已观测' }}</strong>
-        </p>
-        <div class="filter-actions">
-          <a-button
-            :type="data.queue === 'high' ? 'primary' : 'default'"
-            :aria-pressed="data.queue === 'high'"
-            :disabled="pending"
-            @click="select('high')"
-            >已确认高风险 {{ data.high }}</a-button
+  <PriorityPanel
+    title="待处理高风险事件"
+    :mode="mode"
+    :loading="pending"
+    :error="error"
+    :value="data?.high"
+    :prefix="complete ? '共' : '已观测'"
+    :note="data ? '起 · 证据不足 ' + data.uncertain + ' 起' : ''"
+    :filtered="!!(filters.organization_id || filters.network_domain || filters.criticality)"
+    @toggle="emit('toggle')"
+  >
+    <section class="panel risk-panel section-gap" aria-label="待处理高风险事件">
+      <div class="panel-header">
+        <h2>
+          待处理高风险事件
+          <PageHelp title="待处理高风险事件"
+            ><p>
+              统计窗口结束时仍待处理的事件，包括更早打开的事件。仅使用授权范围内的证据。最低可能分达到 80
+              分时计入高风险，区间跨过 80 分时单列为证据不足。全租户核对期末前 24
+              小时的告警来源。按资产组、组织、网络域或重要性筛选时显示已观测数量。
+            </p></PageHelp
           >
-          <a-button
-            :type="data.queue === 'uncertain' ? 'primary' : 'default'"
-            :aria-pressed="data.queue === 'uncertain'"
-            :disabled="pending"
-            @click="select('uncertain')"
-            >证据不足 {{ data.uncertain }}</a-button
+        </h2>
+      </div>
+      <div class="panel-body">
+        <form class="filter-actions" @submit.prevent="apply">
+          <a-input
+            v-model:value="organization"
+            aria-label="风险统计组织编号"
+            placeholder="组织编号"
+            :maxlength="64"
+            allow-clear
+          /><a-input
+            v-model:value="domain"
+            aria-label="风险统计网络域"
+            placeholder="网络域"
+            :maxlength="128"
+            allow-clear
+          /><a-select v-model:value="criticality" aria-label="资产重要性" :options="options" /><a-button
+            html-type="submit"
+            >查询事件风险</a-button
           >
-        </div>
-        <p v-if="data.history_incomplete" class="muted">部分历史修订已缺失，以上仅计入可核实的事件。</p>
-        <p class="muted">统计截至 {{ formatTime(data.window.end) }} · {{ scopeText }}</p>
-        <details v-if="data.alert_progress && data.alert_progress.state !== 'complete'">
-          <summary>核对期末前 24 小时的告警来源</summary>
-          <AlertSourceProgress :progress="data.alert_progress" />
-        </details>
-        <template v-if="data.items.length">
-          <a-table :columns="columns" :data-source="data.items" row-key="id" size="small" :pagination="false">
-            <template #bodyCell="{ column, record }"
-              ><template v-if="column.key === 'score'">{{ scoreText(record as RiskRow) }}</template
-              ><template v-else-if="column.key === 'band'">{{ riskBandText(record as RiskRow) }}</template
-              ><a-button v-else-if="column.key === 'action'" type="link" :disabled="pending" @click="openRow(record.id)"
-                >查看评分依据</a-button
-              ></template
-            >
-          </a-table>
-          <ListPager
-            :page="data.page"
-            :page-size="data.limit"
-            :total="data.queue === 'high' ? data.high : data.uncertain"
-            :disabled="pending"
-            @change="turn"
-          />
+        </form>
+        <StatePanel :loading="pending && !data" :error="error" :empty="false" @retry="refresh">
+          <template v-if="data">
+            <p aria-live="polite">
+              <strong>{{ complete ? '完整总数' : '已观测' }}</strong>
+            </p>
+            <div class="filter-actions">
+              <a-button
+                :type="data.queue === 'high' ? 'primary' : 'default'"
+                :aria-pressed="data.queue === 'high'"
+                :disabled="pending"
+                @click="select('high')"
+                >已确认高风险 {{ data.high }}</a-button
+              >
+              <a-button
+                :type="data.queue === 'uncertain' ? 'primary' : 'default'"
+                :aria-pressed="data.queue === 'uncertain'"
+                :disabled="pending"
+                @click="select('uncertain')"
+                >证据不足 {{ data.uncertain }}</a-button
+              >
+            </div>
+            <p v-if="data.history_incomplete" class="muted">部分历史修订已缺失，以上仅计入可核实的事件。</p>
+            <p class="muted">统计截至 {{ formatTime(data.window.end) }} · {{ scopeText }}</p>
+            <details v-if="data.alert_progress && data.alert_progress.state !== 'complete'">
+              <summary>核对期末前 24 小时的告警来源</summary>
+              <AlertSourceProgress :progress="data.alert_progress" />
+            </details>
+            <template v-if="data.items.length">
+              <a-table :columns="columns" :data-source="data.items" row-key="id" size="small" :pagination="false">
+                <template #bodyCell="{ column, record }"
+                  ><template v-if="column.key === 'score'">{{ scoreText(record as RiskRow) }}</template
+                  ><template v-else-if="column.key === 'band'">{{ riskBandText(record as RiskRow) }}</template
+                  ><a-button
+                    v-else-if="column.key === 'action'"
+                    type="link"
+                    :disabled="pending"
+                    @click="openRow(record.id)"
+                    >查看评分依据</a-button
+                  ></template
+                >
+              </a-table>
+              <ListPager
+                :page="data.page"
+                :page-size="data.limit"
+                :total="data.queue === 'high' ? data.high : data.uncertain"
+                :disabled="pending"
+                @change="turn"
+              />
+            </template>
+            <p v-else class="muted">
+              {{
+                complete
+                  ? data.queue === 'high'
+                    ? '当前范围没有已确认的待处理高风险事件。'
+                    : '当前范围没有跨越高风险分界的待核事件。'
+                  : '当前范围暂未观测到此类事件。'
+              }}
+            </p>
+          </template>
+        </StatePanel>
+      </div>
+      <a-modal :open="!!detail" title="事件评分依据" :width="820" :footer="null" @cancel="detail = null">
+        <template v-if="detail && data">
+          <p>
+            事件 {{ detail.id }} · 风险分数 {{ scoreText(detail) }}（{{ riskBandText(detail) }}） ·
+            {{ formatTime(data.window.end) }}
+          </p>
+          <p class="muted">
+            {{ data.definition }} · {{ scopeText
+            }}<template v-if="detail.incident_revision"> · 事件修订 {{ detail.incident_revision }}</template>
+          </p>
+          <dl class="risk-factors">
+            <div v-for="(f, i) in detail.factors" :key="f.key">
+              <dt>{{ riskFactors[i][1] }}（{{ f.weight }}%）</dt>
+              <dd>
+                <strong>{{ scoreText(f) }}</strong> · {{ f.reason }}
+                <details v-if="f.references.length">
+                  <summary>证据引用（{{ f.references.length }}）</summary>
+                  <ul>
+                    <li v-for="r in f.references" :key="r">
+                      <code>{{ r }}</code>
+                    </li>
+                  </ul>
+                </details>
+              </dd>
+            </div>
+          </dl>
+          <p class="muted">
+            评分回执 <code>{{ detail.receipt }}</code>
+          </p>
         </template>
-        <p v-else class="muted">
-          {{
-            complete
-              ? data.queue === 'high'
-                ? '当前范围没有已确认的待处理高风险事件。'
-                : '当前范围没有跨越高风险分界的待核事件。'
-              : '当前范围暂未观测到此类事件。'
-          }}
-        </p>
-      </template>
-    </StatePanel>
-    <a-modal :open="!!detail" title="事件评分依据" :width="820" :footer="null" @cancel="detail = null">
-      <template v-if="detail && data">
-        <p>
-          事件 {{ detail.id }} · 风险分数 {{ scoreText(detail) }}（{{ riskBandText(detail) }}） ·
-          {{ formatTime(data.window.end) }}
-        </p>
-        <p class="muted">
-          {{ data.definition }} · {{ scopeText
-          }}<template v-if="detail.incident_revision"> · 事件修订 {{ detail.incident_revision }}</template>
-        </p>
-        <dl class="risk-factors">
-          <div v-for="(f, i) in detail.factors" :key="f.key">
-            <dt>{{ riskFactors[i][1] }}（{{ f.weight }}%）</dt>
-            <dd>
-              <strong>{{ scoreText(f) }}</strong> · {{ f.reason }}
-              <details v-if="f.references.length">
-                <summary>证据引用（{{ f.references.length }}）</summary>
-                <ul>
-                  <li v-for="r in f.references" :key="r">
-                    <code>{{ r }}</code>
-                  </li>
-                </ul>
-              </details>
-            </dd>
-          </div>
-        </dl>
-        <p class="muted">
-          评分回执 <code>{{ detail.receipt }}</code>
-        </p>
-      </template>
-    </a-modal>
-  </section>
+      </a-modal>
+    </section>
+  </PriorityPanel>
 </template>
 <style scoped>
 .risk-panel .filter-actions {

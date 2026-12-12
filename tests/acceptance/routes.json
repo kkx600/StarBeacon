@@ -1,5 +1,6 @@
 {
   "platform": [
+    "/",
     "/login",
     "/sensors",
     "/alerts",
@@ -92,8 +93,10 @@
     "/system/settings?section=automation",
     "/system/settings?section=emergency",
     "/system/settings?section=features",
+    "/system/settings?section=gateway-block",
     "/system/settings?section=group-assets",
     "/system/settings?section=incident-workflow",
+    "/system/settings?section=metering-domains",
     "/system/settings?section=sensor-health",
     "/system/settings?section=traffic",
     "/system/tenants",

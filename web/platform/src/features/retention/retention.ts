@@ -37,6 +37,7 @@ export const scopeNames: Record<RetentionCategory['scope'], string> = {
   pending_pipeline: '相应存储流程未提供',
 };
 const categoryIds = new Set([
+  'security_logs',
   'alerts',
   'pcap',
   'network',

@@ -3,6 +3,7 @@ import { onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { Input as AInput, Table as ATable } from 'ant-design-vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
+import PriorityPanel from './PriorityPanel.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -10,7 +11,8 @@ import { session } from '../../session';
 import { validImpact, type ImpactQueue, type ImpactPage } from './assetImpact';
 import type { CoverageWindow } from './coverage';
 
-const props = defineProps<{ window: CoverageWindow }>();
+const props = defineProps<{ window: CoverageWindow; mode?: 'summary' | 'detail' }>();
+const emit = defineEmits<{ toggle: [] }>();
 const organization = ref(''),
   domain = ref('');
 const filters = shallowRef({ organization_id: '', network_domain: '' });
@@ -114,99 +116,127 @@ const basis = { host: '端点进程结果', service: '业务不可用', alert: '
 </script>
 
 <template>
-  <section class="panel impact-panel section-gap" aria-label="受影响关键资产">
-    <div class="panel-header">
-      <h2>
-        受影响关键资产
-        <PageHelp title="受影响关键资产"
-          ><p>
-            按所选期间去重。人工研判引用的独立端点或业务证据须指向同一台关键资产。期内已恢复的资产仍计入。只有告警关联的资产进入待核实。
-          </p>
-          <p v-if="data?.definition === 'critical-asset-impact.v2'">后续补录的已核实影响归入实际发生日。</p></PageHelp
-        >
-      </h2>
-    </div>
-    <form class="filter-actions" @submit.prevent="apply">
-      <a-input
-        v-model:value="organization"
-        aria-label="关键资产组织编号"
-        placeholder="组织编号"
-        allow-clear
-        :maxlength="64"
-      />
-      <a-input v-model:value="domain" aria-label="关键资产网络域" placeholder="网络域" allow-clear :maxlength="128" />
-      <a-button html-type="submit">查询关键资产</a-button>
-    </form>
-    <StatePanel :loading="loading && !data" :empty="false" :error="error" @retry="refresh">
-      <template v-if="data">
-        <div class="filter-actions">
-          <a-button
-            :type="data.queue === 'confirmed' ? 'primary' : 'default'"
-            :aria-pressed="data.queue === 'confirmed'"
-            :disabled="loading"
-            @click="select('confirmed')"
-            >已确认受影响 {{ data.confirmed || !data.without_evidence ? data.confirmed : '暂无可核实记录' }}</a-button
+  <PriorityPanel
+    title="受影响关键资产"
+    :mode="mode"
+    :loading="loading"
+    :error="error"
+    :value="data?.confirmed || !data?.without_evidence ? data?.confirmed : undefined"
+    :note="
+      data
+        ? (data.without_evidence && !data.confirmed ? '暂无可核实记录 · ' : '台已确认 · ') +
+          '待核实 ' +
+          data.pending +
+          ' 台' +
+          (data.without_evidence ? ' · 缺少证据 ' + data.without_evidence + ' 台' : '')
+        : ''
+    "
+    :filtered="!!(filters.organization_id || filters.network_domain)"
+    @toggle="emit('toggle')"
+  >
+    <section class="panel impact-panel section-gap" aria-label="受影响关键资产">
+      <div class="panel-header">
+        <h2>
+          受影响关键资产
+          <PageHelp title="受影响关键资产"
+            ><p>
+              按所选期间去重。人工研判引用的独立端点或业务证据须指向同一台关键资产。期内已恢复的资产仍计入。只有告警关联的资产进入待核实。
+            </p>
+            <p v-if="data?.definition === 'critical-asset-impact.v2'">后续补录的已核实影响归入实际发生日。</p></PageHelp
           >
-          <a-button
-            :type="data.queue === 'pending' ? 'primary' : 'default'"
-            :aria-pressed="data.queue === 'pending'"
-            :disabled="loading"
-            @click="select('pending')"
-            >待核实 {{ data.pending }}</a-button
-          >
-        </div>
-        <p v-if="data.without_evidence" class="muted">
-          另有 {{ data.without_evidence }} 台关键资产缺少可用于判断影响的证据。
-        </p>
-        <p class="muted">
-          {{ formatTime(data.window.start) }} 至 {{ formatTime(data.window.end) }} ·
-          {{ data.scope.asset_group_id || '全部授权资产组' }} · {{ data.scope.organization_id || '全部授权组织' }} ·
-          {{ data.scope.network_domain || '全部授权网络域' }}
-        </p>
-        <template v-if="data.items.length">
-          <a-table :columns="columns" :data-source="data.items" row-key="id" size="small" :pagination="false">
-            <template #bodyCell="{ column, record }">
-              <template v-if="column.key === 'at'">{{ formatTime(record.occurred_at) }}</template>
-              <a-button
-                v-else-if="column.key === 'basis'"
-                type="link"
-                :aria-expanded="expanded === record.id"
-                :disabled="loading"
-                @click="toggle(record.id)"
-                >{{ basis[record.basis as keyof typeof basis] }}</a-button
-              >
-            </template>
-          </a-table>
-          <template v-for="item in data.items" :key="item.id">
-            <div v-if="expanded === item.id" class="impact-refs">
-              <strong>{{ item.name }}的证据引用</strong>
-              <ul>
-                <li v-for="r in item.references" :key="r">
-                  <code>{{ r }}</code>
-                </li>
-              </ul>
-            </div>
-          </template>
-          <ListPager
-            :page="data.page"
-            :page-size="data.limit"
-            :total="data[data.queue]"
-            :disabled="loading"
-            @change="(page, limit) => select(data!.queue, page, limit)"
+        </h2>
+      </div>
+      <div class="panel-body">
+        <form class="filter-actions" @submit.prevent="apply">
+          <a-input
+            v-model:value="organization"
+            aria-label="关键资产组织编号"
+            placeholder="组织编号"
+            allow-clear
+            :maxlength="64"
           />
-        </template>
-        <p v-else class="muted">
-          {{
-            data.confirmed + data.pending + data.without_evidence === 0
-              ? '当前授权范围内没有关键资产。'
-              : data.queue === 'pending'
-                ? '所选期间没有待核实的关联告警。'
-                : '所选期间暂无已核实的影响记录。'
-          }}
-        </p>
-      </template>
-    </StatePanel>
-  </section>
+          <a-input
+            v-model:value="domain"
+            aria-label="关键资产网络域"
+            placeholder="网络域"
+            allow-clear
+            :maxlength="128"
+          />
+          <a-button html-type="submit">查询关键资产</a-button>
+        </form>
+        <StatePanel :loading="loading && !data" :empty="false" :error="error" @retry="refresh">
+          <template v-if="data">
+            <div class="filter-actions">
+              <a-button
+                :type="data.queue === 'confirmed' ? 'primary' : 'default'"
+                :aria-pressed="data.queue === 'confirmed'"
+                :disabled="loading"
+                @click="select('confirmed')"
+                >已确认受影响
+                {{ data.confirmed || !data.without_evidence ? data.confirmed : '暂无可核实记录' }}</a-button
+              >
+              <a-button
+                :type="data.queue === 'pending' ? 'primary' : 'default'"
+                :aria-pressed="data.queue === 'pending'"
+                :disabled="loading"
+                @click="select('pending')"
+                >待核实 {{ data.pending }}</a-button
+              >
+            </div>
+            <p v-if="data.without_evidence" class="muted">
+              另有 {{ data.without_evidence }} 台关键资产缺少可用于判断影响的证据。
+            </p>
+            <p class="muted">
+              {{ formatTime(data.window.start) }} 至 {{ formatTime(data.window.end) }} ·
+              {{ data.scope.asset_group_id || '全部授权资产组' }} · {{ data.scope.organization_id || '全部授权组织' }} ·
+              {{ data.scope.network_domain || '全部授权网络域' }}
+            </p>
+            <template v-if="data.items.length">
+              <a-table :columns="columns" :data-source="data.items" row-key="id" size="small" :pagination="false">
+                <template #bodyCell="{ column, record }">
+                  <template v-if="column.key === 'at'">{{ formatTime(record.occurred_at) }}</template>
+                  <a-button
+                    v-else-if="column.key === 'basis'"
+                    type="link"
+                    :aria-expanded="expanded === record.id"
+                    :disabled="loading"
+                    @click="toggle(record.id)"
+                    >{{ basis[record.basis as keyof typeof basis] }}</a-button
+                  >
+                </template>
+              </a-table>
+              <template v-for="item in data.items" :key="item.id">
+                <div v-if="expanded === item.id" class="impact-refs">
+                  <strong>{{ item.name }}的证据引用</strong>
+                  <ul>
+                    <li v-for="r in item.references" :key="r">
+                      <code>{{ r }}</code>
+                    </li>
+                  </ul>
+                </div>
+              </template>
+              <ListPager
+                :page="data.page"
+                :page-size="data.limit"
+                :total="data[data.queue]"
+                :disabled="loading"
+                @change="(page, limit) => select(data!.queue, page, limit)"
+              />
+            </template>
+            <p v-else class="muted">
+              {{
+                data.confirmed + data.pending + data.without_evidence === 0
+                  ? '当前授权范围内没有关键资产。'
+                  : data.queue === 'pending'
+                    ? '所选期间没有待核实的关联告警。'
+                    : '所选期间暂无已核实的影响记录。'
+              }}
+            </p>
+          </template>
+        </StatePanel>
+      </div>
+    </section>
+  </PriorityPanel>
 </template>
 
 <style scoped>
