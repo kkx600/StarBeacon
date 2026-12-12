@@ -17,6 +17,18 @@ var (
 	errPreviousUnavailable   = errors.New("缺少与本机上一份规则包匹配的回退授权")
 )
 
+// 质量回退使用独立的新命令，不能因为离线检查耗时而越过原包例外有效期。
+func qualityRestoreValid(c control.Command, p control.RulePackage, now time.Time) error {
+	if p.Authorization.QualitySourceTaskID == "" {
+		return nil
+	}
+	_, policy, err := rulepolicy.Split(p.Text)
+	if err != nil || policy.Scoped() {
+		return errPreviousUnavailable
+	}
+	return checkRollbackTime(policy.ValidUntil(), c.ExpiresAt, now)
+}
+
 func explicitLoadFailure(err error) bool {
 	var rejection *socketRejection
 	return errors.Is(err, errRuleLoadFailed) || errors.As(err, &rejection) && rejection.Command == "ruleset-reload-rules"

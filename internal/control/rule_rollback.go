@@ -9,6 +9,8 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 )
 
+const RuleQualityCapability = "rules.quality.v1"
+
 const RuleRollbackCapability = "rules.rollback.v1"
 
 // RuleRollback 随本次发布携带独立签名。只有这一台的这次装载明确失败才能执行，不能单独投递。

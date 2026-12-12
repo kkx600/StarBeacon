@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { Select } from 'ant-design-vue';
+import { Select, InputNumber, Switch } from 'ant-design-vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { registerAnt } from '../packages/shared/src/ant';
 import RulePublicationsDialog from '../platform/src/features/rules/RulePublicationsDialog.vue';
@@ -73,6 +73,79 @@ describe('规则一次同步全部采集器', () => {
     wrapper.unmount();
   });
 
+  it('持续丢包条件须完整，按百分点保存并分别查看发布和回退回执', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: {} },
+        { path: '/sensors/tasks', component: {} },
+      ],
+    });
+    await router.push('/');
+    request.mockResolvedValueOnce({
+      items: ['positive', 'negative'].map(id => ({ ...sample, id, expires_at: expires() })),
+    });
+    const wrapper = mount(RulePublicationsDialog, {
+      props: { rulePackage },
+      attachTo: document.body,
+      global: { plugins: [registerAnt, router] },
+    });
+    await flushPromises();
+    const [positive, negative] = wrapper.findAllComponents(Select);
+    positive!.vm.$emit('update:value', 'positive');
+    negative!.vm.$emit('update:value', 'negative');
+    await wrapper.getComponent(Switch).setValue(true, 'checked');
+    await flushPromises();
+    expect(button('同步全部采集器')?.disabled).toBe(true);
+    const fields = wrapper.findAllComponents(InputNumber).slice(1);
+    [2.1, 1.15, 61, 1000, 60].forEach((value, i) => fields[i]!.vm.$emit('update:value', value));
+    await flushPromises();
+    expect(button('同步全部采集器')?.disabled).toBe(true);
+    fields[2]!.vm.$emit('update:value', 20);
+    await flushPromises();
+    const quality = {
+      drop_bps: 210,
+      increase_bps: 115,
+      duration_seconds: 20,
+      min_packets: 1000,
+      observation_seconds: 60,
+    };
+    const release = { ...publication, quality };
+    request.mockResolvedValueOnce(release).mockResolvedValueOnce({
+      release,
+      next_cursor: '',
+      items: [
+        {
+          sensor_id: 'sensor_a',
+          name: '办公区',
+          registration_id: 'reg_a',
+          network_domain: '办公',
+          sha256: 'a'.repeat(64),
+          state: 'blocked',
+          code: 'quality_rollback_confirmed',
+          tasks: ['check_a', 'pos_a', 'neg_a', 'apply_a'],
+          quality: {
+            policy: quality,
+            baseline: { packets: '2000', drops: '1' },
+            packets: '3000',
+            drops: '100',
+            sustained_packets: '2500',
+            rollback_task_id: 'restore_a',
+          },
+        },
+      ],
+    });
+    await click('同步全部采集器');
+    expect(request.mock.calls[1]?.[1].body.quality).toEqual(quality);
+    expect(document.body.textContent).toContain('1.15 个百分点');
+    expect(document.body.textContent).toContain('已回退');
+    (document.querySelector('button.record-link') as HTMLButtonElement).click();
+    await flushPromises();
+    expect(document.body.textContent).toContain('基线丢包 1／2000');
+    for (const task of ['apply_a', 'restore_a'])
+      expect(document.querySelector('a[href="/sensors/tasks?task=' + task + '"]')).not.toBeNull();
+    wrapper.unmount();
+  });
   it('提交固定规则修订与一组样本，核对原提交后显示逐台实际状态', async () => {
     const router = createRouter({
       history: createMemoryHistory(),

@@ -21,15 +21,19 @@ type Selection struct {
 }
 
 type Spec struct {
-	Name               string      `json:"name"`
-	Plans              []Selection `json:"plans"`
-	CanaryCount        int         `json:"canary_count"`
-	BatchSize          int         `json:"batch_size"`
-	ObservationSeconds int         `json:"observation_seconds"`
-	TimeoutSeconds     int         `json:"timeout_seconds"`
+	Quality            *rulesync.QualityPolicy `json:"quality,omitempty"`
+	Name               string                  `json:"name"`
+	Plans              []Selection             `json:"plans"`
+	CanaryCount        int                     `json:"canary_count"`
+	BatchSize          int                     `json:"batch_size"`
+	ObservationSeconds int                     `json:"observation_seconds"`
+	TimeoutSeconds     int                     `json:"timeout_seconds"`
 }
 
 func (s Spec) Validate() error {
+	if s.Quality != nil && (!s.Quality.Valid() || s.Quality.ObservationSeconds != s.ObservationSeconds) {
+		return ErrInput
+	}
 	if !utf8.ValidString(s.Name) || s.Name != strings.TrimSpace(s.Name) || utf8.RuneCountInString(s.Name) < 1 || utf8.RuneCountInString(s.Name) > 128 || strings.ContainsFunc(s.Name, unicode.IsControl) || len(s.Plans) < 2 || len(s.Plans) > 200 || s.CanaryCount < 1 || s.CanaryCount > 20 || s.CanaryCount >= len(s.Plans) || s.BatchSize < 1 || s.BatchSize > 20 || s.ObservationSeconds < 30 || s.ObservationSeconds > 3600 || s.TimeoutSeconds < 300 || s.TimeoutSeconds > 86400 || s.TimeoutSeconds <= s.ObservationSeconds {
 		return ErrInput
 	}

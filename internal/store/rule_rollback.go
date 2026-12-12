@@ -21,12 +21,13 @@ func ruleDeliveryReady(ctx context.Context, tx pgx.Tx, tenant, sensor, registrat
 	var allowed bool
 	err := tx.QueryRow(ctx, `SELECT p.enabled AND s.active AND s.registration_id=p.registration_id
 		AND COALESCE(s.health->'task_capabilities' ? $5,false)
+ AND (r.quality IS NULL OR COALESCE(s.health->'task_capabilities' ? $6,false))
 		AND (convert_from(t.command,'UTF8')::jsonb #> '{payload,authorization,deployment}') IS NOT NULL
 		FROM rule_sync_runs r JOIN rule_sync_plans p ON p.tenant_id=r.tenant_id AND p.id=r.plan_id
 		JOIN sensors s ON s.tenant_id=p.tenant_id AND s.id=p.sensor_id
 		JOIN sensor_tasks t ON t.tenant_id=r.tenant_id AND t.id=$4
 		WHERE r.tenant_id=$1 AND p.sensor_id=$2 AND p.registration_id=$3 AND p.release_id IS NOT NULL
-		AND r.tasks ? $4 AND r.tasks->>3=$4`, tenant, sensor, registration, task, control.RuleRollbackCapability).Scan(&allowed)
+		AND r.tasks ? $4 AND r.tasks->>3=$4`, tenant, sensor, registration, task, control.RuleRollbackCapability, control.RuleQualityCapability).Scan(&allowed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return true, nil
 	}
@@ -37,12 +38,16 @@ func ruleDeliveryReady(ctx context.Context, tx pgx.Tx, tenant, sensor, registrat
 // 自动生成的后继发布不能解除待处理状态，管理员重新发布后才恢复。
 func ruleReleaseNeedsDecision(ctx context.Context, tx pgx.Tx, tenant string, plan rulesync.Plan) (bool, error) {
 	var hold bool
-	err := tx.QueryRow(ctx, `SELECT r.previous_release_id IS NOT NULL AND EXISTS (
+	err := tx.QueryRow(ctx, `SELECT r.previous_release_id IS NOT NULL AND (EXISTS (
 		SELECT 1 FROM sensor_tasks t WHERE t.tenant_id=r.tenant_id AND t.sensor_id=$3 AND t.registration_id=$4
 		AND t.kind='rules.apply' AND t.state='failed' AND t.receipt->>'code'='rule_rollback_expired'
 		AND NOT EXISTS (SELECT 1 FROM rule_releases m WHERE m.tenant_id=r.tenant_id
 		 AND m.previous_release_id IS NULL AND m.created_at>t.created_at AND m.created_at<=r.created_at))
-		FROM rule_releases r WHERE r.tenant_id=$1 AND r.id=$2`, tenant, plan.ReleaseID, plan.Spec.SensorID, plan.Spec.RegistrationID).Scan(&hold)
+ OR EXISTS (SELECT 1 FROM rule_sync_runs q JOIN rule_sync_plans p ON p.tenant_id=q.tenant_id AND p.id=q.plan_id
+ WHERE q.tenant_id=r.tenant_id AND p.sensor_id=$3 AND p.registration_id=$4 AND q.quality IS NOT NULL
+ AND q.code='rule_rollback_expired' AND NOT EXISTS (SELECT 1 FROM rule_releases m WHERE m.tenant_id=r.tenant_id
+ AND m.previous_release_id IS NULL AND m.created_at>q.created_at AND m.created_at<=r.created_at)))
+ FROM rule_releases r WHERE r.tenant_id=$1 AND r.id=$2`, tenant, plan.ReleaseID, plan.Spec.SensorID, plan.Spec.RegistrationID).Scan(&hold)
 	return hold, err
 }
 
@@ -117,7 +122,7 @@ func previousRulePackage(ctx context.Context, tx pgx.Tx, c control.Command, pkg 
 	err := tx.QueryRow(ctx, `SELECT t.id,t.command,t.signature,t.command_sha256,t.receipt,t.rule_resolution->'result',
 	 COALESCE((SELECT p.release_domain FROM rule_sync_runs rr JOIN rule_sync_plans p
 	 ON p.tenant_id=rr.tenant_id AND p.id=rr.plan_id
-	 WHERE rr.tenant_id=t.tenant_id AND rr.tasks ? t.id AND rr.tasks->>3=t.id
+	 WHERE rr.tenant_id=t.tenant_id AND ((rr.tasks ? t.id AND rr.tasks->>3=t.id) OR rr.quality->>'rollback_task_id'=t.id)
 	 AND p.sensor_id=t.sensor_id AND p.registration_id=t.registration_id LIMIT 1),'')
 	 FROM sensor_tasks t WHERE t.tenant_id=$1 AND t.sensor_id=$2 AND t.registration_id=$3
 	 AND t.kind='rules.apply' AND t.retain_until>now() AND (t.state='succeeded' OR

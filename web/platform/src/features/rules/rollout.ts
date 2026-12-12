@@ -1,3 +1,4 @@
+import { validPolicy, samePolicy, qualityError, type QualityPolicy } from './quality';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { syncPlanValid, type RuleSyncPlan, type RuleSyncRun, type RuleSyncSpec } from './sync';
 
@@ -6,6 +7,7 @@ interface RolloutSelection {
   revision: number;
 }
 export interface RolloutSpec {
+  quality?: QualityPolicy;
   name: string;
   plans: RolloutSelection[];
   canary_count: number;
@@ -130,6 +132,8 @@ export function rolloutInputError(c: RolloutCreate): string {
   if (!integer(s.canary_count, 1, Math.min(20, s.plans.length - 1))) return '首批探针数须为 1–20，且小于全部目标数';
   if (!integer(s.batch_size, 1, 20)) return '后续每批探针数范围为 1–20';
   if (!integer(s.observation_seconds, 30, 3600)) return '批次观察时间范围为 30–3600 秒';
+  if (!validPolicy(s.quality) || (s.quality && s.quality.observation_seconds !== s.observation_seconds))
+    return qualityError;
   if (!integer(s.timeout_seconds, 300, 86400) || s.timeout_seconds <= s.observation_seconds)
     return '执行期限范围为 300–86400 秒，且须大于观察时间';
   return '';
@@ -153,6 +157,7 @@ export function sameRolloutSpec(a: RolloutSpec, b: RolloutSpec): boolean {
     a.batch_size === b.batch_size &&
     a.observation_seconds === b.observation_seconds &&
     a.timeout_seconds === b.timeout_seconds &&
+    samePolicy(a.quality, b.quality) &&
     a.plans.length === b.plans.length &&
     a.plans.every((p, i) => p.plan_id === b.plans[i]?.plan_id && p.revision === b.plans[i]?.revision)
   );
@@ -209,7 +214,8 @@ export function validRollout(r: RuleRollout, detail = false): boolean {
       return (
         syncPlanValid(plan) &&
         (!t.run ||
-          (t.run.plan_revision === t.execution_revision &&
+          ((!t.run.quality || samePolicy(t.run.quality.policy, r.spec.quality)) &&
+            t.run.plan_revision === t.execution_revision &&
             t.run.created_by === r.created_by &&
             Object.keys(t.spec).every(
               key =>

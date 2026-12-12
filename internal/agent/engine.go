@@ -98,7 +98,7 @@ func (e *Engine) Capabilities() []string {
 			out = append(out, "rules.replay")
 		}
 		if e.Config.AllowRuleApply && e.Config.SuricataSocket != "" && e.Config.SuricataRulesPath != "" && e.Config.SuricataPIDFile != "" && (e.Capture == nil || e.Capture.Ready()) {
-			out = append(out, "rules.apply", "rules.reconcile", control.RuleRollbackCapability)
+			out = append(out, "rules.apply", "rules.reconcile", control.RuleRollbackCapability, control.RuleQualityCapability)
 		}
 	}
 	return slices.DeleteFunc(out, func(kind string) bool { return !e.Drain.allows(kind) })
@@ -294,6 +294,9 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 	if control.Digest(previous) != p.Authorization.ExpectedRulesSHA256 {
 		return nil, "active_rules_changed", errors.New("当前规则与发布预期不一致，禁止覆盖其他发布或运维写入")
 	}
+	if err := qualityRestoreValid(c, p, time.Now()); err != nil {
+		return nil, "rule_rollback_expired", err
+	}
 	journal := e.ruleJournalPath()
 	transaction := ruleTransaction{TaskID: c.ID, Path: e.Config.SuricataRulesPath, Previous: previous, TargetSHA256: p.SHA256, Managed: p.Authorization.Deployment > 0}
 	raw, _ := json.Marshal(transaction)
@@ -309,6 +312,9 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 		if err != nil {
 			return nil, "result_unknown", err
 		}
+	}
+	if err := qualityRestoreValid(c, p, time.Now()); err != nil {
+		return nil, "result_unknown", err
 	}
 	stats, err := e.reloadAndRead(ctx, ruleCount(p.Text))
 	if err != nil {
@@ -326,6 +332,9 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 		if activePolicy != nil {
 			validation["threshold_sha256"] = activePolicy.ThresholdSHA256
 		}
+	}
+	if err := qualityRestoreValid(c, p, time.Now()); err != nil {
+		return nil, "result_unknown", err
 	}
 	validation["active_sha256"] = p.SHA256
 	validation["previous_sha256"] = p.Authorization.ExpectedRulesSHA256

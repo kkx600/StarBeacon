@@ -57,7 +57,7 @@ func (p *Postgres) CreateTask(ctx context.Context, u model.Principal, sensor, ki
 
 // 同一事务供人工任务与研判处置确认复用，保持签名、预算、审计及在途约束一致。
 func createTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kind, key string, payload json.RawMessage, signer ed25519.PrivateKey, mustCreate bool) (string, error) {
-	return createAuthorizedTaskTx(ctx, tx, u, sensor, kind, key, payload, signer, mustCreate, false, "")
+	return createAuthorizedTaskTx(ctx, tx, u, sensor, kind, key, payload, signer, mustCreate, false, ruleTaskOptions{})
 }
 
 // 策略权限仅供已经核对固定评估及设备绑定的处置路径调用。
@@ -65,10 +65,10 @@ func createDecisionTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sen
 	if kind != "response.block" && kind != responseapi.IsolateKind {
 		return "", responseapi.ErrPermission
 	}
-	return createAuthorizedTaskTx(ctx, tx, u, sensor, kind, key, payload, signer, mustCreate, true, "")
+	return createAuthorizedTaskTx(ctx, tx, u, sensor, kind, key, payload, signer, mustCreate, true, ruleTaskOptions{})
 }
 
-func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kind, key string, payload json.RawMessage, signer ed25519.PrivateKey, mustCreate, decisionTask bool, ruleRelease string) (string, error) {
+func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, kind, key string, payload json.RawMessage, signer ed25519.PrivateKey, mustCreate, decisionTask bool, rules ruleTaskOptions) (string, error) {
 	if kind == gatewayblock.CommandKind || kind == gatewayblock.RevokeKind {
 		return "", gatewayblock.ErrPermission
 	}
@@ -174,7 +174,9 @@ func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, s
 			if unresolved != 0 {
 				return ErrConflict
 			}
-			payload, e = qualifyRuleTask(ctx, tx, u.TenantID, sensor, registration, ruleRelease, payload, signer)
+			if rules.restoreBefore.IsZero() {
+				payload, e = qualifyRuleTask(ctx, tx, u.TenantID, sensor, registration, rules.release, payload, signer)
+			}
 			if e != nil {
 				return e
 			}
@@ -192,7 +194,12 @@ func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, s
 		id = RandomID("task_")
 		now := time.Now().UTC()
 		c := control.Command{ID: id, TenantID: u.TenantID, SensorID: sensor, RegistrationID: registration, Kind: kind, IssuedAt: now, ExpiresAt: now.Add(30 * time.Minute), Payload: payload}
-		if kind == "rules.apply" && ruleRelease != "" {
+		if kind == "rules.apply" && !rules.restoreBefore.IsZero() {
+			c.ExpiresAt = rules.restoreBefore
+			if !c.ExpiresAt.After(now) {
+				return ErrConflict
+			}
+		} else if kind == "rules.apply" && (rules.release != "" || rules.observe) {
 			if e := authorizeRuleRollback(ctx, tx, &c, signer); e != nil {
 				return e
 			}
@@ -349,6 +356,14 @@ func (p *Postgres) NextTask(ctx context.Context, id transport.SensorIdentity) (*
 		if kind == "rules.apply" && deliveries == 0 {
 			allowed, err := ruleDeliveryReady(ctx, tx, id.TenantID, id.SensorID, id.RegistrationID, task)
 			if err != nil || !allowed {
+				return err
+			}
+			allowed, err = qualityDeliveryReady(ctx, tx, id, task)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				_, err = tx.Exec(ctx, `UPDATE sensor_tasks SET state='cancelled',updated_at=now() WHERE tenant_id=$1 AND id=$2 AND delivery_count=0`, id.TenantID, task)
 				return err
 			}
 		}

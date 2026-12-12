@@ -17,14 +17,15 @@ import (
 var ErrRuleReleaseTargets = errors.New("当前租户没有启用的采集器")
 
 type RuleReleaseRequest struct {
-	PackageID        string `json:"package_id"`
-	PackageRevision  int64  `json:"package_revision"`
-	PositiveSampleID string `json:"positive_sample_id"`
-	NegativeSampleID string `json:"negative_sample_id"`
+	Quality          *rulesync.QualityPolicy `json:"quality,omitempty"`
+	PackageID        string                  `json:"package_id"`
+	PackageRevision  int64                   `json:"package_revision"`
+	PositiveSampleID string                  `json:"positive_sample_id"`
+	NegativeSampleID string                  `json:"negative_sample_id"`
 }
 
 func (r RuleReleaseRequest) Valid() bool {
-	return contract.ValidID(r.PackageID) && r.PackageRevision > 0 && r.PackageRevision <= rulesync.MaxRevision &&
+	return (r.Quality == nil || r.Quality.Valid()) && contract.ValidID(r.PackageID) && r.PackageRevision > 0 && r.PackageRevision <= rulesync.MaxRevision &&
 		contract.ValidID(r.PositiveSampleID) && contract.ValidID(r.NegativeSampleID) && r.PositiveSampleID != r.NegativeSampleID
 }
 
@@ -45,16 +46,17 @@ type RuleReleasePage struct {
 }
 
 type RuleReleaseDeployment struct {
-	SensorID       string       `json:"sensor_id"`
-	Name           string       `json:"name"`
-	RegistrationID string       `json:"registration_id"`
-	NetworkDomain  string       `json:"network_domain"`
-	SHA256         string       `json:"sha256"`
-	State          string       `json:"state"`
-	Code           string       `json:"code"`
-	Tasks          [4]string    `json:"tasks"`
-	LastVerified   *RuleVersion `json:"last_verified,omitempty"`
-	Current        bool         `json:"current"`
+	Quality        *rulesync.QualityObservation `json:"quality,omitempty"`
+	SensorID       string                       `json:"sensor_id"`
+	Name           string                       `json:"name"`
+	RegistrationID string                       `json:"registration_id"`
+	NetworkDomain  string                       `json:"network_domain"`
+	SHA256         string                       `json:"sha256"`
+	State          string                       `json:"state"`
+	Code           string                       `json:"code"`
+	Tasks          [4]string                    `json:"tasks"`
+	LastVerified   *RuleVersion                 `json:"last_verified,omitempty"`
+	Current        bool                         `json:"current"`
 }
 
 type RuleReleaseDeployments struct {
@@ -64,12 +66,12 @@ type RuleReleaseDeployments struct {
 }
 
 const releaseColumns = `r.id,r.package_id,r.package_revision,r.positive_sample_id,r.negative_sample_id,r.created_by,r.created_at,
- r.next_expiry,COALESCE(r.previous_release_id,''),r.superseded_at,
+ r.next_expiry,COALESCE(r.previous_release_id,''),r.superseded_at,r.quality,
  (SELECT count(*) FROM rule_sync_plans p WHERE p.tenant_id=r.tenant_id AND p.release_id=r.id)`
 
 func scanRuleRelease(row pgx.Row) (r RuleRelease, err error) {
 	err = row.Scan(&r.ID, &r.PackageID, &r.PackageRevision, &r.PositiveSampleID, &r.NegativeSampleID, &r.CreatedBy,
-		&r.CreatedAt, &r.NextExpiry, &r.PreviousReleaseID, &r.SupersededAt, &r.Targets)
+		&r.CreatedAt, &r.NextExpiry, &r.PreviousReleaseID, &r.SupersededAt, &r.Quality, &r.Targets)
 	return r, err
 }
 
@@ -114,7 +116,7 @@ func (p *Postgres) RuleReleaseDeployments(ctx context.Context, u model.Principal
 		}
 		rows, err := tx.Query(ctx, `SELECT p.sensor_id,s.name,p.registration_id,p.release_domain,a.sha256,
 		 COALESCE(rr.state,CASE WHEN p.enabled THEN 'pending' ELSE 'paused' END),COALESCE(rr.code,''),
-		 COALESCE(rr.tasks,'["","","",""]'::jsonb),last_verified.rule_version,
+		 COALESCE(rr.tasks,'["","","",""]'::jsonb),last_verified.rule_version,rr.quality,
 		 s.health, s.active AND s.registration_id=p.registration_id AND NOT EXISTS(
 		   SELECT 1 FROM sensor_tasks newer WHERE newer.tenant_id=p.tenant_id AND newer.sensor_id=p.sensor_id
 		   AND newer.registration_id=p.registration_id AND newer.kind='rules.apply' AND newer.delivery_count>0
@@ -135,7 +137,7 @@ func (p *Postgres) RuleReleaseDeployments(ctx context.Context, u model.Principal
 			var row RuleReleaseDeployment
 			var version, health []byte
 			var latest bool
-			if err := rows.Scan(&row.SensorID, &row.Name, &row.RegistrationID, &row.NetworkDomain, &row.SHA256, &row.State, &row.Code, &row.Tasks, &version, &health, &latest); err != nil {
+			if err := rows.Scan(&row.SensorID, &row.Name, &row.RegistrationID, &row.NetworkDomain, &row.SHA256, &row.State, &row.Code, &row.Tasks, &version, &row.Quality, &health, &latest); err != nil {
 				return err
 			}
 			row.readVersion(version, health, latest, time.Now().UTC())
@@ -279,16 +281,16 @@ func writeRuleRelease(ctx context.Context, tx pgx.Tx, actor model.Principal, inp
 	 FROM superseded WHERE p.tenant_id=$1 AND p.release_id=superseded.id AND p.enabled RETURNING p.id)
 	 UPDATE sensor_tasks t SET state='cancelled',updated_at=clock_timestamp()
 	 FROM stopped JOIN rule_sync_runs r ON r.tenant_id=$1 AND r.plan_id=stopped.id AND r.finished_at IS NULL
-	 WHERE t.tenant_id=$1 AND t.id=r.tasks->>r.stage AND t.state='queued' AND t.delivery_count=0`, tenant); err != nil {
+	 WHERE t.tenant_id=$1 AND (t.id=r.tasks->>r.stage OR t.id=r.quality->>'rollback_task_id') AND t.state='queued' AND t.delivery_count=0`, tenant); err != nil {
 		return out, err
 	}
 	out.RuleReleaseRequest, out.ID, out.CreatedBy, out.PreviousReleaseID, out.Targets = input, RandomID("release_"), actor.ID, prior, len(targets)
 	if err := tx.QueryRow(ctx, `INSERT INTO rule_releases(tenant_id,id,package_id,package_revision,request_key,request_sha256,
-	 created_by,positive_sample_id,negative_sample_id,next_expiry,previous_release_id,expires_at)
-	 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,''),now()+make_interval(days=>COALESCE((
+	 created_by,positive_sample_id,negative_sample_id,next_expiry,previous_release_id,quality,expires_at)
+	 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,''),$12,now()+make_interval(days=>COALESCE((
 	 SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180))) RETURNING created_at`,
 		tenant, out.ID, input.PackageID, input.PackageRevision, key, digest, actor.ID, input.PositiveSampleID, input.NegativeSampleID,
-		out.NextExpiry, prior).Scan(&out.CreatedAt); err != nil {
+		out.NextExpiry, prior, input.Quality).Scan(&out.CreatedAt); err != nil {
 		return out, err
 	}
 	for domain, artifact := range artifacts {

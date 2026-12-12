@@ -14,9 +14,22 @@ import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { formatTime, type ReplaySample, type RulePackage } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
+import RuleQualityFields from './RuleQualityFields.vue';
+import {
+  qualityDraft,
+  qualityInput,
+  validPolicy,
+  samePolicy,
+  validObservation,
+  policySummary,
+  qualitySummary,
+  type QualityPolicy,
+  type QualityObservation,
+} from './quality';
 import { syncCodes, syncStates, syncStateTones } from './sync';
 
 interface Publication {
+  quality?: QualityPolicy;
   id: string;
   package_id: string;
   package_revision: number;
@@ -30,6 +43,7 @@ interface Publication {
   targets: number;
 }
 interface Deployment {
+  quality?: QualityObservation;
   sensor_id: string;
   name: string;
   registration_id: string;
@@ -56,6 +70,9 @@ const cursors = shallowRef(['']),
   nextCursor = ref('');
 const { pageSize, changePageSize } = useCursorPageSize(cursors, pending, refresh);
 const form = reactive({ revision: props.rulePackage?.revision ?? 1, positive: '', negative: '' });
+const quality = ref(qualityDraft());
+const policy = computed(() => qualityInput(quality.value));
+const evidence = shallowRef<Deployment>();
 let lastCall: AbortController | undefined;
 let requestKey = '';
 onScopeDispose(() => lastCall?.abort());
@@ -64,6 +81,7 @@ const id = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const validTime = (value: string) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const validPublication = (value: Publication) =>
   value &&
+  validPolicy(value.quality) &&
   id.test(value.id) &&
   id.test(value.package_id) &&
   id.test(value.created_by) &&
@@ -79,6 +97,7 @@ const validPublication = (value: Publication) =>
   (!value.previous_release_id || id.test(value.previous_release_id));
 const validDeployment = (value: Deployment) =>
   value &&
+  validObservation(value.quality) &&
   id.test(value.sensor_id) &&
   id.test(value.registration_id) &&
   typeof value.name === 'string' &&
@@ -105,6 +124,7 @@ const sampleOptions = computed(() =>
 );
 const canPublish = computed(
   () =>
+    validPolicy(policy.value) &&
     Number.isSafeInteger(form.revision) &&
     form.revision > 0 &&
     form.revision <= (props.rulePackage?.revision ?? 0) &&
@@ -142,9 +162,11 @@ function versionDetail(row: Deployment): string {
 }
 function deploymentStatus(row: Deployment) {
   if (row.state === 'blocked') {
-    const value = row.code === 'rule_rollback_confirmed' ? '已回退' : '待处理';
+    const value = ['rule_rollback_confirmed', 'quality_rollback_confirmed'].includes(row.code) ? '已回退' : '待处理';
     return { value, tone: statusTerms[value] };
   }
+  if (row.code === 'quality_observing' || row.code === 'quality_reverting')
+    return { value: '运行中', tone: statusTerms.运行中 };
   return { value: syncStates[row.state], tone: statusTone(syncStateTones, row.state) };
 }
 const recentTask = (tasks: string[]) => tasks.filter(task => task !== '').at(-1);
@@ -187,9 +209,12 @@ async function refresh() {
       if (
         !validPublication(value.release) ||
         value.release.id !== releaseID ||
+        !samePolicy(value.release.quality, selected.value?.quality) ||
         !Array.isArray(value.items) ||
         value.items.length > pageSize.value ||
-        !value.items.every(validDeployment) ||
+        !value.items.every(
+          row => validDeployment(row) && (!row.quality || samePolicy(row.quality.policy, value.release.quality)),
+        ) ||
         (value.next_cursor !== '' && value.next_cursor !== value.items.at(-1)?.sensor_id)
       )
         throw new Error('采集器同步详情返回异常');
@@ -247,13 +272,15 @@ async function publish() {
         package_revision: form.revision,
         positive_sample_id: form.positive,
         negative_sample_id: form.negative,
+        ...(policy.value ? { quality: policy.value } : {}),
       },
     });
     if (call.signal.aborted) return;
     if (
       !validPublication(value) ||
       value.package_id !== props.rulePackage.id ||
-      value.package_revision !== form.revision
+      value.package_revision !== form.revision ||
+      !samePolicy(value.quality, policy.value)
     )
       throw new Error('提交回执未核对，请核对原提交');
     submitting.value = false;
@@ -310,6 +337,7 @@ onMounted(() => void refresh());
             :options="sampleOptions"
             aria-label="反样本"
         /></a-form-item>
+        <RuleQualityFields v-model="quality" :disabled="submitting || uncertain || pending" />
       </a-form>
       <a-space>
         <a-button
@@ -333,6 +361,20 @@ onMounted(() => void refresh());
           <a-button :loading="pending" @click="refresh">刷新</a-button>
         </a-space>
       </div>
+      <p v-if="selected?.quality" class="page-description">{{ policySummary(selected.quality) }}</p>
+      <a-modal v-if="evidence?.quality" open title="质量观察与回执" :footer="null" @cancel="evidence = undefined">
+        <p>{{ evidence.name }} · {{ syncCodes[evidence.code] || syncStates[evidence.state] }}</p>
+        <p>{{ policySummary(evidence.quality.policy) }}</p>
+        <p>{{ qualitySummary(evidence.quality) }}</p>
+        <a-space>
+          <RouterLink :to="{ path: '/sensors/tasks', query: { task: evidence.tasks[3] } }">发布任务</RouterLink>
+          <RouterLink
+            v-if="evidence.quality.rollback_task_id"
+            :to="{ path: '/sensors/tasks', query: { task: evidence.quality.rollback_task_id } }"
+            >回退任务</RouterLink
+          >
+        </a-space></a-modal
+      >
       <StatePanel
         :loading="pending"
         :error="error"
@@ -354,6 +396,14 @@ onMounted(() => void refresh());
             <span v-else-if="column.key === 'code'" :title="syncCodes[record.code]">{{
               syncCodes[record.code] ?? '—'
             }}</span>
+            <button
+              v-else-if="column.key === 'task' && record.quality"
+              type="button"
+              class="record-link"
+              @click="evidence = record as Deployment"
+            >
+              查看证据
+            </button>
             <RouterLink
               v-else-if="column.key === 'task' && recentTask(record.tasks)"
               :to="{ path: '/sensors/tasks', query: { task: recentTask(record.tasks) } }"

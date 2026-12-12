@@ -9,6 +9,39 @@ import (
 	"github.com/kkx600/StarBeacon/internal/rulerollout"
 )
 
+func TestRuleQualityApprovalInputs(t *testing.T) {
+	api := &API{}
+	policy := `{"drop_bps":200,"increase_bps":150,"duration_seconds":20,"min_packets":1000,"observation_seconds":30}`
+	for _, batch := range []bool{false, true} {
+		for _, test := range []struct {
+			p    string
+			want int
+		}{
+			{policy, 503},
+			{strings.Replace(policy, "200", "10001", 1), 400},
+			{strings.Replace(policy, "150", "0", 1), 400},
+			{strings.Replace(policy, ":20,", ":31,", 1), 400},
+			{strings.Replace(policy, ":1000,", ":0,", 1), 400},
+			{strings.Replace(policy, `"min_packets":1000`, `"min_packets":1000,"min_packets":1`, 1), 400},
+			{strings.Replace(policy, `"min_packets":1000`, `"unknown":true,"min_packets":1000`, 1), 400},
+		} {
+			body := `{"package_id":"pkg","package_revision":1,"positive_sample_id":"sample_a","negative_sample_id":"sample_b","quality":` + test.p + `}`
+			handler := api.createRuleRelease
+			if batch {
+				handler = api.createRuleRollout
+				body = `{"id":"rollout_test","spec":{"name":"规则分批发布","plans":[{"plan_id":"a","revision":1},{"plan_id":"b","revision":1}],"canary_count":1,"batch_size":1,"observation_seconds":30,"timeout_seconds":300,"quality":` + test.p + `}}`
+			}
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest("POST", "/api/v1/rules", strings.NewReader(body))
+			r.Header.Set("Content-Type", "application/json")
+			handler(w, r)
+			if w.Code != test.want {
+				t.Fatal("发布条件校验不符", batch, w.Code, body)
+			}
+		}
+	}
+}
+
 func TestRuleRolloutStrictInputsAndDependencies(t *testing.T) {
 	a := &API{}
 	for _, q := range []string{"?bad=1", "?cursor=a&cursor=b", "?cursor=", "?cursor=bad/id", "?cursor=x&bad=1"} {

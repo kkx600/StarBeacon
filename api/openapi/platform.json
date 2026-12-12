@@ -44504,6 +44504,7 @@
           "created_by"
         ],
         "properties": {
+          "quality": {"$ref": "#/components/schemas/RuleQualityObservation"},
           "id": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
@@ -46011,6 +46012,7 @@
           "timeout_seconds"
         ],
         "properties": {
+          "quality": {"$ref": "#/components/schemas/RuleQualityPolicy"},
           "name": {
             "type": "string",
             "minLength": 1,
@@ -46220,10 +46222,59 @@
           }
         }
       },
+      "RuleQualityPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "发布前批准。两项比例以万分之一为单位，增幅为丢包率与装载前基线之差。持续时间不得超过观察时间，分批发布与批次观察秒数相同。",
+        "properties": {
+          "drop_bps": {"type": "integer", "minimum": 1, "maximum": 10000},
+          "increase_bps": {"type": "integer", "minimum": 1, "maximum": 10000},
+          "duration_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
+          "min_packets": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+          "observation_seconds": {"type": "integer", "minimum": 30, "maximum": 3600}
+        },
+        "required": ["drop_bps", "increase_bps", "duration_seconds", "min_packets", "observation_seconds"]
+      },
+      "RuleQualitySample": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "at": {"type": "string", "format": "date-time"},
+          "packets": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "drops": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "packet_resets": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "drop_resets": {"type": "string", "pattern": "^[0-9]{1,20}$"}
+        },
+        "required": ["at", "packets", "drops", "packet_resets", "drop_resets"]
+      },
+      "RuleQualityObservation": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "基线使用发布前最近一次完整区间的增量。最近观测保留同进程累计计数。回退任务有独立的签名与执行回执。",
+        "properties": {
+          "policy": {"$ref": "#/components/schemas/RuleQualityPolicy"},
+          "engine_run_id": {"type": "string"},
+          "config_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "memory_limit": {"type": "integer"},
+          "cpu_limit": {"type": "integer"},
+          "baseline": {"$ref": "#/components/schemas/RuleQualitySample"},
+          "last": {"$ref": "#/components/schemas/RuleQualitySample"},
+          "started_at": {"type": "string", "format": "date-time"},
+          "sustained_at": {"type": "string", "format": "date-time"},
+          "packets": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "drops": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "sustained_packets": {"type": "string", "pattern": "^[0-9]{1,20}$"},
+          "warning": {"type": "boolean"},
+          "decision": {"type": "string", "enum": ["quality_insufficient", "quality_warning", "quality_sustained_loss", "quality_passed"]},
+          "rollback_task_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+        },
+        "required": ["policy", "engine_run_id", "config_sha256", "memory_limit", "cpu_limit", "baseline", "packets", "drops", "sustained_packets", "warning"]
+      },
       "RulePublicationRequest": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "quality": {"$ref": "#/components/schemas/RuleQualityPolicy"},
           "package_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "package_revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
           "positive_sample_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
@@ -46235,6 +46286,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "quality": {"$ref": "#/components/schemas/RuleQualityPolicy"},
           "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "package_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "package_revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
@@ -46271,6 +46323,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "quality": {"$ref": "#/components/schemas/RuleQualityObservation"},
           "sensor_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "name": {"type": "string"},
           "registration_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},

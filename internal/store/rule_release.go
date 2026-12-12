@@ -91,7 +91,7 @@ func qualifyRuleTask(ctx context.Context, tx pgx.Tx, tenant, sensor, registratio
 	var p control.RulePackage
 	d := json.NewDecoder(bytes.NewReader(payload))
 	d.DisallowUnknownFields()
-	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || p.Authorization == nil {
+	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || p.Authorization == nil || p.Authorization.QualitySourceTaskID != "" {
 		return nil, rulerelease.ErrQualification
 	}
 	var expected string

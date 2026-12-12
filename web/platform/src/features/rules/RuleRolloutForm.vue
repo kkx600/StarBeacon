@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, shallowRef, watch } from 'vue';
 import { Modal as AModal, Select as ASelect, InputNumber as AInputNumber, Checkbox as ACheckbox } from 'ant-design-vue';
+import RuleQualityFields from './RuleQualityFields.vue';
+import { qualityDraft, qualityInput } from './quality';
 import type { RuleSyncPlan } from './sync';
 import { rolloutInputError, type RolloutCreate } from './rollout';
 const props = withDefaults(
@@ -22,6 +24,7 @@ const selected = shallowRef<string[]>([]),
   approved = shallowRef(false),
   localError = shallowRef('');
 const form = reactive({
+  quality: qualityDraft(),
   id: 'rollout_' + crypto.randomUUID().replaceAll('-', ''),
   name: '',
   canary_count: 1,
@@ -83,6 +86,7 @@ watch([form, selected, approved], () => {
 });
 function submit() {
   if (props.busy || props.locked || props.plansPending || props.plansError) return;
+  const quality = qualityInput(form.quality, form.observation_seconds);
   const input: RolloutCreate = {
     id: form.id,
     spec: {
@@ -92,6 +96,7 @@ function submit() {
       batch_size: form.batch_size,
       observation_seconds: form.observation_seconds,
       timeout_seconds: form.timeout_seconds,
+      ...(quality ? { quality } : {}),
     },
   };
   localError.value = rolloutInputError(input);
@@ -203,6 +208,7 @@ function submit() {
             aria-label="执行期限"
         /></a-form-item>
       </div>
+      <RuleQualityFields v-model="form.quality" :batch-seconds="form.observation_seconds" :disabled="busy || locked" />
       <div v-if="choices.length" class="rollout-order" aria-label="冻结目标顺序">
         <ol>
           <li v-for="(p, index) in choices" :key="p.id">
@@ -218,7 +224,8 @@ function submit() {
         </ol>
       </div>
       <p class="field-hint">
-        观察时间从该批发布后的新心跳与有效原生观测开始；窗口结束后再次核对心跳、原生进程、登记规则文件摘要与装载计数。失败、结果未知或达到期限会停止后续提交；已执行规则不会自动回滚。
+        <template v-if="form.quality.enabled">逐台质量观察采用上方批次观察时间，通过后再核对整批的原生观测。</template
+        >批次观察从该批发布后的新心跳与有效原生观测开始。窗口结束后再次核对心跳、原生进程、登记规则文件摘要与装载计数。失败、结果未知或达到期限会停止后续提交。
       </p>
       <p class="field-hint">草稿仅在当前页面保留，重新打开或变更范围后需再次确认。</p>
       <a-checkbox v-model:checked="approved"

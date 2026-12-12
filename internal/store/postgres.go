@@ -241,6 +241,9 @@ func (p *Postgres) Heartbeat(ctx context.Context, id transport.SensorIdentity, h
 			return e
 		}
 		period := p.IndexLayout.For("context").Period
+		if err := recordRuleQuality(ctx, tx, id, h, quality); err != nil {
+			return err
+		}
 		if err := recordQuality(ctx, tx, id, quality, period); err != nil {
 			return err
 		}

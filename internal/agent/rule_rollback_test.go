@@ -86,6 +86,10 @@ func TestRollbackExpiryAndUncertainResults(t *testing.T) {
 	b := &control.RuleRollback{RuleCount: 1, SHA256: control.Digest(v.Previous), ValidUntil: &expires}
 	p := control.RulePackage{SHA256: v.TargetSHA256, Authorization: &control.RuleAuthorization{Rollback: b, Deployment: 1}}
 	c := control.Command{ID: v.TaskID, ExpiresAt: now.Add(time.Minute)}
+	restore := control.RulePackage{Text: text, Authorization: &control.RuleAuthorization{QualitySourceTaskID: "prior", Deployment: 3}}
+	if qualityRestoreValid(c, restore, expires.Add(-time.Nanosecond)) != nil || !errors.Is(qualityRestoreValid(c, restore, expires), errPreviousExpired) {
+		t.Fatal("质量回退未按原文核对到期时点")
+	}
 	until, err := previousRuleExpiry(v, p.Authorization)
 	if err != nil || until == nil || !until.Equal(expires) || checkRollbackTime(until, c.ExpiresAt, expires.Add(-time.Nanosecond)) != nil ||
 		!errors.Is(checkRollbackTime(until, c.ExpiresAt, expires), errPreviousExpired) || b.Effective(expires) {
@@ -113,6 +117,39 @@ func TestRollbackExpiryAndUncertainResults(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(v.Path); err != nil || string(raw) != recoveryTarget {
 		t.Fatal("未经授权恢复历史文件", err)
+	}
+}
+
+// 从已经装载的候选包开始，经普通签名任务执行入口重新检查、重载并读取原包。
+func TestRuleQualityNativeRestore(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	e, v := nativeRuleControl(t, ctx, nativeRuleControlOptions{managedThreshold: true})
+	config, profile, err := offlineConfig(e.Config.SuricataConfig, t.TempDir(), recoveryPrevious)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := control.Digest([]byte("已验证的原包"))
+	p := control.RulePackage{PackageID: "pkg_original", Revision: 1, EngineVersion: "8.0.7", Text: recoveryPrevious, SHA256: control.Digest(v.Previous),
+		Authorization: &control.RuleAuthorization{Deployment: 5, QualitySourceTaskID: "task_previous", ExpectedRulesSHA256: v.TargetSHA256, ConfigSHA256: config,
+			ProfileSHA256: control.Digest([]byte(profile)), ValidationTaskID: "validate", PositiveReplayTaskID: "positive", NegativeReplayTaskID: "negative",
+			ValidationReceiptSHA256: proof, PositiveReceiptSHA256: proof, NegativeReceiptSHA256: proof}}
+	payload, err := control.RulePayload(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := control.Command{ID: "task_quality_restore", Kind: "rules.apply", Payload: payload, ExpiresAt: time.Now().UTC().Add(time.Minute)}
+	raw, code, err := e.Execute(ctx, c)
+	if err != nil || code != "" || !rulesync.Applied(raw, p.SHA256) {
+		t.Fatal("有效原包未完成回退和独立回读", code, err)
+	}
+	file, err := os.ReadFile(v.Path)
+	if err != nil || string(file) != recoveryPrevious {
+		t.Fatal("回退未保留已验证原文", err)
+	}
+	c.ID = "task_quality_retry"
+	if _, code, err = e.Execute(ctx, c); err == nil || code != "active_rules_changed" {
+		t.Fatal("已恢复的原包被再次装载", code, err)
 	}
 }
 

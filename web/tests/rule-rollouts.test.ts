@@ -593,6 +593,23 @@ describe('分批发布表单与独立详情', () => {
       },
     });
     expect(document.querySelector('.ant-modal-footer')?.textContent).toContain('批准并启动');
+    const quality = {
+      drop_bps: 200,
+      increase_bps: 100,
+      duration_seconds: 30,
+      min_packets: 1000,
+      observation_seconds: input.spec.observation_seconds,
+    };
+    const spec = { ...input.spec, quality };
+    expect(rolloutInputError({ ...input, spec })).toBe('');
+    expect(sameRolloutSpec(spec, { ...spec, quality: { ...quality, increase_bps: 99 } })).toBe(false);
+    expect(sameRolloutSpec(spec, input.spec)).toBe(false);
+    expect(
+      rolloutInputError({
+        ...input,
+        spec: { ...spec, quality: { ...quality, observation_seconds: quality.observation_seconds + 1 } },
+      }),
+    ).toContain('回退条件');
     expect(document.querySelector('.rollout-order')?.textContent).toContain('首批');
     await wrapper.setProps({ hasMore: true });
     await click('加载更多计划');

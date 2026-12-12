@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { policySummary, qualitySummary } from './quality';
 import { shallowRef, watch } from 'vue';
 import { Modal as AModal, Descriptions as ADescriptions, DescriptionsItem as ADescriptionsItem } from 'ant-design-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -38,7 +39,7 @@ const columns = [
 const stages = ['装载检查', '正样本重放', '反样本重放', '规则发布'];
 function targetNote(row: RolloutTarget) {
   return row.run && !row.run.finished_at
-    ? syncStates[row.run.state]
+    ? (syncCodes[row.run.code] ?? syncStates[row.run.state])
     : (rolloutCodes[row.code] ?? syncCodes[row.code] ?? row.code);
 }
 function inspect(ordinal: number) {
@@ -61,6 +62,9 @@ function inspect(ordinal: number) {
     <a-descriptions-item label="发布规则摘要" :span="2"
       ><span class="technical">{{ rollout.package_sha256 }}</span></a-descriptions-item
     >
+    <a-descriptions-item v-if="rollout.spec.quality" label="持续丢包自动回退" :span="2">{{
+      policySummary(rollout.spec.quality)
+    }}</a-descriptions-item>
     <a-descriptions-item label="批次设置"
       >首批 {{ rollout.spec.canary_count }} 台，之后每批 {{ rollout.spec.batch_size }} 台</a-descriptions-item
     ><a-descriptions-item label="观察时间">每批 {{ rollout.spec.observation_seconds }} 秒</a-descriptions-item>
@@ -112,6 +116,7 @@ function inspect(ordinal: number) {
         ><br />{{ target.spec.negative_sample_id }}</a-descriptions-item
       ></a-descriptions
     >
+    <p v-if="target.run?.quality" class="field-hint">{{ qualitySummary(target.run.quality) }}</p>
     <ol class="rollout-proof">
       <li v-for="(title, index) in stages" :key="title">
         <span>{{ title }}</span><RouterLink
@@ -119,6 +124,12 @@ function inspect(ordinal: number) {
           :to="{ path: taskPath ?? '/sensors/tasks', query: { task: target.run.tasks[index] } }"
           >查看独立任务</RouterLink
         ><span v-else class="field-hint">尚未提交</span>
+      </li>
+      <li v-if="target.run?.quality?.rollback_task_id">
+        <span>持续丢包回退</span
+        ><RouterLink :to="{ path: taskPath ?? '/sensors/tasks', query: { task: target.run.quality.rollback_task_id } }"
+          >查看独立任务</RouterLink
+        >
       </li>
     </ol>
     <p class="field-hint">

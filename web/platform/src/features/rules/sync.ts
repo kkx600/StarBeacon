@@ -1,3 +1,4 @@
+import { validObservation, type QualityObservation } from './quality';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 export interface RuleSyncSpec {
   name: string;
@@ -11,6 +12,7 @@ export interface RuleSyncSpec {
   interval_seconds: number;
 }
 export interface RuleSyncRun {
+  quality?: QualityObservation;
   id: string;
   plan_revision: number;
   spec: RuleSyncSpec;
@@ -64,6 +66,13 @@ export const syncStateTones = {
   paused: 'neutral',
 } as const;
 export const syncCodes: Record<string, string> = {
+  quality_observing: '已装载，正在观察丢包情况',
+  quality_reverting: '持续丢包，正在核实回退结果',
+  quality_rollback_confirmed: '持续丢包，已重新装载并核实原包',
+  quality_rollback_unverified: '回退结果待核实，请查看独立任务回执',
+  quality_insufficient: '基线或观察样本不足，请核实采集状态',
+  quality_warning: '质量异常，请核实后再发布',
+  quality_passed: '装载回读及质量观察已通过',
   upgrade_required: '等待采集器升级，升级后自动核对当前发布',
   rule_rollback_confirmed: '新包装载失败，已重新装载并核实原包',
   rule_rollback_expired: '原包例外已到期，请管理员决定下一次发布',
@@ -135,6 +144,7 @@ export function syncPlanValid(p: RuleSyncPlan): boolean {
       r.stage <= 4 &&
       Array.isArray(r.tasks) &&
       r.tasks.length === 4 &&
+      validObservation(r.quality) &&
       r.tasks.every(t => t === '' || id.test(t)) &&
       typeof r.code === 'string' &&
       typeof r.expected_sha256 === 'string' &&

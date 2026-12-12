@@ -60,6 +60,7 @@ type RulePackage struct {
 
 // 发布授权绑定不可变回执、检测配置和写入前的规则状态；装载检查本身不能授权部署。
 type RuleAuthorization struct {
+	QualitySourceTaskID     string        `json:"quality_source_task_id,omitempty"`
 	Deployment              int64         `json:"deployment,omitempty"`
 	Rollback                *RuleRollback `json:"rollback,omitempty"`
 	ValidationTaskID        string        `json:"validation_task_id"`
@@ -77,7 +78,7 @@ func (a *RuleAuthorization) Validate() error {
 	if a == nil || !contract.ValidID(a.ValidationTaskID) || !contract.ValidID(a.PositiveReplayTaskID) || !contract.ValidID(a.NegativeReplayTaskID) || a.ValidationTaskID == a.PositiveReplayTaskID || a.ValidationTaskID == a.NegativeReplayTaskID || a.PositiveReplayTaskID == a.NegativeReplayTaskID {
 		return errors.New("规则发布缺少独立装载检查、命中与未命中回执")
 	}
-	if a.Deployment < 0 || a.Rollback != nil && !a.Rollback.valid(a) {
+	if a.QualitySourceTaskID != "" && (!contract.ValidID(a.QualitySourceTaskID) || a.Deployment <= 0 || a.Rollback != nil) || a.Deployment < 0 || a.Rollback != nil && !a.Rollback.valid(a) {
 		return errors.New("规则回退命令与部署不一致")
 	}
 	for _, value := range []string{a.ExpectedRulesSHA256, a.ConfigSHA256, a.ProfileSHA256, a.ValidationReceiptSHA256, a.PositiveReceiptSHA256, a.NegativeReceiptSHA256} {

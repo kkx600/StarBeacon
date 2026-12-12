@@ -62,18 +62,19 @@ type Plan struct {
 }
 
 type Run struct {
-	ID             string     `json:"id"`
-	PlanRevision   int64      `json:"plan_revision"`
-	Spec           Spec       `json:"spec"`
-	CreatedBy      string     `json:"created_by"`
-	State          string     `json:"state"`
-	Code           string     `json:"code"`
-	Stage          int        `json:"stage"`
-	Tasks          [4]string  `json:"tasks"`
-	ExpectedSHA256 string     `json:"expected_sha256"`
-	CreatedAt      time.Time  `json:"created_at"`
-	FinishedAt     *time.Time `json:"finished_at,omitempty"`
-	ExpiresAt      time.Time  `json:"expires_at"`
+	Quality        *QualityObservation `json:"quality,omitempty"`
+	ID             string              `json:"id"`
+	PlanRevision   int64               `json:"plan_revision"`
+	Spec           Spec                `json:"spec"`
+	CreatedBy      string              `json:"created_by"`
+	State          string              `json:"state"`
+	Code           string              `json:"code"`
+	Stage          int                 `json:"stage"`
+	Tasks          [4]string           `json:"tasks"`
+	ExpectedSHA256 string              `json:"expected_sha256"`
+	CreatedAt      time.Time           `json:"created_at"`
+	FinishedAt     *time.Time          `json:"finished_at,omitempty"`
+	ExpiresAt      time.Time           `json:"expires_at"`
 }
 
 func Terminal(state string) bool {

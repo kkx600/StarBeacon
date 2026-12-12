@@ -18,7 +18,7 @@ import (
 )
 
 const ruleSyncPlanJSON = `jsonb_build_object('id',p.id,'release_id',COALESCE(p.release_id,''),'revision',p.revision,'spec',p.spec,'created_by',p.created_by,'updated_at',p.updated_at,'next_at',p.next_at,'processed_revision',p.processed_revision)`
-const ruleSyncRunJSON = `jsonb_build_object('id',r.id,'plan_revision',r.plan_revision,'spec',r.spec,'created_by',r.created_by,'state',r.state,'code',r.code,'stage',r.stage,'tasks',r.tasks,'expected_sha256',r.expected_sha256,'created_at',r.created_at,'finished_at',r.finished_at,'expires_at',r.expires_at)`
+const ruleSyncRunJSON = `jsonb_build_object('id',r.id,'plan_revision',r.plan_revision,'spec',r.spec,'created_by',r.created_by,'state',r.state,'code',r.code,'stage',r.stage,'tasks',r.tasks,'quality',r.quality,'expected_sha256',r.expected_sha256,'created_at',r.created_at,'finished_at',r.finished_at,'expires_at',r.expires_at)`
 
 func readRuleSyncPlan(row pgx.Row) (rulesync.Plan, error) {
 	var p rulesync.Plan
@@ -282,6 +282,18 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			}
 		}
 		u := model.Principal{ID: plan.CreatedBy, TenantID: tenant, Role: "admin"}
+		if run.Quality != nil {
+			// 与心跳、回执统一按设备、任务顺序取锁。取锁后重读本次发布的观察进度。
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM sensors WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, tenant, plan.Spec.SensorID); err != nil {
+				return err
+			}
+			if err := tx.QueryRow(ctx, `SELECT quality FROM rule_sync_runs WHERE tenant_id=$1 AND id=$2`, tenant, run.ID).Scan(&run.Quality); err != nil {
+				return err
+			}
+			if run.Quality.RollbackTaskID != "" {
+				return checkQualityRollback(ctx, tx, u, plan, run)
+			}
+		}
 		// 已签名任务不能由停用计划推定取消；先核对其独立终态，再禁止后续步骤。
 		if run.Stage < 4 && run.Tasks[run.Stage] != "" {
 			var taskState string
@@ -328,11 +340,14 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 					if json.Unmarshal(receipt, &r) != nil || !rulesync.Applied(r.Result, rules.SHA256) {
 						return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "apply_receipt_unverified")
 					}
+					if run.Quality != nil {
+						return advanceRuleQuality(ctx, tx, u, plan, run, rules, hasVersion, signer)
+					}
 					return finishRuleSync(ctx, tx, tenant, plan, run, "succeeded", "applied")
 				}
 				run.Stage++
 			default:
-				if plan.ReleaseID != "" && run.Stage == 3 && (taskState == "failed" || taskState == "unknown") {
+				if (plan.ReleaseID != "" || run.Quality != nil) && run.Stage == 3 && (taskState == "failed" || taskState == "unknown") {
 					return finishFailedRelease(ctx, tx, tenant, plan, run, taskState, receipt, hasVersion)
 				}
 				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "task_"+taskState)
@@ -365,7 +380,15 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 		if json.Unmarshal(raw, &health) != nil || health.CommandSignerSHA256 != control.Digest(signer.Public().(ed25519.PublicKey)) {
 			return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "device_trust_changed")
 		}
-		if plan.ReleaseID != "" && !slices.Contains(health.TaskCapabilities, control.RuleRollbackCapability) {
+		var policy *rulesync.QualityPolicy
+		if run.Stage == 3 || plan.ReleaseID != "" && !slices.Contains(health.TaskCapabilities, control.RuleQualityCapability) {
+			policy, err = approvedQuality(ctx, tx, tenant, plan)
+			if err != nil {
+				return err
+			}
+		}
+		if plan.ReleaseID != "" && (!slices.Contains(health.TaskCapabilities, control.RuleRollbackCapability) ||
+			policy != nil && !slices.Contains(health.TaskCapabilities, control.RuleQualityCapability)) {
 			if run.Stage != 0 {
 				return restartRuleRelease(ctx, tx, tenant, plan, run)
 			}
@@ -445,6 +468,15 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			payload, err = control.ReplayPayload(control.Replay{SampleID: v.ID, SampleSHA256: v.SHA256, SampleSize: v.Size, RuleMode: "package", Package: &rules, Origin: v.Origin})
 		} else {
 			if run.Stage == 3 {
+				if policy != nil {
+					code, e := freezeRuleQuality(ctx, tx, tenant, run, *policy, health)
+					if e != nil {
+						return e
+					}
+					if code != "" {
+						return stopRuleQuality(ctx, tx, u, plan, run, code)
+					}
+				}
 				rules.Authorization = &control.RuleAuthorization{ValidationTaskID: run.Tasks[0], PositiveReplayTaskID: run.Tasks[1], NegativeReplayTaskID: run.Tasks[2], ExpectedRulesSHA256: run.ExpectedSHA256}
 			}
 			payload, err = control.RulePayload(rules)
@@ -457,7 +489,7 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 		if err != nil {
 			return err
 		}
-		taskID, taskErr := createAuthorizedTaskTx(ctx, nested, u, plan.Spec.SensorID, rulesync.Kind(run.Stage), "rulesync_"+id+"_"+strconv.FormatInt(plan.Revision, 10)+"_"+strconv.Itoa(run.Stage), payload, signer, false, false, plan.ReleaseID)
+		taskID, taskErr := createAuthorizedTaskTx(ctx, nested, u, plan.Spec.SensorID, rulesync.Kind(run.Stage), "rulesync_"+id+"_"+strconv.FormatInt(plan.Revision, 10)+"_"+strconv.Itoa(run.Stage), payload, signer, false, false, ruleTaskOptions{release: plan.ReleaseID, observe: run.Quality != nil})
 		if taskErr != nil {
 			if err := nested.Rollback(ctx); err != nil {
 				return err
@@ -470,9 +502,14 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 		if err := nested.Commit(ctx); err != nil {
 			return err
 		}
+		if run.Quality != nil {
+			if _, err := tx.Exec(ctx, `UPDATE rule_sync_plans SET next_at=clock_timestamp()+interval '5 seconds' WHERE tenant_id=$1 AND id=$2`, tenant, plan.ID); err != nil {
+				return err
+			}
+		}
 		run.Tasks[run.Stage] = taskID
 		tasks, _ := json.Marshal(run.Tasks)
-		_, err = tx.Exec(ctx, `UPDATE rule_sync_runs SET stage=$3,state=$4,code='',tasks=$5,expected_sha256=$6 WHERE tenant_id=$1 AND id=$2`, tenant, run.ID, run.Stage, rulesync.State(run.Stage), tasks, run.ExpectedSHA256)
+		_, err = tx.Exec(ctx, `UPDATE rule_sync_runs SET stage=$3,state=$4,code='',tasks=$5,expected_sha256=$6,quality=$7 WHERE tenant_id=$1 AND id=$2`, tenant, run.ID, run.Stage, rulesync.State(run.Stage), tasks, run.ExpectedSHA256, run.Quality)
 		return err
 	})
 }
