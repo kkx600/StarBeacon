@@ -267,7 +267,8 @@ func Run(ctx context.Context, c config.Config) error {
 	recovery, recoveryStop := context.WithTimeout(ctx, 40*time.Second)
 	e = engine.Recover(recovery)
 	recoveryStop()
-	if e != nil {
+	// 保留待核实事务和写入互斥，允许平台继续取得心跳并下发签名核实任务。
+	if e != nil && !errors.Is(e, errRuleReconcileRequired) && !errors.Is(e, errPreviousExpired) {
 		return fmt.Errorf("规则恢复未完成: %w", e)
 	}
 	tasks, e := NewTaskManager(wal, publicKey, engine)

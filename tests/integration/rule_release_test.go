@@ -429,7 +429,7 @@ func TestQualifiedRuleReleaseNativeMTLSPersistenceAndAtomicFailure(t *testing.T)
 				}
 			})
 		}
-		for _, prefix := range []string{"SELECT registration_id FROM sensors", "SELECT state,command_sha256,receipt,kind", "UPDATE sensor_tasks SET rule_resolution", "INSERT INTO operation_audits", "UPDATE sensor_tasks SET state=$3,receipt"} {
+		for _, prefix := range []string{"SELECT registration_id FROM sensors", "SELECT state,command_sha256,receipt,kind", "UPDATE sensor_tasks SET rule_resolution", "UPDATE sensor_tasks SET rule_version", "INSERT INTO operation_audits", "UPDATE sensor_tasks SET state=$3,receipt"} {
 			t.Run("reconciliation database interruption "+prefix, func(t *testing.T) {
 				broken, tracer := disconnectedStore(t, ctx, f.RuntimeDSN, prefix)
 				if err := broken.SaveReceipt(ctx, id, receipt); err == nil || !tracer.fired.Load() {
@@ -470,6 +470,12 @@ func TestQualifiedRuleReleaseNativeMTLSPersistenceAndAtomicFailure(t *testing.T)
 	require(t, json.Unmarshal(original.RuleResolution, &resolution))
 	if resolution.TaskID != reconciled || resolution.Result.ActiveSHA256 != second.SHA256 {
 		t.Fatal("核实依据没有关联实际任务")
+	}
+	var version store.RuleVersion
+	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT rule_version FROM sensor_tasks WHERE tenant_id=$1 AND id=$2`, tenant, interrupted.ID).Scan(&version))
+	if version.PackageID != second.ID || version.Revision != second.Revision || version.SHA256 != second.SHA256 ||
+		!version.AppliedAt.Equal(*reconciledReceipt.FinishedAt) {
+		t.Fatal("独立核实后的运行版本没有更新", version)
 	}
 	require(t, f.Runtime.SaveReceipt(ctx, id, unknown))
 	httpClient.request("POST", path, "release_reconcile", resolutionBody, &duplicate, 202)

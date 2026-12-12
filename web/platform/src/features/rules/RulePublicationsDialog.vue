@@ -10,6 +10,8 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { useCursorPageSize } from '@starbeacon/shared/composables/useCursorPageSize.ts';
 import { cursorQuery } from '@starbeacon/shared/pagination.ts';
 import { statusTone } from '@starbeacon/shared/statusTones.ts';
+import { statusTerms } from '@starbeacon/shared/terms.ts';
+import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { formatTime, type ReplaySample, type RulePackage } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import { syncCodes, syncStates, syncStateTones } from './sync';
@@ -36,6 +38,8 @@ interface Deployment {
   state: string;
   code: string;
   tasks: string[];
+  current?: boolean;
+  last_verified?: { package_id: string; revision: number; sha256: string; applied_at: string };
 }
 const props = defineProps<{ rulePackage?: RulePackage }>();
 const emit = defineEmits<{ close: []; single: [id: string] }>();
@@ -80,6 +84,17 @@ const validDeployment = (value: Deployment) =>
   typeof value.name === 'string' &&
   typeof value.network_domain === 'string' &&
   /^[a-f0-9]{64}$/.test(value.sha256) &&
+  (value.current === undefined || typeof value.current === 'boolean') &&
+  (value.last_verified === undefined
+    ? !value.current
+    : value.last_verified &&
+      Object.keys(value.last_verified).length === 4 &&
+      typeof value.last_verified.package_id === 'string' &&
+      id.test(value.last_verified.package_id) &&
+      Number.isSafeInteger(value.last_verified.revision) &&
+      value.last_verified.revision > 0 &&
+      /^[a-f0-9]{64}$/.test(value.last_verified.sha256) &&
+      validTime(value.last_verified.applied_at)) &&
   Object.hasOwn(syncStates, value.state) &&
   typeof value.code === 'string' &&
   Array.isArray(value.tasks) &&
@@ -106,14 +121,32 @@ const historyColumns = [
   { title: '操作', key: 'open', width: 75 },
 ];
 const deploymentColumns = [
-  { title: '采集器编号', dataIndex: 'sensor_id', width: 130, ellipsis: true, className: 'technical' },
-  { title: '采集器', dataIndex: 'name', width: 120, ellipsis: true },
-  { title: '网络域', key: 'domain', width: 95, ellipsis: true },
-  { title: '制品摘要', dataIndex: 'sha256', width: 130, ellipsis: true, className: 'technical' },
-  { title: '执行状态', key: 'state', width: 130 },
+  { title: '采集器编号', dataIndex: 'sensor_id', width: 112, ellipsis: true, className: 'technical' },
+  { title: '采集器', dataIndex: 'name', width: 94, ellipsis: true },
+  { title: '网络域', key: 'domain', width: 76, ellipsis: true },
+  { title: '目标摘要', dataIndex: 'sha256', width: 93, ellipsis: true, className: 'technical' },
+  { title: '运行版本', key: 'version', width: 147, ellipsis: true },
+  { title: '执行状态', key: 'state', width: 119 },
   { title: '执行说明', key: 'code', ellipsis: true },
   { title: '回执', key: 'task', width: 77 },
 ];
+function versionLabel(row: Deployment): string {
+  const version = row.last_verified;
+  if (!version || !row.current) return '版本待核实';
+  return `${version.package_id} · 修订 ${formatNumber(version.revision)}`;
+}
+function versionDetail(row: Deployment): string {
+  const version = row.last_verified;
+  if (!version) return '暂无有效装载回执';
+  return `最近核实于 ${formatTime(version.applied_at)}，${version.package_id} · 修订 ${formatNumber(version.revision)} · ${version.sha256}`;
+}
+function deploymentStatus(row: Deployment) {
+  if (row.state === 'blocked') {
+    const value = row.code === 'rule_rollback_confirmed' ? '已回退' : '待处理';
+    return { value, tone: statusTerms[value] };
+  }
+  return { value: syncStates[row.state], tone: statusTone(syncStateTones, row.state) };
+}
 const recentTask = (tasks: string[]) => tasks.filter(task => task !== '').at(-1);
 const title = computed(() =>
   view.value === 'form' ? '发布规则' : view.value === 'deployment' ? '采集器同步详情' : '规则发布记录',
@@ -242,7 +275,7 @@ onMounted(() => void refresh());
   <a-modal
     :title="title"
     open
-    :width="890"
+    :width="view === 'deployment' ? 970 : 890"
     :footer="null"
     :mask-closable="false"
     :closable="!submitting"
@@ -316,11 +349,8 @@ onMounted(() => void refresh());
         >
           <template #bodyCell="{ column, record }">
             <span v-if="column.key === 'domain'">{{ record.network_domain || '—' }}</span>
-            <StatusTag
-              v-else-if="column.key === 'state'"
-              :tone="statusTone(syncStateTones, record.state)"
-              :value="syncStates[record.state]"
-            />
+            <span v-else-if="column.key === 'version'" :title="versionDetail(record)">{{ versionLabel(record) }}</span>
+            <StatusTag v-else-if="column.key === 'state'" v-bind="deploymentStatus(record)" />
             <span v-else-if="column.key === 'code'" :title="syncCodes[record.code]">{{
               syncCodes[record.code] ?? '—'
             }}</span>

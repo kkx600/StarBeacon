@@ -192,6 +192,11 @@ func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, s
 		id = RandomID("task_")
 		now := time.Now().UTC()
 		c := control.Command{ID: id, TenantID: u.TenantID, SensorID: sensor, RegistrationID: registration, Kind: kind, IssuedAt: now, ExpiresAt: now.Add(30 * time.Minute), Payload: payload}
+		if kind == "rules.apply" && ruleRelease != "" {
+			if e := authorizeRuleRollback(ctx, tx, &c, signer); e != nil {
+				return e
+			}
+		}
 		if strings.HasPrefix(kind, "response.") {
 			c.Payload, c.ExpiresAt, e = qualifyResponseTask(ctx, tx, u, sensor, registration, kind, id, now, payload, signer, false)
 			if e != nil {
@@ -332,13 +337,20 @@ func (p *Postgres) NextTask(ctx context.Context, id transport.SensorIdentity) (*
 		if err := lockDecisionAutomationShared(ctx, tx, id.TenantID); err != nil {
 			return err
 		}
-		var task, run string
-		if err := tx.QueryRow(ctx, `SELECT id,COALESCE(playbook_run_id,'') FROM sensor_tasks
+		var task, run, kind string
+		var deliveries int
+		if err := tx.QueryRow(ctx, `SELECT id,COALESCE(playbook_run_id,''),kind,delivery_count FROM sensor_tasks
 			WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND state IN ('queued','delivered')
 			AND (expires_at>now() OR delivery_count>0) AND (playbook_run_id IS NULL OR delivery_count=0)
 			AND (last_delivery_at IS NULL OR last_delivery_at<now()-interval '5 seconds') ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`,
-			id.TenantID, id.SensorID, id.RegistrationID).Scan(&task, &run); err != nil {
+			id.TenantID, id.SensorID, id.RegistrationID).Scan(&task, &run, &kind, &deliveries); err != nil {
 			return err
+		}
+		if kind == "rules.apply" && deliveries == 0 {
+			allowed, err := ruleDeliveryReady(ctx, tx, id.TenantID, id.SensorID, id.RegistrationID, task)
+			if err != nil || !allowed {
+				return err
+			}
 		}
 		if run != "" {
 			allowed, err := playbookTaskDispatchable(ctx, tx, id.TenantID, run, task, time.Now().UTC())
@@ -512,6 +524,13 @@ func (p *Postgres) SaveReceipt(ctx context.Context, id transport.SensorIdentity,
 				return responseapi.ErrUnknown
 			}
 			revocationState, verifiedAt = result.Observation.State, &result.Observation.ObservedAt
+		}
+		if kind == "rules.apply" && receipt.State != "running" {
+			if version := ruleVersionFromReceipt(command, receipt); version != nil {
+				if _, err := tx.Exec(ctx, `UPDATE sensor_tasks SET rule_version=$3 WHERE tenant_id=$1 AND id=$2`, id.TenantID, receipt.CommandID, version); err != nil {
+					return err
+				}
+			}
 		}
 		_, e := tx.Exec(ctx, `UPDATE sensor_tasks SET state=$3,receipt=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2`, id.TenantID, receipt.CommandID, receipt.State, raw)
 		if e != nil {

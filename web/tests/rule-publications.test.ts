@@ -25,6 +25,54 @@ const publication = {
 beforeEach(() => request.mockReset());
 
 describe('规则一次同步全部采集器', () => {
+  it('分开显示回退、待处理和升级等待，过期观测只作最近核实记录', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: {} },
+        { path: '/sensors/tasks', component: {} },
+      ],
+    });
+    await router.push('/');
+    const version = { package_id: 'rules_a', revision: 7, sha256: 'c'.repeat(64), applied_at: publication.created_at };
+    const probe = {
+      name: '办公区',
+      registration_id: 'registration_a',
+      network_domain: '办公',
+      sha256: 'a'.repeat(64),
+      state: 'blocked',
+      tasks: ['check_a', 'pos_a', 'neg_a', 'apply_a'],
+      last_verified: version,
+      current: true,
+    };
+    const rows = [
+      { ...probe, sensor_id: 'first', code: 'rule_rollback_confirmed' },
+      { ...probe, sensor_id: 'second', current: false, code: 'rule_rollback_expired' },
+      { ...probe, sensor_id: 'third', state: 'pending', code: 'upgrade_required', tasks: ['', '', '', ''] },
+    ];
+    const release = { ...publication, targets: rows.length };
+    request.mockResolvedValueOnce({ items: [release], next_cursor: '' });
+    request.mockResolvedValueOnce({ release, items: rows, next_cursor: '' });
+    const wrapper = mount(RulePublicationsDialog, {
+      attachTo: document.body,
+      global: { plugins: [registerAnt, router] },
+    });
+    await flushPromises();
+    await click('查看');
+    const row = (id: string) => document.querySelector(`tr[data-row-key="${id}"]`);
+    expect(row('first')?.textContent).toContain('已回退');
+    expect(row('first')?.textContent).toContain('rules_a · 修订 7');
+    expect(row('second')?.textContent).toContain('待处理');
+    expect(row('second')?.textContent).toContain('原包例外已到期');
+    expect(row('second')?.textContent).toContain('版本待核实');
+    expect(row('second')?.querySelector('[title^="最近核实"]')?.getAttribute('title')).toContain(version.sha256);
+    expect(row('third')?.textContent).toContain('升级后自动核对当前发布');
+    request.mockResolvedValueOnce({ release, items: [{ ...rows[0], last_verified: undefined }], next_cursor: '' });
+    await click('刷新');
+    expect(document.body.textContent).toContain('采集器同步详情返回异常');
+    wrapper.unmount();
+  });
+
   it('提交固定规则修订与一组样本，核对原提交后显示逐台实际状态', async () => {
     const router = createRouter({
       history: createMemoryHistory(),

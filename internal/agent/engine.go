@@ -98,7 +98,7 @@ func (e *Engine) Capabilities() []string {
 			out = append(out, "rules.replay")
 		}
 		if e.Config.AllowRuleApply && e.Config.SuricataSocket != "" && e.Config.SuricataRulesPath != "" && e.Config.SuricataPIDFile != "" && (e.Capture == nil || e.Capture.Ready()) {
-			out = append(out, "rules.apply", "rules.reconcile")
+			out = append(out, "rules.apply", "rules.reconcile", control.RuleRollbackCapability)
 		}
 	}
 	return slices.DeleteFunc(out, func(kind string) bool { return !e.Drain.allows(kind) })
@@ -295,12 +295,13 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 		return nil, "active_rules_changed", errors.New("当前规则与发布预期不一致，禁止覆盖其他发布或运维写入")
 	}
 	journal := e.ruleJournalPath()
-	raw, _ := json.Marshal(ruleTransaction{TaskID: c.ID, Path: e.Config.SuricataRulesPath, Previous: previous, TargetSHA256: p.SHA256})
+	transaction := ruleTransaction{TaskID: c.ID, Path: e.Config.SuricataRulesPath, Previous: previous, TargetSHA256: p.SHA256, Managed: p.Authorization.Deployment > 0}
+	raw, _ := json.Marshal(transaction)
 	if err = durableFile(journal, raw); err != nil {
 		return nil, "local_storage_unavailable", err
 	}
 	if err = durableFile(e.Config.SuricataRulesPath, []byte(p.Text)); err != nil {
-		return nil, "rule_install_failed", err
+		return nil, "result_unknown", err
 	}
 	var activePolicy *activeRulePolicy
 	if e.Capture != nil {
@@ -311,30 +312,7 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 	}
 	stats, err := e.reloadAndRead(ctx, ruleCount(p.Text))
 	if err != nil {
-		// 恢复独立于调用期限，失败时保留恢复 journal，不能报告已回滚。
-		rollback, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		if durableFile(e.Config.SuricataRulesPath, previous) != nil {
-			return nil, "result_unknown", err
-		}
-		var restoredPolicy *activeRulePolicy
-		if e.Capture != nil {
-			var restoreErr error
-			restoredPolicy, restoreErr = e.Capture.replaceRuleThreshold(rollback, string(previous))
-			if restoreErr != nil {
-				return nil, "result_unknown", restoreErr
-			}
-		}
-		if _, restoreErr := e.reloadAndRead(rollback, ruleCount(string(previous))); restoreErr != nil {
-			return nil, "result_unknown", restoreErr
-		}
-		if removeErr := removeDurable(journal); removeErr != nil {
-			return nil, "result_unknown", removeErr
-		}
-		if e.Capture != nil {
-			e.Capture.confirmRulePolicy(control.Digest(previous), restoredPolicy)
-		}
-		return nil, "rule_reload_failed_rolled_back", err
+		return e.failedRuleLoad(c, p, transaction, err)
 	}
 	installed, err := readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
 	if err != nil || control.Digest(installed) != p.SHA256 {
@@ -437,8 +415,11 @@ func socketCommand(ctx context.Context, path, command string, args map[string]an
 	if e = dec.Decode(&response); e != nil {
 		return nil, e
 	}
-	if response.Return != "OK" {
+	if response.Return == "NOK" {
 		return nil, &socketRejection{Command: command, Message: response.Message}
+	}
+	if response.Return != "OK" {
+		return nil, errors.New("检测引擎控制回执格式不符")
 	}
 	return response.Message, nil
 }
@@ -555,33 +536,25 @@ func (e *Engine) reloadAndRead(ctx context.Context, expected ...int) (json.RawMe
 		return nil, err
 	}
 	var values []struct {
-		Loaded int `json:"rules_loaded"`
-		Failed int `json:"rules_failed"`
+		Loaded *int `json:"rules_loaded"`
+		Failed *int `json:"rules_failed"`
 	}
-	if err = json.Unmarshal(stats, &values); err != nil || len(values) == 0 {
+	if json.Unmarshal(stats, &values) != nil || len(values) != 1 || values[0].Loaded == nil || values[0].Failed == nil || *values[0].Loaded < 0 || *values[0].Failed < 0 {
 		return nil, errors.New("检测引擎规则回读格式不符")
 	}
-	for _, v := range values {
-		if v.Failed != 0 || v.Loaded < 1 {
-			return nil, errors.New("检测引擎规则装载不完整")
-		}
+	if *values[0].Failed > 0 || *values[0].Loaded == 0 {
+		return nil, errRuleLoadFailed
 	}
-	if len(expected) > 0 && (len(values) != 1 || values[0].Loaded != expected[0]) {
+	if len(expected) > 0 && *values[0].Loaded != expected[0] {
 		return nil, errors.New("运行引擎装载数量与完整规则包不一致")
 	}
 	return stats, nil
 }
 
 func ruleCount(text string) int {
-	count := 0
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line != "" && !strings.HasPrefix(line, "#") {
-			count++
-		}
-	}
-	return count
+	return control.RuleCount(text)
 }
+
 func (e *Engine) Recover(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -620,54 +593,94 @@ func (e *Engine) Recover(ctx context.Context) error {
 	if err = e.ensureManagedPath(ctx); err != nil {
 		return err
 	}
+	// 新协议的中断没有明确装载失败回执，需签名核实。旧事务也不能装回过期例外。
+	if v.Managed {
+		return errRuleReconcileRequired
+	}
+	if _, err := e.restoreRules(ctx, v, currentSHA, nil, time.Time{}); err != nil {
+		return err
+	}
+	return removeDurable(path)
+}
+
+func (e *Engine) restoreRules(ctx context.Context, v ruleTransaction, currentSHA string, grant *control.RuleAuthorization, deadline time.Time) (json.RawMessage, error) {
+	until, err := previousRuleExpiry(v, grant)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRollbackTime(until, deadline, time.Now()); err != nil {
+		return nil, err
+	}
+	previousSHA := control.Digest(v.Previous)
 	previous := control.RulePackage{PackageID: "recovery", Revision: 1, EngineVersion: "8.0.7", Text: string(v.Previous), SHA256: previousSHA}
 	payload, err := json.Marshal(previous)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if _, _, err = e.Execute(ctx, control.Command{Kind: "rules.validate", Payload: payload}); err != nil {
-		return errors.New("历史规则未通过隔离装载检查，恢复记录仍保留")
+	validation, _, err := e.Execute(ctx, control.Command{Kind: "rules.validate", Payload: payload})
+	if err != nil {
+		return nil, errors.New("历史规则未通过隔离装载检查，恢复记录仍保留")
+	}
+	if grant != nil {
+		var checked struct {
+			Config  string `json:"config_sha256"`
+			Profile string `json:"profile_sha256"`
+		}
+		if json.Unmarshal(validation, &checked) != nil || checked.Config != grant.ConfigSHA256 || checked.Profile != grant.Rollback.ProfileSHA256 {
+			return nil, errors.New("历史规则的装载配置已变化")
+		}
 	}
 	// 原生校验期间文件可能被外部运维改写，恢复不能覆盖这一变化。
 	checked, err := readRegularBounded(v.Path, 900*1024, false)
 	if err != nil || control.Digest(checked) != currentSHA {
-		return errors.New("恢复期间规则文件发生变化，需要人工核对")
+		return nil, errors.New("恢复期间规则文件发生变化，需要人工核对")
 	}
 	if err = ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	if err = e.ensureManagedPath(ctx); err != nil {
-		return err
+		return nil, err
+	}
+	if err := checkRollbackTime(until, deadline, time.Now()); err != nil {
+		return nil, err
 	}
 	if currentSHA != previousSHA {
 		if err = durableFile(v.Path, v.Previous); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	var restoredPolicy *activeRulePolicy
 	if e.Capture != nil {
 		restoredPolicy, err = e.Capture.replaceRuleThreshold(ctx, string(v.Previous))
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
-	if _, err = e.reloadAndRead(ctx, ruleCount(string(v.Previous))); err != nil {
-		return err
+	if err := checkRollbackTime(until, deadline, time.Now()); err != nil {
+		return nil, err
+	}
+	stats, err := e.reloadAndRead(ctx, ruleCount(string(v.Previous)))
+	if err != nil {
+		return nil, err
 	}
 	installed, err := readRegularBounded(v.Path, 900*1024, false)
 	if err != nil || control.Digest(installed) != previousSHA {
-		return errors.New("规则恢复回读不一致，恢复记录仍保留")
+		return nil, errors.New("规则恢复回读不一致，恢复记录仍保留")
+	}
+	if err := checkRollbackTime(until, deadline, time.Now()); err != nil {
+		return nil, err
 	}
 	if e.Capture != nil {
 		if err := e.Capture.Check(ctx); err != nil {
-			return err
+			return nil, err
 		}
 		e.Capture.confirmRulePolicy(previousSHA, restoredPolicy)
 	}
-	return removeDurable(path)
+	return stats, nil
 }
 
 type ruleTransaction struct {
+	Managed      bool   `json:"managed,omitempty"`
 	TaskID       string `json:"task_id"`
 	Path         string `json:"path"`
 	Previous     []byte `json:"previous"`

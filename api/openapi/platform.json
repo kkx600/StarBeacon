@@ -19096,7 +19096,7 @@
     },
     "/api/v1/rule-releases/{id}/deployments": {
       "get": {
-        "summary": "读取发布的逐台采集器状态和制品摘要",
+        "summary": "读取逐台采集器的目标制品、装载结果和最近核实的运行版本",
         "x-required-role": "admin",
         "responses": {
           "200": {
@@ -46276,6 +46276,18 @@
           "registration_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "network_domain": {"type": "string"},
           "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "current": {"type": "boolean", "description": "最新装载回执与其后的有效引擎观测一致"},
+          "last_verified": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "package_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+              "revision": {"type": "integer", "minimum": 1},
+              "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "applied_at": {"type": "string", "format": "date-time"}
+            },
+            "required": ["package_id", "revision", "sha256", "applied_at"]
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -46292,7 +46304,7 @@
           "code": {"type": "string"},
           "tasks": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "string", "maxLength": 64}}
         },
-        "required": ["sensor_id", "name", "registration_id", "network_domain", "sha256", "state", "code", "tasks"]
+        "required": ["sensor_id", "name", "registration_id", "network_domain", "sha256", "state", "code", "tasks", "current"]
       },
       "RulePublicationDeployments": {
         "type": "object",

@@ -50,7 +50,7 @@ func TestRuleReleaseAllCollectorsFreezesDomainArtifactsAndQueuesOffline(t *testi
 	require(t, err)
 	raw, err := json.Marshal(model.HostHealth{ObservedAt: time.Now().UTC(), RegisteredRulesAvailable: true,
 		RegisteredRulesSHA256: control.Digest([]byte("prior")), CommandSignerSHA256: control.Digest(pub),
-		TaskCapabilities: []string{"rules.validate", "rules.replay", "rules.apply"}})
+		TaskCapabilities: []string{"rules.validate", "rules.replay", "rules.apply", control.RuleRollbackCapability}})
 	require(t, err)
 	for _, sensor := range []struct{ id, domain string }{
 		{"probe_a", "远端-A"}, {"probe_b", "远端-B"}, {"probe_c", ""}, {"probe_disabled", "远端-B"},

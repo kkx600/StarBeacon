@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -284,20 +285,39 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 		// 已签名任务不能由停用计划推定取消；先核对其独立终态，再禁止后续步骤。
 		if run.Stage < 4 && run.Tasks[run.Stage] != "" {
 			var taskState string
+			var delivered, hasVersion bool
 			var receipt []byte
 			if _, err := tx.Exec(ctx, `UPDATE sensor_tasks SET state='expired',updated_at=now() WHERE tenant_id=$1 AND id=$2 AND state='queued' AND delivery_count=0 AND expires_at<=now()`, tenant, run.Tasks[run.Stage]); err != nil {
 				return err
 			}
-			err := tx.QueryRow(ctx, `SELECT state,COALESCE(receipt,'{}'::jsonb) FROM sensor_tasks WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 FOR SHARE`, tenant, run.Tasks[run.Stage], plan.Spec.SensorID, plan.Spec.RegistrationID).Scan(&taskState, &receipt)
+			err := tx.QueryRow(ctx, `SELECT state,COALESCE(receipt,'{}'::jsonb),delivery_count>0,rule_version IS NOT NULL FROM sensor_tasks WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 FOR UPDATE`, tenant, run.Tasks[run.Stage], plan.Spec.SensorID, plan.Spec.RegistrationID).Scan(&taskState, &receipt, &delivered, &hasVersion)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "task_record_unavailable")
 			}
 			if err != nil {
 				return err
 			}
+			if plan.ReleaseID != "" && run.Stage == 3 && !delivered && (taskState == "queued" || taskState == "expired") {
+				ready, err := ruleDeliveryReady(ctx, tx, tenant, plan.Spec.SensorID, plan.Spec.RegistrationID, run.Tasks[3])
+				if err != nil {
+					return err
+				}
+				if !ready {
+					if _, err := tx.Exec(ctx, `UPDATE sensor_tasks SET state='cancelled',updated_at=now()
+						WHERE tenant_id=$1 AND id=$2 AND state='queued' AND delivery_count=0`, tenant, run.Tasks[3]); err != nil {
+						return err
+					}
+					return restartRuleRelease(ctx, tx, tenant, plan, run)
+				}
+			}
 			switch taskState {
 			case "queued", "delivered", "running":
 				return nil
+			case "cancelled":
+				if plan.ReleaseID != "" && !plan.Spec.Enabled && !delivered {
+					return finishRuleSync(ctx, tx, tenant, plan, run, "paused", "plan_disabled")
+				}
+				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "task_cancelled")
 			case "succeeded":
 				if run.Stage == 3 {
 					var r control.Receipt
@@ -312,6 +332,9 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 				}
 				run.Stage++
 			default:
+				if plan.ReleaseID != "" && run.Stage == 3 && (taskState == "failed" || taskState == "unknown") {
+					return finishFailedRelease(ctx, tx, tenant, plan, run, taskState, receipt, hasVersion)
+				}
 				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "task_"+taskState)
 			}
 		}
@@ -342,6 +365,22 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 		if json.Unmarshal(raw, &health) != nil || health.CommandSignerSHA256 != control.Digest(signer.Public().(ed25519.PublicKey)) {
 			return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "device_trust_changed")
 		}
+		if plan.ReleaseID != "" && !slices.Contains(health.TaskCapabilities, control.RuleRollbackCapability) {
+			if run.Stage != 0 {
+				return restartRuleRelease(ctx, tx, tenant, plan, run)
+			}
+			_, err := tx.Exec(ctx, `UPDATE rule_sync_runs SET state='pending',code='upgrade_required' WHERE tenant_id=$1 AND id=$2`, tenant, run.ID)
+			return err
+		}
+		if plan.ReleaseID != "" && run.Stage == 0 {
+			err := verifyRuleSyncSamples(ctx, tx, tenant, plan.Spec.PositiveSampleID, plan.Spec.NegativeSampleID)
+			if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, rulesync.ErrInput) {
+				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "sample_unavailable")
+			}
+			if err != nil {
+				return err
+			}
+		}
 		for _, kind := range []string{"rules.validate", "rules.replay", "rules.apply"} {
 			found := false
 			for _, cap := range health.TaskCapabilities {
@@ -369,6 +408,15 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			if busy {
 				_, err := tx.Exec(ctx, `UPDATE rule_sync_runs SET stage=$3,state='pending',code='sensor_busy' WHERE tenant_id=$1 AND id=$2`, tenant, run.ID, run.Stage)
 				return err
+			}
+			if run.Stage == 0 {
+				hold, err := ruleReleaseNeedsDecision(ctx, tx, tenant, plan)
+				if err != nil {
+					return err
+				}
+				if hold {
+					return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "rule_rollback_expired")
+				}
 			}
 		}
 		rules, err := readRuleTaskPackage(ctx, tx, tenant, plan.Spec.PackageID, plan.Spec.PackageRevision, plan.Spec.SensorID, registration, plan.ReleaseID, true)

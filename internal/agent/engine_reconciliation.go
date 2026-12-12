@@ -37,17 +37,24 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 		return nil, "reconciliation_unavailable", errors.New("原任务不属于当前设备待核实的规则事务")
 	}
 	var source control.RulePackage
-	if json.Unmarshal(original.Command.Payload, &source) != nil || source.Authorization.Validate() != nil || source.SHA256 != p.TargetSHA256 || source.Authorization.ExpectedRulesSHA256 != p.PreviousSHA256 || source.Authorization.ConfigSHA256 != p.ConfigSHA256 || source.Authorization.ProfileSHA256 != p.ProfileSHA256 {
+	if json.Unmarshal(original.Command.Payload, &source) != nil || source.Authorization.Validate() != nil || source.SHA256 != p.TargetSHA256 || source.Authorization.ExpectedRulesSHA256 != p.PreviousSHA256 || source.Authorization.ConfigSHA256 != p.ConfigSHA256 || source.Authorization.ReconcileProfile(p.ExpectedSHA256) != p.ProfileSHA256 {
 		return nil, "reconciliation_unavailable", errors.New("原任务与平台核实依据不一致")
 	}
 	// 有恢复材料时先执行同一事务的恢复；摘要变化需要平台重新观察后发起核实。
+	pending := false
 	journal, err := readRegularBounded(e.ruleJournalPath(), 900*1024*4/3+8192, true)
 	if err == nil {
 		var transaction ruleTransaction
 		if json.Unmarshal(journal, &transaction) != nil || transaction.TaskID != p.UnknownTaskID {
 			return nil, "result_unknown", errors.New("规则恢复材料不属于本次核实事务")
 		}
-		if err = e.Recover(ctx); err != nil {
+		err = e.Recover(ctx)
+		if errors.Is(err, errRuleReconcileRequired) || errors.Is(err, errPreviousExpired) {
+			if transaction.TargetSHA256 != p.TargetSHA256 || control.Digest(transaction.Previous) != p.PreviousSHA256 {
+				return nil, "result_unknown", errors.New("恢复材料与已签名的核实范围不同")
+			}
+			pending = true
+		} else if err != nil {
 			return nil, "result_unknown", err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -106,6 +113,12 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 			return nil, "result_unknown", err
 		}
 		e.Capture.confirmRulePolicy(p.ExpectedSHA256, activePolicy)
+	}
+	if pending {
+		retained, err := readRegularBounded(e.ruleJournalPath(), 900*1024*4/3+8192, true)
+		if err != nil || !bytes.Equal(retained, journal) || removeDurable(e.ruleJournalPath()) != nil {
+			return nil, "result_unknown", errors.New("核实期间恢复材料发生变化或未能清理")
+		}
 	}
 	result, err := json.Marshal(control.RuleReconcileResult{Verified: true, UnknownTaskID: p.UnknownTaskID, UnknownCommandSHA256: p.UnknownCommandSHA256, ActiveSHA256: p.ExpectedSHA256, ConfigSHA256: p.ConfigSHA256, ProfileSHA256: p.ProfileSHA256, Stats: stats})
 	return result, "", err

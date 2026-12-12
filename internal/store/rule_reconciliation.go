@@ -52,7 +52,7 @@ func reconcileRuleTask(ctx context.Context, tx pgx.Tx, tenant, sensor, registrat
 	if current == "" || current != input.ExpectedSHA256 {
 		return nil, rulerelease.ErrReconciliation
 	}
-	value := control.RuleReconcile{UnknownTaskID: command.ID, UnknownCommandSHA256: commandHash, ExpectedSHA256: current, TargetSHA256: p.SHA256, PreviousSHA256: p.Authorization.ExpectedRulesSHA256, ConfigSHA256: p.Authorization.ConfigSHA256, ProfileSHA256: p.Authorization.ProfileSHA256}
+	value := control.RuleReconcile{UnknownTaskID: command.ID, UnknownCommandSHA256: commandHash, ExpectedSHA256: current, TargetSHA256: p.SHA256, PreviousSHA256: p.Authorization.ExpectedRulesSHA256, ConfigSHA256: p.Authorization.ConfigSHA256, ProfileSHA256: p.Authorization.ReconcileProfile(current)}
 	if value.Validate() != nil {
 		return nil, rulerelease.ErrReconciliation
 	}
@@ -78,12 +78,18 @@ func saveRuleResolution(ctx context.Context, tx pgx.Tx, id transport.SensorIdent
 	if err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE sensor_tasks SET rule_resolution=$6,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 AND command_sha256=$5 AND kind='rules.apply' AND state='unknown' AND rule_resolution IS NULL`, id.TenantID, p.UnknownTaskID, id.SensorID, id.RegistrationID, p.UnknownCommandSHA256, resolution)
+	var original []byte
+	err = tx.QueryRow(ctx, `UPDATE sensor_tasks SET rule_resolution=$6,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 AND command_sha256=$5 AND kind='rules.apply' AND state='unknown' AND rule_resolution IS NULL RETURNING command`, id.TenantID, p.UnknownTaskID, id.SensorID, id.RegistrationID, p.UnknownCommandSHA256, resolution).Scan(&original)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrConflict
+	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() != 1 {
-		return ErrConflict
+	if version := reconciledRuleVersion(original, result, *receipt.FinishedAt); version != nil {
+		if _, err := tx.Exec(ctx, `UPDATE sensor_tasks SET rule_version=$3 WHERE tenant_id=$1 AND id=$2`, id.TenantID, p.UnknownTaskID, version); err != nil {
+			return err
+		}
 	}
 	return insertOperationAudit(ctx, tx, model.Principal{TenantID: id.TenantID, ID: createdBy}, "sensor.rules.reconcile", p.UnknownTaskID, taskID)
 }

@@ -143,6 +143,22 @@ func (m *TaskManager) accept(c control.Command, digest, origin string) error {
 			v.Receipt.FinishedAt = &now
 		} else {
 			created = true
+			if c.Kind == "rules.apply" {
+				var pkg control.RulePackage
+				if err := json.Unmarshal(c.Payload, &pkg); err != nil {
+					return err
+				}
+				if seq := pkg.Authorization.Deployment; seq > 0 {
+					meta := tx.Bucket([]byte("meta"))
+					name := []byte("rule_deployment/" + c.RegistrationID)
+					if uint64(seq) <= uintValue(meta.Get(name)) {
+						created = false
+						v.Receipt.State, v.Receipt.Code, v.Receipt.FinishedAt = "failed", "stale_rule_deployment", &now
+					} else if err := meta.Put(name, key(uint64(seq)+1)); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		if e = m.prune(tx, now); e != nil {
 			return e

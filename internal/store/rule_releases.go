@@ -45,14 +45,16 @@ type RuleReleasePage struct {
 }
 
 type RuleReleaseDeployment struct {
-	SensorID       string    `json:"sensor_id"`
-	Name           string    `json:"name"`
-	RegistrationID string    `json:"registration_id"`
-	NetworkDomain  string    `json:"network_domain"`
-	SHA256         string    `json:"sha256"`
-	State          string    `json:"state"`
-	Code           string    `json:"code"`
-	Tasks          [4]string `json:"tasks"`
+	SensorID       string       `json:"sensor_id"`
+	Name           string       `json:"name"`
+	RegistrationID string       `json:"registration_id"`
+	NetworkDomain  string       `json:"network_domain"`
+	SHA256         string       `json:"sha256"`
+	State          string       `json:"state"`
+	Code           string       `json:"code"`
+	Tasks          [4]string    `json:"tasks"`
+	LastVerified   *RuleVersion `json:"last_verified,omitempty"`
+	Current        bool         `json:"current"`
 }
 
 type RuleReleaseDeployments struct {
@@ -112,10 +114,18 @@ func (p *Postgres) RuleReleaseDeployments(ctx context.Context, u model.Principal
 		}
 		rows, err := tx.Query(ctx, `SELECT p.sensor_id,s.name,p.registration_id,p.release_domain,a.sha256,
 		 COALESCE(rr.state,CASE WHEN p.enabled THEN 'pending' ELSE 'paused' END),COALESCE(rr.code,''),
-		 COALESCE(rr.tasks,'["","","",""]'::jsonb)
+		 COALESCE(rr.tasks,'["","","",""]'::jsonb),last_verified.rule_version,
+		 s.health, s.active AND s.registration_id=p.registration_id AND NOT EXISTS(
+		   SELECT 1 FROM sensor_tasks newer WHERE newer.tenant_id=p.tenant_id AND newer.sensor_id=p.sensor_id
+		   AND newer.registration_id=p.registration_id AND newer.kind='rules.apply' AND newer.delivery_count>0
+		   AND (newer.created_at,newer.id)>(last_verified.created_at,last_verified.id))
 		 FROM rule_sync_plans p JOIN sensors s ON s.tenant_id=p.tenant_id AND s.id=p.sensor_id
 		 JOIN rule_release_artifacts a ON a.tenant_id=p.tenant_id AND a.release_id=p.release_id AND a.network_domain=p.release_domain
 		 LEFT JOIN rule_sync_runs rr ON rr.tenant_id=p.tenant_id AND rr.plan_id=p.id AND rr.plan_revision=p.revision
+		 LEFT JOIN LATERAL (SELECT t.rule_version,t.created_at,t.id FROM sensor_tasks t
+		   WHERE t.tenant_id=p.tenant_id AND t.sensor_id=p.sensor_id AND t.registration_id=p.registration_id
+		   AND t.kind='rules.apply' AND t.rule_version IS NOT NULL AND t.retain_until>now()
+		   ORDER BY t.created_at DESC,t.id DESC LIMIT 1) last_verified ON true
 		 WHERE p.tenant_id=$1 AND p.release_id=$2 AND p.sensor_id>$3 ORDER BY p.sensor_id LIMIT $4`, u.TenantID, id, cursor, limit+1)
 		if err != nil {
 			return err
@@ -123,9 +133,12 @@ func (p *Postgres) RuleReleaseDeployments(ctx context.Context, u model.Principal
 		defer rows.Close()
 		for rows.Next() {
 			var row RuleReleaseDeployment
-			if err := rows.Scan(&row.SensorID, &row.Name, &row.RegistrationID, &row.NetworkDomain, &row.SHA256, &row.State, &row.Code, &row.Tasks); err != nil {
+			var version, health []byte
+			var latest bool
+			if err := rows.Scan(&row.SensorID, &row.Name, &row.RegistrationID, &row.NetworkDomain, &row.SHA256, &row.State, &row.Code, &row.Tasks, &version, &health, &latest); err != nil {
 				return err
 			}
+			row.readVersion(version, health, latest, time.Now().UTC())
 			out.Items = append(out.Items, row)
 		}
 		if len(out.Items) > limit {
@@ -260,9 +273,13 @@ func writeRuleRelease(ctx context.Context, tx pgx.Tx, actor model.Principal, inp
 		}
 	}
 	if _, err := tx.Exec(ctx, `WITH superseded AS (
-	 UPDATE rule_releases SET superseded_at=clock_timestamp() WHERE tenant_id=$1 AND superseded_at IS NULL RETURNING id)
+	 UPDATE rule_releases SET superseded_at=clock_timestamp() WHERE tenant_id=$1 AND superseded_at IS NULL RETURNING id),
+	 stopped AS (
 	 UPDATE rule_sync_plans p SET enabled=false,spec=jsonb_set(p.spec,'{enabled}','false'),next_at=clock_timestamp()
-	 FROM superseded WHERE p.tenant_id=$1 AND p.release_id=superseded.id AND p.enabled`, tenant); err != nil {
+	 FROM superseded WHERE p.tenant_id=$1 AND p.release_id=superseded.id AND p.enabled RETURNING p.id)
+	 UPDATE sensor_tasks t SET state='cancelled',updated_at=clock_timestamp()
+	 FROM stopped JOIN rule_sync_runs r ON r.tenant_id=$1 AND r.plan_id=stopped.id AND r.finished_at IS NULL
+	 WHERE t.tenant_id=$1 AND t.id=r.tasks->>r.stage AND t.state='queued' AND t.delivery_count=0`, tenant); err != nil {
 		return out, err
 	}
 	out.RuleReleaseRequest, out.ID, out.CreatedBy, out.PreviousReleaseID, out.Targets = input, RandomID("release_"), actor.ID, prior, len(targets)

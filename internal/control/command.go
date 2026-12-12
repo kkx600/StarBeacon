@@ -60,20 +60,25 @@ type RulePackage struct {
 
 // 发布授权绑定不可变回执、检测配置和写入前的规则状态；装载检查本身不能授权部署。
 type RuleAuthorization struct {
-	ValidationTaskID        string `json:"validation_task_id"`
-	PositiveReplayTaskID    string `json:"positive_replay_task_id"`
-	NegativeReplayTaskID    string `json:"negative_replay_task_id"`
-	ExpectedRulesSHA256     string `json:"expected_rules_sha256"`
-	ConfigSHA256            string `json:"config_sha256"`
-	ProfileSHA256           string `json:"profile_sha256"`
-	ValidationReceiptSHA256 string `json:"validation_receipt_sha256"`
-	PositiveReceiptSHA256   string `json:"positive_receipt_sha256"`
-	NegativeReceiptSHA256   string `json:"negative_receipt_sha256"`
+	Deployment              int64         `json:"deployment,omitempty"`
+	Rollback                *RuleRollback `json:"rollback,omitempty"`
+	ValidationTaskID        string        `json:"validation_task_id"`
+	PositiveReplayTaskID    string        `json:"positive_replay_task_id"`
+	NegativeReplayTaskID    string        `json:"negative_replay_task_id"`
+	ExpectedRulesSHA256     string        `json:"expected_rules_sha256"`
+	ConfigSHA256            string        `json:"config_sha256"`
+	ProfileSHA256           string        `json:"profile_sha256"`
+	ValidationReceiptSHA256 string        `json:"validation_receipt_sha256"`
+	PositiveReceiptSHA256   string        `json:"positive_receipt_sha256"`
+	NegativeReceiptSHA256   string        `json:"negative_receipt_sha256"`
 }
 
 func (a *RuleAuthorization) Validate() error {
 	if a == nil || !contract.ValidID(a.ValidationTaskID) || !contract.ValidID(a.PositiveReplayTaskID) || !contract.ValidID(a.NegativeReplayTaskID) || a.ValidationTaskID == a.PositiveReplayTaskID || a.ValidationTaskID == a.NegativeReplayTaskID || a.PositiveReplayTaskID == a.NegativeReplayTaskID {
 		return errors.New("规则发布缺少独立装载检查、命中与未命中回执")
+	}
+	if a.Deployment < 0 || a.Rollback != nil && !a.Rollback.valid(a) {
+		return errors.New("规则回退命令与部署不一致")
 	}
 	for _, value := range []string{a.ExpectedRulesSHA256, a.ConfigSHA256, a.ProfileSHA256, a.ValidationReceiptSHA256, a.PositiveReceiptSHA256, a.NegativeReceiptSHA256} {
 		raw, err := hex.DecodeString(value)
@@ -211,6 +216,12 @@ func Decode(raw, signature []byte, key ed25519.PublicKey, tenant, sensor, regist
 	}
 	if c.TenantID != tenant || c.SensorID != sensor || c.RegistrationID != registration {
 		return c, errors.New("任务不属于当前设备身份")
+	}
+	if c.Kind == "rules.apply" {
+		var p RulePackage
+		if json.Unmarshal(c.Payload, &p) != nil || !p.Authorization.Rollback.verify(c, p, key) {
+			return c, errors.New("规则回退签名或目标不匹配")
+		}
 	}
 	if c.IssuedAt.After(now.Add(time.Minute)) || !c.ExpiresAt.After(now) {
 		return c, ErrExpired

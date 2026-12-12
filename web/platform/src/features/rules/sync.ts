@@ -64,6 +64,12 @@ export const syncStateTones = {
   paused: 'neutral',
 } as const;
 export const syncCodes: Record<string, string> = {
+  upgrade_required: '等待采集器升级，升级后自动核对当前发布',
+  rule_rollback_confirmed: '新包装载失败，已重新装载并核实原包',
+  rule_rollback_expired: '原包例外已到期，请管理员决定下一次发布',
+  rule_rollback_unavailable: '没有可回退的已验证原包，请核对后重新发布',
+  rule_rollback_unverified: '回退回执不完整，请核实实际版本',
+  rule_rollback_failed: '原包装载失败，请核实实际版本',
   applied: '实际规则文件与引擎回读一致',
   sensor_offline: '探针离线，恢复后继续核对',
   sensor_busy: '采集器正在执行其他任务，完成后继续同步',

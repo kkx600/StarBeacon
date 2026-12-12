@@ -246,6 +246,17 @@ func (p Policy) Scoped() bool {
 	return slices.ContainsFunc(p.Entries, func(e Entry) bool { return e.Scope != nil })
 }
 
+// 原包回退必须保留每一条例外。到期后不能重新编译为另一份制品冒充原包。
+func (p Policy) ValidUntil() *time.Time {
+	var first *time.Time
+	for _, entry := range p.Entries {
+		if first == nil || entry.ExpiresAt.Before(*first) {
+			first = &entry.ExpiresAt
+		}
+	}
+	return first
+}
+
 // DomainPreview 只显示这个网络域追加的抑制。共有阈值由草稿的基础预览显示。
 func (p Policy) DomainPreview(domain string, at time.Time) ([]byte, error) {
 	var result Policy

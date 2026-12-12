@@ -34,6 +34,8 @@ export const statusTerms = {
   已完成: 'success',
   失败: 'danger',
   已取消: 'neutral',
+  已回退: 'warning',
+  版本待核实: 'warning',
   已跳过: 'neutral',
   // 需要人处理的事项
   待处理: 'warning',

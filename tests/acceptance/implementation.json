@@ -443,6 +443,11 @@
         "web/platform/src/features/rules/RuleSourcesDialog.vue",
         "web/platform/src/features/rules/RuleExceptionsDialog.vue",
         "internal/store/rule_releases.go",
+        "internal/store/rule_rollback.go",
+        "internal/control/rule_rollback.go",
+        "internal/agent/rule_rollback.go",
+        "migrations/00110_rule_deployment.sql",
+        "web/platform/src/features/rules/sync.ts",
         "internal/platform/rule_releases.go",
         "migrations/00087_rule_releases.sql",
         "web/platform/src/features/rules/RulePublicationsDialog.vue",
@@ -487,9 +492,11 @@
         "internal/agent/rule_exceptions_test.go",
         "tests/integration/rule_sources_test.go",
         "tests/integration/rule_releases_test.go",
+        "tests/integration/rule_rollback_test.go",
+        "internal/agent/rule_rollback_test.go",
         "web/tests/rule-publications.test.ts"
       ],
-      "boundary": "不可变修订、CodeMirror 高亮与基础结构诊断、Suricata 8.0.7 -T；原生发布核对同设备、注册代次、完整包、检测配置及独立正反样本回执，失败恢复保留 journal。单探针固定批准修订自动同步；分批发布明确选择 2–200 个同规则与样本的停用计划修订，目标预留、逐台验证、每批 30–3600 秒观察及窗口后新心跳核对，失败或未知结果停止后续批次，保留已签名任务与已生效事实；不自动回滚。生产规模及完整灰度效果验收仍未完成；AI 生成见独立能力。 原生进程与单一完整规则集每五秒只读观测，缺报和过期不放行；分批观察须取得发布后及窗口后的原生时间水位，明确失败停止后续提交。装载数量与登记文件摘要不证明引擎内存规则内容相同；质量、效果和自动回退门禁仍待完成。 规则渠道固定可信 TUF 根、版本和到期，签名内容写入不可变快照并由管理员采纳为草稿。常规发布一次登记本租户全部启用采集器。按域冻结组织与资产组地址，生成独立规则制品和签名任务。离线恢复后继续，例外到期生成后继发布，逐台展示原生回执。 规则包与应用识别规则之间前进、后退时保留当前规则包的未保存名称和正文，返回目录重新读取服务端修订。"
+      "boundary": "不可变修订、CodeMirror 高亮与基础结构诊断、Suricata 8.0.7 -T；原生发布核对同设备、注册代次、完整包、检测配置及独立正反样本回执，失败恢复保留 journal。单探针固定批准修订自动同步；分批发布明确选择 2–200 个同规则与样本的停用计划修订，目标预留、逐台验证、每批 30–3600 秒观察及窗口后新心跳核对，失败或未知结果停止后续批次，保留已签名任务与已生效事实；不自动回滚。生产规模及完整灰度效果验收仍未完成；AI 生成见独立能力。 原生进程与单一完整规则集每五秒只读观测，缺报和过期不放行；分批观察须取得发布后及窗口后的原生时间水位，明确失败停止后续提交。装载数量与登记文件摘要不证明引擎内存规则内容相同；质量与效果退化的自动回退门禁仍待完成。 规则渠道固定可信 TUF 根、版本和到期，签名内容写入不可变快照并由管理员采纳为草稿。常规发布一次登记本租户全部启用采集器。按域冻结组织与资产组地址，生成独立规则制品和签名任务。离线恢复或升级后接续当前发布，逐台展示原生回执。明确装载失败时只允许该设备按独立签名和较高部署序号回退到本机仍有效的已验证原包。旧包带有到期例外时留给管理员处理，运行版本按装载回读和新鲜引擎观测核实。 规则包与应用识别规则之间前进、后退时保留当前规则包的未保存名称和正文，返回目录重新读取服务端修订。"
     },
     {
       "id": "replay",
