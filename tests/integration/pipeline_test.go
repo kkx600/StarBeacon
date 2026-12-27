@@ -30,7 +30,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func require(t *testing.T, e error) {
+func require(t testing.TB, e error) {
 	t.Helper()
 	if e != nil {
 		t.Fatal(e)

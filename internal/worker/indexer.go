@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
@@ -26,10 +27,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// DefaultConcurrency 是每条数据流默认同时处理的批次数。
+const DefaultConcurrency = 32
+
 type Indexer struct {
 	Bus *bus.Bus
 	ES  *store.Elasticsearch
 	DB  *store.Postgres
+	// Concurrency 限制每条数据流同时处理的批次，0 表示默认值。事件按标识幂等写入，批次完成顺序不影响结果。
+	Concurrency int
 }
 
 // eventIndex 核对路由冻结的共享索引属于同一数据流并覆盖路由日；重投沿用同一索引，按同一 _id 去重。
@@ -82,16 +88,16 @@ func (w *Indexer) Process(ctx context.Context, data []byte) error {
 	if e != nil {
 		return e
 	}
+	var features store.EventFeatures
 	if w.DB != nil {
-		enabled, err := w.DB.RawArchiveEnabled(ctx, envelope.TenantID)
-		if err != nil {
-			return err
+		if features, e = w.DB.EventFeatures(ctx, envelope.TenantID); e != nil {
+			return e
 		}
-		if enabled {
-			// 原文进入有界独立流，外部接收端的重试不占用索引消费者。
-			if err := w.Bus.Publish(ctx, bus.RawArchiveSubject+envelope.TenantID, batch.BatchId, envelope); err != nil {
-				return err
-			}
+	}
+	if features.RawArchive {
+		// 原文进入有界独立流，外部接收端的重试不占用索引消费者。
+		if err := w.Bus.Publish(ctx, bus.RawArchiveSubject+envelope.TenantID, batch.BatchId, envelope); err != nil {
+			return err
 		}
 	}
 	if e = w.ES.EnsureIndex(ctx, index, envelope.Partition); e != nil {
@@ -182,28 +188,14 @@ func (w *Indexer) Process(ctx context.Context, data []byte) error {
 		indexed = append(indexed, docs[i])
 	}
 	docs = indexed
-	if w.DB != nil && len(docs) > 0 {
+	if features.Intelligence && len(docs) > 0 {
 		if e := w.DB.RecordIntelHits(ctx, envelope.TenantID, batch.StreamId, docs); e != nil {
 			return e
 		}
 	}
-	if batch.StreamId == "alerts" && w.DB != nil && len(docs) > 0 {
-		// 触发登记与索引重投共享稳定事件身份；持久登记失败时不确认原消息。
-		if e := w.DB.RecordAutomaticTriage(ctx, envelope.TenantID, docs); e != nil {
+	if batch.StreamId == "alerts" && len(docs) > 0 {
+		if e := w.recordAlerts(ctx, envelope.TenantID, features, docs); e != nil {
 			return e
-		}
-		if e := w.DB.RecordAutomaticPlaybooks(ctx, envelope.TenantID, docs); e != nil {
-			return e
-		}
-		// 观察名单命中同样以稳定事件身份去重；暂时性失败整批重投，确定性失败只记录而不阻塞告警流。
-		if e := recordWatchlistHits(ctx, w.DB.RecordWatchlistHits, envelope.TenantID, docs); e != nil {
-			return e
-		}
-		if e := w.DB.RecordGatewayBlockMatches(ctx, envelope.TenantID, docs); e != nil {
-			if !errors.Is(e, gatewayblock.ErrInput) {
-				return e
-			}
-			slog.Warn("网关阻断策略内容无效，未登记触发", "tenant_id", envelope.TenantID)
 		}
 	}
 	ids := make([]string, 0, len(docs))
@@ -215,6 +207,86 @@ func (w *Indexer) Process(ctx context.Context, data []byte) error {
 	telemetry.Quarantined.Add(float64(quarantined))
 	return w.Bus.Publish(ctx, "sb.indexed", batch.BatchId, map[string]any{"tenant_id": envelope.TenantID, "batch_id": batch.BatchId, "index": index, "event_ids": ids, "alerts": notify.Summaries(docs), "quarantined": quarantined, "indexed_at": time.Now().UTC()})
 }
+
+// recordAlerts 登记告警触发的后续动作。登记与索引重投共享稳定事件身份，暂时性失败时不确认原消息。
+func (w *Indexer) recordAlerts(ctx context.Context, tenant string, features store.EventFeatures, docs []model.Alert) error {
+	if features.Triage {
+		if e := w.DB.RecordAutomaticTriage(ctx, tenant, docs); e != nil {
+			return e
+		}
+	}
+	if features.Playbooks {
+		if e := w.DB.RecordAutomaticPlaybooks(ctx, tenant, docs); e != nil {
+			return e
+		}
+	}
+	if features.Watchlists {
+		if e := recordWatchlistHits(ctx, w.DB.RecordWatchlistHits, tenant, docs); e != nil {
+			return e
+		}
+	}
+	if features.GatewayBlocks {
+		if e := w.DB.RecordGatewayBlockMatches(ctx, tenant, docs); e != nil {
+			if !errors.Is(e, gatewayblock.ErrInput) {
+				return e
+			}
+			slog.Warn("网关阻断策略内容无效，未登记触发", "tenant_id", tenant)
+		}
+	}
+	return nil
+}
+
+// consume 有空闲处理位时才向队列领取下一批，不在本地预取，避免排队占用确认时限。
+func (w *Indexer) consume(ctx context.Context, name string, consumer jetstream.Consumer, process func(context.Context, []byte) error) error {
+	messages, e := consumer.Messages(jetstream.PullMaxMessages(1))
+	if e != nil {
+		return e
+	}
+	defer context.AfterFunc(ctx, messages.Stop)()
+	defer messages.Stop()
+	limit := w.Concurrency
+	if limit < 1 {
+		limit = DefaultConcurrency
+	}
+	slots := make(chan struct{}, limit)
+	var running sync.WaitGroup
+	defer running.Wait()
+	for {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return nil
+		}
+		m, e := messages.Next()
+		if e != nil {
+			<-slots
+			if ctx.Err() != nil {
+				return nil
+			}
+			// 心跳缺失由客户端自动重新领取，其余错误表示消费者已经不可用。
+			if errors.Is(e, jetstream.ErrNoHeartbeat) {
+				slog.Warn("等待消息超时，继续领取", "stream", name)
+				continue
+			}
+			return e
+		}
+		running.Go(func() {
+			defer func() { <-slots }()
+			work, cancel := context.WithTimeout(ctx, 45*time.Second)
+			defer cancel()
+			e := process(work, m.Data())
+			if e == nil {
+				e = m.DoubleAck(work)
+			} else {
+				_ = m.NakWithDelay(5 * time.Second)
+			}
+			if e != nil {
+				slog.Error("索引批次待重试", "stream", name, "error", e)
+			}
+		})
+	}
+}
+
 func (w *Indexer) Run(ctx context.Context) error {
 	if e := w.ES.EnsurePolicy(ctx); e != nil {
 		return e
@@ -241,34 +313,7 @@ func (w *Indexer) Run(ctx context.Context) error {
 		if name == bus.FlowMetrics {
 			process = w.ProcessFlowMetrics
 		}
-		group.Go(func() error {
-			for ctx.Err() == nil {
-				messages, e := consumer.Fetch(1, jetstream.FetchMaxWait(time.Second))
-				if e != nil {
-					if ctx.Err() != nil {
-						return nil
-					}
-					return e
-				}
-				for m := range messages.Messages() {
-					work, cancel := context.WithTimeout(ctx, 45*time.Second)
-					e = process(work, m.Data())
-					if e == nil {
-						e = m.DoubleAck(work)
-					} else {
-						_ = m.NakWithDelay(5 * time.Second)
-					}
-					cancel()
-					if e != nil {
-						slog.Error("索引批次待重试", "stream", name, "error", e)
-					}
-				}
-				if e = messages.Error(); e != nil && e != context.DeadlineExceeded && ctx.Err() == nil {
-					slog.Warn("等待消息结束", "stream", name, "error", e)
-				}
-			}
-			return nil
-		})
+		group.Go(func() error { return w.consume(ctx, name, consumer, process) })
 	}
 	return group.Wait()
 }

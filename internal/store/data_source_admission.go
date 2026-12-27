@@ -50,27 +50,16 @@ func (p *Postgres) ReserveDataSources(ctx context.Context, identity transport.Se
 		records[key] = append(records[key], record)
 	}
 	err = p.TenantTx(ctx, identity.TenantID, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, identity.TenantID+"/ingest/"+batch.BatchId); err != nil {
+		charged, delivered, sources, now, err := readAdmission(ctx, tx, identity, batch.BatchId, keys)
+		if err != nil {
 			return err
 		}
-		var charged []string
-		var delivered *time.Time
-		err := tx.QueryRow(ctx, `SELECT source_ids,delivered_at FROM ingest_source_receipts WHERE tenant_id=$1 AND batch_id=$2 AND sensor_id=$3 AND registration_id=$4 FOR UPDATE`,
-			identity.TenantID, batch.BatchId, identity.SensorID, identity.RegistrationID).Scan(&charged, &delivered)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if delivered != nil {
+		if delivered {
 			out.AlreadyDelivered = true
 			return nil
 		}
-		sources, err := readAdmissionSources(ctx, tx, identity, keys)
-		if err != nil || len(sources) == 0 {
-			return err
-		}
-		var now time.Time
-		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-			return err
+		if len(sources) == 0 {
+			return nil
 		}
 		for _, source := range sources {
 			entry, err := admitSource(ctx, tx, identity.TenantID, source, batch, records[source.Key], now, slices.Contains(charged, source.ID))
@@ -91,13 +80,44 @@ func (p *Postgres) ReserveDataSources(ctx context.Context, identity transport.Se
 	return out, err
 }
 
-func readAdmissionSources(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, keys []string) ([]sourceAdmission, error) {
-	rows, err := tx.Query(ctx, `SELECT `+dataSourceColumns+`,binding_sha256,token_at,event_tokens,byte_tokens FROM ingest_sources
+// readAdmission 在一次往返内取得批次锁、既有回执、来源和当前时间。时间在取得全部行锁之后读取。
+func readAdmission(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, batchID string, keys []string) (charged []string, delivered bool, sources []sourceAdmission, now time.Time, err error) {
+	var queries pgx.Batch
+	// 准入回执随发布后的回执事务一起落盘，此处不单独等待刷盘。进程中断时扣额与回执一同撤销。
+	queries.Queue(`SET LOCAL synchronous_commit=off`)
+	queries.Queue(`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, id.TenantID+"/ingest/"+batchID)
+	queries.Queue(`SELECT source_ids,delivered_at IS NOT NULL FROM ingest_source_receipts WHERE tenant_id=$1 AND batch_id=$2 AND sensor_id=$3 AND registration_id=$4 FOR UPDATE`,
+		id.TenantID, batchID, id.SensorID, id.RegistrationID)
+	queries.Queue(`SELECT `+dataSourceColumns+`,binding_sha256,token_at,event_tokens,byte_tokens FROM ingest_sources
 		WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND state<>'draft' AND (kind||'/'||source_key)=ANY($4) ORDER BY id FOR UPDATE`,
 		id.TenantID, id.SensorID, id.RegistrationID, keys)
-	if err != nil {
-		return nil, err
+	queries.Queue(`SELECT clock_timestamp()`)
+	results := tx.SendBatch(ctx, &queries)
+	defer func() {
+		if closed := results.Close(); err == nil {
+			err = closed
+		}
+	}()
+	for range 2 {
+		if _, err = results.Exec(); err != nil {
+			return
+		}
 	}
+	if err = results.QueryRow().Scan(&charged, &delivered); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return
+	}
+	rows, err := results.Query()
+	if err != nil {
+		return
+	}
+	if sources, err = scanAdmissionSources(rows); err != nil {
+		return
+	}
+	err = results.QueryRow().Scan(&now)
+	return
+}
+
+func scanAdmissionSources(rows pgx.Rows) ([]sourceAdmission, error) {
 	defer rows.Close()
 	var result []sourceAdmission
 	for rows.Next() {

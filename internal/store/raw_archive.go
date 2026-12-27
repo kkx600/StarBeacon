@@ -19,12 +19,25 @@ func configureRawArchive(ctx context.Context, tx pgx.Tx, tenant, channel string,
 	return err
 }
 
-func (p *Postgres) RawArchiveEnabled(ctx context.Context, tenant string) (bool, error) {
-	var enabled bool
-	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM notification_channels WHERE tenant_id=$1 AND enabled AND streams ? 'raw_archive')`, tenant).Scan(&enabled)
-	})
-	return enabled, err
+// EventFeatures 列出一批事件入库后需要执行的登记步骤。
+type EventFeatures struct {
+	RawArchive, Intelligence, Triage, Playbooks, Watchlists, GatewayBlocks bool
+}
+
+// EventFeatures 一次读取租户启用的功能。未启用的功能不再各开一个事务核对，启用后的完整条件仍由各步骤判断。
+func (p *Postgres) EventFeatures(ctx context.Context, tenant string) (EventFeatures, error) {
+	var f EventFeatures
+	err := p.tenantRow(ctx, tenant, `SELECT
+		EXISTS(SELECT 1 FROM notification_channels WHERE tenant_id=$1 AND enabled AND streams ? 'raw_archive'),
+		EXISTS(SELECT 1 FROM intelligence_sources WHERE tenant_id=$1 AND state='active'),
+		EXISTS(SELECT 1 FROM decision_policies h JOIN decision_policy_revisions v ON v.tenant_id=h.tenant_id AND v.policy_id=h.id AND v.revision=h.revision
+			WHERE h.tenant_id=$1 AND h.active AND v.definition->>'mode'='automatic' AND v.definition->'continuous'->'trigger' IS NOT NULL),
+		EXISTS(SELECT 1 FROM playbooks h JOIN playbook_revisions v ON (v.tenant_id,v.playbook_id,v.revision)=(h.tenant_id,h.id,h.published_revision)
+			WHERE h.tenant_id=$1 AND v.definition ? 'automation'),
+		EXISTS(SELECT 1 FROM watchlists WHERE tenant_id=$1 AND kind='observe' AND active),
+		EXISTS(SELECT 1 FROM gateway_block_settings WHERE tenant_id=$1 AND enabled)`,
+		[]any{tenant}, &f.RawArchive, &f.Intelligence, &f.Triage, &f.Playbooks, &f.Watchlists, &f.GatewayBlocks)
+	return f, err
 }
 
 type RawArchiveStatus struct {

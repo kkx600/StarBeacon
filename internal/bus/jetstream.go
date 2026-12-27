@@ -120,5 +120,5 @@ func (b *Bus) Publish(ctx context.Context, subject, id string, v any) error {
 }
 func (b *Bus) Consumer(ctx context.Context, stream string) (jetstream.Consumer, error) {
 	stream = b.StreamName(stream)
-	return b.JS.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{Durable: "indexer-v1", AckPolicy: jetstream.AckExplicitPolicy, DeliverPolicy: jetstream.DeliverAllPolicy, AckWait: 60 * time.Second, MaxAckPending: 8, MaxDeliver: -1, MaxWaiting: 16})
+	return b.JS.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{Durable: "indexer-v1", AckPolicy: jetstream.AckExplicitPolicy, DeliverPolicy: jetstream.DeliverAllPolicy, AckWait: 60 * time.Second, MaxAckPending: 512, MaxDeliver: -1, MaxWaiting: 16})
 }

@@ -42,25 +42,21 @@ func (s *Elasticsearch) BulkLogs(ctx context.Context, index string, items []sysl
 		}
 		docs[i] = raw
 	}
-	return s.bulkDocuments(ctx, index, ids, docs, func(i int) error {
+	return s.bulkDocuments(ctx, index, ids, docs, nil, func(i int, stored json.RawMessage) error {
 		var existing struct {
-			ID     string `json:"_id"`
-			Source struct {
-				syslogdata.Document
-				Timestamp time.Time `json:"@timestamp"`
-			} `json:"_source"`
+			syslogdata.Document
+			Timestamp time.Time `json:"@timestamp"`
 		}
-		res, err := s.API.Get(index, ids[i], s.API.Get.WithContext(ctx))
-		if err = response(res, err, &existing); err != nil {
+		if err := json.Unmarshal(stored, &existing); err != nil {
 			return err
 		}
-		actual, want := existing.Source.Document, items[i]
-		if target.LogsDB && !existing.Source.Timestamp.Equal(actual.ReceivedAt) {
+		actual, want := existing.Document, items[i]
+		if target.LogsDB && !existing.Timestamp.Equal(actual.ReceivedAt) {
 			return fmt.Errorf("不可变日志接收时间不匹配")
 		}
 		// received_at 属于首次传输观察；重传可能在新的接收时刻出现，其他存储事实必须相同。
 		actual.ReceivedAt = want.ReceivedAt
-		if existing.ID != ids[i] || !reflect.DeepEqual(actual, want) {
+		if !reflect.DeepEqual(actual, want) {
 			return fmt.Errorf("不可变日志发生冲突")
 		}
 		return nil

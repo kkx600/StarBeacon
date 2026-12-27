@@ -65,7 +65,7 @@ func OpenES(address, key string) (*Elasticsearch, error) {
 		return nil, fmt.Errorf("ES 地址不合法")
 	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConnsPerHost = 16
+	t.MaxIdleConnsPerHost = 64
 	t.ResponseHeaderTimeout = 15 * time.Second
 	c, e := elastictransport.New(elastictransport.Config{URLs: []*url.URL{u}, APIKey: key, Transport: t, MaxRetries: 2, RetryOnStatus: []int{429, 502, 503, 504}})
 	if e != nil {
@@ -251,9 +251,22 @@ func (s *Elasticsearch) Bulk(ctx context.Context, index string, items []model.Al
 		}
 		docs[i] = raw
 	}
-	return s.bulkDocuments(ctx, index, ids, docs, func(i int) error { return s.verifyDuplicate(ctx, index, items[i]) })
+	fields := []string{"tenant_id", "event_id", "raw_sha256", "source_generation_id", "source_offset"}
+	return s.bulkDocuments(ctx, index, ids, docs, fields, func(i int, stored json.RawMessage) error {
+		var actual model.Alert
+		if err := json.Unmarshal(stored, &actual); err != nil {
+			return err
+		}
+		want := items[i]
+		if actual.TenantID != want.TenantID || actual.EventID != want.EventID || actual.RawSHA256 != want.RawSHA256 || actual.SourceGenerationID != want.SourceGenerationID || actual.SourceOffset != want.SourceOffset {
+			return fmt.Errorf("不可变事件发生冲突")
+		}
+		return nil
+	})
 }
-func (s *Elasticsearch) bulkDocuments(ctx context.Context, index string, ids []string, docs []json.RawMessage, verify func(int) error) []error {
+
+// bulkDocuments 只新增文档。标识已存在时读取 fields 指定的字段（为空则读取全文），由 same 判断是否同一内容的重投。
+func (s *Elasticsearch) bulkDocuments(ctx context.Context, index string, ids []string, docs []json.RawMessage, fields []string, same func(int, json.RawMessage) error) []error {
 	out := make([]error, len(ids))
 	if len(ids) == 0 {
 		return out
@@ -272,57 +285,81 @@ func (s *Elasticsearch) bulkDocuments(ctx context.Context, index string, ids []s
 			ID     string `json:"_id"`
 		} `json:"items"`
 	}
-	res, e := s.API.Bulk(&b, s.API.Bulk.WithIndex(index), s.API.Bulk.WithContext(ctx))
+	res, e := s.API.Bulk(&b, s.API.Bulk.WithIndex(index), s.API.Bulk.WithFilterPath("items.create.status", "items.create._id"), s.API.Bulk.WithContext(ctx))
 	if res != nil && res.StatusCode == 404 {
-		s.mu.Lock()
-		delete(s.indices, index)
-		s.mu.Unlock()
+		s.forgetIndex(index)
 	}
-	if e = response(res, e, &result); e != nil {
+	if e = response(res, e, &result); e == nil && len(result.Items) != len(ids) {
+		e = fmt.Errorf("ES 分项结果数量不匹配")
+	}
+	if e != nil {
 		for i := range out {
 			out[i] = e
 		}
 		return out
 	}
-	if len(result.Items) != len(ids) {
-		for i := range out {
-			out[i] = fmt.Errorf("ES 分项结果数量不匹配")
-		}
-		return out
-	}
+	var existing []int
 	for i, v := range result.Items {
-		status := v["create"].Status
-		if v["create"].ID != ids[i] {
+		item := v["create"]
+		switch {
+		case item.ID != ids[i]:
 			out[i] = fmt.Errorf("ES 分项身份不匹配")
-			continue
-		}
-		switch status {
-		case 201:
-		case 409:
-			out[i] = verify(i)
+		case item.Status == 201:
+		case item.Status == 409:
+			existing = append(existing, i)
 		default:
-			if status == 404 {
-				s.mu.Lock()
-				delete(s.indices, index)
-				s.mu.Unlock()
+			if item.Status == 404 {
+				s.forgetIndex(index)
 			}
-			out[i] = &IndexItemError{Status: status}
+			out[i] = &IndexItemError{Status: item.Status}
+		}
+	}
+	// 每次至多核对 100 条，避免整批全文超过响应读取上限。
+	for part := range slices.Chunk(existing, 100) {
+		stored, e := s.storedDocuments(ctx, index, ids, part, fields)
+		for _, i := range part {
+			if out[i] = e; e == nil {
+				out[i] = same(i, stored[ids[i]])
+			}
 		}
 	}
 	return out
 }
-func (s *Elasticsearch) verifyDuplicate(ctx context.Context, index string, want model.Alert) error {
-	var v struct {
-		Source model.Alert `json:"_source"`
+
+func (s *Elasticsearch) forgetIndex(index string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.indices, index)
+}
+
+func (s *Elasticsearch) storedDocuments(ctx context.Context, index string, ids []string, positions []int, fields []string) (map[string]json.RawMessage, error) {
+	wanted := make([]string, len(positions))
+	for i, position := range positions {
+		wanted[i] = ids[position]
 	}
-	res, e := s.API.Get(index, want.EventID, s.API.Get.WithContext(ctx))
-	if e = response(res, e, &v); e != nil {
-		return e
+	body, e := json.Marshal(map[string]any{"ids": wanted})
+	if e != nil {
+		return nil, e
 	}
-	if v.Source.TenantID != want.TenantID || v.Source.EventID != want.EventID || v.Source.RawSHA256 != want.RawSHA256 || v.Source.SourceGenerationID != want.SourceGenerationID || v.Source.SourceOffset != want.SourceOffset {
-		return fmt.Errorf("不可变事件发生冲突")
+	var result struct {
+		Docs []struct {
+			ID     string          `json:"_id"`
+			Found  bool            `json:"found"`
+			Source json.RawMessage `json:"_source"`
+		} `json:"docs"`
 	}
-	return nil
+	res, e := s.API.Mget(bytes.NewReader(body), s.API.Mget.WithIndex(index), s.API.Mget.WithSourceIncludes(fields...), s.API.Mget.WithContext(ctx))
+	if e = response(res, e, &result); e != nil {
+		return nil, e
+	}
+	stored := make(map[string]json.RawMessage, len(result.Docs))
+	for _, document := range result.Docs {
+		if !document.Found {
+			return nil, fmt.Errorf("已存在的文档无法读取")
+		}
+		stored[document.ID] = document.Source
+	}
+	return stored, nil
 }
 func ValidateSearch(q *model.SearchRequest) error {
 	if q.Start.IsZero() || q.End.IsZero() || q.Start.Year() < 1 || q.End.Year() > 9999 || !q.End.After(q.Start) || q.End.Sub(q.Start) > 31*24*time.Hour {

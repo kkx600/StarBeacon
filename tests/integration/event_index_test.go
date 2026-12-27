@@ -21,7 +21,7 @@ func sharedEventIndex(t *testing.T, stream, day string) string {
 }
 
 // deleteTenantEvents 只删除测试租户在共享索引中的文档；共享索引同时承载其他租户，不能整体删除。
-func deleteTenantEvents(t *testing.T, es *store.Elasticsearch, tenant string) {
+func deleteTenantEvents(t testing.TB, es *store.Elasticsearch, tenant string) {
 	t.Helper()
 	clean, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()

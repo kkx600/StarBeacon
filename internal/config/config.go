@@ -78,6 +78,7 @@ type Config struct {
 	PacketSpoolBytes, PacketSegmentBytes, PacketPoolBytes, PacketFreeBytes    int64
 	PacketFreePercent                                                         int
 	ESIndex                                                                   contract.IndexLayout
+	DatabaseConnections, IndexConcurrency                                     int
 	PacketRotateInterval                                                      time.Duration
 	ReplayDir, ReplayBackend, ReplayS3Endpoint, ReplayS3Bucket                string
 	ReplayS3AccessKey, ReplayS3SecretKey                                      string
@@ -380,6 +381,13 @@ func Load(role string) (Config, error) {
 		if c.DatabaseURL == "" {
 			return c, fmt.Errorf("缺少 SB_DATABASE_URL")
 		}
+	}
+	// 连接数按进程计，全部进程之和须低于数据库的 max_connections。
+	if c.DatabaseConnections, err = strconv.Atoi(env("DATABASE_CONNECTIONS", "16")); err != nil || c.DatabaseConnections < 4 || c.DatabaseConnections > 256 {
+		return c, fmt.Errorf("SB_DATABASE_CONNECTIONS 必须为 4–256")
+	}
+	if c.IndexConcurrency, err = strconv.Atoi(env("INDEX_CONCURRENCY", "32")); err != nil || c.IndexConcurrency < 1 || c.IndexConcurrency > 128 {
+		return c, fmt.Errorf("SB_INDEX_CONCURRENCY 必须为 1–128")
 	}
 	if role == "ingest" || role == "worker" {
 		if c.NATSURL == "" {

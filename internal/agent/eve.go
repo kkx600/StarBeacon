@@ -161,7 +161,8 @@ func (r *EVEReader) Poll(ctx context.Context) error {
 		}
 		return cause
 	}
-	for i := 0; i < 100; i++ {
+	// 每次提交需要两次刷盘。积压时合并到批次上限，平时读到末尾即提交，不增加等待。
+	for range contract.MaxBatchRecords {
 		if ctx.Err() != nil {
 			return fail(ctx.Err())
 		}

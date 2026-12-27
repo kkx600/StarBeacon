@@ -311,6 +311,8 @@ func (w *WAL) Confirm(b *sensorv1.EventBatch, ack *sensorv1.IngestAck) error {
 		}
 		m := tx.Bucket([]byte("meta"))
 		n := uintValue(m.Get([]byte("pending_bytes")))
+		logs := uintValue(m.Get([]byte("logs_pending_bytes")))
+		count := uintValue(m.Get([]byte("pending_count")))
 		var confirmed uint64
 		for _, r := range b.Records {
 			raw := bucket.Get(key(r.Sequence))
@@ -334,27 +336,32 @@ func (w *WAL) Confirm(b *sensorv1.EventBatch, ack *sensorv1.IngestAck) error {
 			}
 			n -= uint64(len(raw))
 			if b.StreamId == "logs" {
-				logs := uintValue(m.Get([]byte("logs_pending_bytes")))
 				if uint64(len(raw)) > logs {
 					return fmt.Errorf("日志队列字节账目不一致")
 				}
-				if err := m.Put([]byte("logs_pending_bytes"), key(logs-uint64(len(raw)))); err != nil {
-					return err
-				}
+				logs -= uint64(len(raw))
 			}
-			count := uintValue(m.Get([]byte("pending_count")))
 			if count == 0 {
 				return fmt.Errorf("本地队列计数不一致")
 			}
-			if e := m.Put([]byte("pending_count"), key(count-1)); e != nil {
-				return e
-			}
+			count--
 			if e = bucket.Delete(key(r.Sequence)); e != nil {
 				return e
 			}
 			confirmed++
 		}
-		if confirmed > 0 && (b.StreamId == "alerts" || b.StreamId == "context") {
+		if confirmed == 0 {
+			return nil
+		}
+		if b.StreamId == "logs" {
+			if err := m.Put([]byte("logs_pending_bytes"), key(logs)); err != nil {
+				return err
+			}
+		}
+		if err := m.Put([]byte("pending_count"), key(count)); err != nil {
+			return err
+		}
+		if b.StreamId == "alerts" || b.StreamId == "context" {
 			metric := []byte(b.StreamId + "_confirmed")
 			if err := m.Put(metric, key(uintValue(m.Get(metric))+confirmed)); err != nil {
 				return err

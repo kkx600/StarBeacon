@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -33,7 +34,7 @@ func TestConflictMustVerifyImmutableSource(t *testing.T) {
 			want := model.Alert{TenantID: "tenant_a", EventID: "one", RawSHA256: "digest", SourceGenerationID: "src_a", SourceOffset: "0"}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				if r.Method == "POST" {
+				if r.URL.Path != "/index/_mget" {
 					_, _ = w.Write([]byte(`{"items":[{"create":{"_id":"one","status":409}}]}`))
 					return
 				}
@@ -41,7 +42,7 @@ func TestConflictMustVerifyImmutableSource(t *testing.T) {
 				if !matches {
 					stored.TenantID = "tenant_b"
 				}
-				_ = json.NewEncoder(w).Encode(map[string]any{"_source": stored})
+				_ = json.NewEncoder(w).Encode(map[string]any{"docs": []any{map[string]any{"_id": "one", "found": true, "_source": stored}}})
 			}))
 			defer server.Close()
 			es, _ := OpenES(server.URL, "")
@@ -52,6 +53,46 @@ func TestConflictMustVerifyImmutableSource(t *testing.T) {
 		})
 	}
 }
+
+func TestRedeliveredBatchIsVerifiedInGroups(t *testing.T) {
+	items := make([]model.Alert, 250)
+	results := make([]any, len(items))
+	for i := range items {
+		items[i] = model.Alert{TenantID: "tenant_a", EventID: fmt.Sprintf("event_%d", i), RawSHA256: "digest"}
+		results[i] = map[string]any{"create": map[string]any{"_id": items[i].EventID, "status": 409}}
+	}
+	reads := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/index/_mget" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": results})
+			return
+		}
+		reads++
+		var request struct{ IDs []string }
+		_ = json.NewDecoder(r.Body).Decode(&request)
+		docs := []any{}
+		for _, id := range request.IDs {
+			stored := model.Alert{TenantID: "tenant_a", EventID: id, RawSHA256: "digest"}
+			if id == "event_120" {
+				stored.RawSHA256 = "other"
+			}
+			docs = append(docs, map[string]any{"_id": id, "found": true, "_source": stored})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"docs": docs})
+	}))
+	defer server.Close()
+	es, _ := OpenES(server.URL, "")
+	for i, err := range es.Bulk(context.Background(), "index", items) {
+		if (err != nil) != (i == 120) {
+			t.Fatal("批量核对的结果没有对应到原事件", i, err)
+		}
+	}
+	if reads != 3 {
+		t.Fatal("重投批次没有合并读取", reads)
+	}
+}
+
 func TestSearchBoundsPreventUnboundedRequests(t *testing.T) {
 	valid := model.SearchRequest{Start: time.Now().Add(-time.Hour), End: time.Now(), Page: 1, PageSize: 20}
 	for _, mutate := range []func(*model.SearchRequest){func(q *model.SearchRequest) { q.Page = int(^uint(0) >> 1) }, func(q *model.SearchRequest) { q.PageSize = 101 }, func(q *model.SearchRequest) { q.Start = q.End.Add(-32 * 24 * time.Hour) }, func(q *model.SearchRequest) { q.SourceIP = "x OR tenant_id:*" }} {

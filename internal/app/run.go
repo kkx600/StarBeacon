@@ -187,7 +187,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 	var es *store.Elasticsearch
 	var redisClient *redis.Client
 	if role == "platform" || role == "ingest" || role == "worker" {
-		db, e = store.Open(startup, c.DatabaseURL)
+		db, e = store.OpenPool(startup, c.DatabaseURL, int32(c.DatabaseConnections))
 		if e != nil {
 			return e
 		}
@@ -540,7 +540,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			}
 			return es.Ping(ctx)
 		})
-		indexer := &worker.Indexer{Bus: queue, ES: es, DB: db}
+		indexer := &worker.Indexer{Bus: queue, ES: es, DB: db, Concurrency: c.IndexConcurrency}
 		group.Go(func() error { return indexer.Run(run) })
 		if vault != nil {
 			notifier := &worker.Notifier{Bus: queue, DB: db, Vault: vault, Sender: notify.Sender{Policy: policy}}

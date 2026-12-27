@@ -12,6 +12,7 @@ import (
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/config"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/datasource"
 	"github.com/kkx600/StarBeacon/internal/flowmeter"
@@ -26,6 +27,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func pause(ctx context.Context, d time.Duration) bool {
@@ -38,6 +40,16 @@ func pause(ctx context.Context, d time.Duration) bool {
 		return true
 	}
 }
+
+// uploadInterval 让非告警数据稍作积累再上报。探针较多而单台流量较小时，零散批次会成倍增加平台的写入次数。
+// 告警立即上报；批次较满说明有积压，连续上报。
+func uploadInterval(batch *sensorv1.EventBatch) time.Duration {
+	if batch.StreamId == "alerts" || len(batch.Records) >= contract.MaxBatchRecords/2 || proto.Size(batch) >= 512<<10 {
+		return 0
+	}
+	return 500 * time.Millisecond
+}
+
 func upload(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, streamID string) {
 	backoff := time.Second
 	delayed := map[datasource.Key]time.Time{}
@@ -105,6 +117,9 @@ func upload(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, 
 		} else {
 			backoff = time.Second
 			wal.setFailure("upload_"+streamID+"_unavailable", false)
+			if wait := uploadInterval(b); wait > 0 && !pause(ctx, wait) {
+				return
+			}
 		}
 	}
 }

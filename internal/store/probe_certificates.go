@@ -261,17 +261,15 @@ func (p *Postgres) SensorCertificateActive(ctx context.Context, id transport.Sen
 	if !notAfter.After(time.Now()) {
 		return ErrSensorInactive
 	}
-	return p.TenantTx(ctx, id.TenantID, func(tx pgx.Tx) error {
-		var ok bool
-		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sensors s JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.registration_id=$3 AND s.active AND t.active AND (NOT s.certificate_managed OR EXISTS(SELECT 1 FROM probe_certificates c WHERE c.tenant_id=s.tenant_id AND c.sensor_id=s.id AND c.registration_id=s.registration_id AND c.fingerprint=$4 AND c.state='issued' AND c.revoked_at IS NULL AND c.not_before<=now() AND c.not_after>now())))`, id.TenantID, id.SensorID, id.RegistrationID, fingerprint).Scan(&ok)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return ErrSensorInactive
-		}
-		return nil
-	})
+	var ok bool
+	if err := p.tenantRow(ctx, id.TenantID, `SELECT EXISTS(SELECT 1 FROM sensors s JOIN tenants t ON t.id=s.tenant_id WHERE s.tenant_id=$1 AND s.id=$2 AND s.registration_id=$3 AND s.active AND t.active AND (NOT s.certificate_managed OR EXISTS(SELECT 1 FROM probe_certificates c WHERE c.tenant_id=s.tenant_id AND c.sensor_id=s.id AND c.registration_id=s.registration_id AND c.fingerprint=$4 AND c.state='issued' AND c.revoked_at IS NULL AND c.not_before<=now() AND c.not_after>now())))`,
+		[]any{id.TenantID, id.SensorID, id.RegistrationID, fingerprint}, &ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrSensorInactive
+	}
+	return nil
 }
 func (p *Postgres) ProbeCertificates(ctx context.Context, u model.Principal, sensor, cursor string, limit int) ([]probepki.Certificate, string, error) {
 	out := []probepki.Certificate{}

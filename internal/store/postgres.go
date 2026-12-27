@@ -52,11 +52,16 @@ func Token() string {
 }
 func Hash(s string) string { v := sha256.Sum256([]byte(s)); return hex.EncodeToString(v[:]) }
 func Open(ctx context.Context, dsn string) (*Postgres, error) {
+	return OpenPool(ctx, dsn, 16)
+}
+
+// OpenPool 按并发需要设置连接上限。
+func OpenPool(ctx context.Context, dsn string, connections int32) (*Postgres, error) {
 	c, e := pgxpool.ParseConfig(dsn)
 	if e != nil {
 		return nil, e
 	}
-	c.MaxConns = 16
+	c.MaxConns = connections
 	c.MinConns = 2
 	c.MaxConnLifetime = 30 * time.Minute
 	p, e := pgxpool.NewWithConfig(ctx, c)
@@ -78,19 +83,45 @@ func (p *Postgres) tenantTx(ctx context.Context, tenant string, options pgx.TxOp
 	if !contract.ValidID(tenant) {
 		return fmt.Errorf("租户标识不合法")
 	}
-	tx, e := p.Pool.BeginTx(ctx, options)
+	// 标识已限定为小写字母、数字、下划线和短横线。开始事务与绑定租户在一次往返内完成。
+	begin := "begin"
+	if options.IsoLevel != "" {
+		begin += " isolation level " + string(options.IsoLevel)
+	}
+	if options.AccessMode != "" {
+		begin += " " + string(options.AccessMode)
+	}
+	tx, e := p.Pool.BeginTx(ctx, pgx.TxOptions{BeginQuery: begin + "; set local starbeacon.tenant_id='" + tenant + "'"})
 	if e != nil {
 		return e
 	}
 	defer tx.Rollback(ctx)
-	if _, e = tx.Exec(ctx, "SELECT set_config('starbeacon.tenant_id',$1,true)", tenant); e != nil {
-		return e
-	}
 	if e = fn(tx); e != nil {
 		return e
 	}
 	return tx.Commit(ctx)
 }
+
+// tenantRow 在一次往返内绑定租户并读取一行。两条语句处于同一隐式事务，绑定随之失效，不影响连接复用。
+func (p *Postgres) tenantRow(ctx context.Context, tenant, query string, arguments []any, targets ...any) error {
+	if !contract.ValidID(tenant) {
+		return fmt.Errorf("租户标识不合法")
+	}
+	var batch pgx.Batch
+	batch.Queue("SELECT set_config('starbeacon.tenant_id',$1,true)", tenant)
+	batch.Queue(query, arguments...)
+	results := p.Pool.SendBatch(ctx, &batch)
+	if _, e := results.Exec(); e != nil {
+		_ = results.Close()
+		return e
+	}
+	e := results.QueryRow().Scan(targets...)
+	if closed := results.Close(); e == nil {
+		e = closed
+	}
+	return e
+}
+
 func (p *Postgres) VerifyRuntimeRole(ctx context.Context) error {
 	var bad bool
 	// 连接身份与有效角色都不能持有或切换到特权角色；检查整个业务 schema，避免漏掉后续迁移中的表。
@@ -285,9 +316,8 @@ func (p *Postgres) Route(ctx context.Context, id transport.SensorIdentity, strea
 }
 func (p *Postgres) ResolveRoute(ctx context.Context, id transport.SensorIdentity, token, stream string) (Route, error) {
 	var r Route
-	e := p.TenantTx(ctx, id.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, "SELECT token,tenant_id,sensor_id,registration_id,stream_id,partition_day::text,expires_at,index_name FROM routes WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND token=$4 AND stream_id=$5 AND expires_at>now()", id.TenantID, id.SensorID, id.RegistrationID, token, stream).Scan(&r.Token, &r.TenantID, &r.SensorID, &r.RegistrationID, &r.StreamID, &r.Partition, &r.ExpiresAt, &r.Index)
-	})
+	e := p.tenantRow(ctx, id.TenantID, "SELECT token,tenant_id,sensor_id,registration_id,stream_id,partition_day::text,expires_at,index_name FROM routes WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND token=$4 AND stream_id=$5 AND expires_at>now()",
+		[]any{id.TenantID, id.SensorID, id.RegistrationID, token, stream}, &r.Token, &r.TenantID, &r.SensorID, &r.RegistrationID, &r.StreamID, &r.Partition, &r.ExpiresAt, &r.Index)
 	return r, e
 }
 func (p *Postgres) SetSensorActive(ctx context.Context, u model.Principal, id string, active bool, request string) error {

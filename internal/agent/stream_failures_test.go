@@ -14,6 +14,7 @@ import (
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/config"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/testpcap"
 	bolt "go.etcd.io/bbolt"
@@ -319,5 +320,30 @@ func TestReplayResultRejectsIncompleteOutputAndBoundsSummaries(t *testing.T) {
 	}
 	if boundedReplayText("短文本", 1024) != "短文本" {
 		t.Fatal("正常文本被截断")
+	}
+}
+
+func TestUploadIntervalOnlyDelaysSparseContext(t *testing.T) {
+	records := func(count, size int) []*sensorv1.EventRecord {
+		out := make([]*sensorv1.EventRecord, count)
+		for i := range out {
+			out[i] = &sensorv1.EventRecord{Payload: make([]byte, size)}
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name  string
+		batch *sensorv1.EventBatch
+		waits bool
+	}{
+		{"零散协议记录", &sensorv1.EventBatch{StreamId: "context", Records: records(3, 100)}, true},
+		{"零散日志", &sensorv1.EventBatch{StreamId: "logs", Records: records(3, 100)}, true},
+		{"告警立即上报", &sensorv1.EventBatch{StreamId: "alerts", Records: records(3, 100)}, false},
+		{"条数较多", &sensorv1.EventBatch{StreamId: "context", Records: records(contract.MaxBatchRecords/2, 100)}, false},
+		{"字节较多", &sensorv1.EventBatch{StreamId: "context", Records: records(9, 60<<10)}, false},
+	} {
+		if (uploadInterval(tc.batch) > 0) != tc.waits {
+			t.Error(tc.name, uploadInterval(tc.batch))
+		}
 	}
 }
