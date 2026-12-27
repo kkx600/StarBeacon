@@ -38,7 +38,7 @@ func (c *flowCapture) attribute(raw, attribution json.RawMessage) {
 			break
 		}
 	}
-	if c.meters[name] != nil && len(c.evidence[name]) < 4096 {
+	if c.meters[name] != nil && len(c.evidence[name]) < 1<<16 {
 		c.evidence[name] = append(c.evidence[name], observation)
 	}
 }

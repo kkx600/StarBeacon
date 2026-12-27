@@ -9,8 +9,17 @@ import (
 	"time"
 )
 
-const maxFlowsPerWindow = 4096
-const maxHistorySamples = 32768
+const (
+	maxFlowsPerWindow = 1 << 16
+	// 同时跟踪的会话数，全部用满约占 80 MiB。每秒 2,000 个新会话时不会达到。
+	maxSessions = 1 << 18
+	// 保留的历史明细，用于稍后识别出应用时修正已经上报的窗口。超出时先丢弃最早的窗口。
+	maxHistorySamples = 1 << 17
+	// 静默这么久之后的报文算作新会话。
+	sessionIdle = time.Minute
+	// 会话结束后的保留时间，等待引擎稍后给出的识别结果。
+	sessionRetention = 2 * sessionIdle
+)
 
 type flowSample struct {
 	flow  Flow
@@ -75,12 +84,17 @@ func (m *Meter) Observe(raw []byte, wire int, vlan *uint16, stamp time.Time) {
 		return
 	}
 	flow := data.flow
-	session := m.sessions[flow]
+	session, tracked := m.sessions[flow]
 	point := stamp.UnixNano()
 	seenFlow := flow.Protocol != 0 && point >= session.epoch
-	newSession := seenFlow && (session.epoch == 0 || point-session.last > int64(time.Minute) || data.syn && (session.closed || session.synSequence != data.sequence))
+	newSession := seenFlow && (session.epoch == 0 || point-session.last > int64(sessionIdle) || data.syn && (session.closed || session.synSequence != data.sequence))
 	if newSession {
 		session = flowSession{epoch: point, synSequence: data.sequence, label: Label{Status: "unknown"}}
+	}
+	if seenFlow && !tracked && len(m.sessions) >= maxSessions {
+		// 会话表已满时仍按地址计入未识别流量，只是不再跟踪这个会话。
+		seenFlow, newSession = false, false
+		sample.limited = true
 	}
 	key := flowSample{flow: flow}
 	if seenFlow {
@@ -88,7 +102,7 @@ func (m *Meter) Observe(raw []byte, wire int, vlan *uint16, stamp time.Time) {
 	}
 	value, found := sample.rows[key]
 	if !found {
-		if len(sample.rows) >= maxFlowsPerWindow || seenFlow && len(m.sessions) >= 2*maxFlowsPerWindow && session.last == 0 {
+		if len(sample.rows) >= maxFlowsPerWindow {
 			sample.limited = true
 			sample.other.add(packetCount(data, false, false))
 			sample.changed = true
@@ -215,7 +229,7 @@ func (m *Meter) Flush(at time.Time, drops *uint64) []Window {
 		}
 	}
 	for flow, session := range m.sessions {
-		if at.UnixNano()-session.last > int64(CorrectionWindow) {
+		if at.UnixNano()-session.last > int64(sessionRetention) {
 			delete(m.sessions, flow)
 		}
 	}
