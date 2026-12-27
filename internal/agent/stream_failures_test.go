@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 )
@@ -47,10 +48,10 @@ func (s streamFixture) UploadEvents(stream grpc.BidiStreamingServer[sensorv1.Eve
 	return s.upload(stream)
 }
 
-func fixtureStreamClient(t *testing.T, s *streamFixture) sensorv1.SensorServiceClient {
+func fixtureStreamClient(t *testing.T, s *streamFixture, options ...grpc.ServerOption) sensorv1.SensorServiceClient {
 	t.Helper()
 	listener := bufconn.Listen(1024 * 1024)
-	server := grpc.NewServer()
+	server := grpc.NewServer(options...)
 	sensorv1.RegisterSensorServiceServer(server, s)
 	go func() { _ = server.Serve(listener) }()
 	connection, err := grpc.NewClient("passthrough:///owned-fixture", grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
@@ -60,6 +61,45 @@ func fixtureStreamClient(t *testing.T, s *streamFixture) sensorv1.SensorServiceC
 	}
 	t.Cleanup(func() { connection.Close(); server.Stop(); listener.Close() })
 	return sensorv1.NewSensorServiceClient(connection)
+}
+
+func TestControlReconnectsAtOnceAfterPlannedRotation(t *testing.T) {
+	m, _ := taskFixture(t, terminalRunner{})
+	sessions := make(chan time.Time, 8)
+	client := fixtureStreamClient(t, &streamFixture{control: func(stream grpc.BidiStreamingServer[sensorv1.AgentMessage, sensorv1.PlatformCommand]) error {
+		sessions <- time.Now()
+		<-stream.Context().Done()
+		return stream.Context().Err()
+	}}, grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: 100 * time.Millisecond, MaxConnectionAgeGrace: 50 * time.Millisecond}))
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- controlLoop(ctx, client, m.WAL, m, config.Config{SensorID: m.WAL.SensorID, RegistrationID: m.WAL.RegistrationID, StatePath: m.WAL.DB.Path(), HeartbeatInterval: time.Second})
+	}()
+	first := <-sessions
+	for range 2 {
+		select {
+		case next := <-sessions:
+			// gRPC 服务端关闭连接前固定等待约一秒，按故障处理还会再等一秒。
+			if next.Sub(first) > 1800*time.Millisecond {
+				t.Fatal("轮换后没有立即重连", next.Sub(first))
+			}
+			first = next
+		case <-ctx.Done():
+			t.Fatal("轮换后没有重连")
+		}
+		m.WAL.mu.RLock()
+		failed := m.WAL.failures["control_unavailable"]
+		m.WAL.mu.RUnlock()
+		if failed {
+			t.Fatal("正常轮换被记为控制连接故障")
+		}
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 }
 
 // 本组用例使用真实 gRPC 编解码与取消行为；mTLS 身份边界由独立集成用例验收。

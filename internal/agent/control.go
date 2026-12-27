@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -24,6 +27,10 @@ func controlLoop(ctx context.Context, client sensorv1.SensorServiceClient, wal *
 		e := controlSession(ctx, client, wal, tasks, c)
 		if time.Since(started) > 30*time.Second {
 			backoff = time.Second
+		}
+		if ctx.Err() == nil && plannedRotation(e) {
+			slog.Debug("平台轮换控制连接，立即重连")
+			continue
 		}
 		wal.setFailure("control_unavailable", e != nil && ctx.Err() == nil)
 		if ctx.Err() != nil {
@@ -39,6 +46,13 @@ func controlLoop(ctx context.Context, client sensorv1.SensorServiceClient, wal *
 	}
 	return nil
 }
+
+// plannedRotation 识别平台到期轮换连接的通知。平台借此重新核对探针证书，不是故障，也不需要等待。
+func plannedRotation(err error) bool {
+	s, ok := status.FromError(err)
+	return ok && s.Code() == codes.Unavailable && strings.Contains(s.Message(), `debug data: "max_age"`)
+}
+
 func controlSession(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, tasks *TaskManager, c config.Config) error {
 	group, run := errgroup.WithContext(ctx)
 	var lastACK atomic.Int64
