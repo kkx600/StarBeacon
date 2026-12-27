@@ -53,7 +53,8 @@ func NewRunner(ctx context.Context, root string) (*Runner, error) {
 		return nil, fmt.Errorf("%w：找不到受信的 Bubblewrap 执行路径", ErrIsolation)
 	}
 	r := &Runner{root: canonical, bwrap: bwrap}
-	probe, cancel := context.WithTimeout(ctx, 5*time.Second)
+	// 首次读取解析器的程序库较慢，磁盘繁忙时可能超过数秒。配置有误会立即返回，不受这个时限影响。
+	probe, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	command, filter, err := r.command(probe, "", nil, "--version")
 	if err != nil {
