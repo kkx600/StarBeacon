@@ -5,6 +5,9 @@ import { Alert, App, Button, ConfigProvider, message, Modal, Table, theme } from
 import { appTheme, componentSeeds, palette } from '../packages/shared/src/theme';
 import { useFeedback } from '../packages/shared/src/composables/useFeedback';
 
+// 本文件核对组件库生成的真实样式，恢复公共准备步骤中留空的样式注入。
+Reflect.deleteProperty(HTMLStyleElement.prototype, 'innerHTML');
+
 describe('共享组件配色', () => {
   it('四类提示使用主题指定的浅色表面，正文与页面背景保持中性', async () => {
     const wrapper = mount(ConfigProvider, {

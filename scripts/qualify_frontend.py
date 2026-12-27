@@ -73,11 +73,11 @@ def qualify(output: pathlib.Path, root: pathlib.Path = ROOT, max_workers: int = 
     save(evidence, report)
     tool_tests = [str(p.relative_to(root)) for p in sorted((root / "web/scripts").glob("*.test.mjs"))]
     phases = [
-        [("tool-tests", ["node", "--test", "--test-reporter=tap", *tool_tests], 120)],
-        # 类型检查和构建不依赖用例结果，与用例同时执行。
-        [("coverage", ["pnpm", "--dir", "web", "exec", "vitest", "run", "--coverage", f"--maxWorkers={max_workers}", "--reporter=default", "--reporter=json", "--outputFile=" + str(output / "tests.json"), "--coverage.reportsDirectory=" + str(output / "coverage")], 600),
+        # 类型检查和构建先行。它们与用例同时执行会争用处理器，使单个用例误报超时。
+        [("tool-tests", ["node", "--test", "--test-reporter=tap", *tool_tests], 120),
          ("typecheck", ["pnpm", "--dir", "web", "typecheck"], 300),
          ("build", ["pnpm", "--dir", "web", "build"], 300)],
+        [("coverage", ["pnpm", "--dir", "web", "exec", "vitest", "run", "--coverage", f"--maxWorkers={max_workers}", "--reporter=default", "--reporter=json", "--outputFile=" + str(output / "tests.json"), "--coverage.reportsDirectory=" + str(output / "coverage")], 600)],
     ]
 
     def execute(step):

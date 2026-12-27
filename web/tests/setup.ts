@@ -23,6 +23,9 @@ Object.defineProperty(window, 'scrollTo', { configurable: true, value: vi.fn() }
 // JSDOM 不计算伪元素；真实布局尺寸由浏览器验收核对。
 const readComputedStyle = window.getComputedStyle.bind(window);
 window.getComputedStyle = (element: Element) => readComputedStyle(element);
+// 组件库运行时注入的样式只影响外观，由主题用例和浏览器验收核对。
+// 其余用例留空，避免 JSDOM 每次读取样式都逐条匹配数千条规则。
+Object.defineProperty(HTMLStyleElement.prototype, 'innerHTML', { configurable: true, get: () => '', set() {} });
 // Vue 卸载弹窗时还需要页面中的传送节点。等卸载完成后再清理宿主和测试替身。
 enableAutoUnmount(unmount => {
   afterEach(() => {
