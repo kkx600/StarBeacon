@@ -34,36 +34,36 @@ function purpose(row: NetworkInterface & { mirror: boolean }) {
   if (row.mirror) return '镜像采集';
   return row.addresses.length ? '管理' : '未使用';
 }
-// 镜像主机多为 1200 宽度，MAC 与 MTU 并入名称单元格，全部列无需横向滚动。
+// 镜像主机多为 1200 宽度，MAC 与峰值并入相邻单元格，全部列无需横向滚动，IP 完整显示。
 const columns = [
-  { title: '网卡', key: 'name', width: 162 },
+  { title: '网卡', key: 'name', width: 136 },
+  { title: 'MTU', dataIndex: 'mtu', width: 58, align: 'right' as const },
   { title: '用途', key: 'purpose', width: 78 },
-  { title: '状态', key: 'status', width: 82 },
-  { title: '接收流量', key: 'rx', width: 108, align: 'right' as const },
-  { title: '接收峰值', key: 'peak', width: 108, align: 'right' as const },
-  { title: '包/秒', key: 'packets', width: 78, align: 'right' as const },
-  { title: '丢弃/秒', key: 'dropped', width: 76, align: 'right' as const },
-  { title: '发送流量', key: 'tx', width: 104, align: 'right' as const },
-  { title: 'IP 地址', key: 'addresses', width: 124, ellipsis: true },
+  { title: '状态', key: 'status', width: 80 },
+  { title: '接收流量', key: 'rx', width: 122, align: 'right' as const },
+  { title: '包/秒', key: 'packets', width: 68, align: 'right' as const },
+  { title: '丢弃/秒', key: 'dropped', width: 72, align: 'right' as const },
+  { title: '发送流量', key: 'tx', width: 98, align: 'right' as const },
+  { title: 'IP 地址', key: 'addresses', width: 162, ellipsis: true },
   { title: '操作', key: 'action', width: 68, fixed: 'right' as const },
 ];
 </script>
 <template>
-  <ListTable :columns="columns" :data-source="rows" row-key="name" :pagination="pagination" :scroll="{ x: 988 }">
+  <ListTable :columns="columns" :data-source="rows" row-key="name" :pagination="pagination" :scroll="{ x: 942 }">
     <template #bodyCell="{ column, record }">
       <div v-if="column.key === 'name'" class="interface-name">
         <span class="technical">{{ record.name }}</span>
-        <small class="technical">{{ record.mac || '未提供 MAC' }} · MTU {{ record.mtu }}</small>
+        <small class="technical">{{ record.mac || '未提供 MAC' }}</small>
       </div>
       <StatusTag
         v-else-if="column.key === 'status'"
         :value="state(record)"
         :tone="state(record) === '启用' ? statusTerms.启用 : statusTerms.停用"
       />
-      <strong v-else-if="column.key === 'rx'" class="interface-rate">{{
-        record.rate ? formatBitRate(record.rate.rx_bps) : '—'
-      }}</strong>
-      <template v-else-if="column.key === 'peak'">{{ record.rate ? formatBitRate(record.peak) : '—' }}</template>
+      <div v-else-if="column.key === 'rx'" class="interface-rx">
+        <strong class="interface-rate">{{ record.rate ? formatBitRate(record.rate.rx_bps) : '—' }}</strong>
+        <small v-if="record.rate">峰值 {{ formatBitRate(record.peak) }}</small>
+      </div>
       <template v-else-if="column.key === 'packets'">{{ record.rate ? packets(record.rate.rx_pps) : '—' }}</template>
       <span v-else-if="column.key === 'dropped'" :class="{ 'interface-dropped': record.rate?.rx_drop_pps }">{{
         record.rate ? packets(record.rate.rx_drop_pps) : '—'
@@ -84,12 +84,14 @@ const columns = [
   </ListTable>
 </template>
 <style scoped>
-.interface-name {
+.interface-name,
+.interface-rx {
   display: flex;
   flex-direction: column;
   line-height: 1.4;
 }
-.interface-name small {
+.interface-name small,
+.interface-rx small {
   color: var(--muted);
   font-size: 11px;
 }
