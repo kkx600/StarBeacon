@@ -56,7 +56,7 @@ class FrontendQualificationTest(unittest.TestCase):
         report = self.qualify()
         self.assertEqual(report["status"], "passed")
         self.assertEqual(report["tool_tests"], 1)
-        self.assertEqual(len(report["steps"]), 4)
+        self.assertEqual([row["name"] for row in report["steps"]], ["tool-tests", "typecheck", "typecheck-tests", "build", "coverage"])
         self.assertEqual(report["coverage"]["branches"], 100)
         from source_snapshot import verify
         verify(self.root, json.loads((self.output / "source.json").read_text()))
@@ -94,7 +94,8 @@ class FrontendQualificationTest(unittest.TestCase):
         self.change = True
         report = self.qualify()
         self.assertEqual(report["status"], "failed")
-        self.assertEqual(len(report["steps"]), 1)
+        # 同一阶段的检查同时执行，源码变化后不再进入用例阶段。
+        self.assertNotIn("coverage", [row["name"] for row in report["steps"]])
 
     def test_actual_failed_process_is_not_overridden_by_old_report(self):
         self.fail = True
