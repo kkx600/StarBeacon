@@ -118,7 +118,7 @@ describe('规则包编辑', () => {
   });
   it('编辑不可变修订，空文本与非法动作阻止保存，服务冲突保留草稿', async () => {
     const { wrapper } = await workspace();
-    await click('编辑规则');
+    await click('编辑');
     expect(document.body.textContent).toContain('修订 4');
     await name('');
     await click('保存修订');
@@ -174,7 +174,7 @@ describe('规则包编辑', () => {
   it('超过在线编辑上限的规则包只展示开头，不能以空文本覆盖原内容', async () => {
     await workspace();
     request.mockResolvedValueOnce({ ...rulePackage, text: '', bytes: 36_242_131, rules: 53274, preview: rules });
-    await click('编辑规则');
+    await click('编辑');
     expect(document.body.textContent).toContain('共 53274 条');
     expect(document.body.textContent).toContain('下载全文');
     await click('保存修订');
@@ -214,16 +214,16 @@ describe('规则包编辑', () => {
     expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).toEqual(['应用识别规则', '关联规则']);
     expect(router.currentRoute.value.path).toBe('/detection/rules/applications');
     expect(request.mock.calls.some(([path]) => String(path).startsWith('/rule-packages'))).toBe(false);
-    expect(wrapper.text()).not.toContain('编辑规则');
+    expect(wrapper.text()).not.toContain('装载检查');
   });
   it('编辑读取失败显示原因，旧响应在离开后不打开弹窗', async () => {
     const { wrapper } = await workspace();
     request.mockRejectedValueOnce(new Error('规则不可读取'));
-    await click('编辑规则');
+    await click('编辑');
     expect(message.error).toHaveBeenCalledWith('规则不可读取');
     const pending = deferred<unknown>();
     request.mockImplementationOnce(() => pending.promise);
-    await click('编辑规则');
+    await click('编辑');
     const signal = request.mock.lastCall?.[1].signal as AbortSignal;
     wrapper.unmount();
     expect(signal.aborted).toBe(true);

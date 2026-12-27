@@ -28,6 +28,7 @@ type RulePackage struct {
 	GenerationSID *uint32   `json:"generation_sid,omitempty"`
 	SourceID      *string   `json:"source_id,omitempty"`
 	SnapshotID    *string   `json:"source_snapshot_id,omitempty"`
+	Rules         int       `json:"rules,omitempty"`
 }
 
 var ErrRuleSIDConflict = errors.New("保留区 SID 已占用或生成候选不允许保存")
@@ -169,9 +170,9 @@ func saveRulePackageRevision(ctx context.Context, tx pgx.Tx, u model.Principal, 
 		}
 	}
 	v.Revision = latest + 1
-	if e := tx.QueryRow(ctx, `INSERT INTO rule_packages(tenant_id,id,name,revision,engine_version,rules_text,sha256,created_by,generation_id,generation_sid,source_id,source_snapshot_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING created_at`, u.TenantID, id, v.Name, v.Revision, v.EngineVersion,
-		v.Text, v.SHA256, u.ID, v.GenerationID, v.GenerationSID, v.SourceID, v.SnapshotID).Scan(&v.CreatedAt); e != nil {
+	if e := tx.QueryRow(ctx, `INSERT INTO rule_packages(tenant_id,id,name,revision,engine_version,rules_text,sha256,created_by,generation_id,generation_sid,source_id,source_snapshot_id,rule_count)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING created_at`, u.TenantID, id, v.Name, v.Revision, v.EngineVersion,
+		v.Text, v.SHA256, u.ID, v.GenerationID, v.GenerationSID, v.SourceID, v.SnapshotID, control.RuleCount(v.Text)).Scan(&v.CreatedAt); e != nil {
 		return e
 	}
 	return nil
@@ -203,14 +204,14 @@ func preserveRuleExceptions(current, previous string) (string, error) {
 func (p *Postgres) RulePackages(ctx context.Context, tenant string) ([]RulePackage, error) {
 	out := []RulePackage{}
 	e := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		rows, e := tx.Query(ctx, `SELECT DISTINCT ON(id) id,name,revision,engine_version,sha256,created_at,generation_id,generation_sid,source_id,source_snapshot_id FROM rule_packages WHERE tenant_id=$1 ORDER BY id,revision DESC LIMIT 200`, tenant)
+		rows, e := tx.Query(ctx, `SELECT DISTINCT ON(id) id,name,revision,engine_version,sha256,created_at,generation_id,generation_sid,source_id,source_snapshot_id,COALESCE(rule_count,0) FROM rule_packages WHERE tenant_id=$1 ORDER BY id,revision DESC LIMIT 200`, tenant)
 		if e != nil {
 			return e
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var v RulePackage
-			if e = rows.Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID, &v.SourceID, &v.SnapshotID); e != nil {
+			if e = rows.Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID, &v.SourceID, &v.SnapshotID, &v.Rules); e != nil {
 				return e
 			}
 			out = append(out, v)

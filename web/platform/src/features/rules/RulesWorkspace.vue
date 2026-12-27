@@ -29,9 +29,10 @@ import RuleRolloutsWorkspace from './RuleRolloutsWorkspace.vue';
 import RuleWorkspaceNavigation from './RuleWorkspaceNavigation.vue';
 import RuleSourcesDialog from './RuleSourcesDialog.vue';
 import RuleExceptionsDialog from './RuleExceptionsDialog.vue';
+import RuleEntriesDialog from './RuleEntriesDialog.vue';
 import RulePublicationsDialog from './RulePublicationsDialog.vue';
 import { importSummary, maxRuleFileBytes, type RuleImportResult } from './ruleImport';
-import { formatQuantity } from '@starbeacon/shared/utils/format.ts';
+import { formatNumber, formatQuantity } from '@starbeacon/shared/utils/format.ts';
 import { useRoute, useRouter } from 'vue-router';
 const message = useFeedback();
 const release = useRuleRelease();
@@ -62,6 +63,8 @@ const items = shallowRef<RulePackage[]>([]),
   saving = shallowRef(false),
   sourcesOpen = shallowRef(false),
   exceptionPackage = shallowRef<RulePackage>(),
+  viewing = shallowRef<RulePackage>(),
+  probes = shallowRef<Sensor[]>([]),
   publishing = shallowRef<RulePackage | true>(),
   editor = shallowRef(false),
   editing = shallowRef(false),
@@ -98,7 +101,12 @@ async function refresh() {
   error.value = '';
   try {
     const result = await session.api.request<{ items: RulePackage[] }>('/rule-packages', { signal: current.signal });
-    if (!current.signal.aborted) items.value = result.items;
+    if (current.signal.aborted) return;
+    items.value = result.items;
+    // 装载情况来自探针心跳，读取失败时规则包仍可管理。
+    readSensorDirectory(session.api, current.signal)
+      .then(value => (probes.value = value))
+      .catch(() => (current.signal.aborted ? undefined : (probes.value = [])));
   } catch (e) {
     if (!current.signal.aborted) error.value = e instanceof Error ? e.message : '规则包读取失败';
   } finally {
@@ -307,14 +315,25 @@ async function check() {
     if (!stopped) checking.value = false;
   }
 }
+// 按正文摘要核对探针实际装载的规则包，只统计在线探针。
+function loaded(record: RulePackage) {
+  const rows = probes.value.filter(
+    probe => probe.status === 'online' && probe.health.engine_health?.rules_sha256 === record.sha256,
+  );
+  if (!rows.length) return '未装载';
+  const counts = [...new Set(rows.map(probe => probe.health.engine_health?.rules_loaded ?? 0))];
+  return `${rows.length} 台 · ${counts.map(formatNumber).join(' / ')} 条`;
+}
 const columns = [
   { title: '规则包编号', dataIndex: 'id', width: 150, className: 'technical', ellipsis: true },
   { title: '规则包名称', key: 'name', width: 180, ellipsis: true },
-  { title: '修订', dataIndex: 'revision', width: 90 },
-  { title: '最低引擎版本', dataIndex: 'engine_version', width: 120 },
+  { title: '规则条数', key: 'rules', width: 96, align: 'right' as const },
+  { title: '探针装载', key: 'loaded', width: 140 },
+  { title: '修订', dataIndex: 'revision', width: 70 },
+  { title: '最低引擎版本', dataIndex: 'engine_version', width: 110, optional: 3 },
   { title: '包摘要', key: 'hash', width: 210 },
-  { title: '保存时间', key: 'time', width: 190 },
-  { title: '操作', key: 'action', width: 325, fixed: 'right' as const },
+  { title: '保存时间', key: 'time', width: 152 },
+  { title: '操作', key: 'action', width: 290, fixed: 'right' as const },
 ];
 onMounted(refresh);
 watch(view, (next, previous) => {
@@ -377,25 +396,27 @@ onScopeDispose(() => {
           :data-source="items"
           row-key="id"
           :pagination="tablePagination()"
-          :scroll="{ x: 1220 }"
+          :scroll="{ x: 1390 }"
           ><template #bodyCell="{ column, record }">
             <button
               v-if="column.key === 'name'"
               type="button"
               class="record-link"
               :title="record.name"
-              @click="edit(record.id)"
+              @click="viewing = record as RulePackage"
             >
               {{ record.name }}
             </button>
+            <strong v-else-if="column.key === 'rules'">{{ record.rules ? formatNumber(record.rules) : '—' }}</strong>
+            <template v-else-if="column.key === 'loaded'">{{ loaded(record as RulePackage) }}</template>
             <span v-else-if="column.key === 'hash'" class="technical" :title="record.sha256"
               >{{ record.sha256.slice(0, 20) }}…</span
             >
             <template v-else-if="column.key === 'time'">{{ formatTime(record.created_at) }}</template>
             <div v-else-if="column.key === 'action'" class="table-row-actions">
-              <a-button type="link" size="small" :disabled="saving" @click="edit(record.id)">编辑规则</a-button
+              <a-button type="link" size="small" :disabled="saving" @click="edit(record.id)">编辑</a-button
               ><a-button type="link" size="small" @click="inspect(record.id)">装载检查</a-button
-              ><a-button type="link" size="small" @click="publishing = record as RulePackage">发布规则</a-button>
+              ><a-button type="link" size="small" @click="publishing = record as RulePackage">发布</a-button>
               <a-button type="link" size="small" @click="exceptionPackage = record as RulePackage">告警例外</a-button>
             </div>
           </template></ListTable
@@ -537,6 +558,7 @@ onScopeDispose(() => {
     @close="sourcesOpen = false"
     @adopted="refresh"
   />
+  <RuleEntriesDialog v-if="viewing" :rule-package="viewing" @close="viewing = undefined" />
   <RuleExceptionsDialog
     v-if="exceptionPackage && canEdit && view === 'packages'"
     :rule-package="exceptionPackage"

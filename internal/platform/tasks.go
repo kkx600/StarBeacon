@@ -32,6 +32,7 @@ func (a *API) registerTasks(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/rule-packages/{id}/exceptions", a.Auth.Require(true, a.ruleExceptions))
 	m.HandleFunc("POST /api/v1/rule-packages/{id}/exceptions", a.Auth.Require(true, a.ruleExceptions))
 	m.HandleFunc("GET /api/v1/rule-packages/{id}/{revision}", a.Auth.Require(true, a.rulePackage))
+	m.HandleFunc("GET /api/v1/rule-packages/{id}/{revision}/rules", a.Auth.Require(true, a.ruleEntries))
 }
 func operationError(w http.ResponseWriter, r *http.Request, e error) {
 	switch {

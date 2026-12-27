@@ -59,6 +59,7 @@ type API struct {
 	MCPBudgetClock        func() time.Time
 	Authority             probepki.Authority
 	overviewFlight        singleflight.Group
+	ruleCatalogs          ruleCatalogs
 	exportMu              sync.Mutex
 	exportActive          map[string]bool
 	decryptionBusy        atomic.Bool
