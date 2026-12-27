@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -92,6 +93,13 @@ func TestStrictSourceConfiguration(t *testing.T) {
 		if _, err := LoadFile(path); err == nil {
 			t.Fatal("重复或超限来源未拒绝")
 		}
+	}
+	wrongYear := legacy
+	wrongYear.ID, wrongYear.YearPolicy = "lab_udp", "received_year"
+	raw, _ = json.Marshal(File{SchemaVersion: "syslog.sources.v1", Sources: []Source{valid, wrongYear}})
+	save(raw)
+	if _, err := LoadFile(path); !errors.Is(err, ErrInput) || !strings.Contains(err.Error(), "lab_udp") || !strings.Contains(err.Error(), "nearest_received_year") {
+		t.Fatal("报错没有指出来源和字段", err)
 	}
 	if _, err := LoadFile(filepath.Join(dir, "missing")); err == nil {
 		t.Fatal("缺失文件被接受")
