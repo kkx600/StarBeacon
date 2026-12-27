@@ -25,7 +25,7 @@ const columns = [
   { title: '接口版本', dataIndex: 'version', width: 92, className: 'technical', ellipsis: true },
   { title: '当前条件', key: 'status', width: 156 },
   { title: '最长封禁', key: 'ttl', width: 100 },
-  { title: '设备核验时间', key: 'observed', width: 174 },
+  { title: '设备核验时间', key: 'observed', width: 152 },
   { title: '操作', key: 'actions', width: 206, fixed: 'right' as const },
 ];
 function badge(device: ResponseDevice) {
@@ -38,7 +38,7 @@ function badge(device: ResponseDevice) {
     :columns="columns"
     :data-source="items"
     :row-key="(v: ResponseDevice) => v.sensor_id + '/' + v.connector_id"
-    :scroll="{ x: 1298 }"
+    :scroll="{ x: 1276 }"
     ><template #bodyCell="{ column, record }"
       ><StatusTag v-if="column.key === 'status'" v-bind="badge(record)" />
       <template v-else-if="column.key === 'ttl'">{{ formatNumber(record.max_ttl_seconds) }} 秒</template

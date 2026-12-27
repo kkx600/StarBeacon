@@ -83,12 +83,12 @@ const metrics = computed<MetricSpec[]>(() => {
 });
 const columns = [
   { title: '编号', dataIndex: 'event_id', width: 86, className: 'technical', ellipsis: true },
-  { title: '首包时间', key: 'start', width: 154 },
+  { title: '首包时间', key: 'start', width: 152 },
   { title: '原包留存', key: 'retention', width: 134 },
-  { title: '端点 A', key: 'source', width: 158 },
-  { title: '端点 B', key: 'destination', width: 158 },
+  { title: '端点 A', key: 'source', width: 180 },
+  { title: '端点 B', key: 'destination', width: 180 },
   { title: '协议', key: 'protocol', width: 58 },
-  { title: '采集器', key: 'sensor', width: 100, ellipsis: true },
+  { title: '采集器', key: 'sensor', width: 100, ellipsis: true, optional: 2 },
   { title: '观测字节', key: 'original', width: 84 },
   { title: '留存字节', key: 'retained', width: 84, optional: 3 },
   { title: '操作', key: 'action', width: 184, fixed: 'right' as const },
@@ -286,7 +286,7 @@ onScopeDispose(stopDownload);
       description="请确认采集器已上传原包，或调整检索条件。"
       @retry="applied = { ...applied }"
     >
-      <ListTable :columns="columns" :data-source="result.items" row-key="event_id" :scroll="{ x: 1168 }">
+      <ListTable :columns="columns" :data-source="result.items" row-key="event_id" :scroll="{ x: 1242 }">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'start'">{{ formatTime(record.details.segment.first_observed) }}</template>
           <template v-else-if="column.key === 'source' || column.key === 'destination'">

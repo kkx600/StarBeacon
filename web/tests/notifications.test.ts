@@ -555,6 +555,43 @@ describe('渠道列表、推送回执与工作区交互', () => {
       queued: 'neutral',
     });
   });
+  it('推送记录显示首条告警名称，详情列出全部推送内容', async () => {
+    const alerts = [
+      { id: 'a1', timestamp: channel.updated_at, severity: 'high', rule_id: '1', rule_name: 'Shellshock 利用尝试' },
+      { id: 'a2', timestamp: channel.updated_at, severity: 'low', rule_id: '2', rule_name: '可疑扫描' },
+    ];
+    request.mockResolvedValue({ items: alerts });
+    const record = { ...delivery, subject: 'Shellshock 利用尝试' };
+    const list = mount(DeliveryTable, {
+      props: { items: [record, { ...delivery, id: 'delivery_report', stream: 'reports' as const }] },
+      global,
+      attachTo: document.body,
+    });
+    expect(list.findAll('.record-link').map(item => item.text())).toEqual([
+      'Shellshock 利用尝试',
+      '查看',
+      '报告发布',
+      '查看',
+    ]);
+    await list.get('.record-link').trigger('click');
+    expect(list.emitted('view')?.[0]?.[0]).toEqual(record);
+    list.unmount();
+    const detail = mount(DeliveryDetail, { props: { record, busy: false }, global, attachTo: document.body });
+    await flushPromises();
+    expect(request.mock.lastCall?.[0]).toBe('/notifications/deliveries/delivery_owned/alerts');
+    expect(document.body.textContent).toContain('可疑扫描');
+    expect(document.body.textContent).toContain('高危');
+    request.mockRejectedValueOnce(new Error('推送记录不存在或已过期'));
+    await detail.setProps({ record: { ...record, id: 'delivery_expired' } });
+    await flushPromises();
+    expect(document.body.textContent).toContain('推送记录不存在或已过期');
+    expect(document.body.textContent).toContain('投递情况');
+    request.mockClear();
+    await detail.setProps({ record: { ...record, id: 'delivery_report', alert_count: 0 } });
+    expect(request).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain('可疑扫描');
+    detail.unmount();
+  });
   it('Syslog 部分写入显示帧数和重复风险，缺测不补零', async () => {
     const wrapper = mount(DeliveryDetail, {
       props: {

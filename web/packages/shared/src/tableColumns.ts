@@ -16,6 +16,23 @@ export const widthOf = (column: { width?: unknown }) =>
 export const totalWidth = (columns: readonly { width?: unknown }[]) =>
   columns.reduce((sum, column) => sum + widthOf(column), 0);
 
+// 将列宽压缩到可用宽度。可省略显示的列先让出最多 35%，仍不够再由全部列按比例分担，避免时间、端点和按钮被盖住。
+export function fitColumns<Column extends { width?: unknown; ellipsis?: unknown; fixed?: unknown }>(
+  columns: readonly Column[],
+  room: number,
+): Column[] {
+  const deficit = totalWidth(columns) - room;
+  if (deficit <= 0) return [...columns];
+  const flexible = columns.filter(column => column.ellipsis && !column.fixed);
+  const spare = Math.min(deficit, totalWidth(flexible) * 0.35);
+  const flexRatio = flexible.length ? 1 - spare / totalWidth(flexible) : 1;
+  const ratio = room / (totalWidth(columns) - spare);
+  return columns.map(column => ({
+    ...column,
+    width: Math.floor(widthOf(column) * (flexible.includes(column) ? flexRatio : 1) * ratio),
+  }));
+}
+
 // 版本摘要类最先收起，其次是内部编号；没有其他可辨认内容时保留第一个编号列。
 function priority<Row>(column: ListColumn<Row>, index: number, columns: readonly ListColumn<Row>[]): number {
   if (column.optional !== undefined) return column.optional;

@@ -168,6 +168,13 @@ label.required::before {
 .filter-grid[data-collapsed][data-columns='3'] {
   grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
 }
+.filter-field.time-pair {
+  grid-column: span 2;
+}
+.filter-field.time-pair > span {
+  flex: none;
+  color: var(--muted);
+}
 .filter-more {
   padding-inline: 4px;
 }

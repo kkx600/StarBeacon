@@ -13,16 +13,16 @@ const emit = defineEmits<{ view: [record: TrafficRecord] }>();
 const columns = [
   { title: '记录编号', dataIndex: 'event_id', width: 145, className: 'technical', ellipsis: true },
   { title: '记录类型', key: 'kind', width: 100, optional: 3 },
-  { title: '应用协议', key: 'protocol', width: 150, ellipsis: true },
+  { title: '应用协议', key: 'protocol', width: 140, ellipsis: true },
   { title: '传输', key: 'transport', width: 60 },
-  { title: '源端点', key: 'source', width: 158 },
-  { title: '目的端点', key: 'destination', width: 158 },
-  { title: '事件时间', key: 'time', width: 156 },
+  { title: '源端点', key: 'source', width: 180 },
+  { title: '目的端点', key: 'destination', width: 180 },
+  { title: '事件时间', key: 'time', width: 152 },
   { title: '流编号', key: 'flow', width: 145, className: 'technical', ellipsis: true },
   { title: '探针编号', dataIndex: 'sensor_id', width: 145, className: 'technical', ellipsis: true },
   { title: '应用分类', key: 'application', width: 136, ellipsis: true, optional: 3 },
-  { title: '客户端→服务端', key: 'server', width: 150, ellipsis: true },
-  { title: '服务端→客户端', key: 'client', width: 150, ellipsis: true },
+  { title: '客户端→服务端', key: 'server', width: 124, ellipsis: true },
+  { title: '服务端→客户端', key: 'client', width: 124, ellipsis: true },
   { title: '操作', key: 'action', width: 68, fixed: 'right' as const },
 ];
 function applicationLabel(record: TrafficRecord) {
@@ -37,7 +37,7 @@ function directionalCount(record: TrafficRecord, direction: 'server' | 'client')
 </script>
 
 <template>
-  <ListTable :columns="columns" :data-source="result.items" row-key="event_id" :scroll="{ x: 1807 }">
+  <ListTable :columns="columns" :data-source="result.items" row-key="event_id" :scroll="{ x: 1785 }">
     <template #bodyCell="{ column, record }">
       <template v-if="column.key === 'kind'">{{ trafficKinds[record.event.kind] }}</template>
       <ApplicationProtocol

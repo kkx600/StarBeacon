@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import ListFilters from '../packages/shared/src/components/ListFilters.vue';
 import ListTable from '../packages/shared/src/components/ListTable.vue';
 import TimeRangeField from '../packages/shared/src/components/TimeRangeField.vue';
+import { registerAnt } from '../packages/shared/src/ant';
 import { tablePagination } from '../packages/shared/src/pagination';
 
 describe('共享列表筛选', () => {
@@ -29,6 +30,30 @@ describe('共享列表筛选', () => {
     expect(wrapper.attributes('aria-label')).toBe('检索条件');
     expect(wrapper.find('.filter-buttons').exists()).toBe(false);
     expect(wrapper.find('.advanced-filters').exists()).toBe(false);
+  });
+
+  it('时间区间合并为占两列的字段，超出一行的条件收进“更多”', async () => {
+    const wrapper = mount(ListFilters, {
+      props: { columns: 4 },
+      slots: {
+        default: () => [
+          h(TimeRangeField, { idPrefix: 'range', start: '', end: '' }),
+          ...['探针', '来源', '主机'].map(name => h('label', [h('span', name), h('input', { 'aria-label': name })])),
+        ],
+        actions: '<button>查询</button>',
+      },
+      global: { plugins: [registerAnt] },
+    });
+    const pair = wrapper.get('.time-pair');
+    expect(pair.findAll('input').map(input => input.attributes('id'))).toEqual(['range-start', 'range-end']);
+    expect(pair.find('input[aria-label="开始时间（本地时间）"]').exists()).toBe(true);
+    const hidden = () => wrapper.findAll('[data-filter-extra]').map(field => field.text());
+    expect(hidden()).toEqual(['来源', '主机']);
+    await wrapper.get('input[aria-label="主机"]').setValue('gateway');
+    await wrapper.get('input[aria-label="主机"]').trigger('focusout');
+    expect(wrapper.get('.filter-more').text()).toBe('更多 · 已设 1');
+    await wrapper.get('.filter-more').trigger('click');
+    expect(wrapper.get('.filter-grid').attributes('data-collapsed')).toBeUndefined();
   });
 });
 

@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="Preset extends string | number = string">
-import { computed, useId } from 'vue';
+import { computed, inject, useId } from 'vue';
+import { filterGrid } from './filterGrid';
 import { FormItem as AFormItem, Input as AInput, Select as ASelect } from 'ant-design-vue';
 
 const props = withDefaults(
@@ -19,6 +20,7 @@ const props = withDefaults(
 const preset = defineModel<Preset>('preset');
 const start = defineModel<string>('start');
 const end = defineModel<string>('end');
+const inline = inject(filterGrid, false);
 const id = useId();
 const fieldId = computed(() => props.idPrefix ?? id);
 const options = computed(() => props.presetOptions ?? props.presets?.map(value => ({ value, label: value })));
@@ -28,6 +30,29 @@ const options = computed(() => props.presetOptions ?? props.presets?.map(value =
   <div v-if="options" class="filter-field">
     <label :for="fieldId">{{ label }}</label>
     <ASelect :id="fieldId" :aria-label="label" v-model:value="preset" :options="[...options]" :disabled="disabled" />
+  </div>
+  <div v-else-if="inline" class="filter-field time-pair" role="group" :aria-label="label">
+    <label :for="`${fieldId}-start`">{{ label }}</label>
+    <AInput
+      :id="`${fieldId}-start`"
+      v-model:value="start"
+      type="datetime-local"
+      step="1"
+      :aria-label="startLabel"
+      :required="required"
+      :disabled="disabled"
+    />
+    <span aria-hidden="true">至</span>
+    <AInput
+      :id="`${fieldId}-end`"
+      v-model:value="end"
+      type="datetime-local"
+      step="1"
+      :aria-label="endLabel"
+      :title="endHint"
+      :required="required"
+      :disabled="disabled"
+    />
   </div>
   <template v-else>
     <AFormItem :label="startLabel" :html-for="`${fieldId}-start`" :required="required">

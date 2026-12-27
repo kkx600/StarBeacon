@@ -18,6 +18,7 @@ func (a *API) registerNotifications(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/notifications/channels", a.Auth.Require(true, a.saveNotificationChannel))
 	m.HandleFunc("POST /api/v1/notifications/channels/{id}/test", a.Auth.Require(true, a.testNotificationChannel))
 	m.HandleFunc("GET /api/v1/notifications/deliveries", a.Auth.Require(true, a.notificationDeliveries))
+	m.HandleFunc("GET /api/v1/notifications/deliveries/{id}/alerts", a.Auth.Require(true, a.deliveryAlerts))
 	m.HandleFunc("GET /api/v1/notifications/raw-archives", a.Auth.Require(true, a.rawArchives))
 	m.HandleFunc("POST /api/v1/notifications/deliveries/{id}/retry", a.Auth.Require(true, a.retryNotification))
 }
@@ -105,6 +106,19 @@ func (a *API) notificationDeliveries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.JSON(w, 200, map[string]any{"items": items, "next_cursor": next})
+}
+
+func (a *API) deliveryAlerts(w http.ResponseWriter, r *http.Request) {
+	items, err := a.DB.DeliveryAlerts(r.Context(), httpapi.Principal(r).TenantID, r.PathValue("id"))
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpapi.Fail(w, r, 404, "not_found", "推送记录不存在或已过期")
+		return
+	}
+	if err != nil {
+		notificationFailure(w, r, err)
+		return
+	}
+	httpapi.JSON(w, 200, map[string]any{"items": items})
 }
 
 func (a *API) retryNotification(w http.ResponseWriter, r *http.Request) {

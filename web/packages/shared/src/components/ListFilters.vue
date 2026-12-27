@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUpdated, ref } from 'vue';
+import { computed, onMounted, onUpdated, provide, ref } from 'vue';
+import { filterGrid } from './filterGrid';
 import { DownOutlined, UpOutlined } from '@ant-design/icons-vue';
 
 const props = withDefaults(
@@ -10,10 +11,11 @@ const props = withDefaults(
 const grid = ref<HTMLElement>();
 const expanded = ref(false),
   extra = ref(0),
-  used = ref(0);
+  chosen = ref(0);
 const limit = computed(() => (props.columns && props.columns > 2 ? props.columns - 1 : 0));
 const collapsed = computed(() => extra.value > 0 && !expanded.value);
 
+provide(filterGrid, true);
 const exempt = '.filter-buttons, .filter-mode, .filter-error, .filter-detail, .ant-alert';
 function filled(field: Element): boolean {
   const input = [...field.querySelectorAll<HTMLInputElement>('input:not([role="combobox"])')].some(item => item.value);
@@ -23,11 +25,14 @@ function filled(field: Element): boolean {
 function arrange() {
   if (!grid.value || !limit.value) return;
   const fields = [...grid.value.children].filter(child => !child.matches(exempt));
-  // 只多出一项时直接显示，收起它省不出空间。
-  const hidden = fields.length > limit.value + 1 ? fields.slice(limit.value) : [];
+  // 时间区间占两列。只多出一列时直接显示，收起它省不出空间。
+  const spans = fields.map(field => (field.matches('.time-pair') ? 2 : 1));
+  const total = spans.reduce((sum, span) => sum + span, 0);
+  let used = 0;
+  const hidden = total > limit.value + 1 ? fields.filter((_field, index) => (used += spans[index]!) > limit.value) : [];
   for (const field of fields) field.toggleAttribute('data-filter-extra', hidden.includes(field));
   extra.value = hidden.length;
-  used.value = hidden.filter(filled).length;
+  chosen.value = hidden.filter(filled).length;
 }
 onMounted(arrange);
 onUpdated(arrange);
@@ -46,7 +51,7 @@ onUpdated(arrange);
       <div v-if="$slots.actions" class="filter-buttons">
         <slot name="actions" />
         <a-button v-if="extra" type="link" class="filter-more" :aria-expanded="expanded" @click="expanded = !expanded"
-          >{{ expanded ? '收起' : used ? `更多 · 已设 ${used}` : '更多'
+          >{{ expanded ? '收起' : chosen ? `更多 · 已设 ${chosen}` : '更多'
           }}<component :is="expanded ? UpOutlined : DownOutlined"
         /></a-button>
       </div>

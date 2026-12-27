@@ -247,8 +247,23 @@ func TestNotificationHTTPDurableOutboxTLSReceiptAndIsolation(t *testing.T) {
 		require(t, notifier.Enqueue(ctx, message.Data))
 	}
 	request(a, "GET", "/api/v1/notifications/deliveries", "", "", nil, &page, 200)
-	if len(page.Items) != 2 || page.Items[0].AlertCount != 1 {
-		t.Fatal("持久批次没有过滤或去重")
+	if len(page.Items) != 2 || page.Items[0].AlertCount != 1 || page.Items[0].Subject != "实际通知链路" || page.Items[1].Subject != "" {
+		t.Fatal("持久批次没有过滤或去重，或缺少推送内容", page.Items)
+	}
+	var content struct {
+		Items []notify.Summary `json:"items"`
+	}
+	request(a, "GET", "/api/v1/notifications/deliveries/"+page.Items[0].ID+"/alerts", "", "", nil, &content, 200)
+	if len(content.Items) != 1 || content.Items[0].ID != "event_owned" || content.Items[0].RuleName != "实际通知链路" {
+		t.Fatal("推送内容与发给渠道的告警不一致", content.Items)
+	}
+	request(a, "GET", "/api/v1/notifications/deliveries/"+page.Items[1].ID+"/alerts", "", "", nil, &content, 200)
+	if len(content.Items) != 0 {
+		t.Fatal("测试通知不应包含业务告警", content.Items)
+	}
+	request(a, "GET", "/api/v1/notifications/deliveries/delivery_missing/alerts", "", "", nil, nil, 404)
+	if _, err := db.DeliveryAlerts(ctx, other.TenantID, page.Items[0].ID); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("其他租户可以读取推送内容", err)
 	}
 	// 三秒内同渠道不能重复获得执行权限；其他租户始终不可租赁当前任务。
 	if _, err := db.LeaseNotification(ctx, other.TenantID, vault); !errors.Is(err, pgx.ErrNoRows) {

@@ -65,6 +65,7 @@ export interface Delivery {
   record_count?: number;
   stream?: LogStream | 'test';
   alert_phase?: keyof typeof alertPhaseNames;
+  subject?: string;
   created_at: string;
   updated_at: string;
   receipt: {

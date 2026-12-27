@@ -3,7 +3,11 @@ import { Modal, Descriptions, DescriptionsItem, Popconfirm } from 'ant-design-vu
 import { formatTime } from '@starbeacon/shared/types.ts';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
-import { statusTone } from '@starbeacon/shared/statusTones.ts';
+import ListTable from '@starbeacon/shared/components/ListTable.vue';
+import { defaultPageSize, tablePagination } from '@starbeacon/shared/pagination.ts';
+import { alertSeverityTones, statusTone } from '@starbeacon/shared/statusTones.ts';
+import { shallowRef, watch } from 'vue';
+import { session } from '../../session';
 import {
   alertPhaseNames,
   deliveryNames,
@@ -12,8 +16,43 @@ import {
   streamNames,
   type Delivery,
 } from './notifications';
-defineProps<{ record: Delivery | null; busy: boolean }>();
+const props = defineProps<{ record: Delivery | null; busy: boolean }>();
 const emit = defineEmits<{ close: []; retry: [record: Delivery] }>();
+interface DeliveryAlert {
+  id: string;
+  timestamp: string;
+  severity: string;
+  rule_id: string;
+  rule_name: string;
+}
+const alerts = shallowRef<DeliveryAlert[]>([]),
+  alertError = shallowRef('');
+const severities: Record<string, string> = { critical: '严重', high: '高危', medium: '中危', low: '低危' };
+const columns = [
+  { title: '时间', key: 'time', width: 152 },
+  { title: '级别', key: 'severity', width: 76 },
+  { title: '告警名称', dataIndex: 'rule_name', width: 380 },
+];
+watch(
+  () => props.record?.id,
+  async (id, _old, onCleanup) => {
+    alerts.value = [];
+    alertError.value = '';
+    if (!id || !props.record?.alert_count) return;
+    const current = new AbortController();
+    onCleanup(() => current.abort());
+    try {
+      const value = await session.api.request<{ items: DeliveryAlert[] }>(
+        `/notifications/deliveries/${encodeURIComponent(id)}/alerts`,
+        { signal: current.signal },
+      );
+      if (!current.signal.aborted) alerts.value = value.items;
+    } catch (cause) {
+      if (!current.signal.aborted) alertError.value = cause instanceof Error ? cause.message : '推送内容读取失败';
+    }
+  },
+  { immediate: true },
+);
 </script>
 <template>
   <Modal
@@ -35,6 +74,24 @@ const emit = defineEmits<{ close: []; retry: [record: Delivery] }>();
       </span>
     </template>
     <template v-if="record"
+      ><template v-if="record.alert_count"
+        ><h3 class="delivery-heading">推送内容</h3>
+        <a-alert v-if="alertError" type="error" show-icon :message="alertError" class="section-gap" />
+        <ListTable
+          v-else
+          :columns="columns"
+          :data-source="alerts"
+          :pagination="alerts.length > defaultPageSize ? tablePagination() : false"
+          :scroll="{ x: 608 }"
+          class="section-gap"
+          ><template #bodyCell="{ column, record: row }"
+            ><template v-if="column.key === 'time'">{{ formatTime(row.timestamp) }}</template
+            ><StatusTag
+              v-else-if="column.key === 'severity'"
+              :tone="statusTone(alertSeverityTones, row.severity)"
+              :value="severities[row.severity] ?? '未知'" /></template
+        ></ListTable>
+        <h3 class="delivery-heading">投递情况</h3></template
       ><Descriptions :column="1" bordered size="small"
         ><DescriptionsItem label="投递标识"
           ><span class="technical">{{ record.id }}</span></DescriptionsItem

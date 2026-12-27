@@ -50,7 +50,7 @@ const rows = computed(() => [...props.items]),
         ]
       : []),
     { title: '网络域', dataIndex: 'network_domain', width: 122, ellipsis: true, optional: 3 },
-    { title: '协议', key: 'transport', width: 84 },
+    { title: '协议', key: 'transport', width: 116 },
     { title: '接收状态', key: 'state', width: 100 },
     { title: '持久保存 / 接收', key: 'count', width: 150, ellipsis: true },
     { title: '最近保存', key: 'time', width: 152 },
@@ -80,7 +80,7 @@ function condition(v: SyslogSource) {
     :data-source="rows"
     :row-key="(row: SyslogSource) => (row.sensor_id ?? 'local') + '/' + row.source_id"
     :pagination="local || paginate ? tablePagination() : false"
-    :scroll="{ x: local ? 1094 : 1384 }"
+    :scroll="{ x: local ? 1126 : 1416 }"
     ><template #bodyCell="{ column, record }"
       ><template v-if="column.key === 'transport'"
         >{{ record.transport.toUpperCase() }} · {{ record.format.toUpperCase() }}</template

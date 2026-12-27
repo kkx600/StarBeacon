@@ -270,6 +270,10 @@ watch(session.current, (current, previous) => {
 .metric-filters :deep(.ant-input-affix-wrapper) {
   width: 168px;
 }
+/* 带秒的本地时间需要更宽，否则末尾会被日历图标遮住。 */
+.metric-filters :deep(.ant-input[type='datetime-local']) {
+  width: 214px;
+}
 .metric-filters :deep(.ant-select),
 .table-toolbar :deep(.ant-select) {
   min-width: 132px;

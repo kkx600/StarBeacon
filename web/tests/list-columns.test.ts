@@ -6,7 +6,7 @@ import RefreshControl from '../packages/shared/src/components/RefreshControl.vue
 import StatePanel from '../packages/shared/src/components/StatePanel.vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import { refreshing, refreshSeconds, setRefreshSeconds } from '../packages/shared/src/refresh';
-import { collapsedColumns } from '../packages/shared/src/tableColumns';
+import { collapsedColumns, fitColumns } from '../packages/shared/src/tableColumns';
 
 const global = { plugins: [registerAnt] };
 const columns = [
@@ -34,6 +34,18 @@ describe('列表列设置', () => {
     // 没有名称类列时保留第一个编号，否则无法辨认记录。
     const bare = [{ title: '投递编号' }, { title: '来源编号' }, { title: '状态' }];
     expect([...collapsedColumns(bare, 100)]).toEqual(['来源编号']);
+  });
+  it('略微超宽时先压缩可省略的列，仍不够才由全部列分担', () => {
+    const fields = [
+      { title: '名称', width: 200, ellipsis: true },
+      { title: '时间', width: 150 },
+      { title: '操作', width: 100, fixed: 'right' },
+    ];
+    const widths = (room: number) => fitColumns(fields, room).map(column => column.width);
+    expect(widths(500)).toEqual([200, 150, 100]);
+    expect(widths(400)).toEqual([150, 150, 100]);
+    expect(widths(342)).toEqual([117, 135, 90]);
+    expect(fitColumns([{ width: 100 }, { width: 100 }], 180).map(column => column.width)).toEqual([90, 90]);
   });
 
   it('用户选择覆盖自动收起，重新打开后保留，可恢复默认', async () => {

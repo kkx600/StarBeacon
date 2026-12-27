@@ -314,6 +314,8 @@ type Delivery struct {
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
 	AlertPhase      string          `json:"alert_phase,omitempty"`
+	// Subject 是首条告警的规则名称，用于在列表中辨认推送内容。
+	Subject string `json:"subject,omitempty"`
 }
 
 var ErrNotificationQuery = errors.New("推送日志查询参数无效")
@@ -360,7 +362,7 @@ func (p *Postgres) NotificationDeliveries(ctx context.Context, tenant, cursor, s
 				WHEN b.message ? 'gateway' OR b.message ? 'decision_timeout' OR b.message ? 'response' THEN 'response'
 				WHEN b.message ? 'report' THEN 'reports'
 				WHEN (b.message->>'test')::boolean THEN 'test' ELSE 'alerts' END),
-			d.receipt,d.created_at,d.updated_at,COALESCE(b.message->'alert_phase'->>'kind','') FROM notification_deliveries d
+			d.receipt,d.created_at,d.updated_at,COALESCE(b.message->'alert_phase'->>'kind',''),COALESCE(b.message->'alerts'->0->>'rule_name','') FROM notification_deliveries d
 			JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id
 			JOIN notification_channels c ON c.tenant_id=b.tenant_id AND c.id=b.channel_id
 			WHERE d.tenant_id=$1 AND ($2::timestamptz IS NULL OR (d.created_at,d.id)<($2::timestamptz,$3::text))
@@ -372,7 +374,7 @@ func (p *Postgres) NotificationDeliveries(ctx context.Context, tenant, cursor, s
 		defer rows.Close()
 		for rows.Next() {
 			var d Delivery
-			if err := rows.Scan(&d.ID, &d.ChannelID, &d.ChannelName, &d.Kind, &d.ChannelRevision, &d.Recipient, &d.State, &d.Version, &d.Attempts, &d.AlertCount, &d.RecordCount, &d.Stream, &d.Receipt, &d.CreatedAt, &d.UpdatedAt, &d.AlertPhase); err != nil {
+			if err := rows.Scan(&d.ID, &d.ChannelID, &d.ChannelName, &d.Kind, &d.ChannelRevision, &d.Recipient, &d.State, &d.Version, &d.Attempts, &d.AlertCount, &d.RecordCount, &d.Stream, &d.Receipt, &d.CreatedAt, &d.UpdatedAt, &d.AlertPhase, &d.Subject); err != nil {
 				return err
 			}
 			result = append(result, d)
@@ -384,6 +386,26 @@ func (p *Postgres) NotificationDeliveries(ctx context.Context, tenant, cursor, s
 		result = result[:limit]
 	}
 	return result, next, err
+}
+
+// DeliveryAlerts 返回一次推送包含的告警摘要，内容与发给渠道的一致。日志、报告等其他类别返回空列表。
+func (p *Postgres) DeliveryAlerts(ctx context.Context, tenant, id string) ([]notify.Summary, error) {
+	alerts := []notify.Summary{}
+	if !contract.ValidID(id) {
+		return alerts, ErrNotificationQuery
+	}
+	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		var raw []byte
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(b.message->'alerts','[]') FROM notification_deliveries d JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id
+			WHERE d.tenant_id=$1 AND d.id=$2 AND d.expires_at>now()`, tenant, id).Scan(&raw); err != nil {
+			return err
+		}
+		return json.Unmarshal(raw, &alerts)
+	})
+	if alerts == nil {
+		alerts = []notify.Summary{}
+	}
+	return alerts, err
 }
 
 func (p *Postgres) NotificationTenants(ctx context.Context, cursor string) ([]string, error) {
