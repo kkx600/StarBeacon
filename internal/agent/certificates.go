@@ -12,7 +12,6 @@ import (
 	"github.com/kkx600/StarBeacon/internal/probepki"
 	"github.com/kkx600/StarBeacon/internal/transport"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 )
 
 func runCertificateRenewal(ctx context.Context, c config.Config, identity *probepki.Local, base *tls.Config, wal *WAL, data, control, packets *transport.RotatingConn) error {
@@ -21,7 +20,7 @@ func runCertificateRenewal(ctx context.Context, c config.Config, identity *probe
 			fresh := base.Clone()
 			fresh.GetClientCertificate = nil
 			fresh.Certificates = []tls.Certificate{*pair}
-			conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(credentials.NewTLS(fresh)))
+			conn, err := transport.Dial(target, fresh, 4*1024*1024)
 			if err != nil {
 				return err
 			}
@@ -46,7 +45,7 @@ func runCertificateRenewal(ctx context.Context, c config.Config, identity *probe
 		}
 		fresh := make([]*grpc.ClientConn, 0, len(targets))
 		for i, target := range targets {
-			conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(credentials.NewTLS(base.Clone())), grpc.WithDefaultCallOptions(grpc.MaxCallSendMsgSize(sizes[i])))
+			conn, err := transport.Dial(target, base.Clone(), sizes[i])
 			if err != nil {
 				for _, prior := range fresh {
 					prior.Close()

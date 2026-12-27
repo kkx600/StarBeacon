@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -49,7 +48,7 @@ func ValidateRules(text string) error {
 		if !strings.HasPrefix(line, "alert ") && !strings.HasPrefix(line, "alert\t") {
 			return errors.New("旁路规则包只接受单行 alert 规则，其他动作需独立授权")
 		}
-		if forbiddenRuleOptions.MatchString(line) {
+		if forbiddenRuleOption(line) {
 			return errors.New("规则包含需要独立能力授权的关键词")
 		}
 		count++
@@ -60,7 +59,30 @@ func ValidateRules(text string) error {
 	return nil
 }
 
-var forbiddenRuleOptions = regexp.MustCompile(`(?i)\b(?:lua|luajit|dataset|bypass|filestore)\s*[:;]`)
+// forbiddenRuleOption 查找需要独立授权的关键词。规则包可达数十 MiB，只在分隔符处向前取一个单词，不用正则逐字回溯。
+func forbiddenRuleOption(line string) bool {
+	for at := range len(line) {
+		if line[at] != ':' && line[at] != ';' {
+			continue
+		}
+		end := at
+		for end > 0 && strings.IndexByte(" \t\f\r", line[end-1]) >= 0 {
+			end--
+		}
+		start := end
+		for start > 0 && (line[start-1] == '_' || line[start-1] >= '0' && line[start-1] <= '9' || line[start-1]|0x20 >= 'a' && line[start-1]|0x20 <= 'z') {
+			start--
+		}
+		if end-start > len("filestore") {
+			continue
+		}
+		switch strings.ToLower(line[start:end]) {
+		case "lua", "luajit", "dataset", "bypass", "filestore":
+			return true
+		}
+	}
+	return false
+}
 
 func (p *Postgres) SaveRulePackage(ctx context.Context, u model.Principal, id, name, text string, expected int64, requestID string) (RulePackage, error) {
 	v := RulePackage{ID: id, Name: name, Text: text, EngineVersion: contract.MinimumEngineVersion, SHA256: control.Digest([]byte(text))}

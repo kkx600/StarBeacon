@@ -68,7 +68,9 @@ func executable(path string) bool {
 	return e == nil && i.Mode().IsRegular() && i.Mode().Perm()&0111 != 0
 }
 func quote(path string) string { v, _ := json.Marshal(path); return string(v) }
-func sandboxCommand(ctx context.Context, binary, job, input, output string, args []string) (*exec.Cmd, error) {
+
+// sandboxCommand 的 binds 为 bwrap 的附加绑定参数，仅用于引擎编译缓存。
+func sandboxCommand(ctx context.Context, binary, job, input, output string, args []string, binds ...string) (*exec.Cmd, error) {
 	binary, e := exec.LookPath(binary)
 	if e != nil {
 		return nil, e
@@ -98,6 +100,7 @@ func sandboxCommand(ctx context.Context, binary, job, input, output string, args
 				command = append(command, "--ro-bind", path, path)
 			}
 		}
+		command = append(command, binds...)
 		// 独立绑定业务输入，既不绑定采集器状态目录，也不暴露证书所在目录。
 		command = append(command, "--ro-bind", input, input, "--bind", output, output, "--ro-bind", binary, binary, "--chdir", output, binary)
 	} else {
@@ -295,7 +298,8 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 			nativeSHA, _ = ruleFileDigest(nativePath, 256*1024*1024)
 		}
 	}
-	log, duration, limit, err := executeBounded(ctx, e.Config.SuricataBinary, dir, input, output, args)
+	// 重放解析外部样本，只读使用编译缓存。
+	log, duration, limit, err := executeBounded(ctx, e.Config.SuricataBinary, dir, input, output, args, e.ruleCacheBind("--ro-bind")...)
 	result := map[string]any{"engine_version": version, "sample_id": p.SampleID, "sample_sha256": p.SampleSHA256, "sample_bytes": p.SampleSize, "rule_mode": p.RuleMode, "rules_sha256": ruleSHA, "config_sha256": configSHA, "profile": "offline-bounded-v1", "profile_sha256": control.Digest([]byte(profile)), "duration_ms": duration, "log": boundedReplayText(string(log.data), 8192), "log_truncated": log.truncated || len(log.data) > 8192, "replay": "failed", "handshake_status": "not_verified", "checksum_validation": true, "reassembly_depth_bytes": 1048576, "isolation": runtime.GOOS}
 	if after, err := ruleFileDigest(nativePath, 256*1024*1024); err == nil && after == nativeSHA && nativeSHA != "" {
 		result["engine_sha256"] = nativeSHA

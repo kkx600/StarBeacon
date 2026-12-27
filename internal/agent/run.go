@@ -24,7 +24,6 @@ import (
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -113,7 +112,7 @@ func upload(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, 
 			if !pause(ctx, backoff+time.Duration(rand.Int64N(int64(backoff/2)))) {
 				return
 			}
-			backoff = min(backoff*2, 30*time.Second)
+			backoff = min(backoff*2, transport.RetryLimit)
 		} else {
 			backoff = time.Second
 			wal.setFailure("upload_"+streamID+"_unavailable", false)
@@ -273,19 +272,8 @@ func Run(ctx context.Context, c config.Config) error {
 			packets.Start(inputRun)
 			defer packets.Close()
 		}
-		// 启动依次执行装载检查和引擎装载，两次都随规则量增加。
-		start, stop := context.WithTimeout(ctx, 20*time.Second+2*ruleFileTime(engine.Config.SuricataRulesPath))
-		capture.Start(start)
-		stop()
 		c = engine.Config
 		wal.captureSnapshot = capture.Snapshot
-	}
-	recovery, recoveryStop := context.WithTimeout(ctx, 40*time.Second+3*ruleFileTime(engine.Config.SuricataRulesPath))
-	e = engine.Recover(recovery)
-	recoveryStop()
-	// 保留待核实事务和写入互斥，允许平台继续取得心跳并下发签名核实任务。
-	if e != nil && !errors.Is(e, errRuleReconcileRequired) && !errors.Is(e, errPreviousExpired) {
-		return fmt.Errorf("规则恢复未完成: %w", e)
 	}
 	tasks, e := NewTaskManager(wal, publicKey, engine)
 	if e != nil {
@@ -320,13 +308,13 @@ func Run(ctx context.Context, c config.Config) error {
 		tlsConfig.Certificates = nil
 		tlsConfig.GetClientCertificate = identity.ClientCertificate
 	}
-	rawData, e := grpc.NewClient(c.IngestAddr, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)), grpc.WithDefaultCallOptions(grpc.MaxCallSendMsgSize(4*1024*1024)))
+	rawData, e := transport.Dial(c.IngestAddr, tlsConfig, 4*1024*1024)
 	if e != nil {
 		return e
 	}
 	data := transport.NewRotatingConn(rawData)
 	defer data.Close()
-	rawControl, e := grpc.NewClient(c.PlatformAddr, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig.Clone())))
+	rawControl, e := transport.Dial(c.PlatformAddr, tlsConfig.Clone(), 4*1024*1024)
 	if e != nil {
 		return e
 	}
@@ -335,7 +323,7 @@ func Run(ctx context.Context, c config.Config) error {
 	var packetConnection *transport.RotatingConn
 	if packets != nil {
 		var rawPacket *grpc.ClientConn
-		rawPacket, e = grpc.NewClient(c.PlatformAddr, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig.Clone())), grpc.WithDefaultCallOptions(grpc.MaxCallSendMsgSize(1024*1024)))
+		rawPacket, e = transport.Dial(c.PlatformAddr, tlsConfig.Clone(), 1024*1024)
 		if e != nil {
 			return e
 		}
@@ -418,9 +406,31 @@ func Run(ctx context.Context, c config.Config) error {
 	if packets != nil {
 		group.Go(func() error { return packets.Upload(run, sensorv1.NewSensorServiceClient(packetConnection)) })
 	}
-	if capture != nil {
-		group.Go(func() error { return capture.Run(run) })
-	}
+	// 引擎装载全部规则可能需要一分钟以上。心跳、日志接收、原包和本地管理不等它，任务在引擎启动和规则恢复之后执行。
+	engineReady := make(chan struct{})
+	group.Go(func() error {
+		if capture != nil {
+			// 启动失败后会再做一次装载检查，两次都随规则量增加。
+			start, stop := context.WithTimeout(run, 20*time.Second+2*ruleFileTime(engine.Config.SuricataRulesPath))
+			capture.Start(start)
+			stop()
+		}
+		recovery, stop := context.WithTimeout(run, 40*time.Second+3*ruleFileTime(engine.Config.SuricataRulesPath))
+		err := engine.Recover(recovery)
+		stop()
+		if run.Err() != nil {
+			return nil
+		}
+		// 保留待核实事务和写入互斥，允许平台继续取得心跳并下发签名核实任务。
+		if err != nil && !errors.Is(err, errRuleReconcileRequired) && !errors.Is(err, errPreviousExpired) {
+			return fmt.Errorf("规则恢复未完成: %w", err)
+		}
+		close(engineReady)
+		if capture != nil {
+			return capture.Run(run)
+		}
+		return nil
+	})
 	if meter != nil {
 		startInput(meter.run)
 		group.Go(func() error { return meter.upload(run, client) })
@@ -453,7 +463,14 @@ func Run(ctx context.Context, c config.Config) error {
 	for _, stream := range []string{"alerts", "context", "logs"} {
 		group.Go(func() error { upload(run, client, wal, stream); return nil })
 	}
-	group.Go(func() error { return tasks.Run(run) })
+	group.Go(func() error {
+		select {
+		case <-run.Done():
+			return nil
+		case <-engineReady:
+			return tasks.Run(run)
+		}
+	})
 	group.Go(func() error {
 		return tasks.RunRetention(run)
 	})

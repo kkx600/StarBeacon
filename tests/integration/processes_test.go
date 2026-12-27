@@ -31,6 +31,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/agent"
 	"github.com/kkx600/StarBeacon/internal/bus"
 	"github.com/kkx600/StarBeacon/internal/config"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/hosthealth"
 	"github.com/kkx600/StarBeacon/internal/model"
@@ -599,7 +600,7 @@ func testLiveRolesCaptureToSearchNotificationAndReplay(t *testing.T, managed boo
 			return false
 		}
 		protocols := health.ProtocolCapabilities
-		if protocols == nil || protocols.Validate() != nil || protocols.State != "observed" || protocols.EngineVersion != "8.0.7" || protocols.EngineSHA256 == "" || len(protocols.Protocols) < 35 || protocols.CaptureActive != managed {
+		if protocols == nil || protocols.Validate() != nil || protocols.State != "observed" || !contract.EngineSupported(protocols.EngineVersion) || protocols.EngineSHA256 == "" || len(protocols.Protocols) < 35 || protocols.CaptureActive != managed {
 			return false
 		}
 		if managed {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/config"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 )
 
@@ -87,7 +88,7 @@ func TestNativeProtocolObservationUsesFrozenConfigurationAndInvalidatesCache(t *
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
 	r := p.Observe(ctx)
-	if r.Validate() != nil || r.State != "observed" || r.EngineVersion != "8.0.7" || r.ConfigSHA256 != control.Digest(raw) || r.EngineSHA256 == "" || r.Source != "offline_template" || r.CaptureActive || len(r.Protocols) < 35 {
+	if r.Validate() != nil || r.State != "observed" || !contract.EngineSupported(r.EngineVersion) || r.ConfigSHA256 != control.Digest(raw) || r.EngineSHA256 == "" || r.Source != "offline_template" || r.CaptureActive || len(r.Protocols) < 35 {
 		t.Fatal("真实协议目录或来源未核验", r)
 	}
 	if p.Observe(ctx) != r || p.Snapshot(ctx) != r {

@@ -15,6 +15,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/store"
+	"github.com/kkx600/StarBeacon/internal/transport"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -226,7 +227,7 @@ func (p *PacketArchiveController) Upload(ctx context.Context, client sensorv1.Se
 }
 
 func (p *PacketArchiveController) uploadUntilConfirmed(ctx context.Context, client sensorv1.SensorServiceClient, row packetarchive.LocalRecord) {
-	for backoff := time.Second; ; backoff = min(backoff*2, 30*time.Second) {
+	for backoff := time.Second; ; backoff = min(backoff*2, transport.RetryLimit) {
 		err := p.uploadSegment(ctx, client, row)
 		if ctx.Err() != nil {
 			return

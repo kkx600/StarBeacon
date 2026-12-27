@@ -210,9 +210,6 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 			return nil, "local_storage_unavailable", errors.New("无法核对规则恢复记录")
 		}
 	}
-	if e.Config.SuricataBinary == "" || e.Config.SuricataConfig == "" {
-		return nil, "engine_not_configured", errors.New("检测引擎未配置")
-	}
 	var p control.RulePackage
 	decoder := json.NewDecoder(bytes.NewReader(c.Payload))
 	decoder.DisallowUnknownFields()
@@ -221,6 +218,14 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 	}
 	if err := e.loadRuleText(ctx, c, &p); err != nil {
 		return nil, "rule_package_unavailable", err
+	}
+	return e.executeRules(ctx, c, p)
+}
+
+// executeRules 检查完整正文，并在任务要求时安装。
+func (e *Engine) executeRules(ctx context.Context, c control.Command, p control.RulePackage) (json.RawMessage, string, error) {
+	if e.Config.SuricataBinary == "" || e.Config.SuricataConfig == "" {
+		return nil, "engine_not_configured", errors.New("检测引擎未配置")
 	}
 	if p.SHA256 != control.Digest([]byte(p.Text)) {
 		return nil, "invalid_package", errors.New("规则包身份、版本或摘要无效")
@@ -271,7 +276,7 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 		return nil, "engine_not_configured", err
 	}
 	args := []string{"-T", "-c", filepath.Join(input, "suricata.yaml"), "--include", filepath.Join(input, "replay.yaml"), "-S", candidate, "--init-errors-fatal", "--strict-rule-keywords=all", "-l", output}
-	log, duration, limit, err := executeBounded(ctx, e.Config.SuricataBinary, dir, input, output, args)
+	log, duration, limit, err := executeBounded(ctx, e.Config.SuricataBinary, dir, input, output, args, e.ruleCacheBind("--bind")...)
 	if err != nil {
 		raw, _ := json.Marshal(map[string]any{"log": string(log.data), "log_truncated": log.truncated, "resource_limit": limit, "duration_ms": duration})
 		code := "engine_validation_failed"
@@ -635,11 +640,7 @@ func (e *Engine) restoreRules(ctx context.Context, v ruleTransaction, currentSHA
 	}
 	previousSHA := control.Digest(v.Previous)
 	previous := control.RulePackage{PackageID: "recovery", Revision: 1, EngineVersion: contract.MinimumEngineVersion, Text: string(v.Previous), SHA256: previousSHA}
-	payload, err := json.Marshal(previous)
-	if err != nil {
-		return nil, err
-	}
-	validation, _, err := e.Execute(ctx, control.Command{Kind: "rules.validate", Payload: payload})
+	validation, _, err := e.executeRules(ctx, control.Command{Kind: "rules.validate"}, previous)
 	if err != nil {
 		return nil, errors.New("历史规则未通过隔离装载检查，恢复记录仍保留")
 	}

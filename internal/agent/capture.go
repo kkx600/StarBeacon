@@ -149,6 +149,9 @@ func NewCaptureSupervisor(engine *Engine) (*CaptureSupervisor, error) {
 	if info, err := os.Lstat(root); err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
 		return nil, errors.New("采集工作目录必须为设备专属的私有目录")
 	}
+	if err = os.MkdirAll(engine.ruleCachePath(), 0700); err != nil {
+		return nil, err
+	}
 	var thresholdBase []byte
 	for name, setting := range map[string]string{"classification.config": "classification-file", "reference.config": "reference-config-file", "threshold.config": "threshold-file"} {
 		path := filepath.Join(filepath.Dir(source), name)
@@ -425,14 +428,20 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 	}
 	cfg := s.Engine.Config
 	cfg.SuricataConfig = candidate
-	validation := &Engine{Config: cfg, WAL: s.WAL}
-	payload, _ := json.Marshal(control.RulePackage{PackageID: "capture", Revision: 1, EngineVersion: contract.MinimumEngineVersion, Text: string(rules), SHA256: control.Digest(rules)})
-	call, cancel := context.WithTimeout(ctx, 15*time.Second+control.RuleLoadTime(int64(len(rules))))
-	_, code, err := validation.Execute(call, control.Command{Kind: "rules.validate", Payload: payload})
-	cancel()
-	if err != nil {
-		s.failure(code)
-		return
+	check := func() (string, error) {
+		call, cancel := context.WithTimeout(ctx, 15*time.Second+control.RuleLoadTime(int64(len(rules))))
+		defer cancel()
+		validation := &Engine{Config: cfg, WAL: s.WAL}
+		_, code, err := validation.executeRules(call, control.Command{Kind: "rules.validate"}, control.RulePackage{PackageID: "capture", Revision: 1, EngineVersion: contract.MinimumEngineVersion, Text: string(rules), SHA256: control.Digest(rules)})
+		return code, err
+	}
+	hadProcess := s.active != nil
+	// 引擎启动时自会核对全部规则。先做一次完整装载检查只是为了不中断正在运行的引擎，没有引擎时直接启动，缩短检测空窗。
+	if hadProcess {
+		if code, err := check(); err != nil {
+			s.failure(code)
+			return
+		}
 	}
 	filterCheck, cancel := context.WithTimeout(ctx, 10*time.Second)
 	err = validateCaptureFilter(filterCheck, cfg, settings.BPFFilter)
@@ -456,7 +465,6 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 		s.failure("rule_policy_configuration_invalid")
 		return
 	}
-	hadProcess := s.active != nil
 	s.stop(ctx)
 	if ctx.Err() == nil {
 		err = durableFile(thresholdPath, threshold)
@@ -481,6 +489,13 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 			s.confirmRulePolicy(control.Digest(rules), old.RulePolicy)
 		}
 		stop()
+	}
+	if !hadProcess {
+		// 补做装载检查，给出规则或配置的具体问题。
+		if code, err := check(); err != nil {
+			s.failure(code)
+			return
+		}
 	}
 	s.failure("capture_start_failed")
 }
@@ -534,6 +549,18 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	raiseMemcap(flow, "512 MiB")
 	if rows := engineSize(flow["hash-size"]); rows < 1<<18 {
 		flow["hash-size"] = 1 << 18
+	}
+	if detect, ok := base["detect"].(map[string]any); ok || base["detect"] == nil {
+		detect = maps.Clone(detect)
+		if detect == nil {
+			detect = map[string]any{}
+		}
+		if detect["sgh-mpm-caching"] == nil {
+			detect["sgh-mpm-caching"] = true
+		}
+		// 模板的缓存目录属于系统服务，采集器账号无法写入，每次装载都会重新编译全部规则。
+		detect["sgh-mpm-caching-path"] = s.Engine.ruleCachePath()
+		base["detect"] = detect
 	}
 	http := configSection(base, "app-layer", "protocols", "http", "libhtp", "default-config")
 	http["request-body-limit"], http["response-body-limit"] = reassembly["depth"], reassembly["depth"]

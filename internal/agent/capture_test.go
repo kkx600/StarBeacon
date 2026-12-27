@@ -171,10 +171,15 @@ func TestCaptureRenderOwnsProcessOutputsAndPassivelyCaptures(t *testing.T) {
 	if body["request-body-limit"] != "4 MiB" || body["response-body-limit"] != "4 MiB" || value["stream"].(map[string]any)["memcap"] != "256 MiB" {
 		t.Fatal("HTTP 正文上限没有跟随重组深度，或会话内存仍为模板的小流量设置", body)
 	}
+	// 匹配库缓存必须落在采集器自己的目录，模板给出的系统目录不可写。
+	detect, _ := value["detect"].(map[string]any)
+	if detect["sgh-mpm-caching"] != true || detect["sgh-mpm-caching-path"] != e.ruleCachePath() {
+		t.Fatal("没有启用采集器自有的匹配库缓存", detect)
+	}
 	if s.base["run-as"] == nil || s.base["pid-file"] == nil || len(s.base["app-layer"].(map[string]any)["protocols"].(map[string]any)) != 1 {
 		t.Fatal("生成配置污染了原模板")
 	}
-	s.base = map[string]any{"vars": nil}
+	s.base = map[string]any{"vars": nil, "detect": map[string]any{"profile": "high", "sgh-mpm-caching": "no", "sgh-mpm-caching-path": "/var/lib/suricata/cache"}}
 	if raw, err = s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 64, Promiscuous: &promiscuous}); err != nil || strings.Count(string(raw), ": 1 MiB") != 3 || !strings.Contains(string(raw), "ring-size: 6250\n") {
 		t.Fatal("模板没有给出重组深度时未使用默认值，或抓包环超出总量", err)
 	}

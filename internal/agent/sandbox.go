@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/control"
@@ -14,11 +15,11 @@ import (
 )
 
 // 装载检查和重放使用相同的隔离与预算，不向原生引擎暴露采集器状态目录。
-func executeBounded(ctx context.Context, binary, job, input, output string, args []string) (boundedLog, int64, string, error) {
+func executeBounded(ctx context.Context, binary, job, input, output string, args []string, binds ...string) (boundedLog, int64, string, error) {
 	var log boundedLog
 	call, cancel := context.WithTimeout(ctx, 120*time.Second+inputRuleTime(input))
 	defer cancel()
-	cmd, err := sandboxCommand(call, binary, job, input, output, args)
+	cmd, err := sandboxCommand(call, binary, job, input, output, args, binds...)
 	if err != nil {
 		return log, 0, "isolation", err
 	}
@@ -43,10 +44,13 @@ func executeBounded(ctx context.Context, binary, job, input, output string, args
 			}
 			return log, time.Since(started).Milliseconds(), limit, err
 		case <-ticker.C:
-			proc, err := process.NewProcess(int32(cmd.Process.Pid))
-			if err == nil && processTreeRSS(call, proc) > 1536*1024*1024 {
-				limit = "memory"
-				cancel()
+			// Linux 用 ulimit 限制地址空间。按进程树统计要反复扫描整个 /proc，会占满一个处理器核心。
+			if runtime.GOOS != "linux" {
+				proc, err := process.NewProcess(int32(cmd.Process.Pid))
+				if err == nil && processTreeRSS(call, proc) > 1536*1024*1024 {
+					limit = "memory"
+					cancel()
+				}
 			}
 			var total int64
 			_ = filepath.WalkDir(output, func(_ string, entry os.DirEntry, err error) error {

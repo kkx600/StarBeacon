@@ -12,6 +12,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/flowmeter"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/store"
+	"github.com/kkx600/StarBeacon/internal/transport"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -194,7 +195,7 @@ func (c *flowCapture) upload(ctx context.Context, client sensorv1.SensorServiceC
 			if !pause(ctx, backoff) {
 				return nil
 			}
-			backoff = min(backoff*2, 30*time.Second)
+			backoff = min(backoff*2, transport.RetryLimit)
 		} else {
 			backoff = time.Second
 		}

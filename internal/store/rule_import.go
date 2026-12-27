@@ -107,7 +107,7 @@ func (r *RuleImport) keep(line string) error {
 	switch {
 	case !strings.HasPrefix(line, "alert ") && !strings.HasPrefix(line, "alert\t"):
 		reason = "action"
-	case forbiddenRuleOptions.MatchString(line):
+	case forbiddenRuleOption(line):
 		reason = "capability"
 	case err != nil || len(sids) != 1 || ValidateRules(line) != nil:
 		reason = "syntax"

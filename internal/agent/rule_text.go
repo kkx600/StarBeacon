@@ -51,6 +51,19 @@ func taskTime(c control.Command) time.Duration {
 	return limit
 }
 
+// ruleCachePath 保存引擎编译后的规则匹配库，内容可随时重建。引擎自行清理七天未用的文件。
+func (e *Engine) ruleCachePath() string {
+	return filepath.Join(filepath.Dir(e.Config.StatePath), "rule-cache")
+}
+
+func (e *Engine) ruleCacheBind(mode string) []string {
+	path := e.ruleCachePath()
+	if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+		return nil
+	}
+	return []string{mode, path, path}
+}
+
 func (e *Engine) ruleTextDir() string {
 	return filepath.Join(filepath.Dir(e.Config.StatePath), "rule-text")
 }
