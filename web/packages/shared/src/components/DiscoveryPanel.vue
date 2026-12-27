@@ -164,7 +164,8 @@ const columns = [
         </dd>
       </dl>
     </section>
-    <div class="filter-actions">
+    <div class="dialog-actions">
+      <a-button @click="selected = null">关闭</a-button>
       <a-button
         v-if="canRegister"
         type="primary"
@@ -173,7 +174,7 @@ const columns = [
           selected = null;
         "
         >认领资产</a-button
-      ><a-button @click="selected = null">关闭</a-button>
+      >
     </div>
   </a-modal>
 </template>

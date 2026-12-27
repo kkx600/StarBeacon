@@ -190,7 +190,7 @@ onMounted(() => void request('load'));
         </p>
       </template>
     </template>
-    <div v-if="loaded" class="filter-actions">
+    <div v-if="loaded" class="dialog-actions">
       <a-button :disabled="pending" @click="emit('close')">关闭</a-button>
       <a-button v-if="operation" :loading="pending" @click="request('load')">刷新状态</a-button>
       <APopconfirm v-if="!operation" title="确认停止探针的新采集并开始排空？" @confirm="request('begin')">

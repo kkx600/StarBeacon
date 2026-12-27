@@ -401,7 +401,7 @@ async function submit() {
           </a-form-item>
         </template>
       </div>
-      <div class="policy-actions">
+      <div class="dialog-actions">
         <AButton @click="emit('close')">取消</AButton>
         <AButton type="primary" html-type="submit" :loading="saving">保存策略</AButton>
       </div>
@@ -424,7 +424,6 @@ async function submit() {
 .policy-fields > .ant-checkbox-wrapper {
   margin: 0 0 var(--section-gap);
 }
-.policy-actions,
 .policy-message {
   display: flex;
   align-items: center;
@@ -435,9 +434,5 @@ async function submit() {
 }
 .wide {
   grid-column: 1 / -1;
-}
-.policy-actions {
-  justify-content: flex-end;
-  margin-top: var(--field-gap);
 }
 </style>

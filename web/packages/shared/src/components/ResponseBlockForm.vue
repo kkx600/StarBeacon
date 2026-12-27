@@ -60,10 +60,11 @@ const reasonSize = { minRows: 2, maxRows: 4 };
     <p class="page-description section-gap">
       设备保护范围由采集器再次校验。任务投递期限与设备封禁到期时间分别记录；旁路探针自身不阻断流量。
     </p>
-    <div class="filter-actions">
+    <div class="dialog-actions">
+      <a-button :disabled="locked" @click="emit('close')">返回</a-button>
       <a-button type="primary" html-type="submit" :loading="saving">{{
         unconfirmed ? '核对原提交' : '提交任务'
-      }}</a-button><a-button :disabled="locked" @click="emit('close')">返回</a-button>
+      }}</a-button>
     </div>
   </a-form>
 </template>

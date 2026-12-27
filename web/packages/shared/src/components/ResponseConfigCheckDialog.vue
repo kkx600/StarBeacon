@@ -41,7 +41,7 @@ const states = {
         </p></template
       ></StatePanel
     >
-    <div class="filter-actions section-gap">
+    <div class="dialog-actions">
       <a-button :loading="pending" @click="emit('retry')">重新核对</a-button
       ><a-button @click="emit('close')">关闭</a-button>
     </div></a-modal

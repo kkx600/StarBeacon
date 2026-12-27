@@ -81,10 +81,10 @@ function save() {
         show-icon
         message="当前默认模型不可用，请重新选择。"
       />
-      <a-space>
+      <div class="dialog-actions">
         <a-button :disabled="pending" @click="emit('close')">取消</a-button>
         <a-button type="primary" html-type="submit" :disabled="!canSave" :loading="pending">保存路由</a-button>
-      </a-space>
+      </div>
     </a-form>
   </Modal>
 </template>

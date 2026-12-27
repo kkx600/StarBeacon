@@ -49,7 +49,7 @@ const phases: Record<string, string> = {
       message="凭据验证结果不代表会话一定创建成功。"
       show-icon
       class="section-gap"
-    /><a-descriptions :column="1" bordered size="small"
+    /><a-descriptions :column="1" bordered size="small" :label-style="{ width: '120px' }"
       ><a-descriptions-item v-for="field in fields" :key="field.label" :label="field.label"
         ><span class="technical">{{ field.value }}</span></a-descriptions-item
       ></a-descriptions

@@ -155,6 +155,7 @@ onScopeDispose(() => {
     :error="error"
     :empty="!rule"
     description="请从关联规则目录选择一条允许回测的规则，并指定固定修订。"
+    class="panel"
     @retry="load"
   >
     <template v-if="rule"

@@ -327,7 +327,7 @@ function save() {
           />
         </template>
       </template>
-      <div class="filter-actions channel-actions">
+      <div class="dialog-actions">
         <a-button :disabled="pending" @click="emit('close')">取消</a-button
         ><a-button type="primary" html-type="submit" :loading="pending">保存渠道</a-button>
       </div>
@@ -339,9 +339,5 @@ function save() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--field-gap);
-}
-.channel-actions {
-  justify-content: flex-end;
-  margin-top: var(--section-gap);
 }
 </style>

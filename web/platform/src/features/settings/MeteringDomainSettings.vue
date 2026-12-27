@@ -152,7 +152,7 @@ async function save() {
     @cancel="!busy && (open = false)"
   >
     <div class="metering-form">
-      <label for="metering-name">计量域名称</label>
+      <label for="metering-name" class="required">计量域名称</label>
       <Input
         id="metering-name"
         v-model:value="name"
@@ -161,7 +161,7 @@ async function save() {
         placeholder="与资产网域名称一致"
       />
       <Checkbox v-if="editing" v-model:checked="enabled" :disabled="busy">启用主观测点</Checkbox>
-      <label for="metering-sensor">主探针</label>
+      <label for="metering-sensor" class="required">主探针</label>
       <Select
         id="metering-sensor"
         v-model:value="sensor"
@@ -170,7 +170,7 @@ async function save() {
         show-search
         option-filter-prop="label"
       />
-      <label for="metering-interface">主观测接口</label>
+      <label for="metering-interface" class="required">主观测接口</label>
       <Input
         id="metering-interface"
         v-model:value="iface"

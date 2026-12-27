@@ -143,17 +143,15 @@ function download() {
         </p>
       </a-form>
     </template>
-    <template #footer
-      ><div class="pki-actions">
-        <a-button :disabled="busy" @click="emit('close')">{{ receipt ? '关闭窗口' : '关闭' }}</a-button><a-button
-          v-if="receipt"
-          type="primary"
-          @click="download"
-          >保存令牌文件</a-button
-        ><a-button v-else-if="locked" type="primary" :loading="busy" @click="emit('confirm')">核对原提交</a-button
-        ><a-button v-else type="primary" :loading="busy" @click="submit">创建注册凭据</a-button>
-      </div></template
-    >
+    <template #footer>
+      <a-button :disabled="busy" @click="emit('close')">{{ receipt ? '关闭窗口' : '关闭' }}</a-button><a-button
+        v-if="receipt"
+        type="primary"
+        @click="download"
+        >保存令牌文件</a-button
+      ><a-button v-else-if="locked" type="primary" :loading="busy" @click="emit('confirm')">核对原提交</a-button
+      ><a-button v-else type="primary" :loading="busy" @click="submit">创建注册凭据</a-button>
+    </template>
   </a-modal>
 </template>
 <style scoped>
@@ -164,11 +162,5 @@ function download() {
 }
 .full-width {
   width: 100%;
-}
-.pki-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
 }
 </style>

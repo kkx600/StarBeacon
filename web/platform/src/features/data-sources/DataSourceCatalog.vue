@@ -345,8 +345,7 @@ const quality = computed(() => selected.value?.quality);
                 :precision="0"
             /></a-form-item>
           </template>
-          <div class="filter-actions">
-            <a-button type="primary" html-type="submit" :loading="busy">确认{{ sourceActions[action] }}</a-button>
+          <div class="dialog-actions">
             <a-button
               :disabled="busy"
               @click="
@@ -355,6 +354,7 @@ const quality = computed(() => selected.value?.quality);
               "
               >取消</a-button
             >
+            <a-button type="primary" html-type="submit" :loading="busy">确认{{ sourceActions[action] }}</a-button>
           </div>
         </a-form>
       </template>

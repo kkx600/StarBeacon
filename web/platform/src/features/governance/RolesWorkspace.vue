@@ -165,7 +165,7 @@ const displayPermissions = (row: Role) =>
   >
     <a-alert v-if="error" :message="error" type="error" show-icon class="section-gap" />
     <a-form layout="vertical">
-      <a-form-item label="角色名称" html-for="role-name">
+      <a-form-item label="角色名称" html-for="role-name" required>
         <a-input
           id="role-name"
           :value="editor.name"
@@ -182,7 +182,7 @@ const displayPermissions = (row: Role) =>
           @update:value="(value: string) => patch({ asset_group_id: value })"
         />
       </a-form-item>
-      <a-form-item label="权限">
+      <a-form-item label="权限" required>
         <ACheckboxGroup
           :value="editor.permissions"
           :options="options"
@@ -212,7 +212,7 @@ const displayPermissions = (row: Role) =>
     <a-alert v-if="error" :message="error" type="error" show-icon class="section-gap" />
     <a-form layout="vertical">
       <p>{{ member.username }}</p>
-      <a-form-item label="角色" html-for="assignment-role"
+      <a-form-item label="角色" html-for="assignment-role" required
         ><ASelect id="assignment-role" v-model:value="chosen" :options="selection"
       /></a-form-item>
     </a-form>

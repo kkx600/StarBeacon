@@ -261,7 +261,7 @@ function submit() {
       <p class="page-description">
         共 {{ count }} / 32 条条件。域名匹配按标签边界与 IDNA 核对，不支持正则、公共后缀、IP 地址或 TLS 正文推断。
       </p>
-      <div class="application-actions">
+      <div class="dialog-actions">
         <a-button :disabled="busy" @click="emit('close')">关闭</a-button
         ><a-button v-if="unconfirmed" type="primary" :loading="busy" :disabled="busy" @click="emit('confirm')"
           >核对原提交</a-button
@@ -283,12 +283,6 @@ function submit() {
   margin-bottom: 10px;
 }
 .application-condition-header,
-.application-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 .application-condition-header h3 {
   margin: 0;
   font-size: 14px;
@@ -298,10 +292,6 @@ function submit() {
   grid-template-columns: 150px 120px minmax(0, 1fr) auto;
   gap: 8px;
   margin-top: 8px;
-}
-.application-actions {
-  justify-content: flex-end;
-  margin-top: 12px;
 }
 .application-condition-row > * {
   min-width: 0;

@@ -13,21 +13,21 @@ const labels = { critical: '严重', high: '高危', medium: '中危', low: '低
 const baseColumns = [
   { title: '告警编号', dataIndex: 'event_id', width: 132, ellipsis: true, className: 'technical' },
   { title: '告警名称', key: 'name', width: 190, ellipsis: true },
+  { title: '发生时间', key: 'time', width: 168, className: 'technical' },
   { title: '规则编号', dataIndex: ['rule', 'id'], width: 100, ellipsis: true, className: 'technical' },
   { title: '严重级别', key: 'severity', width: 92 },
   { title: '源 IP', dataIndex: ['source', 'ip'], width: 128, ellipsis: true, className: 'technical' },
   { title: '目的 IP', dataIndex: ['destination', 'ip'], width: 128, ellipsis: true, className: 'technical' },
   { title: '协议', key: 'protocol', width: 78, ellipsis: true },
-  { title: '发生时间', key: 'time', width: 180, className: 'technical' },
   { title: '操作', key: 'action', width: 68, fixed: 'right' as const },
 ];
 const columns = computed<TableColumnType<Alert>[]>(() =>
   props.assignable
     ? [
-        ...baseColumns.slice(0, 4),
+        ...baseColumns.slice(0, 5),
         { title: '处理状态', key: 'workflow', width: 92 },
         { title: '责任人', dataIndex: ['workflow', 'owner_name'], width: 96, ellipsis: true },
-        ...baseColumns.slice(4),
+        ...baseColumns.slice(5),
       ]
     : baseColumns,
 );
@@ -50,7 +50,7 @@ const selection = computed<TableProps<Alert>['rowSelection']>(() =>
     :data-source="result.items"
     row-key="event_id"
     :row-selection="selection"
-    :scroll="{ x: assignable ? 1320 : 1096 }"
+    :scroll="{ x: assignable ? 1308 : 1084 }"
   >
     <template #bodyCell="{ column, record }">
       <button

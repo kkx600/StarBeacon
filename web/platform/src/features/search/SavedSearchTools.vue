@@ -292,7 +292,7 @@ watch(
         message="过滤语法版本不兼容。请核对当前字段与语法，再由所有者重新保存。"
         class="section-gap"
       />
-      <div class="query-actions">
+      <div class="dialog-actions">
         <a-button
           :disabled="resolving"
           @click="
@@ -325,7 +325,6 @@ watch(
 </template>
 <style scoped>
 .saved-query-tools,
-.query-actions,
 .query-row-actions {
   display: flex;
   align-items: center;

@@ -141,9 +141,9 @@ void loadSensors();
             :precision="0"
         /></a-form-item>
       </div>
-      <div class="filter-actions">
-        <a-button type="primary" html-type="submit" :disabled="!valid" :loading="busy">登记</a-button>
+      <div class="dialog-actions">
         <a-button :disabled="busy" @click="emit('close')">取消</a-button>
+        <a-button type="primary" html-type="submit" :disabled="!valid" :loading="busy">登记</a-button>
       </div>
     </a-form>
   </a-modal>

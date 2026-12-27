@@ -260,7 +260,7 @@ function save() {
         </div>
         <p class="page-description">费用按配置币种填写，预算填 0 表示不限额。</p>
       </template>
-      <div class="filter-actions provider-actions">
+      <div class="dialog-actions">
         <a-button :disabled="pending" @click="emit('close')">取消</a-button
         ><a-button type="primary" html-type="submit" :loading="pending">保存配置</a-button>
       </div>
@@ -277,9 +277,5 @@ function save() {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--field-gap);
-}
-.provider-actions {
-  justify-content: flex-end;
-  margin-top: var(--section-gap);
 }
 </style>

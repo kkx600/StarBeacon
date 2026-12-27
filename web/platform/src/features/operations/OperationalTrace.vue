@@ -8,7 +8,7 @@ import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { formatTime, modelJobStates, taskStates } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import { deliveryNames } from '../notifications/notifications';
-import { actionNames } from './audits';
+import { actionLabel } from './audits';
 
 interface Step {
   kind: string;
@@ -125,7 +125,7 @@ async function load() {
         <template #bodyCell="{ column, record }">
           <span v-if="column.key === 'kind'">{{ kinds[record.kind] }}</span>
           <span v-else-if="column.key === 'state'" :title="record.state">{{
-            record.kind === 'audit' ? (actionNames[record.state] ?? record.state) : (states[record.state] ?? '—')
+            record.kind === 'audit' ? actionLabel(record.state) : (states[record.state] ?? '—')
           }}</span>
           <span v-else-if="column.key === 'request'" :title="record.request_id">{{ record.request_id || '—' }}</span>
           <span v-else-if="column.key === 'time'">{{ formatTime(record.at) }}</span>

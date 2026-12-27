@@ -122,7 +122,7 @@ function save() {
       <p class="page-description section-gap">
         默认有效期为 180 天。权限变更与停用会影响后续调用，取证下载授权由当前绑定账号兑换。
       </p>
-      <div class="filter-actions binding-actions">
+      <div class="dialog-actions">
         <a-button :disabled="pending" @click="emit('close')">取消</a-button
         ><a-button type="primary" html-type="submit" :loading="pending">保存配置</a-button>
       </div>
@@ -134,9 +134,5 @@ function save() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--field-gap);
-}
-.binding-actions {
-  justify-content: flex-end;
-  margin-top: var(--section-gap);
 }
 </style>

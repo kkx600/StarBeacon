@@ -102,7 +102,7 @@ async function assign() {
           placeholder="请选择责任人"
         />
       </a-form-item>
-      <div class="filter-actions">
+      <div class="dialog-actions">
         <a-button :disabled="busy || !!request" @click="emit('close')">取消</a-button>
         <a-button type="primary" html-type="submit" :disabled="!owner || pending" :loading="busy">{{
           request ? '核对原提交' : '分派'

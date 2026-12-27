@@ -95,7 +95,7 @@ const target = computed(() => props.targets.find(row => row.id === props.selecte
         </dl>
       </template>
     </StatePanel>
-    <div class="deployment-actions">
+    <div class="dialog-actions">
       <a-button :disabled="pending || busy || unconfirmed" @click="emit('refresh')">刷新规则与探针</a-button
       ><a-button v-if="unconfirmed" type="primary" :loading="busy" @click="emit('confirm')">核对原提交</a-button
       ><a-button v-else-if="taskId" type="primary" @click="emit('task', taskId)">查看执行回执</a-button
@@ -127,13 +127,6 @@ const target = computed(() => props.targets.find(row => row.id === props.selecte
 .deployment-facts dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.deployment-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
 }
 .technical {
   overflow-wrap: anywhere;

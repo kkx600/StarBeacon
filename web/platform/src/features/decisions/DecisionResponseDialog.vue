@@ -409,7 +409,8 @@ onScopeDispose(() => {
           <dt>授权 SHA-256</dt>
           <dd class="technical">{{ existing.sha256 }}</dd>
         </dl>
-        <div class="filter-actions">
+        <div class="dialog-actions">
+          <a-button @click="emit('close')">返回</a-button>
           <a-button
             v-if="existing.task_id && session.current.value?.role === 'admin'"
             type="primary"
@@ -420,7 +421,7 @@ onScopeDispose(() => {
               })
             "
             >查看任务记录</a-button
-          ><a-button @click="emit('close')">返回</a-button>
+          >
         </div>
       </template>
       <a-form v-else-if="sensors.length || channel" :model="form" layout="vertical" @finish="submit">
@@ -490,11 +491,15 @@ onScopeDispose(() => {
         <p v-if="!isolation && !channel" class="page-description section-gap">
           提交时重新核对当前策略、原研判、告警来源、探针注册与设备配置。保护地址由采集器核验。
         </p>
-        <div class="filter-actions">
+        <div class="dialog-actions">
+          <a-button :disabled="locked" @click="load">{{ channel ? '刷新处置记录' : '刷新探针' }}</a-button><a-button
+            :disabled="locked"
+            @click="emit('close')"
+            >返回</a-button
+          >
           <a-button type="primary" html-type="submit" :loading="saving" :disabled="approvalBlocked">{{
             unconfirmed ? '核对原提交' : '确认并提交'
-          }}</a-button><a-button :disabled="locked" @click="load">{{ channel ? '刷新处置记录' : '刷新探针' }}</a-button
-          ><a-button :disabled="locked" @click="emit('close')">返回</a-button>
+          }}</a-button>
         </div>
       </a-form>
     </StatePanel>

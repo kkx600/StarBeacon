@@ -213,7 +213,7 @@ onScopeDispose(() => {
             placeholder="无 VLAN 时留空；多个标签按外到内用英文逗号分隔"
         /></a-form-item>
       </a-form>
-      <div class="export-actions">
+      <div class="dialog-actions">
         <a-button @click="cancel">{{ pending ? '取消导出' : '关闭' }}</a-button><a-button
           type="primary"
           html-type="submit"
@@ -238,11 +238,6 @@ onScopeDispose(() => {
 }
 .export-grid .ant-input-number {
   width: 100%;
-}
-.export-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 .export-reasons {
   padding: 12px;

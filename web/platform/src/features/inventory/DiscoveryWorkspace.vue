@@ -332,9 +332,9 @@ void loadDirectory();
       <a-form-item label="资产名称" html-for="discovery-claim-name">
         <a-input id="discovery-claim-name" v-model:value="claimForm.name" :maxlength="128" :disabled="saving" />
       </a-form-item>
-      <div class="filter-actions">
-        <a-button type="primary" html-type="submit" :disabled="!claimForm.name.trim()" :loading="saving">认领</a-button>
+      <div class="dialog-actions">
         <a-button :disabled="saving" @click="claim = null">取消</a-button>
+        <a-button type="primary" html-type="submit" :disabled="!claimForm.name.trim()" :loading="saving">认领</a-button>
       </div>
     </a-form>
   </a-modal>

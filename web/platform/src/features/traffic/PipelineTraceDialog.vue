@@ -190,9 +190,9 @@ async function annotate() {
             </a-form-item>
           </div>
           <a-alert v-if="saveFailure" type="error" show-icon :message="saveFailure" class="section-gap" />
-          <div class="filter-actions">
-            <a-button type="primary" html-type="submit" :disabled="!valid" :loading="saving">核对并保存</a-button>
+          <div class="dialog-actions">
             <a-button :disabled="saving" @click="editing = false">取消</a-button>
+            <a-button type="primary" html-type="submit" :disabled="!valid" :loading="saving">核对并保存</a-button>
           </div>
         </a-form>
       </template>

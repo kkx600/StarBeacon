@@ -161,7 +161,7 @@ function submit() {
         />
         <p class="user-hint">允许在本租户研判分派、调查结案和协作审核复盘。管理员已有事件调查权限。</p>
       </a-form-item>
-      <div class="user-actions">
+      <div class="dialog-actions">
         <a-button :disabled="busy" @click="emit('close')">关闭</a-button
         ><a-button v-if="unconfirmed" type="primary" :loading="busy" :disabled="busy" @click="emit('confirm')"
           >核对原提交</a-button
@@ -177,12 +177,6 @@ function submit() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 var(--related-gap);
-}
-.user-actions {
-  display: flex;
-  gap: var(--related-gap);
-  justify-content: flex-end;
-  flex-wrap: wrap;
 }
 .user-hint {
   font-size: 12px;

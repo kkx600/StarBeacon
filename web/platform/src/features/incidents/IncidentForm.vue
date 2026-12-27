@@ -311,7 +311,7 @@ function submit() {
         </div>
         <a-button :disabled="residual.length >= 16" class="section-gap" @click="addResidual">添加遗留事项</a-button>
       </template>
-      <div class="incident-form-actions">
+      <div class="dialog-actions">
         <a-button :disabled="busy" @click="emit('close')">关闭</a-button
         ><a-button v-if="unconfirmed" type="primary" :loading="busy" :disabled="busy" @click="emit('confirm')"
           >核对原提交</a-button
@@ -338,12 +338,6 @@ function submit() {
   grid-template-columns: minmax(100px, 1fr) minmax(118px, 1fr) minmax(190px, 1fr) auto;
   align-items: baseline;
   gap: var(--related-gap);
-}
-.incident-form-actions {
-  display: flex;
-  gap: var(--related-gap);
-  justify-content: flex-end;
-  flex-wrap: wrap;
 }
 .incident-hint {
   font-size: 12px;

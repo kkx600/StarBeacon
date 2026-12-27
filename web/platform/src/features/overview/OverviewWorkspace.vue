@@ -346,9 +346,9 @@ function alerts() {
             其他：{{ countText(detail.other) }} · 分布误差上界：{{ countText(detail.error_upper_bound) }}
           </p>
           <ListTable
-            :data-source="[...detail.buckets]"
+            :data-source="detail.buckets.map(item => ({ ...item, name: severityName[item.key] ?? item.key }))"
             :columns="[
-              { title: '分布项', dataIndex: 'key' },
+              { title: '分布项', dataIndex: 'name' },
               { title: '告警数', dataIndex: 'count' },
             ]"
             row-key="key"

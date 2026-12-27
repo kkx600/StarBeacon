@@ -7,19 +7,21 @@ defineProps<{
   description?: string;
   action?: string;
 }>();
+// 外层样式只用于加载、错误和空状态，正文由调用方自行布局。
+defineOptions({ inheritAttrs: false });
 const emit = defineEmits<{ retry: []; action: [] }>();
 </script>
 <template>
-  <div v-if="loading" class="state-panel" role="status">
+  <div v-if="loading" v-bind="$attrs" class="state-panel" role="status">
     <a-spin />
     <p>正在读取数据</p>
   </div>
-  <div v-else-if="error" class="state-panel" role="alert">
+  <div v-else-if="error" v-bind="$attrs" class="state-panel" role="alert">
     <h3>{{ title ?? '暂时无法读取数据' }}</h3>
     <p>{{ typeof error === 'string' ? error : '服务异常，请稍后重试。' }}</p>
     <a-button @click="emit('retry')">{{ action ?? '重试' }}</a-button>
   </div>
-  <div v-else-if="empty" class="state-panel">
+  <div v-else-if="empty" v-bind="$attrs" class="state-panel">
     <a-empty :description="title ? undefined : (description ?? '暂无记录')">
       <template v-if="title" #description>
         <strong class="empty-heading" role="heading" aria-level="3">{{ title }}</strong>

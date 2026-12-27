@@ -151,6 +151,7 @@ onScopeDispose(() => {
     :error="error"
     :empty="!pending && !error && !page?.items?.length"
     title="暂无编排运行"
+    class="panel"
     @retry="load"
   />
   <section v-else-if="page" class="panel">

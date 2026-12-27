@@ -291,6 +291,8 @@ describe('日志列表和详情', () => {
     expect(wrapper.text()).toContain('无数据');
     expect(actionLabel('sensor.lifecycle.begin')).toBe('准备探针排空');
     expect(actionLabel('sensor.lifecycle.finish')).toBe('停用探针原身份');
+    expect(actionLabel('playbook.step.notify')).toBe('执行编排步骤');
+    expect(actionLabel('response.emergency.revoke.unknown')).toBe('应急撤销封禁');
     expect(actionLabel('future.action')).toBe('其他操作');
   });
   it('通知和模型写入的审计名称保持业务含义', async () => {

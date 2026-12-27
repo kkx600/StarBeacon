@@ -197,7 +197,7 @@ onScopeDispose(() => {
           :maxlength="1024"
           placeholder="逗号分隔，最多 8 个；没有观测数据时可留空"
       /></a-form-item>
-      <div class="application-test-actions">
+      <div class="dialog-actions">
         <a-button @click="close">关闭</a-button
         ><a-button type="primary" html-type="submit" :loading="pending" :disabled="pending">验证材料</a-button>
       </div>
@@ -247,11 +247,6 @@ onScopeDispose(() => {
   display: grid;
   grid-template-columns: 160px minmax(0, 1fr);
   gap: 12px;
-}
-.application-test-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
 }
 .application-test-result {
   margin-top: 14px;

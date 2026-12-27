@@ -116,7 +116,7 @@ function condition(record: ResponseConnector) {
       <p class="page-description section-gap">
         就绪观测超过 35 秒需要重新核对。封禁、回读与解除由主控平台管理员提交签名任务；旁路探针自身不阻断流量。
       </p>
-      <div class="filter-actions"><a-button @click="close">关闭</a-button></div></template
+      <div class="dialog-actions"><a-button @click="close">关闭</a-button></div></template
     ></a-modal
   >
 </template>

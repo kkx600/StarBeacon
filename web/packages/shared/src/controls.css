@@ -29,6 +29,15 @@ strong {
   line-height: 1.65;
   margin-top: 4px;
 }
+.field-hint {
+  display: block;
+}
+/* 未使用组件表单项的必填标签，标记与组件一致。 */
+label.required::before {
+  content: '*';
+  margin-inline-end: 4px;
+  color: var(--danger);
+}
 .ant-form-item .ant-form-item-extra {
   color: var(--muted);
   min-height: 0;
@@ -74,6 +83,21 @@ strong {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   flex-shrink: 0;
+}
+/* 表单内的提交按钮放在正文里。滚动时固定在底部，外观与组件自带的底部操作区一致。 */
+.dialog-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--related-gap);
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 .ant-modal .ant-modal-close {
   color: var(--muted);

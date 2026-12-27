@@ -670,15 +670,13 @@ onScopeDispose(() => {
       /></a-form-item>
     </a-form>
     <template #footer>
-      <div class="policy-actions">
-        <a-button :disabled="busy" @click="emit('close')">关闭</a-button
-        ><a-button v-if="unconfirmed" type="primary" :loading="busy" :disabled="busy" @click="emit('confirm')"
-          >核对原提交</a-button
-        ><template v-else
-          ><a-button :loading="checking" :disabled="locked" @click="validate">检查表达式</a-button
-          ><a-button type="primary" @click="submit" :disabled="locked" :loading="busy">保存</a-button></template
-        >
-      </div>
+      <a-button :disabled="busy" @click="emit('close')">关闭</a-button
+      ><a-button v-if="unconfirmed" type="primary" :loading="busy" :disabled="busy" @click="emit('confirm')"
+        >核对原提交</a-button
+      ><template v-else
+        ><a-button :loading="checking" :disabled="locked" @click="validate">检查表达式</a-button
+        ><a-button type="primary" @click="submit" :disabled="locked" :loading="busy">保存</a-button></template
+      >
     </template>
   </a-modal>
 </template>
@@ -687,12 +685,6 @@ onScopeDispose(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 12px;
-}
-.policy-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  flex-wrap: wrap;
 }
 .policy-binding {
   margin-bottom: 16px;

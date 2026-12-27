@@ -212,6 +212,9 @@ onScopeDispose(() => {
     notice="最多 256 项名单。业务状态按当前时间和所读修订计算，历史默认保留 180 天。原始告警仍可独立检索。"
   >
     <a-button :loading="model.pending.value" :disabled="model.busy.value" @click="refresh">刷新目录</a-button>
+    <a-button v-if="canEdit" type="primary" :disabled="model.busy.value" @click="edit(null)">{{
+      model.unconfirmed.value ? '核对原提交' : '创建名单'
+    }}</a-button>
   </PageHeader>
   <a-alert
     v-if="model.unconfirmed.value"
@@ -258,10 +261,7 @@ onScopeDispose(() => {
       </div>
       <template #actions
         ><a-button type="primary" html-type="submit" :loading="model.pending.value">查询</a-button
-        ><a-button :disabled="model.pending.value" @click="reset">重置</a-button
-        ><a-button v-if="canEdit" :disabled="model.busy.value" @click="edit(null)">{{
-          model.unconfirmed.value ? '核对原提交' : '创建名单'
-        }}</a-button></template
+        ><a-button :disabled="model.pending.value" @click="reset">重置</a-button></template
       >
     </ListFilters>
   </form>

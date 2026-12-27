@@ -173,15 +173,13 @@ function submit() {
         从重放样本页复制样本标识。正样本需产生告警，反样本不得产生告警；两份样本的实际内容必须不同。核对周期不构成检测或发布时延承诺。
       </p>
     </a-form>
-    <template #footer
-      ><div class="sync-form-actions">
-        <a-button :disabled="busy" @click="emit('close')">关闭</a-button
-        ><a-button v-if="locked" type="primary" :loading="busy" @click="emit('confirm')">核对原提交</a-button
-        ><a-button v-else type="primary" :loading="busy" :disabled="choicesPending || !!choicesError" @click="submit"
-          >保存计划</a-button
-        >
-      </div></template
-    >
+    <template #footer>
+      <a-button :disabled="busy" @click="emit('close')">关闭</a-button
+      ><a-button v-if="locked" type="primary" :loading="busy" @click="emit('confirm')">核对原提交</a-button
+      ><a-button v-else type="primary" :loading="busy" :disabled="choicesPending || !!choicesError" @click="submit"
+        >保存计划</a-button
+      >
+    </template>
   </a-modal>
 </template>
 <style scoped>
@@ -199,11 +197,5 @@ function submit() {
 }
 .sync-identity > .ant-input {
   min-width: 0;
-}
-.sync-form-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 </style>

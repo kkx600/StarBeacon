@@ -39,7 +39,7 @@ function moveFocus(event: KeyboardEvent) {
 }
 </script>
 <template>
-  <nav v-if="visible.length > 1" class="workspace-tabs" :aria-label="label">
+  <nav v-if="visible.length > 1" class="view-tabs" :aria-label="label">
     <div v-if="panelId" class="workspace-route-tabs" role="tablist" :aria-label="label" @keydown="moveFocus">
       <a
         v-for="item in visible"
@@ -63,17 +63,17 @@ function moveFocus(event: KeyboardEvent) {
   </nav>
 </template>
 <style>
-.workspace-tabs {
+.view-tabs {
   margin-bottom: var(--section-gap);
   min-width: 0;
 }
-.workspace-tabs .ant-tabs-nav {
+.view-tabs .ant-tabs-nav {
   margin: 0;
 }
-.workspace-tabs .ant-tabs-content-holder {
+.view-tabs .ant-tabs-content-holder {
   display: none;
 }
-.workspace-tabs .ant-tabs-tab {
+.view-tabs .ant-tabs-tab {
   padding: 8px 0;
 }
 .workspace-route-tabs {

@@ -211,8 +211,8 @@ onScopeDispose(() => {
     >
       <p v-if="mode === 'revoke'">撤销后，{{ selected?.name }} 将无法再查询本公司的{{ metrics[metric].label }}。</p>
       <div v-else class="grant-form">
-        <label>集团租户编号<AInput v-model:value="recipient" :disabled="!!selected" /></label>
-        <label>授权截止时间（本地时间）<AInput v-model:value="expires" type="datetime-local" /></label>
+        <label class="required">集团租户编号<AInput v-model:value="recipient" :disabled="!!selected" /></label>
+        <label class="required">授权截止时间（本地时间）<AInput v-model:value="expires" type="datetime-local" /></label>
       </div>
       <a-alert v-if="saveError" type="error" :message="saveError" show-icon />
     </AModal>

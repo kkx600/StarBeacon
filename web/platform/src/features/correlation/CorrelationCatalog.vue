@@ -104,6 +104,9 @@ onScopeDispose(() => {
     notice="按需回测使用固定修订。最多 128 条规则，历史修订默认保留 180 天，当前配置受引用保护。"
   >
     <a-button :loading="model.pending.value" @click="model.refresh">刷新目录</a-button>
+    <a-button v-if="canEdit" type="primary" :disabled="model.busy.value" @click="create">{{
+      model.unconfirmed.value ? '核对原提交' : '创建关联规则'
+    }}</a-button>
   </PageHeader>
   <form @submit.prevent="model.search(keyword, active)">
     <ListFilters label="关联规则筛选" :columns="3">
@@ -139,9 +142,7 @@ onScopeDispose(() => {
             model.search('', '');
           "
           >重置</a-button
-        ><a-button v-if="canEdit" :disabled="model.busy.value" @click="create">{{
-          model.unconfirmed.value ? '核对原提交' : '创建关联规则'
-        }}</a-button>
+        >
       </template>
     </ListFilters>
   </form>

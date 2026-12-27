@@ -287,7 +287,7 @@ onScopeDispose(() => {
           <p>候选仅限 alert 检测规则。原生语法、误报率和检测结论需独立验证。</p>
         </PageHelp>
       </div>
-      <div class="filter-actions">
+      <div class="dialog-actions">
         <a-button :loading="pending" @click="generation.refresh">刷新记录</a-button>
         <a-button type="primary" :disabled="!available || frozen" @click="openCreate">生成规则</a-button>
       </div>

@@ -160,7 +160,7 @@ async function publish() {
           >已核对未来数据的保留期与生效范围</Checkbox
         >
       </section>
-      <div class="filter-actions section-gap">
+      <div class="dialog-actions">
         <a-button :disabled="busy" @click="open = false">关闭</a-button
         ><a-button
           type="primary"

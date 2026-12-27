@@ -186,13 +186,13 @@ watch(
     <a-alert v-if="error" :message="error" type="error" show-icon class="section-gap" />
     <a-form layout="vertical">
       <template v-if="dialog.action === 'create'">
-        <a-form-item label="服务名称" html-for="service-name"
+        <a-form-item label="服务名称" html-for="service-name" required
           ><a-input id="service-name" v-model:value="form.name" :maxlength="64"
         /></a-form-item>
         <a-form-item label="身份类型" html-for="service-kind"
           ><ASelect id="service-kind" v-model:value="form.kind" :options="types"
         /></a-form-item>
-        <a-form-item v-if="form.kind === 'api'" label="授权"
+        <a-form-item v-if="form.kind === 'api'" label="授权" required
           ><ACheckboxGroup v-model:value="form.scopes" :options="scopes"
         /></a-form-item>
         <template v-else>
@@ -207,7 +207,7 @@ watch(
         </template>
       </template>
       <p v-else>{{ dialog.service?.name }}</p>
-      <a-form-item v-if="dialog.action !== 'revoke'" label="有效期（天）" html-for="service-days"
+      <a-form-item v-if="dialog.action !== 'revoke'" label="有效期（天）" html-for="service-days" required
         ><AInputNumber id="service-days" v-model:value="form.days" :min="1" :max="90" :precision="0"
       /></a-form-item>
       <p v-else>撤销后，关联服务将无法使用此凭据。</p>
@@ -216,9 +216,9 @@ watch(
   <AModal v-if="token" open title="服务凭据" :footer="null" :mask-closable="false" @cancel="token = ''">
     <p>请保存凭据。关闭窗口后无法再次读取。</p>
     <AInputPassword aria-label="新服务凭据" :value="token" readonly autocomplete="off" />
-    <div class="filter-actions section-gap">
-      <a-button type="primary" @click="copyToken">复制凭据</a-button>
+    <div class="dialog-actions">
       <a-button @click="token = ''">关闭</a-button>
+      <a-button type="primary" @click="copyToken">复制凭据</a-button>
     </div>
   </AModal>
 </template>

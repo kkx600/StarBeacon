@@ -154,6 +154,7 @@ watch(session.current, (current, previous) => {
     :error="data ? '' : error"
     :empty="!!data && data.windows === 0"
     description="所选时段未收到计量窗口。"
+    class="panel"
     @retry="refresh"
   >
     <template v-if="data && data.windows > 0">

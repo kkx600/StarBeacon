@@ -98,11 +98,11 @@ function save() {
       class="section-gap"
     />
     <a-form :model="draft" layout="vertical" :disabled="busy || unconfirmed" @finish="save">
-      <a-form-item label="计划名称"
+      <a-form-item label="计划名称" required
         ><a-input v-model:value="draft.name" aria-label="计划名称" :maxlength="80" placeholder="例如：集团安全日报"
       /></a-form-item>
       <div class="plan-fields">
-        <a-form-item label="报告类型"
+        <a-form-item label="报告类型" required
           ><Select
             v-model:value="draft.kind"
             aria-label="计划报告类型"
@@ -111,7 +111,7 @@ function save() {
               { value: 'weekly', label: '安全周报' },
               { value: 'monthly', label: '安全月报' },
             ]" /></a-form-item
-        ><a-form-item label="执行时间"
+        ><a-form-item label="执行时间" required
           ><input
             v-model="draft.at"
             type="time"
@@ -121,7 +121,7 @@ function save() {
             step="60"
         /></a-form-item>
       </div>
-      <a-form-item label="报告时区"
+      <a-form-item label="报告时区" required
         ><a-input v-model:value="draft.timezone" aria-label="计划报告时区" :maxlength="128" placeholder="Asia/Shanghai"
       /></a-form-item>
       <p class="muted section-gap">
@@ -165,7 +165,7 @@ function save() {
         停机恢复时只生成最近完整周期，错过的槽位范围可在运行记录中核对。停用计划不会取消已提交的报告；报告不会自动发布或通知他人。
       </p>
     </a-form>
-    <div class="filter-actions plan-actions">
+    <div class="dialog-actions">
       <a-button :disabled="busy || unconfirmed" @click="emit('close')">取消</a-button
       ><a-button
         type="primary"
@@ -200,9 +200,5 @@ function save() {
 .plan-clock:disabled {
   background: var(--control-disabled);
   color: var(--muted);
-}
-.plan-actions {
-  justify-content: flex-end;
-  margin-top: var(--section-gap);
 }
 </style>

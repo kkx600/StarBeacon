@@ -173,7 +173,7 @@ function submit() {
         >使用当前页面的查询条件和时间窗口</a-checkbox
       >
       <QuerySummary :definition="definition" />
-      <div class="query-actions">
+      <div class="dialog-actions">
         <a-button :disabled="busy" @click="emit('close')">关闭</a-button
         ><a-button v-if="unconfirmed" type="primary" :disabled="busy" :loading="busy" @click="emit('confirm')"
           >核对原提交</a-button
@@ -187,12 +187,5 @@ function submit() {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0 12px;
-}
-.query-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--related-gap, 8px);
-  flex-wrap: wrap;
-  margin-top: 12px;
 }
 </style>

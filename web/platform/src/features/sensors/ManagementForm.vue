@@ -201,7 +201,7 @@ function submit() {
           当前有 {{ record.member_count }} 台探针，包括处于停用状态的探针。请先迁移或移出全部成员后停用。
         </p></a-form-item
       >
-      <div class="management-actions">
+      <div class="dialog-actions">
         <a-button :disabled="busy" @click="emit('close')">关闭</a-button
         ><a-button v-if="unconfirmed" type="primary" :loading="busy" :disabled="busy" @click="emit('confirm')"
           >核对原提交</a-button
@@ -217,11 +217,4 @@ function submit() {
     </a-form>
   </a-modal>
 </template>
-<style scoped>
-.management-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--related-gap);
-}
-</style>
+<style scoped></style>

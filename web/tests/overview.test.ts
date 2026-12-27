@@ -204,6 +204,10 @@ describe('态势数据范围与交互', () => {
     expect(charts[1]!.props('option')).toMatchObject({ xAxis: { minInterval: 1 } });
     expect(charts[1]!.props('label')).toContain('http：10 条');
     const buttons = wrapper.findAll('button').filter(b => b.text().includes('查看分布'));
+    await buttons[0]!.trigger('click');
+    await flushPromises();
+    expect(document.body.querySelector('.ant-modal')!.textContent).toMatch(/[高中低]危/);
+    expect(document.body.querySelector('.ant-modal')!.textContent).not.toMatch(/high|medium|low/);
     await buttons[1]!.trigger('click');
     await flushPromises();
     expect(document.body.textContent).toContain('其他：2');

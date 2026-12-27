@@ -18,6 +18,8 @@ import {
   type InventoryData,
 } from './inventory';
 import { useInventory } from './useInventory';
+import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
+const message = useFeedback();
 const props = defineProps<{ kind: InventoryKind }>();
 const kind = computed(() => props.kind),
   editable = computed(() => session.current.value?.role === 'admin');
@@ -57,6 +59,7 @@ async function saveRecord(data: InventoryData, id: string) {
   if (await save(data, record)) {
     editorOpen.value = false;
     editing.value = null;
+    message.success(`${inventoryObjectNames[record.kind]}已保存`);
   }
 }
 </script>
@@ -93,7 +96,7 @@ async function saveRecord(data: InventoryData, id: string) {
       :loading="pending"
       :error="error"
       :empty="result.items.length === 0"
-      :description="`当前条件下没有${inventoryNames[kind]}。`"
+      :description="`当前条件下没有${inventoryObjectNames[kind]}。`"
       @retry="refresh"
       ><InventoryTable
         :kind="kind"

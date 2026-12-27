@@ -388,9 +388,9 @@ function submit() {
       <a-form-item label="说明" html-for="inventory-description"
         ><a-input id="inventory-description" aria-label="说明" v-model:value="form.description" :maxlength="1024"
       /></a-form-item>
-      <div class="filter-actions">
-        <a-button type="primary" html-type="submit" :loading="pending">保存</a-button
-        ><a-button :disabled="pending" @click="emit('close')">取消</a-button>
+      <div class="dialog-actions">
+        <a-button :disabled="pending" @click="emit('close')">取消</a-button>
+        <a-button type="primary" html-type="submit" :loading="pending">保存</a-button>
       </div>
     </a-form>
   </a-modal>

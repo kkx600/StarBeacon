@@ -156,7 +156,7 @@ onScopeDispose(cancel);
       </p>
       <a-alert v-if="error" type="error" show-icon :message="error" class="section-gap" />
       <a-alert v-if="success" type="success" show-icon :message="success" class="section-gap" />
-      <div class="export-actions">
+      <div class="dialog-actions">
         <a-button @click="cancel">{{ pending ? '取消导出' : '关闭' }}</a-button><a-button
           type="primary"
           :loading="pending"
@@ -199,12 +199,5 @@ onScopeDispose(cancel);
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.export-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
 }
 </style>

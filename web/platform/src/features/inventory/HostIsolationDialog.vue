@@ -138,7 +138,7 @@ onScopeDispose(() => controller?.abort());
   >
     <p>资产 {{ record.data.name }} · 修订 {{ record.revision }}</p>
     <p class="technical">{{ binding.device_id }} / {{ binding.host_id }}</p>
-    <div v-if="taskID" class="filter-actions">
+    <div v-if="taskID" class="dialog-actions">
       <RouterLink :to="{ path: '/response/actions', query: { task: taskID } }">查看已受理任务</RouterLink>
       <a-button @click="$emit('close')">关闭</a-button>
     </div>
@@ -172,7 +172,8 @@ onScopeDispose(() => controller?.abort());
         <a-form-item>
           <a-checkbox v-model:checked="form.confirmed" :disabled="saving || retry">确认对该终端执行限时隔离</a-checkbox>
         </a-form-item>
-        <div class="filter-actions">
+        <div class="dialog-actions">
+          <a-button :disabled="saving" @click="$emit('close')">取消</a-button>
           <a-button
             danger
             type="primary"
@@ -181,7 +182,6 @@ onScopeDispose(() => controller?.abort());
             :disabled="!identity || (!eligible && !retry)"
             >{{ retry ? '核对原提交' : '提交隔离' }}</a-button
           >
-          <a-button :disabled="saving" @click="$emit('close')">取消</a-button>
         </div>
       </a-form>
     </StatePanel>
