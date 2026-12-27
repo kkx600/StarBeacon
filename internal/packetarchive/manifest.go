@@ -106,7 +106,7 @@ func (m Manifest) JSON() ([]byte, string, error) {
 
 var manifestFields = []string{"capture", "encoding", "id", "tenant_id", "sensor_id", "registration_id", "run_id", "interface", "interface_mac", "settings_sha256", "bpf_filter", "promiscuous", "started_at", "ended_at", "first_packet_at", "last_packet_at", "packets", "packet_bytes", "truncated_packets", "vlan_offload_packets", "kernel_drops", "counter_state", "termination", "format", "source", "snap_length", "schema", "codec", "implementation", "level", "frame_bytes", "raw_bytes", "stored_bytes", "raw_sha256", "stored_sha256", "frames", "raw_offset", "raw_length", "stored_offset", "stored_length"}
 
-var retentionFields = []string{"retention", "retention_sessions", "network_domain", "policy_revision", "mode", "original_packets", "original_bytes", "retained_bytes", "unclassified_bytes", "unclassified_retained_bytes", "duplicate_bytes", "degradation", "endpoint_a", "endpoint_b", "transport", "vlan", "first_packet", "protocol", "state"}
+var retentionFields = []string{"retention", "retention_sessions", "network_domain", "policy_revision", "mode", "original_packets", "original_bytes", "retained_bytes", "unclassified_bytes", "unclassified_retained_bytes", "duplicate_bytes", "omitted_sessions", "degradation", "endpoint_a", "endpoint_b", "transport", "vlan", "first_packet", "protocol", "state"}
 
 func ParseManifest(raw []byte) (Manifest, error) {
 	var m Manifest

@@ -89,6 +89,10 @@ const unsealed = computed(() => (props.record ? packetUnsealed(props.record) : f
                 · 按策略截断</template
               >
             </a-descriptions-item>
+            <a-descriptions-item v-if="capture.retention.omitted_sessions" label="会话明细">
+              列出 {{ formatNumber(record.manifest?.retention_sessions?.length ?? 0) }} 个，其余
+              {{ formatNumber(capture.retention.omitted_sessions) }} 个合并计数
+            </a-descriptions-item>
             <a-descriptions-item v-if="capture.retention.degradation" label="封段说明">
               {{ retentionDegradations[capture.retention.degradation] }}
             </a-descriptions-item>

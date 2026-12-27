@@ -40,6 +40,7 @@ export interface PacketRetention {
   unclassified_bytes: number;
   unclassified_retained_bytes: number;
   duplicate_bytes: number;
+  omitted_sessions?: number;
   degradation?: string;
 }
 export const retentionPolicyLabels = { smart: '智能留存', full: '完整保存', alert_only: '只存告警相关' } as const;
@@ -49,7 +50,7 @@ export const retentionDegradations: Record<string, string> = {
   packet_seal_raw_fallback: '封段积压，原样保留本段',
   packet_seal_policy_unavailable: '留存策略无法确认，原样保留本段',
   packet_seal_alert_window_unavailable: '告警范围无法确认，原样保留本段',
-  packet_seal_session_budget: '超过会话目录容量，原样保留本段',
+  packet_seal_session_budget: '会话数超过跟踪上限，超出部分原样保留',
 };
 export interface PacketEncoding {
   schema: string;
@@ -252,6 +253,7 @@ function validRetention(retention: PacketRetention) {
     size(retention.unclassified_retained_bytes, Math.min(retention.unclassified_bytes, retention.retained_bytes)) &&
     size(retention.duplicate_bytes, retention.original_bytes - retention.retained_bytes) &&
     (retention.mode !== 'full' || retention.retained_bytes === retention.original_bytes) &&
+    (retention.omitted_sessions === undefined || size(retention.omitted_sessions, retention.unclassified_bytes)) &&
     (retention.degradation === undefined || Object.hasOwn(retentionDegradations, retention.degradation))
   );
 }

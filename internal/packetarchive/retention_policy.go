@@ -26,8 +26,11 @@ const (
 	alertGap        = "packet_seal_alert_window_unavailable"
 	sessionBudget   = "packet_seal_session_budget"
 
+	// 清单列出的会话明细数。其余会话同样按策略处理，只合并计数。
 	maxSessionRecords = 1024
-	maxPolicyBytes    = packetpolicy.MaxBytes
+	// 封段时在内存中跟踪的会话数，最多约占 100 MiB。超出后新出现的会话原样保留。
+	maxTrackedSessions = 1 << 16
+	maxPolicyBytes     = packetpolicy.MaxBytes
 )
 
 var retentionPolicies = []byte("packet_retention_policies")
@@ -76,6 +79,7 @@ type RetentionSummary struct {
 	UnclassifiedBytes         uint64 `json:"unclassified_bytes"`
 	UnclassifiedRetainedBytes uint64 `json:"unclassified_retained_bytes"`
 	DuplicateBytes            uint64 `json:"duplicate_bytes"`
+	OmittedSessions           uint64 `json:"omitted_sessions,omitempty"`
 	Degradation               string `json:"degradation,omitempty"`
 }
 
@@ -104,8 +108,8 @@ func retentionState(original, retained uint64) string {
 
 func (r RetentionSummary) valid(c Capture) bool {
 	switch r.Degradation {
-	case "", skipClustering, skipCompression:
-	case keepRaw, invalidPolicy, alertGap, sessionBudget:
+	case "", skipClustering, skipCompression, sessionBudget:
+	case keepRaw, invalidPolicy, alertGap:
 		if r.Mode != RetentionFull {
 			return false
 		}
@@ -123,7 +127,7 @@ func (r RetentionSummary) valid(c Capture) bool {
 		r.OriginalBytes >= r.OriginalPackets && r.OriginalBytes <= uint64(MaxSegmentBytes) && r.OriginalBytes >= r.RetainedBytes &&
 		r.RetainedBytes == c.PacketBytes && r.DuplicateBytes <= r.OriginalBytes-r.RetainedBytes &&
 		r.UnclassifiedBytes <= r.OriginalBytes && r.UnclassifiedRetainedBytes <= r.UnclassifiedBytes &&
-		r.UnclassifiedRetainedBytes <= r.RetainedBytes &&
+		r.UnclassifiedRetainedBytes <= r.RetainedBytes && r.OmittedSessions <= r.UnclassifiedBytes &&
 		(r.Mode != RetentionFull || r.OriginalPackets == c.Packets && r.OriginalBytes == r.RetainedBytes)
 }
 

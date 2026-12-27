@@ -14,7 +14,7 @@ import (
 func ObserveSegmentFlows(ctx context.Context, file *os.File, m Manifest, record IndexRecord) ([]IndexedFlow, bool, error) {
 	if m.Encoding.Schema == PackedSchema {
 		index, err := record.Decode(m)
-		return index.Flows, false, err
+		return index.Flows, err == nil && m.Capture.Retention.OmittedSessions > 0, err
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, false, err

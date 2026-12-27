@@ -386,27 +386,94 @@ func TestRetentionAlertHistoryEvictionAndUnknownPolicyFailOpen(t *testing.T) {
 	}
 }
 
-func TestRetentionFlowBudgetFallsBackToAnUnchangedRawSegment(t *testing.T) {
-	s, _ := retentionSpool(t)
-	installRetention(t, s, `{"network_domain":"test_domain","revision":1,"mode":"alert_only"}`)
+func manySessions(t *testing.T, count int) []sessionFrame {
+	t.Helper()
 	frame := sessionFrames(t)[0]
-	frames := make([]sessionFrame, 0, maxSessionRecords+1)
-	for i := 0; i <= maxSessionRecords; i++ {
-		frames = append(frames, mutateSessionTCP(t, frame, func(tcp *layers.TCP) { tcp.SrcPort = layers.TCPPort(30000 + i) }))
+	frames := make([]sessionFrame, 0, count)
+	for i := range count {
+		frames = append(frames, mutateSessionTCP(t, frame, func(tcp *layers.TCP) {
+			tcp.SrcPort, tcp.DstPort = layers.TCPPort(1+i%65000), layers.TCPPort(80+i/65000)
+		}))
 	}
-	at := frame.info.Timestamp
-	p := hotRetention(t, s, "over_budget", at, frames)
+	return frames
+}
+
+func TestRetentionBeyondDirectoryKeepsPolicyAndListsAlertsFirst(t *testing.T) {
+	const extra = 76
+	s, db := retentionSpool(t)
+	installRetention(t, s, `{"network_domain":"test_domain","revision":1,"mode":"alert_only"}`)
+	frames := manySessions(t, maxSessionRecords+extra)
+	at := frames[0].info.Timestamp
+	p := hotRetention(t, s, "over_directory", at, frames)
+	// 告警会话排在最后且字节数与其他会话相同，仍须列入清单。
+	retentionAlertFor(t, db, "last", "eth0", uint16(len(frames)), at)
 	sealRetention(t, p, at.Add(time.Second))
-	row, final := retainedRecord(t, s, p.ID)
-	if row.Code != sessionBudget || row.Capture.Retention.Mode != RetentionFull || len(row.Manifest.Sessions) != 0 {
-		t.Fatal("目录超额时裁剪了无法列明的会话", row.Code)
+	row, _ := retainedRecord(t, s, p.ID)
+	r := row.Capture.Retention
+	if row.Code != "" || r.Mode != RetentionAlertOnly || r.OmittedSessions != extra || len(row.Manifest.Sessions) != maxSessionRecords || row.Capture.Packets != 1 {
+		t.Fatal("会话数超过清单容量后没有继续按策略留存", row.Code, r, len(row.Manifest.Sessions), row.Capture.Packets)
 	}
-	original, err := os.ReadFile(filepath.Join(s.Dir, p.ID+".raw"))
+	last := row.Manifest.Sessions[maxSessionRecords-1]
+	if last.State != retainAll || last.A.Port() != uint16(len(frames)) && last.B.Port() != uint16(len(frames)) {
+		t.Fatal("告警会话没有优先列入清单", last)
+	}
+}
+
+func TestRetentionIndexFindsUnlistedSessions(t *testing.T) {
+	s, _ := retentionSpool(t)
+	installRetention(t, s, `{"network_domain":"test_domain","revision":1,"mode":"smart"}`)
+	frames := manySessions(t, maxSessionRecords+8)
+	at := frames[0].info.Timestamp
+	p := hotRetention(t, s, "unlisted", at, frames)
+	sealRetention(t, p, at.Add(time.Second))
+	row, _ := retainedRecord(t, s, p.ID)
+	stored, _, err := s.OpenStored(p.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, err := io.ReadAll(final)
-	if err != nil || !bytes.Equal(body, original) {
-		t.Fatal("目录超额回退未原样保存", err)
+	defer stored.Close()
+	index, err := row.Index.Decode(*row.Manifest)
+	if err != nil || row.Capture.Retention.OmittedSessions != 8 || len(index.Omitted) == 0 {
+		t.Fatal("未列出的会话没有单独标记", err, row.Capture.Retention)
+	}
+	listed := map[flowKey]bool{}
+	for _, session := range row.Manifest.Sessions {
+		listed[session.flowKey] = true
+	}
+	checked := 0
+	for _, frame := range frames {
+		key := retentionFlow(frame.raw, nil).key
+		if listed[key] {
+			continue
+		}
+		budget, found := int64(MaxSessionInputBytes), 0
+		input := SessionInput{Manifest: *row.Manifest, ObjectVersion: "version", Index: &index, Range: RangeFile(stored)}
+		if err := walkIndexedFlow(context.Background(), input, key, &budget, func(raw []byte, _ gopacket.CaptureInfo, _ pcapgo.NgPacketOptions) error {
+			if retentionFlow(raw, nil).key == key {
+				found++
+			}
+			return nil
+		}); err != nil || found != 1 {
+			t.Fatal("未列出会话的原包无法按五元组取回", err, found)
+		}
+		checked++
+	}
+	if checked != 8 {
+		t.Fatal("清单与未列出计数不一致", checked)
+	}
+}
+
+func TestRetentionTrackingBudgetKeepsLaterSessionsWhole(t *testing.T) {
+	s, _ := retentionSpool(t)
+	s.SegmentBytes, s.Quota = 32<<20, 256<<20
+	installRetention(t, s, `{"network_domain":"test_domain","revision":1,"mode":"smart"}`)
+	frames := manySessions(t, maxTrackedSessions+1)
+	at := frames[0].info.Timestamp
+	p := hotRetention(t, s, "over_budget", at, frames)
+	sealRetention(t, p, at.Add(time.Second))
+	row, _ := retainedRecord(t, s, p.ID)
+	r := row.Capture.Retention
+	if row.Code != sessionBudget || r.Mode != RetentionSmart || r.RetainedBytes != r.OriginalBytes || r.OmittedSessions != maxTrackedSessions-maxSessionRecords {
+		t.Fatal("超过跟踪上限的会话没有原样保留", row.Code, r)
 	}
 }

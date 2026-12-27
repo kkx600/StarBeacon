@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -737,8 +738,9 @@ func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, err
 	if capture.Retention != nil && capture.Packets > maxClusterPackets && capture.Retention.Degradation == "" {
 		capture.Retention.Degradation = skipClustering
 	}
-	if capture.Retention != nil && (capture.Retention.Degradation == "" || capture.Retention.Degradation == skipClustering || capture.Retention.Degradation == skipCompression) {
-		index, directory, err = encodePackedSegment(ctx, file, input, capture, sessions, codec, capture.Retention.Degradation == "")
+	if capture.Retention != nil && slices.Contains([]string{"", skipClustering, skipCompression, sessionBudget}, capture.Retention.Degradation) {
+		cluster := capture.Packets <= maxClusterPackets && (capture.Retention.Degradation == "" || capture.Retention.Degradation == sessionBudget)
+		index, directory, err = encodePackedSegment(ctx, file, input, capture, sessions, codec, cluster)
 	} else {
 		frameBytes := DefaultFrameBytes
 		if row.ReservedBytes > packetpolicy.LegacySegmentBytes*3+packetReservationOverhead {

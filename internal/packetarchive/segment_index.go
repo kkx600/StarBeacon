@@ -29,13 +29,15 @@ type IndexedFlow struct {
 }
 
 type SegmentIndex struct {
-	Schema       string        `json:"schema"`
-	RawSHA256    string        `json:"raw_sha256"`
-	Header       []byte        `json:"header"`
-	Addresses    []byte        `json:"addresses"`
-	Endpoints    []byte        `json:"endpoints"`
-	Unclassified []byte        `json:"unclassified"`
-	Flows        []IndexedFlow `json:"flows"`
+	Schema       string `json:"schema"`
+	RawSHA256    string `json:"raw_sha256"`
+	Header       []byte `json:"header"`
+	Addresses    []byte `json:"addresses"`
+	Endpoints    []byte `json:"endpoints"`
+	Unclassified []byte `json:"unclassified"`
+	// Omitted 标出含有未列出会话的帧，只在查找未列出的会话时读取。
+	Omitted []byte        `json:"omitted,omitempty"`
+	Flows   []IndexedFlow `json:"flows"`
 }
 
 // IndexRecord 独立于归档清单，损坏时可以从同一原包对象重建。
@@ -124,7 +126,8 @@ func (index SegmentIndex) valid(m Manifest) bool {
 	frames := m.Encoding.Frames
 	if m.Capture.Retention == nil || !m.Capture.Retention.valid(m.Capture) || m.Encoding.Schema != PackedSchema || len(frames) < 2 || index.Schema != flowIndexSchema || index.RawSHA256 != m.Encoding.RawSHA256 ||
 		len(index.Header) == 0 || len(index.Header) > maxSectionBytes || int64(len(index.Header)) != frames[0].RawLength || Digest(index.Header) != frames[0].RawSHA256 ||
-		len(index.Flows) > maxSessionRecords || !validFrameBitmap(index.Unclassified, len(frames)) {
+		len(index.Flows) > maxSessionRecords || !validFrameBitmap(index.Unclassified, len(frames)) ||
+		len(index.Omitted) != 0 && !validFrameBitmap(index.Omitted, len(frames)) {
 		return false
 	}
 	var count, original, retained uint64
@@ -148,16 +151,16 @@ func (index SegmentIndex) valid(m Manifest) bool {
 }
 
 func (index SegmentIndex) framesFor(key flowKey) []byte {
-	selected := slices.Clone(index.Unclassified)
-	if !bloomMatch(index.Addresses, key.A.Addr().String(), false) || !bloomMatch(index.Addresses, key.B.Addr().String(), false) ||
-		!bloomMatch(index.Endpoints, key.A.String(), false) || !bloomMatch(index.Endpoints, key.B.String(), false) {
-		return selected
-	}
-	i, found := slices.BinarySearchFunc(index.Flows, key, func(flow IndexedFlow, key flowKey) int { return flowOrder(flow.flowKey, key) })
-	if found {
-		for offset, value := range index.Flows[i].Frames {
-			selected[offset] |= value
+	selected, extra := slices.Clone(index.Unclassified), index.Omitted
+	if bloomMatch(index.Addresses, key.A.Addr().String(), false) && bloomMatch(index.Addresses, key.B.Addr().String(), false) &&
+		bloomMatch(index.Endpoints, key.A.String(), false) && bloomMatch(index.Endpoints, key.B.String(), false) {
+		i, found := slices.BinarySearchFunc(index.Flows, key, func(flow IndexedFlow, key flowKey) int { return flowOrder(flow.flowKey, key) })
+		if found {
+			extra = index.Flows[i].Frames
 		}
+	}
+	for offset, value := range extra {
+		selected[offset] |= value
 	}
 	return selected
 }
@@ -210,7 +213,9 @@ func (b *segmentIndexBuilder) add(block segmentBlock, frame int) error {
 	if block.flow.A.IsValid() {
 		pos, exists := b.positions[block.flow]
 		if !exists {
-			return ErrIntegrity
+			b.index.Omitted = growBitmap(b.index.Omitted, length)
+			setFrame(b.index.Omitted, frame)
+			return nil
 		}
 		flow := &b.index.Flows[pos]
 		flow.Packets++
@@ -226,6 +231,9 @@ func (b *segmentIndexBuilder) finish(header []byte, c Capture, encoding Encoding
 	index.RawSHA256, index.Header = encoding.RawSHA256, header
 	length := bitmapSize(len(encoding.Frames))
 	index.Unclassified = growBitmap(index.Unclassified, length)
+	if len(index.Omitted) != 0 {
+		index.Omitted = growBitmap(index.Omitted, length)
+	}
 	for i := range index.Flows {
 		flow := &index.Flows[i]
 		if flow.RetainedBytes != b.retained[flow.flowKey] {

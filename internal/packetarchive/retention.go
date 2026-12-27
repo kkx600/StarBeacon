@@ -2,12 +2,14 @@ package packetarchive
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -76,40 +78,49 @@ func CaptureVLAN(options pcapgo.NgPacketOptions) *uint16 {
 type retentionVisitor func(retentionMark, retentionFrame, []byte, gopacket.CaptureInfo, pcapgo.NgPacketOptions) error
 
 // 两次扫描共用会话边界和载荷偏移计算。封段不为每个报文分配一条内存记录。
-func walkRetention(ctx context.Context, source *os.File, c Capture, policy RetentionPolicy, classify bool, visit retentionVisitor) ([]retentionFlowState, error) {
+// 跟踪数达到上限后，新会话的报文按无法归类处理并原样保留，返回值 limited 说明出现过这种情况。
+func walkRetention(ctx context.Context, source *os.File, c Capture, policy RetentionPolicy, classify bool, visit retentionVisitor) (flows []retentionFlowState, limited bool, err error) {
 	if _, err := source.Seek(0, io.SeekStart); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	reader, err := pcapgo.NewNgReader(source, pcapgo.DefaultNgReaderOptions)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	flows := make([]retentionFlowState, 0, min(c.Packets, maxSessionRecords))
+	flows = make([]retentionFlowState, 0, min(c.Packets, maxSessionRecords))
 	active := make(map[flowKey]int)
 	for order := uint64(1); order <= c.Packets; order++ {
 		if err = ctx.Err(); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		data, info, options, e := reader.ZeroCopyReadPacketDataWithOptions()
 		if e != nil {
-			return nil, e
+			return nil, false, e
 		}
 		frame := retentionFlow(data, CaptureVLAN(options))
 		stamp := info.Timestamp.UTC()
 		mark := retentionMark{flow: -1, size: uint64(len(data)), stamp: stamp.UnixNano(), uncertain: frame.uncertain}
+		index, exists := -1, false
 		if frame.key.A.IsValid() {
-			index, exists := active[frame.key]
+			index, exists = active[frame.key]
+			if !exists && len(flows) == maxTrackedSessions {
+				index, limited, mark.uncertain = -1, true, true
+			}
+		}
+		if index >= 0 {
 			syn := frame.tcp != nil && frame.tcp.SYN && !frame.tcp.ACK
 			newSession := !exists
 			if exists {
 				previous := &flows[index]
 				newSession = syn && (!previous.synSeen || previous.synSeq != frame.tcp.Seq || previous.synDir != frame.direction) ||
 					frame.key.Transport == "udp" && stamp.Sub(previous.EndedAt) > 30*time.Second
+				if newSession && len(flows) == maxTrackedSessions {
+					// 复用端口的后续会话并入原记录，并标记缺口使其完整保留。
+					newSession, limited = false, true
+					previous.directions[0].gap, previous.directions[1].gap = true, true
+				}
 			}
 			if newSession {
-				if len(flows) == maxSessionRecords {
-					return nil, ErrLimit
-				}
 				index = len(flows)
 				active[frame.key] = index
 				flows = append(flows, retentionFlowState{
@@ -147,10 +158,10 @@ func walkRetention(ctx context.Context, source *os.File, c Capture, policy Reten
 			}
 		}
 		if err = visit(mark, frame, data, info, options); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
-	return flows, nil
+	return flows, limited, nil
 }
 
 func bindRetentionAlerts(flows []retentionFlowState, alerts []retentionAlert) {
@@ -254,9 +265,63 @@ func (w *mirrorWindow) duplicate(digest [32]byte, stamp, maxAge int64, preserve 
 	return false
 }
 
-func finishRetention(flows []retentionFlowState) []RetentionSession {
-	sessions := make([]RetentionSession, 0, len(flows))
-	for _, flow := range flows {
+// listedFlows 选出写入清单的会话。告警和名单内的会话优先，其次按字节数。索引按五元组定位，同一五元组的会话要么全部列出，要么全部合并计数。
+func listedFlows(flows []retentionFlowState) map[flowKey]bool {
+	if len(flows) <= maxSessionRecords {
+		return nil
+	}
+	type candidate struct {
+		key       flowKey
+		preferred bool
+		bytes     uint64
+		sessions  int
+	}
+	positions := make(map[flowKey]int)
+	var candidates []candidate
+	for i := range flows {
+		flow := &flows[i]
+		at, exists := positions[flow.flowKey]
+		if !exists {
+			at = len(candidates)
+			positions[flow.flowKey] = at
+			candidates = append(candidates, candidate{key: flow.flowKey})
+		}
+		item := &candidates[at]
+		item.preferred = item.preferred || flow.alert || flow.protected
+		item.bytes += flow.OriginalBytes
+		item.sessions++
+	}
+	slices.SortFunc(candidates, func(a, b candidate) int {
+		if a.preferred != b.preferred {
+			if a.preferred {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(b.bytes, a.bytes), flowOrder(a.key, b.key))
+	})
+	listed, left := make(map[flowKey]bool, maxSessionRecords), maxSessionRecords
+	for _, item := range candidates {
+		if item.sessions <= left {
+			listed[item.key] = true
+			left -= item.sessions
+		}
+	}
+	return listed
+}
+
+// finishRetention 生成清单明细，未列出会话的字节计入汇总。
+func finishRetention(flows []retentionFlowState, summary *RetentionSummary) []RetentionSession {
+	listed := listedFlows(flows)
+	sessions := make([]RetentionSession, 0, min(len(flows), maxSessionRecords))
+	for i := range flows {
+		flow := &flows[i]
+		if listed != nil && !listed[flow.flowKey] {
+			summary.OmittedSessions++
+			summary.UnclassifiedBytes += flow.OriginalBytes
+			summary.UnclassifiedRetainedBytes += flow.RetainedBytes
+			continue
+		}
 		flow.State = retentionState(flow.OriginalBytes, flow.RetainedBytes)
 		sessions = append(sessions, flow.RetentionSession)
 	}
@@ -294,7 +359,7 @@ func writeRetentionComment(out *os.File, summary *RetentionSummary, marker strin
 
 func rewriteRetained(ctx context.Context, in, out *os.File, c Capture, flows []retentionFlowState,
 	policy RetentionPolicy, summary *RetentionSummary, haveAlerts bool, limit int64,
-) (Capture, error) {
+) (Capture, []RetentionSession, error) {
 	header := c
 	header.Packets, header.PacketBytes, header.FirstPacketAt, header.LastPacketAt = 0, 0, nil, nil
 	header.TruncatedPackets, header.VLANOffloadPackets = 0, 0
@@ -302,11 +367,11 @@ func rewriteRetained(ctx context.Context, in, out *os.File, c Capture, flows []r
 	marker := retentionCommentPrefix + strings.Repeat(" ", retentionCommentBytes)
 	recorder, err := newRecorder(out, header, limit, marker)
 	if err != nil {
-		return c, err
+		return c, nil, err
 	}
 	var mirrors mirrorWindow
 	dedupWindow := int64(time.Duration(*policy.DedupMillis) * time.Millisecond)
-	_, err = walkRetention(ctx, in, c, policy, false, func(mark retentionMark, frame retentionFrame, data []byte,
+	_, _, err = walkRetention(ctx, in, c, policy, false, func(mark retentionMark, frame retentionFrame, data []byte,
 		info gopacket.CaptureInfo, options pcapgo.NgPacketOptions,
 	) error {
 		if mark.flow < 0 {
@@ -337,20 +402,21 @@ func rewriteRetained(ctx context.Context, in, out *os.File, c Capture, flows []r
 		return recorder.write(info, data, options, CaptureVLAN(options) != nil)
 	})
 	if err != nil {
-		return c, err
+		return c, nil, err
 	}
+	sessions := finishRetention(flows, summary)
 	result, err := recorder.Seal(c.EndedAt, c.Termination, c.KernelDrops)
 	if err != nil {
-		return c, err
+		return c, nil, err
 	}
 	result.Retention = summary
 	if err = writeRetentionComment(out, summary, marker); err != nil {
-		return c, err
+		return c, nil, err
 	}
 	if err = ValidateRawFile(ctx, out, result); err != nil {
-		return c, err
+		return c, nil, err
 	}
-	return result, nil
+	return result, sessions, nil
 }
 
 func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.File) (Capture, []RetentionSession, *os.File, error) {
@@ -387,18 +453,18 @@ func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.
 			return capture, nil, nil, err
 		}
 	}
-	flows, err := walkRetention(ctx, raw, capture, plan.Policy, true,
+	flows, limited, err := walkRetention(ctx, raw, capture, plan.Policy, true,
 		func(mark retentionMark, _ retentionFrame, _ []byte, _ gopacket.CaptureInfo, _ pcapgo.NgPacketOptions) error {
 			if mark.flow < 0 {
 				summary.UnclassifiedBytes += mark.size
 			}
 			return nil
 		})
-	if errors.Is(err, ErrLimit) {
-		return fallback(sessionBudget)
-	}
 	if err != nil {
 		return capture, nil, nil, err
+	}
+	if limited && summary.Degradation == "" {
+		summary.Degradation = sessionBudget
 	}
 	bindRetentionAlerts(flows, alerts)
 	bindFTPData(flows)
@@ -410,15 +476,16 @@ func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.
 		for i := range flows {
 			flows[i].RetainedBytes = flows[i].OriginalBytes
 		}
+		sessions := finishRetention(flows, &summary)
 		_, err = raw.Seek(0, io.SeekStart)
-		return capture, finishRetention(flows), raw, err
+		return capture, sessions, raw, err
 	}
 	summary.RetainedBytes = 0
 	staged, err := os.CreateTemp(s.Dir, row.ID+".retained-")
 	if err != nil {
 		return capture, nil, nil, err
 	}
-	compacted, err := rewriteRetained(ctx, raw, staged, capture, flows, plan.Policy, &summary, len(alerts) != 0,
+	compacted, sessions, err := rewriteRetained(ctx, raw, staged, capture, flows, plan.Policy, &summary, len(alerts) != 0,
 		(row.ReservedBytes-packetReservationOverhead)/3)
 	if err != nil || summary.RetainedBytes == summary.OriginalBytes {
 		_ = staged.Close()
@@ -427,7 +494,7 @@ func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.
 			return capture, nil, nil, err
 		}
 		_, err = raw.Seek(0, io.SeekStart)
-		return capture, finishRetention(flows), raw, err
+		return capture, sessions, raw, err
 	}
-	return compacted, finishRetention(flows), staged, nil
+	return compacted, sessions, staged, nil
 }
