@@ -128,6 +128,10 @@ func Normalize(tenant, sensor, registration string, r *sensorv1.EventRecord, rec
 	}
 	out.Network.Transport = strings.ToLower(v.Proto)
 	out.Network.Protocol = strings.ToLower(v.AppProto)
+	if out.Network.Protocol == "failed" || out.Network.Protocol == "unknown" {
+		// 引擎没有识别出应用协议时填写这两个值，按缺测处理，原始事件保持不变。
+		out.Network.Protocol = ""
+	}
 	if out.Network.Protocol == "" {
 		// 协议事务日志可省略 app_proto；白名单事件类型本身来自对应协议解析器。
 		// flow、alert、文件与统计事件不具有这种语义，保持缺测。

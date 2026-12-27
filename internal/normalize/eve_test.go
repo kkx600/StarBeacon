@@ -75,4 +75,11 @@ func TestProtocolTransactionsKeepAnExplicitProtocolWithoutAppProto(t *testing.T)
 	if err != nil || value.Network.Protocol != "http2" || value.Event.Original != raw {
 		t.Fatal("显式源协议未被保留", err)
 	}
+	for _, unidentified := range []string{"failed", "unknown"} {
+		raw = `{"timestamp":"2026-10-02T00:00:00Z","event_type":"flow","proto":"TCP","app_proto":"` + unidentified + `"}`
+		value, err = Normalize("tenant_test", "sensor_test", "sr_test", &sensorv1.EventRecord{Payload: []byte(raw), ObservedAt: timestamppb.Now()}, time.Now())
+		if err != nil || value.Network.Protocol != "" || value.Network.Transport != "tcp" || value.Event.Original != raw {
+			t.Fatal("未识别的应用协议被当作协议名称", unidentified, err)
+		}
+	}
 }
