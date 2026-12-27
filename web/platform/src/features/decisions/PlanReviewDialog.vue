@@ -8,8 +8,9 @@ import { session } from '../../session';
 import { automationLevels } from './decisionPolicies';
 import { validContinuousRecord, type ContinuousRecord } from './continuousDecisions';
 import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
-import { planDeadline, record } from './automation';
+import { planDeadline } from './automation';
 import DecisionResponseDialog from './DecisionResponseDialog.vue';
+import { isRecord } from '@starbeacon/shared/utils/validate.ts';
 
 const props = defineProps<{ run: ContinuousRecord; actionsBlocked?: boolean }>();
 const emit = defineEmits<{ close: []; saved: [] }>();
@@ -70,7 +71,7 @@ async function reject() {
     );
     if (request.signal.aborted) return;
     if (
-      !record(out) ||
+      !isRecord(out) ||
       out.state !== 'rejected' ||
       out.plan_sha256 !== input.plan_sha256 ||
       out.reason !== input.reason ||

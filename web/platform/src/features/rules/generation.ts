@@ -1,6 +1,7 @@
 import { modelJobStates, type ReplaySample } from '@starbeacon/shared/types.ts';
 import type { ModelResult } from '../models/models';
 import { sampleOrigin } from '@starbeacon/shared/utils/sample.ts';
+import { isDateText, isID, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 
 export type GenerationSource = 'natural_language' | 'pcap' | 'http_raw';
 export interface GenerationRequest {
@@ -105,24 +106,12 @@ export function sameGenerationRequest(a: GenerationRequest, b: GenerationRequest
   ] as const;
   return fields.every(key => a[key] === b[key]);
 }
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-function id(value: unknown) {
-  return typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
-}
-function hash(value: unknown) {
-  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-}
 function text(value: unknown, limit: number) {
   return (
     typeof value === 'string' &&
     [...value].length <= limit &&
     !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)
   );
-}
-function date(value: unknown) {
-  return typeof value === 'string' && Number.isFinite(Date.parse(value));
 }
 function sid(value: unknown) {
   return Number.isInteger(value) && Number(value) >= 1000000 && Number(value) <= 1999999;
@@ -138,11 +127,11 @@ function unique(values: unknown[]) {
 }
 export function validGenerationRequest(value: unknown): value is GenerationRequest {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !text(value.description, 4000) ||
     !String(value.description).trim() ||
     !source(value.source) ||
-    !id(value.provider_id) ||
+    !isID(value.provider_id) ||
     !Number.isSafeInteger(value.provider_revision) ||
     Number(value.provider_revision) < 1 ||
     !Number.isInteger(value.candidate_count) ||
@@ -153,80 +142,80 @@ export function validGenerationRequest(value: unknown): value is GenerationReque
     return false;
   return value.source === 'natural_language'
     ? value.sample_id === '' && value.sample_sha256 === ''
-    : id(value.sample_id) && hash(value.sample_sha256);
+    : isID(value.sample_id) && isSHA256(value.sample_sha256);
 }
 export function validGenerationPage(value: unknown, limit = 20): value is GenerationPage {
   return (
-    record(value) &&
+    isRecord(value) &&
     typeof value.model_execution_available === 'boolean' &&
-    (value.next_cursor === '' || id(value.next_cursor)) &&
+    (value.next_cursor === '' || isID(value.next_cursor)) &&
     Array.isArray(value.items) &&
     value.items.length <= limit &&
-    unique(value.items.map(row => (record(row) ? row.id : null))) &&
+    unique(value.items.map(row => (isRecord(row) ? row.id : null))) &&
     value.items.every(
       row =>
-        record(row) &&
-        id(row.id) &&
+        isRecord(row) &&
+        isID(row.id) &&
         text(row.title, 80) &&
         source(row.source) &&
         state(row.state) &&
-        id(row.provider_id) &&
-        date(row.created_at) &&
+        isID(row.provider_id) &&
+        isDateText(row.created_at) &&
         typeof row.cancel_requested === 'boolean',
     )
   );
 }
 export function validGenerationSample(value: unknown): value is ReplaySample {
   return (
-    record(value) &&
-    id(value.id) &&
+    isRecord(value) &&
+    isID(value.id) &&
     text(value.name, 128) &&
     Number.isSafeInteger(value.size) &&
     Number(value.size) >= 24 &&
     Number(value.size) <= 100 * 1024 * 1024 &&
-    hash(value.sha256) &&
+    isSHA256(value.sha256) &&
     ['pcap', 'pcapng'].includes(String(value.format)) &&
-    date(value.created_at) &&
-    date(value.expires_at) &&
+    isDateText(value.created_at) &&
+    isDateText(value.expires_at) &&
     (value.origin === undefined || !!sampleOrigin(value.origin))
   );
 }
 export function validGenerationJob(value: unknown): value is GenerationJob {
   if (
-    !record(value) ||
-    !id(value.id) ||
+    !isRecord(value) ||
+    !isID(value.id) ||
     !validGenerationRequest(value.request) ||
     !state(value.state) ||
     typeof value.cancel_requested !== 'boolean' ||
     value.template !== 'suricata-rule/1' ||
-    !date(value.created_at) ||
-    !date(value.expires_at) ||
-    !(value.started_at === null || date(value.started_at)) ||
-    !(value.finished_at === null || date(value.finished_at)) ||
+    !isDateText(value.created_at) ||
+    !isDateText(value.expires_at) ||
+    !(value.started_at === null || isDateText(value.started_at)) ||
+    !(value.finished_at === null || isDateText(value.finished_at)) ||
     !Array.isArray(value.sids) ||
     value.sids.length !== value.request.candidate_count ||
     !value.sids.every(sid) ||
     !unique(value.sids) ||
-    !record(value.result) ||
+    !isRecord(value.result) ||
     !text(value.result.code, 100) ||
     !state(value.result.state)
   )
     return false;
   const evidence = value.evidence;
   if (
-    !record(evidence) ||
-    !hash(evidence.sha256) ||
+    !isRecord(evidence) ||
+    !isSHA256(evidence.sha256) ||
     typeof evidence.limited !== 'boolean' ||
     !Array.isArray(evidence.packets) ||
     evidence.packets.length > 8 ||
-    !unique(evidence.packets.map(row => (record(row) ? row.packet : null)))
+    !unique(evidence.packets.map(row => (isRecord(row) ? row.packet : null)))
   )
     return false;
   if (value.request.source === 'natural_language') {
     if (evidence.sample !== null || evidence.metadata !== null || evidence.packets.length !== 0) return false;
   } else if (
     !validGenerationSample(evidence.sample) ||
-    !record(evidence.metadata) ||
+    !isRecord(evidence.metadata) ||
     evidence.sample.id !== value.request.sample_id ||
     evidence.sample.sha256 !== value.request.sample_sha256 ||
     (value.request.source === 'http_raw') !== !!evidence.sample.origin?.synthetic
@@ -235,7 +224,7 @@ export function validGenerationJob(value: unknown): value is GenerationJob {
   if (
     !evidence.packets.every(
       row =>
-        record(row) &&
+        isRecord(row) &&
         Number.isInteger(row.packet) &&
         Number(row.packet) >= 1 &&
         Number(row.packet) <= 128 &&
@@ -257,7 +246,7 @@ export function validGenerationJob(value: unknown): value is GenerationJob {
   if (
     !Array.isArray(value.candidates) ||
     value.candidates.length > 3 ||
-    !unique(value.candidates.map(row => (record(row) ? row.sid : null))) ||
+    !unique(value.candidates.map(row => (isRecord(row) ? row.sid : null))) ||
     (value.state === 'succeeded' ? value.candidates.length !== value.sids.length : value.candidates.length !== 0)
   )
     return false;
@@ -265,15 +254,15 @@ export function validGenerationJob(value: unknown): value is GenerationJob {
     packets = evidence.packets;
   return value.candidates.every(
     row =>
-      record(row) &&
+      isRecord(row) &&
       sid(row.sid) &&
       sids.includes(row.sid) &&
       row.engine_version === '8.0.7' &&
       text(row.title, 128) &&
       text(row.rule, 16384) &&
       text(row.explanation, 1000) &&
-      id(row.package_id) &&
-      hash(row.sha256) &&
+      isID(row.package_id) &&
+      isSHA256(row.sha256) &&
       Array.isArray(row.risks) &&
       row.risks.length <= 8 &&
       row.risks.every(risk => text(risk, 300)) &&

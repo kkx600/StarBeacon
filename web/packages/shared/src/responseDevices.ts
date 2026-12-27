@@ -3,6 +3,7 @@ import { connectorStates, readyConnector, supportsConnector, validConnectorCapab
 import { instant } from './utils/instant';
 import { goJSONDigest } from './utils/goJSONDigest';
 import { statusTerms, type StatusTone } from './terms';
+import { isRecord } from './utils/validate.ts';
 
 export interface DeviceQuery {
   sensor_id: string;
@@ -36,7 +37,6 @@ export interface ConfigCheck {
   checked_at: string;
 }
 const id = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const zero = '0001-01-01T00:00:00Z';
 export const emptyDeviceQuery = (): DeviceQuery => ({
   sensor_id: '',
@@ -116,7 +116,7 @@ function position(value: string) {
     const decoded = atob(value.replaceAll('-', '+').replaceAll('_', '/')),
       v: unknown = JSON.parse(decoded);
     if (
-      !object(v) ||
+      !isRecord(v) ||
       Object.keys(v).sort().join(',') !== 'connector_id,query,sensor_id' ||
       typeof v.sensor_id !== 'string' ||
       !id.test(v.sensor_id) ||
@@ -138,10 +138,10 @@ function position(value: string) {
 export async function readDevicePage(v: unknown, q: DeviceQuery): Promise<DevicePage> {
   const invalid = () => new Error('联动设备目录未能完整返回，请刷新后核对。');
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > q.limit ||
-    !object(v.query) ||
+    !isRecord(v.query) ||
     typeof v.observed_at !== 'string' ||
     instant(v.observed_at) === null ||
     typeof v.next_cursor !== 'string'
@@ -161,7 +161,7 @@ export async function readDevicePage(v: unknown, q: DeviceQuery): Promise<Device
   if (previous && previous.query !== fingerprint) throw invalid();
   for (const row of v.items) {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       typeof row.sensor_id !== 'string' ||
       !id.test(row.sensor_id) ||
       typeof row.connector_id !== 'string' ||
@@ -230,7 +230,7 @@ export async function readDevicePage(v: unknown, q: DeviceQuery): Promise<Device
 }
 export function readConfigCheck(v: unknown): ConfigCheck {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     v.schema_version !== 'response.config-check.v1' ||
     !['not_configured', 'invalid', 'current', 'restart_required'].includes(String(v.state)) ||
     ![v.running_count, v.file_count].every(n => Number.isInteger(n) && Number(n) >= 0 && Number(n) <= 8) ||

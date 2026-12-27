@@ -1,5 +1,6 @@
 import { formatNumber } from './utils/format.ts';
 import { instant } from './utils/instant';
+import { isID, isRecord } from './utils/validate.ts';
 
 export interface DiscoveryQuery {
   network_id: string;
@@ -52,19 +53,17 @@ export interface DiscoveryResult {
   destination_excluded: string;
   partition_status: 'available' | 'absent';
 }
-const id = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
 const text = (v: unknown): v is string =>
   typeof v === 'string' && v.length > 0 && v.length <= 128 && !/[\x00-\x1f\x7f]/.test(v);
 const ip = (v: unknown): v is string => typeof v === 'string' && v.length <= 45 && /^[0-9a-f:.]+$/.test(v);
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const unsigned = (v: unknown, max: bigint): v is string =>
   typeof v === 'string' && /^(0|[1-9][0-9]{0,19})$/.test(v) && BigInt(v) <= max;
 const count = (v: unknown): v is string => unsigned(v, 9223372036854775807n);
 function witness(value: unknown, q: DiscoveryQuery, address: string): value is DiscoveryWitness {
   if (
-    !object(value) ||
-    !id(value.event_id) ||
-    !id(value.generation_id) ||
+    !isRecord(value) ||
+    !isID(value.event_id) ||
+    !isID(value.generation_id) ||
     !unsigned(value.sequence, 18446744073709551615n) ||
     !unsigned(value.flow_id, 18446744073709551615n) ||
     typeof value.raw_sha256 !== 'string' ||
@@ -82,7 +81,7 @@ function witness(value: unknown, q: DiscoveryQuery, address: string): value is D
   for (const side of ['source', 'destination']) {
     const v = value[side];
     if (
-      !object(v) ||
+      !isRecord(v) ||
       (v.ip !== undefined && !ip(v.ip)) ||
       (v.port !== undefined && (!Number.isInteger(v.port) || Number(v.port) < 0 || Number(v.port) > 65535)) ||
       (v.mac !== undefined &&
@@ -102,14 +101,14 @@ export function readDiscovery(value: unknown, q: DiscoveryQuery): DiscoveryResul
     end === null ||
     end <= start ||
     end - start > 86400000000000n ||
-    !id(q.sensor_id) ||
-    !id(q.registration_id) ||
-    !id(q.network_id) ||
+    !isID(q.sensor_id) ||
+    !isID(q.registration_id) ||
+    !isID(q.network_id) ||
     !Number.isSafeInteger(q.network_revision) ||
     q.network_revision < 1 ||
-    !object(value) ||
+    !isRecord(value) ||
     value.schema_version !== '1.0' ||
-    !object(value.query) ||
+    !isRecord(value.query) ||
     Object.keys(q)
       .filter(key => key !== 'start' && key !== 'end')
       .some(key => (value.query as Record<string, unknown>)[key] !== q[key as keyof DiscoveryQuery]) ||
@@ -117,7 +116,7 @@ export function readDiscovery(value: unknown, q: DiscoveryQuery): DiscoveryResul
     typeof value.query.end !== 'string' ||
     instant(value.query.start) !== start ||
     instant(value.query.end) !== end ||
-    !object(value.scope) ||
+    !isRecord(value.scope) ||
     !text(value.scope.network_name) ||
     !text(value.scope.network_domain) ||
     !text(value.scope.sensor_name) ||
@@ -138,7 +137,7 @@ export function readDiscovery(value: unknown, q: DiscoveryQuery): DiscoveryResul
   const seen = new Set<string>();
   for (const row of value.addresses) {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       !ip(row.ip) ||
       seen.has(row.ip) ||
       !count(row.source_records) ||

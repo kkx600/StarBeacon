@@ -1,6 +1,7 @@
 import { incidentID, type IncidentRecord } from './incident';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import type { StatusTone } from '@starbeacon/shared/terms.ts';
+import { hasFields, isRecord } from '@starbeacon/shared/utils/validate.ts';
 
 export const noteStatuses = { active: '有效', withdrawn: '已撤回' } as const;
 export const noteStatusTones = { active: 'info', withdrawn: 'neutral' } as const satisfies Record<
@@ -47,7 +48,6 @@ export interface IncidentNoteAttempt {
   input: IncidentNoteInput;
 }
 export const newNoteSpec = (): IncidentNoteSpec => ({ title: '', body: '', status: 'active', withdrawal_reason: '' });
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown, max: number, multiline = false): v is string =>
   typeof v === 'string' &&
   v.trim() === v &&
@@ -74,15 +74,12 @@ export function noteSpecError(s: IncidentNoteSpec): string {
 }
 export function validNoteSpec(v: unknown): v is IncidentNoteSpec {
   return (
-    object(v) &&
-    Object.keys(v).length === 4 &&
-    ['title', 'body', 'status', 'withdrawal_reason'].every(k => Object.hasOwn(v, k)) &&
-    !noteSpecError(v as unknown as IncidentNoteSpec)
+    hasFields(v, ['title', 'body', 'status', 'withdrawal_reason']) && !noteSpecError(v as unknown as IncidentNoteSpec)
   );
 }
 export function validNoteRecord(v: unknown, parent: string): v is IncidentNoteRecord {
   return (
-    object(v) &&
+    isRecord(v) &&
     incidentID(v.id) &&
     v.incident_id === parent &&
     revision(v.incident_revision) &&
@@ -105,7 +102,7 @@ export function validNoteRecord(v: unknown, parent: string): v is IncidentNoteRe
 }
 export function validNotePage(v: unknown, parent: string, limit = defaultPageSize): v is IncidentNotePage {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > limit ||
     !v.items.every(r => validNoteRecord(r, parent)) ||
@@ -121,7 +118,7 @@ export function validNotePage(v: unknown, parent: string, limit = defaultPageSiz
 }
 export function validNoteHistory(v: unknown, parent: string, id: string): v is IncidentNotePage {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > 20 ||
     !v.items.every(r => validNoteRecord(r, parent) && r.id === id) ||

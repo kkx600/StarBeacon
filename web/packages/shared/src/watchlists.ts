@@ -1,5 +1,6 @@
 import { instant } from './utils/instant';
 import { goJSONDigest } from './utils/goJSONDigest';
+import { hasFields, isID, isInteger, isRecord, isSHA256 } from './utils/validate.ts';
 
 export const watchlistKinds = { protect: '保护名单', observe: '观察名单' } as const;
 export const watchlistMatchTypes = { ip: 'IP 地址', cidr: 'CIDR 网段', domain: '精确域名' } as const;
@@ -181,19 +182,15 @@ export interface WatchlistImpact {
   execution_authorized: false;
 }
 
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const id = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
-const integer = (v: unknown, min: number, max: number): v is number =>
-  typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
 const text = (v: unknown, max: number, required = false): v is string =>
   typeof v === 'string' &&
   v === v.trim() &&
   (!required || !!v) &&
   Array.from(v).length <= max &&
   !/[\p{Cc}\uD800-\uDFFF]/u.test(v);
-const digest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const date = (v: unknown): v is string => typeof v === 'string' && instant(v) !== null;
-const fields = (v: Record<string, unknown>, keys: string[]) =>
+// 名单定义带内容摘要，分页凭据格式固定，两者都不接受多余字段。
+const exactFields = (v: Record<string, unknown>, keys: string[]) =>
   Object.keys(v).length === keys.length && keys.every(key => Object.hasOwn(v, key));
 const failure = () => new Error('名单数据与当前租户、修订或核验范围不一致，请刷新后重试。');
 function canonicalIP(value: string, reserved = false): boolean {
@@ -269,8 +266,8 @@ export function watchlistDefinitionShape(v: WatchlistDefinition): WatchlistDefin
 }
 export function watchlistDefinitionError(v: unknown): string {
   if (
-    !object(v) ||
-    !fields(v, ['schema_version', 'kind', 'match_type', 'values', 'sensors', 'valid_from', 'valid_until']) ||
+    !isRecord(v) ||
+    !exactFields(v, ['schema_version', 'kind', 'match_type', 'values', 'sensors', 'valid_from', 'valid_until']) ||
     v.schema_version !== 'watchlist.v1' ||
     !Object.hasOwn(watchlistKinds, String(v.kind)) ||
     !Object.hasOwn(watchlistMatchTypes, String(v.match_type))
@@ -291,7 +288,8 @@ export function watchlistDefinitionError(v: unknown): string {
     v.sensors.length < 1 ||
     v.sensors.length > 32 ||
     !v.sensors.every(
-      s => object(s) && fields(s, ['sensor_id', 'registration_id']) && id(s.sensor_id) && id(s.registration_id),
+      s =>
+        isRecord(s) && exactFields(s, ['sensor_id', 'registration_id']) && isID(s.sensor_id) && isID(s.registration_id),
     ) ||
     new Set(v.sensors.map(s => s.sensor_id)).size !== v.sensors.length
   )
@@ -311,8 +309,8 @@ export function watchlistDefinitionError(v: unknown): string {
 }
 export function watchlistChangeError(v: WatchlistChange, now = Date.now()): string {
   if (
-    !id(v.id) ||
-    !integer(v.expected_revision, 0, 999999) ||
+    !isID(v.id) ||
+    !isInteger(v.expected_revision, 0, 999999) ||
     !text(v.name, 128, true) ||
     !text(v.description, 1000, true) ||
     typeof v.active !== 'boolean'
@@ -351,17 +349,17 @@ export const watchlistStates = {
 } as const;
 export async function readWatchlist(v: unknown, tenant: string): Promise<WatchlistRecord> {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     v.tenant_id !== tenant ||
-    !id(v.id) ||
-    !id(v.created_by) ||
-    !integer(v.revision, 1, 1000000) ||
+    !isID(v.id) ||
+    !isID(v.created_by) ||
+    !isInteger(v.revision, 1, 1000000) ||
     !text(v.name, 128, true) ||
     !text(v.description, 1000, true) ||
     typeof v.active !== 'boolean' ||
     watchlistDefinitionError(v.definition) ||
     (v.active && watchlistBroad(v.definition as unknown as WatchlistDefinition)) ||
-    !digest(v.definition_sha256) ||
+    !isSHA256(v.definition_sha256) ||
     !date(v.created_at) ||
     !date(v.expires_at) ||
     instant(v.expires_at)! <= instant(v.created_at)!
@@ -386,9 +384,9 @@ async function cursorPosition(value: string, q: WatchlistQuery, tenant: string):
     throw failure();
   }
   if (
-    !object(decoded) ||
-    !fields(decoded, ['after', 'scope']) ||
-    !id(decoded.after) ||
+    !isRecord(decoded) ||
+    !exactFields(decoded, ['after', 'scope']) ||
+    !isID(decoded.after) ||
     decoded.scope !==
       (await goJSONDigest({
         tenant,
@@ -399,7 +397,7 @@ async function cursorPosition(value: string, q: WatchlistQuery, tenant: string):
   return decoded.after;
 }
 export async function readWatchlistPage(v: unknown, q: WatchlistQuery, tenant: string): Promise<WatchlistPage> {
-  if (!object(v) || !Array.isArray(v.items) || v.items.length > q.limit || typeof v.next_cursor !== 'string')
+  if (!isRecord(v) || !Array.isArray(v.items) || v.items.length > q.limit || typeof v.next_cursor !== 'string')
     throw failure();
   let previous = await cursorPosition(q.cursor, q, tenant);
   for (const raw of v.items) {
@@ -444,9 +442,9 @@ export function watchlistPreviewError(v: WatchlistPreviewRequest): string {
     v.targets.length > 128 ||
     !v.targets.every(
       t =>
-        object(t) &&
-        id(t.sensor_id) &&
-        id(t.registration_id) &&
+        isRecord(t) &&
+        isID(t.sensor_id) &&
+        isID(t.registration_id) &&
         ['ip', 'domain'].includes(t.type) &&
         text(t.value, 253, true) &&
         watchlistValueValid(t.type, t.value),
@@ -480,7 +478,7 @@ export async function readWatchlistPreview(
   input: WatchlistPreviewRequest,
 ): Promise<WatchlistPreviewResult> {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     v.schema_version !== 'watchlist-preview.v1' ||
     v.active !== input.active ||
     v.definition_sha256 !== (await goJSONDigest(watchlistDefinitionShape(input.definition))) ||
@@ -515,8 +513,8 @@ export async function readWatchlistPreview(
     throw failure();
   for (const [index, result] of v.matches.entries())
     if (
-      !object(result) ||
-      !fields(result, ['index', 'matched']) ||
+      !isRecord(result) ||
+      !exactFields(result, ['index', 'matched']) ||
       result.index !== index ||
       typeof result.matched !== 'boolean' ||
       result.matched !== watchlistTargetMatched(input.definition, input.targets[index]!)
@@ -544,13 +542,13 @@ function observedList(v: unknown, allowed: readonly string[], max: number): v is
   if (!Array.isArray(v) || v.length < 1 || v.length > max) return false;
   return v.every(
     (o, index) =>
-      object(o) &&
-      fields(o, ['field', 'value']) &&
+      isRecord(o) &&
+      exactFields(o, ['field', 'value']) &&
       typeof o.field === 'string' &&
       allowed.includes(o.field) &&
       typeof o.value === 'string' &&
       watchlistValueValid(hitFieldType(o.field), o.value) &&
-      !v.slice(0, index).some(prior => object(prior) && prior.field === o.field && prior.value === o.value),
+      !v.slice(0, index).some(prior => isRecord(prior) && prior.field === o.field && prior.value === o.value),
   );
 }
 
@@ -564,14 +562,14 @@ export function watchlistHitQuery(
   const from = new Date(start),
     to = new Date(end);
   if (
-    !id(listId) ||
+    !isID(listId) ||
     !Number.isFinite(from.getTime()) ||
     !Number.isFinite(to.getTime()) ||
     from.getUTCFullYear() < 2000 ||
     to.getUTCFullYear() > 2100 ||
     to <= from ||
     to.getTime() - from.getTime() > maxWatchlistHitWindow ||
-    !integer(limit, 1, 100) ||
+    !isInteger(limit, 1, 100) ||
     cursor.length > 512
   )
     throw new Error('请核对命中查询窗口：窗口须大于 0 且不超过 31 天，结束时刻不包含在查询内。');
@@ -591,8 +589,7 @@ async function readWatchlistHit(v: unknown, tenant: string, q: { start: string; 
   const start = instant(q.start)!,
     end = instant(q.end)!;
   if (
-    !object(v) ||
-    !fields(v, [
+    !hasFields(v, [
       'schema_version',
       'id',
       'list_id',
@@ -612,13 +609,13 @@ async function readWatchlistHit(v: unknown, tenant: string, q: { start: string; 
       'expires_at',
     ]) ||
     v.schema_version !== 'watchlist-hit.v1' ||
-    !id(v.list_id) ||
-    !integer(v.list_revision, 1, 1000000) ||
-    !digest(v.definition_sha256) ||
-    !id(v.event_id) ||
-    !digest(v.raw_sha256) ||
-    !id(v.sensor_id) ||
-    !id(v.registration_id) ||
+    !isID(v.list_id) ||
+    !isInteger(v.list_revision, 1, 1000000) ||
+    !isSHA256(v.definition_sha256) ||
+    !isID(v.event_id) ||
+    !isSHA256(v.raw_sha256) ||
+    !isID(v.sensor_id) ||
+    !isID(v.registration_id) ||
     !observedList(v.matches, Object.keys(watchlistHitFields), maxWatchlistHitMatches) ||
     typeof v.severity !== 'string' ||
     !Object.hasOwn(watchlistSeverities, v.severity) ||
@@ -660,8 +657,8 @@ async function readHitCursor(value: string, q: WatchlistHitQuery, tenant: string
     throw hitFailure();
   }
   if (
-    !object(decoded) ||
-    !fields(decoded, ['time', 'id', 'scope']) ||
+    !isRecord(decoded) ||
+    !exactFields(decoded, ['time', 'id', 'scope']) ||
     decoded.id !== last.id ||
     !date(decoded.time) ||
     instant(decoded.time) !== instant(last.observed_at) ||
@@ -676,9 +673,8 @@ export async function readWatchlistHitPage(
   tenant: string,
 ): Promise<WatchlistHitPage> {
   if (
-    !id(tenant) ||
-    !object(v) ||
-    !fields(v, ['items', 'next_cursor', 'observed_at', 'capped_days']) ||
+    !isID(tenant) ||
+    !hasFields(v, ['items', 'next_cursor', 'observed_at', 'capped_days']) ||
     !Array.isArray(v.items) ||
     v.items.length > q.limit ||
     typeof v.next_cursor !== 'string' ||
@@ -706,14 +702,13 @@ export async function readWatchlistHitPage(
   let previousDay = '';
   for (const day of v.capped_days) {
     if (
-      !object(day) ||
-      !fields(day, ['day', 'recorded', 'capped_at']) ||
+      !hasFields(day, ['day', 'recorded', 'capped_at']) ||
       typeof day.day !== 'string' ||
       !/^\d{4}-\d{2}-\d{2}$/.test(day.day) ||
       day.day < from ||
       day.day > to ||
       (previousDay && day.day >= previousDay) ||
-      !integer(day.recorded, 0, Number.MAX_SAFE_INTEGER) ||
+      !isInteger(day.recorded, 0, Number.MAX_SAFE_INTEGER) ||
       !date(day.capped_at)
     )
       throw hitFailure();
@@ -733,11 +728,10 @@ export async function readWatchlistAlertHits(
   sha256: string,
 ): Promise<WatchlistAlertHits> {
   if (
-    !id(tenant) ||
-    !id(event) ||
-    !digest(sha256) ||
-    !object(v) ||
-    !fields(v, ['items', 'observed_at']) ||
+    !isID(tenant) ||
+    !isID(event) ||
+    !isSHA256(sha256) ||
+    !hasFields(v, ['items', 'observed_at']) ||
     !Array.isArray(v.items) ||
     v.items.length > 256 ||
     !date(v.observed_at)
@@ -758,7 +752,7 @@ export function watchlistImpactRequest(revision: number, start: string, end: str
   const from = new Date(start),
     to = new Date(end);
   if (
-    !integer(revision, 1, 1000000) ||
+    !isInteger(revision, 1, 1000000) ||
     !Number.isFinite(from.getTime()) ||
     !Number.isFinite(to.getTime()) ||
     from.getUTCFullYear() < 2000 ||
@@ -774,8 +768,7 @@ export function readWatchlistImpact(v: unknown, listId: string, input: Watchlist
   const start = instant(input.start)!,
     end = instant(input.end)!;
   if (
-    !object(v) ||
-    !fields(v, [
+    !hasFields(v, [
       'schema_version',
       'list_id',
       'list_revision',
@@ -797,7 +790,7 @@ export function readWatchlistImpact(v: unknown, listId: string, input: Watchlist
     v.schema_version !== 'watchlist-impact.v1' ||
     v.list_id !== listId ||
     v.list_revision !== input.revision ||
-    !digest(v.definition_sha256) ||
+    !isSHA256(v.definition_sha256) ||
     typeof v.kind !== 'string' ||
     !Object.hasOwn(watchlistKinds, v.kind) ||
     typeof v.match_type !== 'string' ||
@@ -809,7 +802,7 @@ export function readWatchlistImpact(v: unknown, listId: string, input: Watchlist
     instant(v.start) !== start ||
     instant(v.end) !== end ||
     !date(v.checked_at) ||
-    !integer(v.total, 0, Number.MAX_SAFE_INTEGER)
+    !isInteger(v.total, 0, Number.MAX_SAFE_INTEGER)
   )
     throw impactFailure();
   // 预览只覆盖已入索引的字段；TLS SNI 与 DNS 查询名没有检索字段，不在范围内。
@@ -820,12 +813,11 @@ export function readWatchlistImpact(v: unknown, listId: string, input: Watchlist
   const seenValues = new Set<string>();
   for (const row of v.values) {
     if (
-      !object(row) ||
-      !fields(row, ['value', 'count']) ||
+      !hasFields(row, ['value', 'count']) ||
       typeof row.value !== 'string' ||
       !watchlistValueValid(v.match_type, row.value) ||
       seenValues.has(row.value) ||
-      !integer(row.count, 0, v.total)
+      !isInteger(row.count, 0, v.total)
     )
       throw impactFailure();
     seenValues.add(row.value);
@@ -835,8 +827,7 @@ export function readWatchlistImpact(v: unknown, listId: string, input: Watchlist
   let prior: { time: bigint; event: string } | null = null;
   for (const row of v.samples) {
     if (
-      !object(row) ||
-      !fields(row, [
+      !hasFields(row, [
         'event_id',
         'raw_sha256',
         '@timestamp',
@@ -846,11 +837,11 @@ export function readWatchlistImpact(v: unknown, listId: string, input: Watchlist
         'rule_name',
         'matches',
       ]) ||
-      !id(row.event_id) ||
-      !digest(row.raw_sha256) ||
+      !isID(row.event_id) ||
+      !isSHA256(row.raw_sha256) ||
       !date(row['@timestamp']) ||
-      !id(row.sensor_id) ||
-      !id(row.registration_id) ||
+      !isID(row.sensor_id) ||
+      !isID(row.registration_id) ||
       typeof row.severity !== 'string' ||
       !Object.hasOwn(watchlistSeverities, row.severity) ||
       !text(row.rule_name, 512) ||

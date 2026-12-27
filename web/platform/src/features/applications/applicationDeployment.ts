@@ -1,5 +1,6 @@
 import { validApplicationState, type ApplicationState } from '@starbeacon/shared/application.ts';
 import { appDigest, orderedDefinition, validDefinition, type AppDefinition } from './applicationRules';
+import { isID, isRecord } from '@starbeacon/shared/utils/validate.ts';
 export interface AppSnapshot {
   rules_sha256: string;
   versions: { id: string; revision: number; definition: AppDefinition }[];
@@ -16,17 +17,15 @@ export interface AppTarget {
   observed_at: string;
   state: ApplicationState;
 }
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const id = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
 export async function validAppSnapshot(v: unknown): Promise<boolean> {
-  if (!object(v) || typeof v.rules_sha256 !== 'string' || !Array.isArray(v.versions) || v.versions.length > 128)
+  if (!isRecord(v) || typeof v.rules_sha256 !== 'string' || !Array.isArray(v.versions) || v.versions.length > 128)
     return false;
   let previous = '';
   const versions: AppSnapshot['versions'] = [];
   for (const entry of v.versions) {
     if (
-      !object(entry) ||
-      !id(entry.id) ||
+      !isRecord(entry) ||
+      !isID(entry.id) ||
       entry.id <= previous ||
       !Number.isSafeInteger(entry.revision) ||
       Number(entry.revision) < 1 ||
@@ -44,20 +43,20 @@ export async function validAppSnapshot(v: unknown): Promise<boolean> {
   return (await appDigest(versions)) === v.rules_sha256;
 }
 export async function applicationTargets(value: unknown, now = Date.now()): Promise<AppTarget[]> {
-  if (!object(value) || !Array.isArray(value.items) || value.items.length > 10000)
+  if (!isRecord(value) || !Array.isArray(value.items) || value.items.length > 10000)
     throw new Error('探针目录不完整或超过选择范围，请核对探针管理服务。');
   const targets: AppTarget[] = [],
     seen = new Set<string>();
   for (const row of value.items) {
     if (
-      !object(row) ||
-      !id(row.id) ||
+      !isRecord(row) ||
+      !isID(row.id) ||
       seen.has(row.id) ||
-      !id(row.registration_id) ||
+      !isID(row.registration_id) ||
       typeof row.name !== 'string' ||
       typeof row.active !== 'boolean' ||
       !['online', 'offline', 'disabled'].includes(String(row.status)) ||
-      !object(row.health)
+      !isRecord(row.health)
     )
       throw new Error('探针目录包含无法核对的设备身份。');
     seen.add(row.id);

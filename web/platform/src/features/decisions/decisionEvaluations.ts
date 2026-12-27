@@ -10,6 +10,7 @@ import {
   type PolicyRecord,
   type PolicyResult,
 } from './decisionPolicies';
+import { isDateText, isLimitations, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 
 export interface EvaluationRecord {
   schema_version: 'decision-evaluation.v1';
@@ -31,9 +32,6 @@ export interface EvaluationFilter {
   triage_id: string;
   status: string;
 }
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const digest = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 function orderedResult(r: PolicyResult): PolicyResult {
   return {
     schema_version: r.schema_version,
@@ -86,18 +84,18 @@ export function orderedEvaluation(e: EvaluationRecord): EvaluationRecord {
 }
 export async function validEvaluation(v: unknown, tenant: string, owner?: string): Promise<boolean> {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     Object.keys(v).length !== 8 + Number(Object.hasOwn(v, 'isolation')) ||
     v.schema_version !== 'decision-evaluation.v1' ||
     v.tenant_id !== tenant ||
     !policyID(v.created_by) ||
     (owner !== undefined && v.created_by !== owner) ||
     !policyID(v.id) ||
-    !date(v.expires_at) ||
-    !digest(v.sha256) ||
-    !object(v.policy) ||
+    !isDateText(v.expires_at) ||
+    !isSHA256(v.sha256) ||
+    !isRecord(v.policy) ||
     !(await validPolicy(v.policy, tenant)) ||
-    !object(v.result)
+    !isRecord(v.result)
   )
     return false;
   const p = v.policy as unknown as PolicyRecord,
@@ -118,9 +116,9 @@ export async function validEvaluation(v: unknown, tenant: string, owner?: string
     !policyID(r.event_id) ||
     !Number.isSafeInteger(r.provider_revision) ||
     Number(r.provider_revision) < 1 ||
-    !digest(r.raw_sha256) ||
-    !digest(r.evidence_sha256) ||
-    !date(r.evaluated_at) ||
+    !isSHA256(r.raw_sha256) ||
+    !isSHA256(r.evidence_sha256) ||
+    !isDateText(r.evaluated_at) ||
     Date.parse(String(v.expires_at)) <= Date.parse(String(r.evaluated_at)) ||
     Date.parse(p.created_at) > Date.parse(String(r.evaluated_at)) ||
     !Object.hasOwn(policyStatuses, String(r.status)) ||
@@ -135,13 +133,7 @@ export async function validEvaluation(v: unknown, tenant: string, owner?: string
     r.reasons.length > 3 ||
     new Set(r.reasons).size !== r.reasons.length ||
     !r.reasons.every(x => Object.hasOwn(policyReasons, String(x))) ||
-    !Array.isArray(r.limitations) ||
-    r.limitations.length !== 7 ||
-    !r.limitations.every(
-      s => typeof s === 'string' && s.trim() === s && s.length > 0 && [...s].length <= 256 && !/\p{Cc}/u.test(s),
-    ) ||
-    r.limitations[5] !== '影子评估不创建通知、研判修改或设备动作' ||
-    r.limitations[6] !== '模型自报分数未获得场景校准资格' ||
+    !isLimitations(r.limitations) ||
     !(
       r.confidence === null ||
       (typeof r.confidence === 'number' && Number.isFinite(r.confidence) && r.confidence >= 0 && r.confidence <= 1)
@@ -184,14 +176,14 @@ export async function validEvaluationPage(
   limit = 20,
 ): Promise<boolean> {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > limit ||
     typeof v.next_cursor !== 'string' ||
     (v.next_cursor !== '' &&
       (!policyID(v.next_cursor) ||
         v.items.length !== limit ||
-        !object(v.items.at(-1)) ||
+        !isRecord(v.items.at(-1)) ||
         v.items.at(-1).id !== v.next_cursor))
   )
     return false;

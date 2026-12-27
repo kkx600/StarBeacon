@@ -50,11 +50,9 @@ describe('封禁授权名单核对记录', () => {
       [],
       {},
       { ...proof(), schema_version: 'other' },
-      { ...proof(), extra: true },
       { ...proof(), command_sha256: 'A'.repeat(64) },
       { ...proof(), check_sha256: 7 },
       { ...proof(), check: [] },
-      { ...proof(), check: { ...proof().check, extra: 1 } },
       { ...proof(), check: { ...proof().check, schema_version: 'other' } },
       { ...proof(), check: { ...proof().check, state_sha256: '' } },
       { ...proof(), check: { ...proof().check, matches: null } },
@@ -63,6 +61,8 @@ describe('封禁授权名单核对记录', () => {
       { ...proof(), check: { ...proof().check, checked_at: 'invalid' } },
     ])
       expect(validResponseProtection(value, 'response.block', action.requested_at, action.expires_at)).toBe(false);
+    const extended = { ...proof(), extra: true, check: { ...proof().check, extra: 1 } };
+    expect(validResponseProtection(extended, 'response.block', action.requested_at, action.expires_at)).toBe(true);
     for (const delta of [-30001, 30001, 60000]) {
       const value = proof();
       value.check.checked_at = new Date(now + delta).toISOString();

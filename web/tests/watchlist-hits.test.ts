@@ -214,16 +214,14 @@ describe('命中页读取器', () => {
       readWatchlistHitPage(await page({ items: [await hit({ list_id: 'other_list' })] }), q, principal.tenant_id),
     ).rejects.toThrow();
   });
-  it('拒绝多余字段、非法严重级别、重复匹配项与错误排序', async () => {
+  it('忽略多余字段，拒绝缺少字段、非法严重级别、重复匹配项与错误排序', async () => {
     const q = query(),
       one = await hit();
-    await expect(readWatchlistHitPage({ ...(await page()), extra: true }, q, principal.tenant_id)).rejects.toThrow();
+    const extended = { ...(await page({ items: [{ ...one, extra: true } as unknown as WatchlistHit] })), extra: true };
+    await expect(readWatchlistHitPage(extended, q, principal.tenant_id)).resolves.toBe(extended);
+    const { rule_name: _name, ...missing } = one;
     await expect(
-      readWatchlistHitPage(
-        await page({ items: [{ ...one, extra: true } as unknown as WatchlistHit] }),
-        q,
-        principal.tenant_id,
-      ),
+      readWatchlistHitPage(await page({ items: [missing as WatchlistHit] }), q, principal.tenant_id),
     ).rejects.toThrow();
     await expect(
       readWatchlistHitPage(
@@ -317,9 +315,8 @@ describe('告警命中读取器', () => {
     await expect(readWatchlistAlertHits(value, principal.tenant_id, 'evt_2', digest64)).rejects.toThrow();
     const twice = { items: [await hit(), await hit()], observed_at: '2026-11-06T00:00:00Z' };
     await expect(readWatchlistAlertHits(twice, principal.tenant_id, 'evt_1', digest64)).rejects.toThrow();
-    await expect(
-      readWatchlistAlertHits({ ...value, extra: 1 }, principal.tenant_id, 'evt_1', digest64),
-    ).rejects.toThrow();
+    const extended = { ...value, extra: 1 };
+    await expect(readWatchlistAlertHits(extended, principal.tenant_id, 'evt_1', digest64)).resolves.toBe(extended);
   });
 });
 

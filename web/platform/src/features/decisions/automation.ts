@@ -2,6 +2,7 @@ import { session } from '../../session';
 import { automationLevels, isResponseChannel, policyID, type AutomationLevel } from './decisionPolicies';
 import type { ContinuousRecord, DecisionPlanSummary } from './continuousDecisions';
 import { validIsolationBinding } from './isolation';
+import { isCount, isDateText, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 
 export const levelOptions = Object.entries(automationLevels).map(([value, label]) => ({
   value: value as AutomationLevel,
@@ -68,15 +69,10 @@ export interface CursorPage<T> {
   next_cursor: string;
 }
 const validLevel = (v: unknown): v is AutomationLevel => typeof v === 'string' && Object.hasOwn(automationLevels, v);
-const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-const date = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
-const digest = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
-export const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 export function validSettings(v: unknown): v is AutomationSettings {
   return (
-    record(v) &&
-    Object.keys(v).length === 4 &&
-    count(v.revision) &&
+    isRecord(v) &&
+    isCount(v.revision) &&
     validLevel(v.ceiling) &&
     typeof v.paused === 'boolean' &&
     typeof v.emergency_stopped === 'boolean'
@@ -84,21 +80,21 @@ export function validSettings(v: unknown): v is AutomationSettings {
 }
 function validScene(v: unknown): v is AutomationScene {
   return (
-    record(v) &&
+    isRecord(v) &&
     policyID(v.id) &&
     typeof v.name === 'string' &&
-    count(v.revision) &&
+    isCount(v.revision) &&
     v.revision > 0 &&
     typeof v.active === 'boolean' &&
     validLevel(v.level) &&
     validLevel(v.effective) &&
-    count(v.small_block_max_seconds) &&
+    isCount(v.small_block_max_seconds) &&
     v.small_block_max_seconds <= 7200
   );
 }
 export async function readAutomation(signal: AbortSignal): Promise<AutomationState> {
   const data = await session.api.request<unknown>('/decision-automation', { signal });
-  if (!record(data) || !validSettings(data.settings) || !Array.isArray(data.scenes) || !data.scenes.every(validScene))
+  if (!isRecord(data) || !validSettings(data.settings) || !Array.isArray(data.scenes) || !data.scenes.every(validScene))
     throw new Error('自动处置设置未完整返回。');
   return { settings: data.settings, scenes: data.scenes };
 }
@@ -111,13 +107,13 @@ export async function readMetrics(signal: AbortSignal): Promise<PlanMetrics> {
     signal,
   });
   if (
-    !record(data) ||
+    !isRecord(data) ||
     typeof data.timezone !== 'string' ||
-    !date(data.start) ||
-    !date(data.end) ||
+    !isDateText(data.start) ||
+    !isDateText(data.end) ||
     Date.parse(data.end) <= Date.parse(data.start) ||
-    !['triage_count', 'pending', 'executed', 'automatic', 'rejected', 'protected'].every(key => count(data[key])) ||
-    (data.triage_mean_ms !== null && !count(data.triage_mean_ms)) ||
+    !['triage_count', 'pending', 'executed', 'automatic', 'rejected', 'protected'].every(key => isCount(data[key])) ||
+    (data.triage_mean_ms !== null && !isCount(data.triage_mean_ms)) ||
     Number(data.automatic) > Number(data.executed)
   )
     throw new Error('处置统计未完整返回。');
@@ -127,7 +123,7 @@ function validSummary(v: unknown): v is DecisionPlanSummary {
   const texts = (value: unknown) =>
     Array.isArray(value) && value.length <= 8 && value.every(x => typeof x === 'string');
   return (
-    record(v) &&
+    isRecord(v) &&
     validLevel(v.level) &&
     ['none', 'small', 'high'].includes(String(v.impact)) &&
     ((v.action === 'block_source' && v.isolation === undefined) ||
@@ -139,10 +135,10 @@ function validSummary(v: unknown): v is DecisionPlanSummary {
     typeof v.confidence === 'number' &&
     v.confidence >= 0 &&
     v.confidence <= 1 &&
-    date(v.confirm_until) &&
+    isDateText(v.confirm_until) &&
     texts(v.references) &&
     texts(v.missing) &&
-    digest(v.evidence_sha256)
+    isSHA256(v.evidence_sha256)
   );
 }
 export function planDeadline(run: ContinuousRecord) {
@@ -160,11 +156,11 @@ export async function readPlans(cursor: string, limit: number, signal: AbortSign
   const valid = (v: unknown): v is PlanRow => {
     if (
       !user ||
-      !record(v) ||
+      !isRecord(v) ||
       v.state !== 'awaiting_confirmation' ||
       v.task_id !== '' ||
       v.task_state !== '' ||
-      !record(v.run)
+      !isRecord(v.run)
     )
       return false;
     const r = v.run;
@@ -175,18 +171,18 @@ export async function readPlans(cursor: string, limit: number, signal: AbortSign
       r.state === 'awaiting_confirmation' &&
       policyID(r.id) &&
       policyID(r.evaluation_id) &&
-      digest(r.sha256) &&
+      isSHA256(r.sha256) &&
       policyID(r.event_id) &&
       policyID(r.policy_id) &&
-      count(r.policy_revision) &&
+      isCount(r.policy_revision) &&
       typeof r.target_ip === 'string' &&
-      date(r.created_at) &&
-      date(r.expires_at) &&
+      isDateText(r.created_at) &&
+      isDateText(r.expires_at) &&
       (r.plan === undefined || validSummary(r.plan))
     );
   };
   if (
-    !record(data) ||
+    !isRecord(data) ||
     !Array.isArray(data.items) ||
     data.items.length > limit ||
     !data.items.every(valid) ||
@@ -205,9 +201,9 @@ export async function readActivity(
     { signal },
   );
   const valid = (v: unknown): v is PlanActivity =>
-    record(v) &&
+    isRecord(v) &&
     policyID(v.id) &&
-    date(v.at) &&
+    isDateText(v.at) &&
     typeof v.kind === 'string' &&
     Object.hasOwn(activityKinds, v.kind) &&
     typeof v.state === 'string' &&
@@ -215,7 +211,7 @@ export async function readActivity(
     typeof v.code === 'string' &&
     (v.task_id === '' || policyID(v.task_id));
   if (
-    !record(data) ||
+    !isRecord(data) ||
     !Array.isArray(data.items) ||
     data.items.length > limit ||
     !data.items.every(valid) ||

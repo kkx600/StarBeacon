@@ -1,7 +1,8 @@
 import { canInvestigateIncidents, type Principal } from '@starbeacon/shared/types.ts';
 import { incidentID } from '../incidents/incident';
 import { taskInstant, validTaskTime } from '../incidents/incidentTask';
-import { count, keys, type CoverageWindow } from './coverage';
+import { keys, type CoverageWindow } from './coverage';
+import { isCount } from '@starbeacon/shared/utils/validate.ts';
 
 export interface OverdueTask {
   id: string;
@@ -50,7 +51,7 @@ export function validOverdueTasks(
     taskInstant(value.window.end) !== taskInstant(window.end) ||
     value.page !== page ||
     value.limit !== limit ||
-    !count(value.total) ||
+    !isCount(value.total) ||
     typeof value.snapshot !== 'string' ||
     !/^[a-f0-9]{64}$/.test(value.snapshot) ||
     !Array.isArray(value.items) ||
@@ -65,7 +66,7 @@ export function validOverdueTasks(
       !incidentID(row.id) ||
       seen.has(row.id) ||
       !incidentID(row.incident_id) ||
-      !count(row.revision) ||
+      !isCount(row.revision) ||
       row.revision < 1 ||
       row.revision > 1000 ||
       typeof row.title !== 'string' ||

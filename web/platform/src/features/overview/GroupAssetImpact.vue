@@ -8,8 +8,9 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { session } from '../../session';
 import { instant } from './assetImpact';
-import { keys, time, type CoverageWindow } from './coverage';
+import { keys, type CoverageWindow } from './coverage';
 import { readGroupContributions, type Contribution, type GroupCompany } from './groupContributions';
+import { isDateText } from '@starbeacon/shared/utils/validate.ts';
 
 interface Source extends GroupCompany {
   window: CoverageWindow;
@@ -49,7 +50,12 @@ const totals = computed(() => {
   return { sum, checked, partial: rows.value.some(row => instant(row.window.start) > instant(props.window.start)) };
 });
 function validWindow(value: unknown): value is CoverageWindow {
-  return keys(value, 'start end') && time(value.start) && time(value.end) && instant(value.start) < instant(value.end);
+  return (
+    keys(value, 'start end') &&
+    isDateText(value.start) &&
+    isDateText(value.end) &&
+    instant(value.start) < instant(value.end)
+  );
 }
 function sameWindow(a: CoverageWindow, b: CoverageWindow) {
   return instant(a.start) === instant(b.start) && instant(a.end) === instant(b.end);

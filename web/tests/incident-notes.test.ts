@@ -104,7 +104,7 @@ async function modal(parent: IncidentRecord = incidentRecord) {
 }
 
 describe('调查笔记材料与固定作者契约', () => {
-  it('校验纯文本、状态与撤回原因，拒绝未知字段、控制字符和超长输入', () => {
+  it('校验纯文本、状态与撤回原因，忽略未知字段，拒绝控制字符和超长输入', () => {
     expect(noteSpecError(incidentNote.spec)).toBe('');
     expect(noteSpecError(newNoteSpec())).not.toBe('');
     expect(validNoteSpec(incidentNote.spec)).toBe(true);
@@ -120,14 +120,8 @@ describe('调查笔记材料与固定作者契约', () => {
       { ...incidentNoteChange.spec, withdrawal_reason: '中'.repeat(2049) },
     ])
       expect(noteSpecError(spec as any)).not.toBe('');
-    for (const spec of [
-      null,
-      [],
-      {},
-      { ...incidentNote.spec, author_id: 'other' },
-      { ...incidentNote.spec, body: null },
-    ])
-      expect(validNoteSpec(spec)).toBe(false);
+    for (const spec of [null, [], {}, { ...incidentNote.spec, body: null }]) expect(validNoteSpec(spec)).toBe(false);
+    expect(validNoteSpec({ ...incidentNote.spec, author_id: 'other' })).toBe(true);
     expect(noteSpecError({ ...incidentNote.spec, body: '材料\n说明\t核对' })).toBe('');
     expect(noteSpecError(incidentNoteWithdrawn.spec)).toBe('');
     expect(sameNoteSpec(incidentNote.spec, clone(incidentNote.spec))).toBe(true);

@@ -1,6 +1,7 @@
 import { incidentID, type IncidentRecord } from './incident';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { statusTerms, type StatusTone } from '@starbeacon/shared/terms.ts';
+import { hasFields, isRecord } from '@starbeacon/shared/utils/validate.ts';
 
 export const taskStatuses = {
   open: '待处理',
@@ -70,7 +71,6 @@ export const newTaskSpec = (): IncidentTaskSpec => ({
   due_at: null,
   resolution: '',
 });
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown, max: number, multiline = false): v is string =>
   typeof v === 'string' &&
   v.trim() === v &&
@@ -110,17 +110,13 @@ export function taskSpecError(s: IncidentTaskSpec): string {
 }
 export function validTaskSpec(v: unknown): v is IncidentTaskSpec {
   return (
-    object(v) &&
-    Object.keys(v).length === 7 &&
-    ['title', 'description', 'status', 'priority', 'assignee_id', 'due_at', 'resolution'].every(k =>
-      Object.hasOwn(v, k),
-    ) &&
+    hasFields(v, ['title', 'description', 'status', 'priority', 'assignee_id', 'due_at', 'resolution']) &&
     !taskSpecError(v as unknown as IncidentTaskSpec)
   );
 }
 export function validTaskRecord(v: unknown, parent: string): v is IncidentTaskRecord {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !incidentID(v.id) ||
     v.incident_id !== parent ||
     !revision(v.incident_revision) ||
@@ -143,7 +139,7 @@ export function validTaskRecord(v: unknown, parent: string): v is IncidentTaskRe
 }
 export function validTaskPage(v: unknown, parent: string, limit = defaultPageSize): v is IncidentTaskPage {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > limit ||
     !v.items.every(r => validTaskRecord(r, parent)) ||
@@ -159,7 +155,7 @@ export function validTaskPage(v: unknown, parent: string, limit = defaultPageSiz
 }
 export function validTaskHistory(v: unknown, parent: string, id: string): v is IncidentTaskPage {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > 20 ||
     !v.items.every(r => validTaskRecord(r, parent) && r.id === id) ||

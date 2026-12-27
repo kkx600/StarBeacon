@@ -1,3 +1,5 @@
+import { isCount, isDateText, isRecord } from '@starbeacon/shared/utils/validate.ts';
+
 export interface MeterRank {
   id: string;
   name?: string;
@@ -38,30 +40,25 @@ export interface MeteringDomain {
   retention_days: number;
 }
 
-function record(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 const decimal = (v: unknown) => typeof v === 'string' && /^\d{1,20}$/.test(v);
-const timestamp = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
-const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 export function validMeterPage(value: unknown): value is MeterPage {
   return (
-    record(value) &&
-    [value.windows, value.limited_windows, value.unknown_drop_windows].every(count) &&
+    isRecord(value) &&
+    [value.windows, value.limited_windows, value.unknown_drop_windows].every(isCount) &&
     [value.drops, value.active_sessions, value.new_sessions, value.ip_bytes].every(decimal) &&
-    (value.latest === undefined || timestamp(value.latest)) &&
+    (value.latest === undefined || isDateText(value.latest)) &&
     [5, 60, 300, 3600, 86400].includes(value.step_seconds as number) &&
     Array.isArray(value.series) &&
     value.series.length <= 289 &&
-    value.series.every(p => record(p) && timestamp(p.start) && count(p.windows) && decimal(p.ip_bytes)) &&
+    value.series.every(p => isRecord(p) && isDateText(p.start) && isCount(p.windows) && decimal(p.ip_bytes)) &&
     [value.products, value.categories, value.assets, value.statuses].every(
       rows =>
         Array.isArray(rows) &&
         rows.length <= 50 &&
         rows.every(
           row =>
-            record(row) &&
+            isRecord(row) &&
             typeof row.id === 'string' &&
             (row.name === undefined || typeof row.name === 'string') &&
             decimal(row.ip_bytes),
@@ -74,13 +71,13 @@ export function validMeterPage(value: unknown): value is MeterPage {
 
 export function validMeteringDomain(value: unknown): value is MeteringDomain {
   return (
-    record(value) &&
+    isRecord(value) &&
     typeof value.network_domain === 'string' &&
     !!value.network_domain &&
     [value.sensor_id, value.registration_id, value.interface].every(v => typeof v === 'string') &&
-    count(value.revision) &&
+    isCount(value.revision) &&
     Number(value.revision) > 0 &&
-    timestamp(value.effective_at) &&
-    count(value.retention_days)
+    isDateText(value.effective_at) &&
+    isCount(value.retention_days)
   );
 }

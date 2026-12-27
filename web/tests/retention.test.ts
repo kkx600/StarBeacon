@@ -5,6 +5,7 @@ import { Checkbox, InputNumber, Modal, message } from 'ant-design-vue';
 import { ApiError } from '../packages/shared/src/api';
 import { registerAnt } from '../packages/shared/src/ant';
 import {
+  scopeName,
   validPage,
   validPolicy,
   validPreview,
@@ -72,14 +73,25 @@ function host() {
 }
 
 describe('分类留存策略与交互', () => {
-  it('接受包含安全日志的完整目录，拒绝双边同时缺项、重复或错配的策略', () => {
+  it('类别目录与默认期限以服务端为准，拒绝策略与目录重复或错配', () => {
     const withoutLogs = { ...page, items: page.items.slice(0, -1), catalog: page.catalog.slice(0, -1) };
-    expect(validPage(withoutLogs)).toBe(false);
+    expect(validPage(withoutLogs)).toBe(true);
+    expect(validPage({ ...page, items: withoutLogs.items })).toBe(false);
+    const added = {
+      default_days: 90,
+      items: [...page.items, { ...page.items[0]!, category: 'mail_logs' }],
+      catalog: [...page.catalog, { id: 'mail_logs', name: '邮件日志', scope: 'new_mailboxes', boundary: '按月归档。' }],
+      extra: true,
+    };
+    expect(validPage(added)).toBe(true);
+    expect(scopeName('new_mailboxes')).toBe('未提供');
+    expect(scopeName('toString')).toBe('未提供');
+    expect(scopeName('new_records')).toBe('新建业务记录');
     expect(validPage({ ...page, items: [...withoutLogs.items, page.items[0]] })).toBe(false);
     expect(validPage({ ...page, catalog: [...withoutLogs.catalog, page.catalog[0]] })).toBe(false);
     expect(validPage({ ...page, catalog: [...page.catalog].reverse() })).toBe(true);
     expect(validPolicy({ ...saved, category: 'security_logs' })).toBe(true);
-    expect(validPolicy({ ...saved, category: 'unknown' })).toBe(false);
+    expect(validPolicy({ ...saved, category: 'bad/id' })).toBe(false);
   });
   it('缺失类别、无效期限和不匹配预览不能被采用', () => {
     expect(validPage(page)).toBe(true);
@@ -91,7 +103,7 @@ describe('分类留存策略与交互', () => {
       { ...page, default_days: 0 },
       { ...page, items: [] },
       { ...page, items: page.items.map((p, i) => (i === 0 ? { ...p, days: 0 } : p)) },
-      { ...page, catalog: page.catalog.map(c => ({ ...c, scope: 'toString' })) },
+      { ...page, catalog: page.catalog.map(c => ({ ...c, scope: null })) },
     ])
       expect(validPage(invalid)).toBe(false);
     for (const invalid of [

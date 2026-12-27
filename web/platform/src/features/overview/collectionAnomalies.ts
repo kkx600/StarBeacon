@@ -2,7 +2,8 @@ import { qualityCounters } from '@starbeacon/shared/detectionQuality.ts';
 import { siteInputReasons } from '@starbeacon/shared/qualityEvents.ts';
 import type { Principal } from '@starbeacon/shared/types.ts';
 import { instant } from '@starbeacon/shared/utils/instant.ts';
-import { count, keys, type CoverageWindow } from './coverage';
+import { keys, type CoverageWindow } from './coverage';
+import { isCount, isID, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 
 export const collectionQueues = {
   open: '期末待处理',
@@ -64,8 +65,6 @@ export interface CollectionPage {
   limit: number;
   items: CollectionAnomaly[];
 }
-const digest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-const identifier = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
 function time(v: unknown) {
   return typeof v === 'string' ? instant(v) : null;
 }
@@ -91,11 +90,11 @@ export function validCollection(
     value.queue !== queue ||
     value.page !== page ||
     value.limit !== limit ||
-    !digest(value.snapshot) ||
+    !isSHA256(value.snapshot) ||
     typeof value.observed !== 'boolean' ||
-    !count(value.open) ||
-    !count(value.unverified) ||
-    !count(value.recovered) ||
+    !isCount(value.open) ||
+    !isCount(value.unverified) ||
+    !isCount(value.recovered) ||
     (!value.observed && (value.open || value.recovered)) ||
     !Array.isArray(value.items) ||
     value.items.length !== Math.min(limit, Math.max(0, (value[queue] as number) - (page - 1) * limit))
@@ -105,13 +104,13 @@ export function validCollection(
   return value.items.every(row => {
     if (
       !row ||
-      !digest(row.id) ||
+      !isSHA256(row.id) ||
       seen.has(row.id) ||
-      !identifier(row.sensor_id) ||
-      !identifier(row.registration_id) ||
+      !isID(row.sensor_id) ||
+      !isID(row.registration_id) ||
       row.state !== queue ||
-      !digest(row.first_evidence_id) ||
-      !digest(row.last_evidence_id) ||
+      !isSHA256(row.first_evidence_id) ||
+      !isSHA256(row.last_evidence_id) ||
       typeof row.reason !== 'string'
     )
       return false;
@@ -123,14 +122,10 @@ export function validCollection(
         !Object.hasOwn(siteInputReasons, row.reason) ||
         row.engine_run_id !== undefined ||
         row.config_sha256 !== undefined ||
-        (row.port_id !== undefined && !digest(row.port_id))
+        (row.port_id !== undefined && !isSHA256(row.port_id))
       )
         return false;
-    } else if (
-      !identifier(row.engine_run_id) ||
-      !digest(row.config_sha256) ||
-      !nativeReasons.some(r => r === row.reason)
-    )
+    } else if (!isID(row.engine_run_id) || !isSHA256(row.config_sha256) || !nativeReasons.some(r => r === row.reason))
       return false;
     const first = time(row.first_recorded_at),
       last = time(row.last_recorded_at),

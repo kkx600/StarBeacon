@@ -18,6 +18,7 @@ import {
 import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
 import type { ContinuousRecord } from './continuousDecisions';
 import { orderedIsolation, sameIsolation, validIsolationBinding, type IsolationBinding } from './isolation';
+import { isDateText, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 
 export interface DecisionResponseRequest {
   evaluation_sha256: string;
@@ -52,9 +53,6 @@ export interface DecisionResponseRecord {
   isolation?: IsolationBinding;
   channel?: ResponseChannelRecord;
 }
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const digest = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 export function eligibleDecisionResponse(e: EvaluationRecord, now = Date.now(), plan?: ContinuousRecord) {
   const evaluated = Date.parse(e.result.evaluated_at);
   const permitted = plan
@@ -93,13 +91,13 @@ export function eligibleResponseSensor(s: Sensor, now = Date.now(), action: 'blo
   );
 }
 export function validResponseRequest(v: unknown): v is DecisionResponseRequest {
-  if (!object(v)) return false;
+  if (!isRecord(v)) return false;
   const asset = Object.hasOwn(v, 'asset'),
     channel = Object.hasOwn(v, 'channel');
   return (
     Object.keys(v).length === 8 + Number(asset) + Number(channel) &&
     (!asset || (validResponseAsset(v.asset) && Object.keys(v.asset).length === 2)) &&
-    digest(v.evaluation_sha256) &&
+    isSHA256(v.evaluation_sha256) &&
     (channel
       ? isResponseChannel(v.channel) &&
         !asset &&
@@ -111,7 +109,7 @@ export function validResponseRequest(v: unknown): v is DecisionResponseRequest {
       : policyID(v.sensor_id) &&
         policyID(v.registration_id) &&
         policyID(v.connector_id) &&
-        digest(v.config_sha256) &&
+        isSHA256(v.config_sha256) &&
         Number.isSafeInteger(v.ttl_seconds) &&
         Number(v.ttl_seconds) >= 30 &&
         Number(v.ttl_seconds) <= 3600) &&
@@ -169,14 +167,14 @@ export interface ApprovalProgress {
 }
 export function validResponseApprovals(v: unknown, record: EvaluationRecord): v is ApprovalProgress {
   return (
-    object(v) &&
+    isRecord(v) &&
     v.evaluation_sha256 === record.sha256 &&
     v.required === (record.policy.definition.approval_count ?? 1) &&
     Array.isArray(v.approvals) &&
     v.approvals.length <= Number(v.required) &&
     v.approvals.every(
       a =>
-        object(a) &&
+        isRecord(a) &&
         policyID(a.actor_id) &&
         typeof a.created_at === 'string' &&
         Number.isFinite(Date.parse(a.created_at)),
@@ -198,7 +196,7 @@ export async function validDecisionResponse(
 ): Promise<boolean> {
   const action = e.result.candidate_action;
   if (
-    !object(v) ||
+    !isRecord(v) ||
     Object.keys(v).length !== 17 + Number(Object.hasOwn(v, 'isolation')) + Number(Object.hasOwn(v, 'channel')) ||
     !(await validEvaluation(e, tenant)) ||
     v.schema_version !== 'decision-response.v1' ||
@@ -207,8 +205,8 @@ export async function validDecisionResponse(
     (owner !== undefined && v.created_by !== owner) ||
     !policyID(v.id) ||
     !/^decision_response_[a-f0-9]{32}$/.test(String(v.id)) ||
-    !date(v.created_at) ||
-    !date(v.expires_at) ||
+    !isDateText(v.created_at) ||
+    !isDateText(v.expires_at) ||
     Date.parse(String(v.created_at)) < Date.parse(e.result.evaluated_at) ||
     Date.parse(String(v.expires_at)) <= Date.parse(String(v.created_at)) ||
     v.evaluation_id !== e.id ||
@@ -230,7 +228,7 @@ export async function validDecisionResponse(
         v.task_id !== '' ||
         v.target_ip !== ''
       : Object.hasOwn(v, 'channel') || !!v.request.channel || !/^task_[a-f0-9]{32}$/.test(String(v.task_id))) ||
-    !digest(v.sha256)
+    !isSHA256(v.sha256)
   )
     return false;
   if (action === 'isolate_host') {

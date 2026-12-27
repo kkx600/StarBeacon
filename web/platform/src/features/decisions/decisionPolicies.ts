@@ -1,5 +1,6 @@
 import { goJSONDigest } from '@starbeacon/shared/utils/goJSONDigest.ts';
 import { validTriageJob, type TriageJob } from '../alerts/triage';
+import { isDateText, isID, isLimitations, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 export const policyActions = {
   investigate: '继续调查',
   notify: '建议通知安全人员',
@@ -16,7 +17,7 @@ export interface ResponseChannelRecord {
   record_id: string;
 }
 export function validResponseChannel(v: unknown): v is ResponseChannelRecord {
-  return object(v) && Object.keys(v).length === 2 && isResponseChannel(v.action) && policyID(v.record_id);
+  return isRecord(v) && Object.keys(v).length === 2 && isResponseChannel(v.action) && policyID(v.record_id);
 }
 export function orderedResponseChannel(v: ResponseChannelRecord): ResponseChannelRecord {
   return { action: v.action, record_id: v.record_id };
@@ -143,8 +144,7 @@ export interface PolicyResult {
   limitations: string[];
   cost: number | null;
 }
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-export const policyID = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
+export const policyID = isID;
 const text = (v: unknown, max: number, required = false, multiline = false): v is string =>
   typeof v === 'string' &&
   v === v.trim() &&
@@ -152,8 +152,6 @@ const text = (v: unknown, max: number, required = false, multiline = false): v i
   [...v].length <= max &&
   !/\p{Cc}/u.test(multiline ? v.replace(/[\n\t]/g, '') : v);
 const revision = (v: unknown, min = 1) => Number.isSafeInteger(v) && Number(v) >= min && Number(v) <= 1000000;
-const digest = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 export function orderedContinuous(c: ContinuousConfig): ContinuousConfig {
   const a = c.automatic,
     t = c.trigger;
@@ -188,7 +186,7 @@ export function orderedContinuous(c: ContinuousConfig): ContinuousConfig {
 }
 export function validTriageTrigger(v: unknown): v is TriageTrigger {
   return (
-    object(v) &&
+    isRecord(v) &&
     Object.keys(v).length === 3 &&
     Array.isArray(v.severities) &&
     v.severities.length >= 1 &&
@@ -203,7 +201,7 @@ export function validTriageTrigger(v: unknown): v is TriageTrigger {
 }
 export function validContinuous(v: unknown, mode: string): v is ContinuousConfig {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !policyID(v.provider_id) ||
     !Number.isSafeInteger(v.provider_revision) ||
     Number(v.provider_revision) < 1
@@ -212,7 +210,7 @@ export function validContinuous(v: unknown, mode: string): v is ContinuousConfig
   const gateway = Object.hasOwn(v, 'gateway') ? 1 : 0;
   if (
     gateway &&
-    (!object(v.gateway) ||
+    (!isRecord(v.gateway) ||
       !policyID(v.gateway.id) ||
       !Number.isSafeInteger(v.gateway.revision) ||
       Number(v.gateway.revision) < 1 ||
@@ -225,14 +223,14 @@ export function validContinuous(v: unknown, mode: string): v is ContinuousConfig
   return (
     mode === 'automatic' &&
     Object.keys(v).length === (Object.hasOwn(v, 'trigger') ? 4 : 3) + gateway &&
-    object(a) &&
+    isRecord(a) &&
     Object.keys(a).length === 8 &&
     policyID(a.sensor_id) &&
     policyID(a.registration_id) &&
     (a.connector_id === ''
       ? a.config_sha256 === '' && a.ttl_seconds === 0
       : policyID(a.connector_id) &&
-        digest(a.config_sha256) &&
+        isSHA256(a.config_sha256) &&
         Number.isSafeInteger(a.ttl_seconds) &&
         Number(a.ttl_seconds) >= 30 &&
         Number(a.ttl_seconds) <= 3600) &&
@@ -261,7 +259,7 @@ export function orderedPolicy(d: PolicyDefinition): PolicyDefinition {
   };
 }
 export function validPolicyDefinition(v: unknown): v is PolicyDefinition {
-  if (!object(v) || !Object.hasOwn(policyModes, String(v.mode))) return false;
+  if (!isRecord(v) || !Object.hasOwn(policyModes, String(v.mode))) return false;
   const mode = v.mode as keyof typeof policyModes,
     continuous = Object.hasOwn(v, 'continuous'),
     level = Object.hasOwn(v, 'automation_level'),
@@ -314,7 +312,7 @@ export function policyChangeError(v: PolicyChange): string {
 }
 export async function validPolicy(v: unknown, tenant: string): Promise<boolean> {
   return (
-    object(v) &&
+    isRecord(v) &&
     v.tenant_id === tenant &&
     policyID(v.id) &&
     revision(v.revision) &&
@@ -322,10 +320,10 @@ export async function validPolicy(v: unknown, tenant: string): Promise<boolean> 
     text(v.description, 1000) &&
     typeof v.active === 'boolean' &&
     validPolicyDefinition(v.definition) &&
-    digest(v.definition_sha256) &&
+    isSHA256(v.definition_sha256) &&
     policyID(v.created_by) &&
-    date(v.created_at) &&
-    date(v.expires_at) &&
+    isDateText(v.created_at) &&
+    isDateText(v.expires_at) &&
     Date.parse(String(v.expires_at)) > Date.parse(String(v.created_at)) &&
     (await goJSONDigest(orderedPolicy(v.definition))) === v.definition_sha256
   );
@@ -338,21 +336,21 @@ export async function validPolicyPage(
   limit = 20,
 ): Promise<boolean> {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > limit ||
     typeof v.next_cursor !== 'string' ||
     (v.next_cursor !== '' &&
       (!policyID(v.next_cursor) ||
         v.items.length !== limit ||
-        !object(v.items.at(-1)) ||
+        !isRecord(v.items.at(-1)) ||
         v.items.at(-1).id !== v.next_cursor))
   )
     return false;
   let prior = cursor;
   for (const row of v.items) {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       typeof row.id !== 'string' ||
       row.id <= prior ||
       (active !== '' && row.active !== (active === 'true')) ||
@@ -365,7 +363,7 @@ export async function validPolicyPage(
 }
 export async function validPolicyReceipt(v: unknown, tenant: string, input: PolicyChange): Promise<boolean> {
   return (
-    object(v) &&
+    isRecord(v) &&
     v.id === input.id &&
     v.revision === input.expected_revision + 1 &&
     v.name === input.name &&
@@ -377,7 +375,7 @@ export async function validPolicyReceipt(v: unknown, tenant: string, input: Poli
 }
 export async function validPolicyValidation(v: unknown, d: PolicyDefinition): Promise<boolean> {
   return (
-    object(v) &&
+    isRecord(v) &&
     v.valid === true &&
     v.schema_version === 'decision-policy.v1' &&
     v.execution_authorized === false &&
@@ -387,7 +385,7 @@ export async function validPolicyValidation(v: unknown, d: PolicyDefinition): Pr
 export async function validShadowResult(v: unknown, p: PolicyRecord, j: TriageJob): Promise<boolean> {
   if (
     !validTriageJob(j) ||
-    !object(v) ||
+    !isRecord(v) ||
     v.schema_version !== 'decision-shadow.v1' ||
     v.policy_id !== p.id ||
     v.policy_revision !== p.revision ||
@@ -398,7 +396,7 @@ export async function validShadowResult(v: unknown, p: PolicyRecord, j: TriageJo
     v.event_id !== j.request.event_id ||
     v.raw_sha256 !== j.request.raw_sha256 ||
     v.evidence_sha256 !== j.evidence.sha256 ||
-    !date(v.evaluated_at) ||
+    !isDateText(v.evaluated_at) ||
     !Object.hasOwn(policyStatuses, String(v.status)) ||
     v.confidence_kind !== 'self_reported' ||
     v.execution_authorized !== false ||
@@ -409,9 +407,7 @@ export async function validShadowResult(v: unknown, p: PolicyRecord, j: TriageJo
     v.reasons.length < 1 ||
     v.reasons.length > 3 ||
     !v.reasons.every(r => Object.hasOwn(policyReasons, String(r))) ||
-    !Array.isArray(v.limitations) ||
-    v.limitations.length !== 7 ||
-    !v.limitations.every(s => text(s, 256, true)) ||
+    !isLimitations(v.limitations) ||
     !(v.cost === null || (Number.isSafeInteger(v.cost) && Number(v.cost) >= 0)) ||
     !(v.confidence === null || (typeof v.confidence === 'number' && v.confidence === j.answer?.confidence))
   )

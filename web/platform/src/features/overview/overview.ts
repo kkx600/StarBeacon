@@ -1,4 +1,5 @@
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
+import { isDateText, isRecord } from '@starbeacon/shared/utils/validate.ts';
 export interface Bucket {
   key: string;
   count: string;
@@ -51,11 +52,9 @@ export interface GroupAssets {
   total: string;
   items: readonly { tenant_id: string; name: string; assets: string }[];
 }
-const record = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 export function validAlertProgress(p: unknown): p is AlertProgress {
   return !(
-    !record(p) ||
+    !isRecord(p) ||
     !['unknown', 'pending', 'complete', 'unlisted', 'unmonitored'].includes(String(p.state)) ||
     typeof p.expected !== 'number' ||
     !Number.isSafeInteger(p.expected) ||
@@ -72,11 +71,11 @@ export function validAlertProgress(p: unknown): p is AlertProgress {
         p.pending.length > p.expected - p.confirmed ||
         !p.pending.every(
           item =>
-            record(item) &&
+            isRecord(item) &&
             typeof item.id === 'string' &&
             typeof item.name === 'string' &&
             ['last_delivery', 'declared_through', 'confirmed_through'].every(
-              k => item[k] === undefined || date(item[k]),
+              k => item[k] === undefined || isDateText(item[k]),
             ),
         )))
   );
@@ -85,19 +84,19 @@ export function validOverview(value: unknown): value is Overview {
   const count = (v: unknown) =>
     typeof v === 'string' && /^(0|[1-9][0-9]{0,18})$/.test(v) && BigInt(v) <= 9223372036854775807n;
   if (
-    !record(value) ||
-    !record(value.window) ||
-    !date(value.window.start) ||
-    !date(value.window.end) ||
+    !isRecord(value) ||
+    !isRecord(value.window) ||
+    !isDateText(value.window.start) ||
+    !isDateText(value.window.end) ||
     Date.parse(String(value.window.end)) <= Date.parse(String(value.window.start)) ||
-    !date(value.observed_at) ||
-    !record(value.events) ||
-    !record(value.inventory) ||
+    !isDateText(value.observed_at) ||
+    !isRecord(value.events) ||
+    !isRecord(value.inventory) ||
     !count(value.events.total) ||
     !['hour', 'day'].includes(String(value.events.interval)) ||
     !Array.isArray(value.events.trend) ||
     value.events.trend.length > 49 ||
-    !value.events.trend.every(b => record(b) && date(b.key) && count(b.count)) ||
+    !value.events.trend.every(b => isRecord(b) && isDateText(b.key) && count(b.count)) ||
     !Array.isArray(value.limitations) ||
     value.limitations.length > 20 ||
     !value.limitations.every(v => typeof v === 'string' && v.length <= 2048)
@@ -113,9 +112,9 @@ export function validOverview(value: unknown): value is Overview {
   if (value.group_assets !== undefined) {
     const group = value.group_assets;
     if (
-      !record(group) ||
+      !isRecord(group) ||
       group.definition !== 'delegated-registered-assets.v1' ||
-      !date(group.observed_at) ||
+      !isDateText(group.observed_at) ||
       !count(group.total) ||
       !Array.isArray(group.items)
     )
@@ -124,7 +123,7 @@ export function validOverview(value: unknown): value is Overview {
     const companies = new Set<string>();
     for (const row of group.items) {
       if (
-        !record(row) ||
+        !isRecord(row) ||
         typeof row.tenant_id !== 'string' ||
         !row.tenant_id ||
         companies.has(row.tenant_id) ||
@@ -141,12 +140,12 @@ export function validOverview(value: unknown): value is Overview {
   return ['severity', 'protocols', 'rules', 'sensors'].every(key => {
     const d = (value.events as Record<string, unknown>)[key];
     return (
-      record(d) &&
+      isRecord(d) &&
       count(d.other) &&
       count(d.error_upper_bound) &&
       Array.isArray(d.buckets) &&
       d.buckets.length <= 10 &&
-      d.buckets.every(b => record(b) && typeof b.key === 'string' && b.key.length <= 512 && count(b.count))
+      d.buckets.every(b => isRecord(b) && typeof b.key === 'string' && b.key.length <= 512 && count(b.count))
     );
   });
 }

@@ -1,5 +1,6 @@
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { statusTerms, type StatusTone } from '@starbeacon/shared/terms.ts';
+import { isDateText, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 
 export const incidentStatuses = { open: '待处理', investigating: '处理中', closed: '已关闭' } as const;
 export const incidentStatusTones = {
@@ -86,17 +87,14 @@ export const newIncidentSpec = (): IncidentSpec => ({
   owner_id: '',
   closure: null,
 });
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 export const incidentID = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
-const digest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const text = (v: unknown, max: number, multiline = false): v is string =>
   typeof v === 'string' &&
   v.trim() === v &&
   [...v].length <= max &&
   !/\p{Cc}/u.test(multiline ? v.replace(/[\n\t]/g, '') : v);
-const date = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
 export function validIncidentRef(v: unknown): v is IncidentRef {
-  return object(v) && incidentID(v.event_id) && digest(v.raw_sha256);
+  return isRecord(v) && incidentID(v.event_id) && isSHA256(v.raw_sha256);
 }
 export function incidentSpecError(spec: IncidentSpec) {
   if (!spec.title || !text(spec.title, 120) || !spec.summary || !text(spec.summary, 4096, true))
@@ -136,7 +134,11 @@ export function incidentSpecError(spec: IncidentSpec) {
     new Set(residual.map(action => action?.title)).size !== residual.length ||
     residual.some(
       action =>
-        !action || !action.title || !text(action.title, 120) || !incidentID(action.owner_id) || !date(action.due_at),
+        !action ||
+        !action.title ||
+        !text(action.title, 120) ||
+        !incidentID(action.owner_id) ||
+        !isDateText(action.due_at),
     )
   )
     return '请核对遗留事项的标题、责任人和截止时间，最多可登记 16 项。';
@@ -144,21 +146,21 @@ export function incidentSpecError(spec: IncidentSpec) {
 }
 export function validIncidentRecord(v: unknown): v is IncidentRecord {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !incidentID(v.id) ||
     !Number.isSafeInteger(v.revision) ||
     Number(v.revision) < 1 ||
     Number(v.revision) > 1000 ||
-    !object(v.spec) ||
+    !isRecord(v.spec) ||
     incidentSpecError(v.spec as unknown as IncidentSpec) ||
     !incidentID(v.actor_id) ||
     !v.actor_name ||
     !text(v.actor_name, 64) ||
     !v.note ||
     !text(v.note, 2048, true) ||
-    !date(v.created_at) ||
-    !date(v.recorded_at) ||
-    !date(v.expires_at) ||
+    !isDateText(v.created_at) ||
+    !isDateText(v.recorded_at) ||
+    !isDateText(v.expires_at) ||
     Date.parse(v.recorded_at) < Date.parse(v.created_at) ||
     Date.parse(v.expires_at) <= Date.parse(v.recorded_at) ||
     typeof v.owner_name !== 'string'
@@ -173,12 +175,17 @@ export function validIncidentRecord(v: unknown): v is IncidentRecord {
   )
     return false;
   return v.alerts.every(
-    a => validIncidentRef(a) && object(a) && incidentID(a.sensor_id) && date(a.event_time) && date(a.observed_at),
+    a =>
+      validIncidentRef(a) &&
+      isRecord(a) &&
+      incidentID(a.sensor_id) &&
+      isDateText(a.event_time) &&
+      isDateText(a.observed_at),
   );
 }
 export function validIncidentPage(v: unknown, limit = defaultPageSize): v is IncidentPage {
   return (
-    object(v) &&
+    isRecord(v) &&
     Array.isArray(v.items) &&
     v.items.length <= limit &&
     v.items.every(validIncidentRecord) &&
@@ -189,7 +196,7 @@ export function validIncidentPage(v: unknown, limit = defaultPageSize): v is Inc
 }
 export function validIncidentHistory(v: unknown, id: string): v is IncidentPage {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > 20 ||
     !v.items.every(i => validIncidentRecord(i) && i.id === id) ||
@@ -204,11 +211,11 @@ export function validIncidentHistory(v: unknown, id: string): v is IncidentPage 
 }
 export function validIncidentAssignees(v: unknown): v is { items: IncidentAssignee[] } {
   return (
-    object(v) &&
+    isRecord(v) &&
     Array.isArray(v.items) &&
     v.items.length <= 500 &&
     new Set(v.items.map(i => i?.id)).size === v.items.length &&
-    v.items.every(i => object(i) && incidentID(i.id) && !!i.name && text(i.name, 64))
+    v.items.every(i => isRecord(i) && incidentID(i.id) && !!i.name && text(i.name, 64))
   );
 }
 export function sameIncidentSpec(a: IncidentSpec, b: IncidentSpec) {

@@ -2,6 +2,7 @@ import type { Principal, SearchRequest } from '@starbeacon/shared/types.ts';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { instant } from '@starbeacon/shared/utils/instant.ts';
 import type { TrafficQuery } from '../traffic/traffic';
+import { isDateText, isInteger, isRecord } from '@starbeacon/shared/utils/validate.ts';
 
 export const parserVersion = '1.0';
 export type Dataset = 'alerts' | 'context';
@@ -60,11 +61,6 @@ export interface SavedListFilter {
 }
 export const savedID = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
-const date = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
-const integer = (value: unknown, min: number, max: number) =>
-  Number.isSafeInteger(value) && Number(value) >= min && Number(value) <= max;
 const text = (value: unknown, max: number, required = false): value is string =>
   typeof value === 'string' &&
   value === value.trim() &&
@@ -89,13 +85,13 @@ export const emptyTerms = (): SearchTerms => ({
 
 export function validDefinition(value: unknown): value is SavedDefinition {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     value.schema_version !== 'saved.search.v1' ||
     !text(value.parser_version, 32, true) ||
     !['alerts', 'context'].includes(String(value.dataset)) ||
     !['visual', 'advanced'].includes(String(value.mode)) ||
-    !object(value.window) ||
-    !object(value.terms)
+    !isRecord(value.window) ||
+    !isRecord(value.terms)
   )
     return false;
   const window = value.window,
@@ -111,8 +107,8 @@ export function validDefinition(value: unknown): value is SavedDefinition {
   } else if (window.mode === 'absolute') {
     if (
       window.hours !== undefined ||
-      !date(window.start) ||
-      !date(window.end) ||
+      !isDateText(window.start) ||
+      !isDateText(window.end) ||
       Date.parse(window.end) <= Date.parse(window.start) ||
       Date.parse(window.end) - Date.parse(window.start) > 31 * 86400000
     )
@@ -153,7 +149,7 @@ export function validDefinition(value: unknown): value is SavedDefinition {
 export function changeError(input: SavedChange): string {
   if (
     !savedID(input.id) ||
-    !integer(input.expected_revision, 0, 999999) ||
+    !isInteger(input.expected_revision, 0, 999999) ||
     (input.expected_revision === 0 && input.expected_generation_id !== '') ||
     (input.expected_revision > 0 && !savedID(input.expected_generation_id))
   )
@@ -173,12 +169,12 @@ export function changeError(input: SavedChange): string {
 
 export function validSavedQuery(value: unknown, principal: Principal, dataset: Dataset): value is SavedQuery {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     value.tenant_id !== principal.tenant_id ||
     !savedID(value.id) ||
     !savedID(value.generation_id) ||
     !savedID(value.owner_id) ||
-    !integer(value.revision, 1, 1000000) ||
+    !isInteger(value.revision, 1, 1000000) ||
     !text(value.name, 128, true) ||
     !text(value.description, 1000) ||
     !['personal', 'team'].includes(String(value.visibility)) ||
@@ -186,14 +182,14 @@ export function validSavedQuery(value: unknown, principal: Principal, dataset: D
     typeof value.active !== 'boolean' ||
     !validDefinition(value.definition) ||
     value.definition.dataset !== dataset ||
-    !date(value.created_at) ||
-    !date(value.updated_at) ||
+    !isDateText(value.created_at) ||
+    !isDateText(value.updated_at) ||
     Date.parse(value.updated_at) < Date.parse(value.created_at)
   )
     return false;
   return value.active
     ? value.expires_at === null
-    : date(value.expires_at) && Date.parse(value.expires_at) > Date.parse(value.updated_at);
+    : isDateText(value.expires_at) && Date.parse(value.expires_at) > Date.parse(value.updated_at);
 }
 
 export function canEditSaved(record: SavedQuery, principal: Principal): boolean {
@@ -209,7 +205,7 @@ export function validSavedPage(
   limit = defaultPageSize,
 ): value is SavedPage {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !Array.isArray(value.items) ||
     value.items.length > limit ||
     typeof value.next_cursor !== 'string' ||
@@ -273,7 +269,7 @@ export function validSavedResolution(
   principal: Principal,
 ): value is SavedResolution {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     value.tenant_id !== principal.tenant_id ||
     value.id !== record.id ||
     value.generation_id !== record.generation_id ||
@@ -281,15 +277,15 @@ export function validSavedResolution(
     !validDefinition(value.definition) ||
     value.definition.parser_version !== parserVersion ||
     !sameDefinition(value.definition, record.definition) ||
-    !object(value.query)
+    !isRecord(value.query)
   )
     return false;
   const q = value.query,
     w = record.definition.window,
     t = record.definition.terms;
   if (
-    !date(q.start) ||
-    !date(q.end) ||
+    !isDateText(q.start) ||
+    !isDateText(q.end) ||
     Date.parse(q.end) <= Date.parse(q.start) ||
     Date.parse(q.end) - Date.parse(q.start) > 31 * 86400000 ||
     q.page !== 1 ||

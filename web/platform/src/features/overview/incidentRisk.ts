@@ -1,5 +1,6 @@
 import type { CoverageScope, CoverageWindow } from './coverage';
 import { validAlertProgress, type AlertProgress } from './overview';
+import { isCount, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 export const riskFactors = [
   ['detection', '检测严重度', 25],
   ['asset', '资产重要性', 25],
@@ -41,10 +42,7 @@ export interface RiskPage {
   limit: number;
   items: RiskRow[];
 }
-const hash = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-const integer = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const score = (v: unknown): v is number => integer(v) && v <= 100;
+const score = (v: unknown): v is number => isCount(v) && v <= 100;
 export const scoreText = (v: { lower: number; upper: number }) =>
   v.lower === v.upper ? String(v.lower) : `${v.lower}–${v.upper}`;
 export function riskBand(value: number) {
@@ -69,10 +67,10 @@ export function validRiskPage(
   limit: number,
 ): raw is RiskPage {
   if (
-    !object(raw) ||
+    !isRecord(raw) ||
     raw.definition !== 'soc-incident-risk.v1' ||
-    !object(raw.scope) ||
-    !object(raw.window) ||
+    !isRecord(raw.scope) ||
+    !isRecord(raw.window) ||
     !Object.entries(scope).every(([k, v]) => (raw.scope as Record<string, unknown>)[k] === v) ||
     !['start', 'end'].every(
       k =>
@@ -83,7 +81,7 @@ export function validRiskPage(
     raw.queue !== queue ||
     raw.page !== page ||
     raw.limit !== limit ||
-    !hash(raw.snapshot) ||
+    !isSHA256(raw.snapshot) ||
     typeof raw.history_incomplete !== 'boolean' ||
     (raw.alert_progress !== undefined &&
       (!!scope.asset_group_id ||
@@ -91,8 +89,8 @@ export function validRiskPage(
         !!scope.network_domain ||
         !!criticality ||
         !validAlertProgress(raw.alert_progress))) ||
-    !integer(raw.high) ||
-    !integer(raw.uncertain) ||
+    !isCount(raw.high) ||
+    !isCount(raw.uncertain) ||
     !Array.isArray(raw.items) ||
     raw.items.length !==
       Math.min(limit, Math.max(0, (queue === 'high' ? raw.high : raw.uncertain) - (page - 1) * limit))
@@ -101,17 +99,17 @@ export function validRiskPage(
   const ids = new Set<string>();
   return raw.items.every((v: unknown) => {
     if (
-      !object(v) ||
+      !isRecord(v) ||
       typeof v.id !== 'string' ||
       !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(v.id) ||
       ids.has(v.id) ||
-      !hash(v.receipt) ||
+      !isSHA256(v.receipt) ||
       ('incident_revision' in v &&
         (!!scope.asset_group_id ||
           !!scope.organization_id ||
           !!scope.network_domain ||
           !!criticality ||
-          !integer(v.incident_revision) ||
+          !isCount(v.incident_revision) ||
           v.incident_revision < 1)) ||
       !score(v.lower) ||
       !score(v.upper) ||
@@ -127,7 +125,7 @@ export function validRiskPage(
       max = 0;
     for (const [i, f] of v.factors.entries()) {
       if (
-        !object(f) ||
+        !isRecord(f) ||
         f.key !== riskFactors[i][0] ||
         f.weight !== riskFactors[i][2] ||
         !score(f.lower) ||

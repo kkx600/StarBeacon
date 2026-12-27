@@ -1,6 +1,7 @@
 import { statusTerms } from './terms';
 import { defaultPageSize } from './pagination';
 import type { StatusToneMap } from './statusTones';
+import { isDateText, isID, isRecord } from './utils/validate.ts';
 
 export interface PacketCapture {
   id: string;
@@ -226,8 +227,6 @@ export const packetUnsealed = (row: PacketRecord) =>
   row.manifest === undefined &&
   ['capturing', 'quarantined'].includes(row.state) &&
   row.capture?.ended_at === unsealedTime;
-const id = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
-const time = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 export const maxCapturePackets = 2 ** 26;
 export const maxBrowserPacketBytes = 64 * 1024 ** 2;
 const maxArchiveBytes = 4 * 1024 ** 3;
@@ -237,16 +236,14 @@ const size = (value: unknown, maximum = maxArchiveBytes) =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 const counter = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9]{1,20}$/.test(value) && BigInt(value) <= 18446744073709551615n;
-const object = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
 function validRetention(retention: PacketRetention) {
   return (
-    object(retention) &&
+    isRecord(retention) &&
     Object.hasOwn(retentionPolicyLabels, retention.mode) &&
     size(retention.policy_revision, Number.MAX_SAFE_INTEGER) &&
     (retention.policy_revision === 0
       ? retention.network_domain === '' && retention.degradation === 'packet_seal_policy_unavailable'
-      : id(retention.network_domain)) &&
+      : isID(retention.network_domain)) &&
     size(retention.original_packets, maxCapturePackets) &&
     size(retention.original_bytes) &&
     retention.original_bytes >= retention.original_packets &&
@@ -265,7 +262,7 @@ function validRetentionSessions(rows: PacketRetentionSession[], summary: PacketR
   let retained = summary.unclassified_retained_bytes;
   for (const row of rows) {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       ![row.endpoint_a, row.endpoint_b].every(endpoint => typeof endpoint === 'string' && endpoint.length <= 56) ||
       !['tcp', 'udp'].includes(row.transport) ||
       !(
@@ -274,8 +271,8 @@ function validRetentionSessions(rows: PacketRetentionSession[], summary: PacketR
       (row.vlan !== undefined && !/^[0-9]{1,4}(,[0-9]{1,4}){0,7}$/.test(row.vlan)) ||
       !size(row.first_packet, summary.original_packets) ||
       row.first_packet <= previous ||
-      !time(row.started_at) ||
-      !time(row.ended_at) ||
+      !isDateText(row.started_at) ||
+      !isDateText(row.ended_at) ||
       Date.parse(row.started_at) > Date.parse(row.ended_at) ||
       row.policy_revision !== summary.policy_revision ||
       !size(row.original_bytes, summary.original_bytes - original) ||
@@ -297,7 +294,7 @@ function validRetentionSessions(rows: PacketRetentionSession[], summary: PacketR
   return original === summary.original_bytes && retained === summary.retained_bytes;
 }
 export function validSessionReport(value: unknown): value is SessionExportReport {
-  if (!object(value)) return false;
+  if (!isRecord(value)) return false;
   const r = value as unknown as SessionExportReport;
   return (
     r.schema === 'packet.session.v1' &&
@@ -310,8 +307,8 @@ export function validSessionReport(value: unknown): value is SessionExportReport
     r.checksum_validation === 'not_checked' &&
     size(r.packets, 1048576) &&
     size(r.packet_bytes, maxBrowserPacketBytes) &&
-    (r.first_packet_at === null || time(r.first_packet_at)) &&
-    (r.last_packet_at === null || time(r.last_packet_at)) &&
+    (r.first_packet_at === null || isDateText(r.first_packet_at)) &&
+    (r.last_packet_at === null || isDateText(r.last_packet_at)) &&
     Array.isArray(r.reasons) &&
     r.reasons.length <= 32 &&
     r.reasons.every(v => typeof v === 'string' && /^[a-z_]{1,80}$/.test(v))
@@ -319,45 +316,45 @@ export function validSessionReport(value: unknown): value is SessionExportReport
 }
 function validHealth(health: PacketHealth) {
   return (
-    object(health) &&
+    isRecord(health) &&
     typeof health.enabled === 'boolean' &&
     ['waiting', 'capturing', 'stopped', 'failed'].includes(health.state) &&
     ['none', 'zstd'].includes(health.codec) &&
     (counter(health.reserved_bytes) || (health.reserved_bytes === '' && health.code === 'packet_spool_unavailable')) &&
     counter(health.quota_bytes) &&
-    time(health.observed_at) &&
-    (health.last_confirmed_id === undefined || id(health.last_confirmed_id)) &&
-    (health.last_confirmed_at === undefined || time(health.last_confirmed_at)) &&
+    isDateText(health.observed_at) &&
+    (health.last_confirmed_id === undefined || isID(health.last_confirmed_id)) &&
+    (health.last_confirmed_at === undefined || isDateText(health.last_confirmed_at)) &&
     (health.last_seal === undefined || validRetention(health.last_seal)) &&
     Array.isArray(health.interfaces) &&
     health.interfaces.length <= 16 &&
     health.interfaces.every(
       row =>
-        object(row) &&
-        id(row.id) &&
+        isRecord(row) &&
+        isID(row.id) &&
         typeof row.interface === 'string' &&
         row.interface.length >= 1 &&
         row.interface.length <= 15 &&
         !/[\/\\\s\x00]/.test(row.interface) &&
         ['capturing', 'stopped'].includes(row.state) &&
         counter(row.packets) &&
-        time(row.observed_at),
+        isDateText(row.observed_at),
     )
   );
 }
 export function validPacketRecord(value: unknown, local = false, detail = false): value is PacketRecord {
-  if (!object(value)) return false;
+  if (!isRecord(value)) return false;
   const row = value as unknown as PacketRecord,
     capture = row.manifest?.capture ?? row.capture;
   if (
     row.manifest !== undefined &&
-    (!object(row.manifest) || !object(row.manifest.capture) || !object(row.manifest.encoding))
+    (!isRecord(row.manifest) || !isRecord(row.manifest.capture) || !isRecord(row.manifest.encoding))
   )
     return false;
   if (row.acknowledgement !== undefined) {
     const ack = row.acknowledgement;
     if (
-      !object(ack) ||
+      !isRecord(ack) ||
       ack.id !== row.id ||
       ![ack.manifest_sha256, ack.raw_sha256, ack.stored_sha256].every(
         value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value),
@@ -369,7 +366,7 @@ export function validPacketRecord(value: unknown, local = false, detail = false)
       ack.object_version === 'null' ||
       ack.object_version.length > 1024 ||
       /[\x00\r\n]/.test(ack.object_version) ||
-      !time(ack.expires_at) ||
+      !isDateText(ack.expires_at) ||
       ack.expires_at === unsealedTime
     )
       return false;
@@ -388,22 +385,22 @@ export function validPacketRecord(value: unknown, local = false, detail = false)
       return false;
   }
   if (
-    !id(row.id) ||
+    !isID(row.id) ||
     typeof row.state !== 'string' ||
     !(
       local
         ? ['capturing', 'sealed', 'ready', 'acknowledged', 'confirmed', 'quarantined']
         : ['uploading', 'stored', 'ready', 'deleting']
     ).includes(row.state) ||
-    !time(row.created_at) ||
+    !isDateText(row.created_at) ||
     row.created_at === unsealedTime ||
     !capture ||
     capture.id !== row.id ||
-    !id(capture.sensor_id) ||
-    !id(capture.tenant_id) ||
-    !id(capture.registration_id) ||
-    !id(capture.run_id) ||
-    !time(capture.started_at) ||
+    !isID(capture.sensor_id) ||
+    !isID(capture.tenant_id) ||
+    !isID(capture.registration_id) ||
+    !isID(capture.run_id) ||
+    !isDateText(capture.started_at) ||
     capture.started_at === unsealedTime ||
     !size(capture.packets, maxCapturePackets) ||
     !size(capture.packet_bytes) ||
@@ -462,7 +459,7 @@ export function validPacketRecord(value: unknown, local = false, detail = false)
     capture.format !== 'pcapng' ||
     capture.source !== 'AF_PACKET' ||
     capture.snap_length !== 262144 ||
-    !time(capture.ended_at) ||
+    !isDateText(capture.ended_at) ||
     capture.ended_at === unsealedTime ||
     Date.parse(capture.ended_at) < Date.parse(capture.started_at) ||
     Date.parse(capture.ended_at) - Date.parse(capture.started_at) > 3600000
@@ -477,15 +474,15 @@ export function validPacketRecord(value: unknown, local = false, detail = false)
   if (
     capture.packets === 0
       ? capture.first_packet_at !== null || capture.last_packet_at !== null || capture.packet_bytes !== 0
-      : !time(capture.first_packet_at) ||
-        !time(capture.last_packet_at) ||
+      : !isDateText(capture.first_packet_at) ||
+        !isDateText(capture.last_packet_at) ||
         Date.parse(capture.last_packet_at!) < Date.parse(capture.first_packet_at!) ||
         capture.packet_bytes === 0
   )
     return false;
   if (
     !local &&
-    (!time(row.expires_at) ||
+    (!isDateText(row.expires_at) ||
       !size(row.raw_bytes ?? row.manifest?.encoding?.raw_bytes) ||
       (row.raw_bytes ?? row.manifest?.encoding?.raw_bytes ?? 0) < 24 ||
       !size(row.stored_bytes ?? row.manifest?.encoding?.stored_bytes, maxStoredBytes) ||

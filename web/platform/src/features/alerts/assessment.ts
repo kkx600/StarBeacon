@@ -1,4 +1,5 @@
 import { statusTerms, type StatusTone } from '@starbeacon/shared/terms.ts';
+import { isDateText, isID, isRecord } from '@starbeacon/shared/utils/validate.ts';
 export const assessmentStatuses = { open: '待处理', investigating: '处理中', closed: '已关闭' } as const;
 export const assessmentStatusTones = {
   open: statusTerms.待处理,
@@ -55,14 +56,11 @@ export const initialAssessment = (): AssessmentSpec => ({
   note: '',
   evidence: [],
 });
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const id = (v: unknown) => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
 const text = (v: unknown, max: number, multiline = false) =>
   typeof v === 'string' &&
   v.trim() === v &&
   [...v].length <= max &&
   !/\p{Cc}/u.test(multiline ? v.replace(/[\n\t]/g, '') : v);
-const date = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v));
 export function assessmentInputError(spec: AssessmentSpec) {
   if (
     !Object.hasOwn(assessmentStatuses, spec.status) ||
@@ -87,13 +85,13 @@ export function assessmentInputError(spec: AssessmentSpec) {
 }
 export function validAssessment(v: unknown): v is AlertAssessment {
   if (
-    !object(v) ||
-    !id(v.event_id) ||
+    !isRecord(v) ||
+    !isID(v.event_id) ||
     typeof v.raw_sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(v.raw_sha256) ||
     !Number.isSafeInteger(v.revision) ||
     Number(v.revision) < 0 ||
-    !object(v.spec) ||
+    !isRecord(v.spec) ||
     !Object.hasOwn(assessmentStatuses, String(v.spec.status)) ||
     !Object.hasOwn(assessmentVerdicts, String(v.spec.verdict)) ||
     !Object.hasOwn(assessmentOutcomes, String(v.spec.outcome)) ||
@@ -115,20 +113,20 @@ export function validAssessment(v: unknown): v is AlertAssessment {
     );
   if (v.basis === 'assignment')
     return (
-      date(v.updated_at) &&
-      date(v.expires_at) &&
-      id(v.owner_id) &&
+      isDateText(v.updated_at) &&
+      isDateText(v.expires_at) &&
+      isID(v.owner_id) &&
       text(v.owner_name, 64) &&
       (sameAssessmentSpec(v.spec as unknown as AssessmentSpec, initialAssessment()) ||
         !assessmentInputError(v.spec as unknown as AssessmentSpec))
     );
   return (
     v.basis === 'human' &&
-    date(v.updated_at) &&
-    date(v.expires_at) &&
-    id(v.analyst_id) &&
+    isDateText(v.updated_at) &&
+    isDateText(v.expires_at) &&
+    isID(v.analyst_id) &&
     text(v.analyst, 64) &&
-    (v.owner_id === '' ? v.owner_name === '' : id(v.owner_id) && text(v.owner_name, 64)) &&
+    (v.owner_id === '' ? v.owner_name === '' : isID(v.owner_id) && text(v.owner_name, 64)) &&
     !assessmentInputError(v.spec as unknown as AssessmentSpec)
   );
 }
@@ -143,7 +141,7 @@ export function sameAssessmentSpec(a: AssessmentSpec, b: AssessmentSpec) {
 }
 export function validAssessmentPage(v: unknown): v is AssessmentPage {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > 20 ||
     !v.items.every(row => validAssessment(row) && row.revision > 0) ||

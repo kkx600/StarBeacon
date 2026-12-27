@@ -2,6 +2,7 @@ import type { SensorTask } from './types';
 import { validTask } from './useTaskDetail';
 import { instant } from './utils/instant';
 import { goJSONDigest } from './utils/goJSONDigest';
+import { isRecord } from './utils/validate.ts';
 
 export interface ResponseFilters {
   start: string;
@@ -23,8 +24,6 @@ export interface ResponsePage {
   observed_at: string;
 }
 const id = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 export const responseKinds = [
   { value: '', label: '全部动作' },
   { value: 'response.block', label: '限时封禁' },
@@ -86,7 +85,7 @@ function cursor(value: string) {
     const decoded = atob(value.replaceAll('-', '+').replaceAll('_', '/')),
       c: unknown = JSON.parse(decoded);
     if (
-      !object(c) ||
+      !isRecord(c) ||
       Object.keys(c).sort().join(',') !== 'id,query,time' ||
       typeof c.time !== 'string' ||
       instant(c.time) === null ||
@@ -110,10 +109,10 @@ function cursor(value: string) {
 export async function readResponsePage(value: unknown, q: ResponseQuery): Promise<ResponsePage> {
   const invalid = () => new Error('响应动作列表未能完整返回，请刷新后核对。');
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !Array.isArray(value.items) ||
     value.items.length > q.limit ||
-    !object(value.query) ||
+    !isRecord(value.query) ||
     typeof value.observed_at !== 'string' ||
     instant(value.observed_at) === null ||
     typeof value.next_cursor !== 'string'
@@ -147,7 +146,7 @@ export async function readResponsePage(value: unknown, q: ResponseQuery): Promis
   if (previous && previous.query !== fingerprint) throw invalid();
   for (const row of value.items) {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       typeof row.id !== 'string' ||
       !validTask(row, row.id) ||
       !row.kind.startsWith('response.') ||

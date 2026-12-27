@@ -1,3 +1,5 @@
+import { isDateText, isRecord } from './utils/validate.ts';
+
 export const qualityCounters = {
   'capture.kernel_packets': ['内核捕获包数', 'capture', 'counter'],
   'capture.kernel_drops': ['内核丢包', 'capture', 'counter'],
@@ -117,17 +119,15 @@ export const qualityHelp: Record<keyof typeof qualityStates, string> = {
   stopped: '检测引擎没有处于可核对的运行状态。以下数据如有保留，仅代表历史观测。',
   offline: '探针离线，引擎运行状态无数据。以下数据如有保留，仅代表最后一次观测。',
 };
-const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-const date = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
 const key = (v: unknown): v is QualityCounterKey => typeof v === 'string' && Object.hasOwn(qualityCounters, v);
 const counter = (v: unknown) =>
   v === undefined || (typeof v === 'string' && /^(0|[1-9]\d{0,19})$/.test(v) && BigInt(v) <= 18446744073709551615n);
 
 function validPath(value: unknown, received: string, evaluated: string): value is QualityPath {
   if (
-    !object(value) ||
-    !date(value.started_at) ||
-    !date(value.ended_at) ||
+    !isRecord(value) ||
+    !isDateText(value.started_at) ||
+    !isDateText(value.ended_at) ||
     !Array.isArray(value.interfaces) ||
     value.interfaces.length < 1 ||
     value.interfaces.length > 16
@@ -145,7 +145,7 @@ function validPath(value: unknown, received: string, evaluated: string): value i
   const seen = new Set<string>();
   for (const row of value.interfaces) {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       typeof row.name !== 'string' ||
       !/^[^/\\\p{Cc}\s]{1,15}$/u.test(row.name) ||
       seen.has(row.name) ||
@@ -160,9 +160,9 @@ function validPath(value: unknown, received: string, evaluated: string): value i
     const r = row.recorder;
     if (
       r !== undefined &&
-      (!object(r) ||
-        !date(r.started_at) ||
-        !date(r.ended_at) ||
+      (!isRecord(r) ||
+        !isDateText(r.started_at) ||
+        !isDateText(r.ended_at) ||
         Date.parse(r.ended_at) <= Date.parse(r.started_at) ||
         Math.abs(Date.parse(r.started_at) - start) > 2000 ||
         Math.abs(Date.parse(r.ended_at) - end) > 2000 ||
@@ -176,7 +176,7 @@ function validPath(value: unknown, received: string, evaluated: string): value i
   const delivery = value.delivery;
   return (
     delivery === undefined ||
-    (object(delivery) &&
+    (isRecord(delivery) &&
       [delivery.alerts_written, delivery.alerts_accepted, delivery.context_written, delivery.context_accepted].every(
         counter,
       ))
@@ -186,7 +186,7 @@ function validPath(value: unknown, received: string, evaluated: string): value i
 // 回执需要同时绑定本次采集配置；损坏或旧端不完整的数据不能显示为正常覆盖。
 export function readQuality(value: unknown, configSHA?: string): QualityReport | null {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     value.schema_version !== 1 ||
     value.scope !== 'sensor_interval' ||
     value.source !== 'suricata_eve_stats' ||
@@ -195,7 +195,7 @@ export function readQuality(value: unknown, configSHA?: string): QualityReport |
     value.state === 'offline' ||
     typeof value.engine_run_id !== 'string' ||
     typeof value.config_sha256 !== 'string' ||
-    !date(value.evaluated_at) ||
+    !isDateText(value.evaluated_at) ||
     !Array.isArray(value.counters) ||
     ![legacyCounterCount, counterKeys.length].includes(value.counters.length) ||
     !Array.isArray(value.reset_counters) ||
@@ -205,8 +205,8 @@ export function readQuality(value: unknown, configSHA?: string): QualityReport |
     return null;
   if (
     value.sampled_at !== undefined &&
-    (!date(value.sampled_at) ||
-      !date(value.received_at) ||
+    (!isDateText(value.sampled_at) ||
+      !isDateText(value.received_at) ||
       !/^engine_[a-z0-9_-]{1,56}$/.test(value.engine_run_id) ||
       !/^[a-f0-9]{64}$/.test(value.config_sha256) ||
       value.config_sha256 !== configSHA)
@@ -214,8 +214,8 @@ export function readQuality(value: unknown, configSHA?: string): QualityReport |
     return null;
   if (
     value.state === 'observed' &&
-    (!date(value.sampled_at) ||
-      !date(value.interval_started_at) ||
+    (!isDateText(value.sampled_at) ||
+      !isDateText(value.interval_started_at) ||
       Date.parse(value.sampled_at) <= Date.parse(value.interval_started_at) ||
       Date.parse(value.sampled_at) - Date.parse(value.interval_started_at) > 20000)
   )
@@ -225,7 +225,7 @@ export function readQuality(value: unknown, configSHA?: string): QualityReport |
   if (!value.reset_counters.every(item => validKeys.has(item))) return null;
   for (const row of value.counters) {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       !key(row.key) ||
       !validKeys.has(row.key) ||
       seen.has(row.key) ||
@@ -247,7 +247,7 @@ export function readQuality(value: unknown, configSHA?: string): QualityReport |
   for (const layer of Object.keys(qualityFacetNames)) {
     const facet = value[layer];
     if (
-      !object(facet) ||
+      !isRecord(facet) ||
       typeof facet.state !== 'string' ||
       !Object.hasOwn(qualityFacetStates, facet.state) ||
       !Array.isArray(facet.reasons) ||
@@ -261,7 +261,7 @@ export function readQuality(value: unknown, configSHA?: string): QualityReport |
   if (
     value.path !== undefined &&
     (value.state !== 'observed' ||
-      !date(value.received_at) ||
+      !isDateText(value.received_at) ||
       !validPath(value.path, value.received_at, value.evaluated_at))
   )
     return null;

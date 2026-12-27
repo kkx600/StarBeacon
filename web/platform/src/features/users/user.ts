@@ -1,4 +1,5 @@
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
+import { isID, isRecord } from '@starbeacon/shared/utils/validate.ts';
 
 export const userRoles = { admin: '管理员', viewer: '只读用户' } as const;
 export interface UserRecord {
@@ -32,8 +33,6 @@ export interface UserPage {
   items: UserRecord[];
   next_cursor: string;
 }
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const userID = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
 export function validUsername(v: unknown): v is string {
   return (
     typeof v === 'string' &&
@@ -66,8 +65,8 @@ export function userInputError(input: UserInput) {
 }
 export function validUserRecord(v: unknown): v is UserRecord {
   return (
-    object(v) &&
-    userID(v.id) &&
+    isRecord(v) &&
+    isID(v.id) &&
     validUsername(v.username) &&
     typeof v.role === 'string' &&
     Object.hasOwn(userRoles, v.role) &&
@@ -90,7 +89,7 @@ export function validUserRecord(v: unknown): v is UserRecord {
 }
 export function validUserPage(v: unknown, limit = defaultPageSize): v is UserPage {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > limit ||
     !v.items.every(validUserRecord) ||

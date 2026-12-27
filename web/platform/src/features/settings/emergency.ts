@@ -1,6 +1,7 @@
 import { session } from '../../session';
-import { record } from '../decisions/automation';
+import {} from '../decisions/automation';
 import { policyID } from '../decisions/decisionPolicies';
+import { isDateText, isRecord } from '@starbeacon/shared/utils/validate.ts';
 
 export const emergencyLocation = { path: '/system/settings', query: { section: 'emergency' } };
 const path = '/decision-automation/emergency';
@@ -38,31 +39,28 @@ export interface EmergencyPage {
   next_cursor: string;
 }
 
-const time = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 const timedSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
 
 function validEmergency(value: unknown): value is Emergency {
   return (
-    record(value) &&
-    Object.keys(value).length === 4 &&
+    isRecord(value) &&
     policyID(value.id) &&
     typeof value.revoke_active === 'boolean' &&
-    time(value.started_at) &&
+    isDateText(value.started_at) &&
     (value.resumed_at === null ||
-      (time(value.resumed_at) && Date.parse(value.resumed_at) >= Date.parse(value.started_at)))
+      (isDateText(value.resumed_at) && Date.parse(value.resumed_at) >= Date.parse(value.started_at)))
   );
 }
 
 function validRevocation(value: unknown): value is EmergencyRevocation {
   if (
-    !record(value) ||
-    Object.keys(value).length !== 8 ||
+    !isRecord(value) ||
     !policyID(value.original_task_id) ||
     !policyID(value.sensor_id) ||
     (value.source_kind !== 'response.block' &&
       value.source_kind !== 'response.isolate' &&
       value.source_kind !== 'gateway.block_flow') ||
-    !time(value.lease_until) ||
+    !isDateText(value.lease_until) ||
     (value.task_id !== '' && !policyID(value.task_id)) ||
     typeof value.state !== 'string' ||
     !Object.hasOwn(revocationStates, value.state) ||
@@ -70,7 +68,9 @@ function validRevocation(value: unknown): value is EmergencyRevocation {
     value.code.length > 80
   )
     return false;
-  return value.state === 'revoked' || value.state === 'expired' ? time(value.verified_at) : value.verified_at === null;
+  return value.state === 'revoked' || value.state === 'expired'
+    ? isDateText(value.verified_at)
+    : value.verified_at === null;
 }
 
 export async function readEmergency(
@@ -83,10 +83,9 @@ export async function readEmergency(
   if (id) query.set('id', id);
   if (cursor) query.set('cursor', cursor);
   const data = await session.api.request<unknown>(path + '?' + query, { signal: timedSignal(signal) });
-  const items = record(data) ? data.items : undefined;
+  const items = isRecord(data) ? data.items : undefined;
   if (
-    !record(data) ||
-    Object.keys(data).length !== 3 ||
+    !isRecord(data) ||
     !(data.emergency === null || validEmergency(data.emergency)) ||
     !Array.isArray(items) ||
     items.length > limit ||

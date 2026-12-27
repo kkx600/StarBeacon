@@ -4,6 +4,7 @@ import type { ApiClient } from './api';
 import { validApplicationState } from './application';
 import { validResponseProtection } from './responseProtection';
 import { createsResponseLease, isolationTask, validResponseHost } from './response';
+import { isRecord } from './utils/validate.ts';
 
 const id = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const kinds = new Set([
@@ -22,11 +23,10 @@ const kinds = new Set([
   'response.release',
 ]);
 const states = new Set(['queued', 'delivered', 'running', 'succeeded', 'failed', 'unknown', 'expired', 'cancelled']);
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 export function validTask(v: unknown, requested: string, sensor?: string, local = false): v is SensorTask {
   if (local) {
     if (
-      !object(v) ||
+      !isRecord(v) ||
       v.id !== requested ||
       typeof v.sensor_id !== 'string' ||
       !id.test(v.sensor_id) ||
@@ -36,7 +36,7 @@ export function validTask(v: unknown, requested: string, sensor?: string, local 
       !['local', 'platform'].includes(String(v.origin)) ||
       typeof v.acknowledged !== 'boolean' ||
       typeof v.retention_protected !== 'boolean' ||
-      !object(v.receipt)
+      !isRecord(v.receipt)
     )
       return false;
     if (
@@ -53,7 +53,7 @@ export function validTask(v: unknown, requested: string, sensor?: string, local 
       receipt.state !== v.state ||
       typeof receipt.command_sha256 !== 'string' ||
       !/^[a-f0-9]{64}$/.test(receipt.command_sha256) ||
-      !object(receipt.result) ||
+      !isRecord(receipt.result) ||
       typeof receipt.started_at !== 'string' ||
       !Number.isFinite(Date.parse(receipt.started_at)) ||
       Date.parse(v.retain_until as string) <= Date.parse(receipt.started_at)
@@ -66,7 +66,7 @@ export function validTask(v: unknown, requested: string, sensor?: string, local 
         Date.parse(receipt.finished_at) < Date.parse(receipt.started_at))
     )
       return false;
-    if (v.rule_resolution !== undefined && !object(v.rule_resolution)) return false;
+    if (v.rule_resolution !== undefined && !isRecord(v.rule_resolution)) return false;
     if (
       v.retention_protected !==
       (!v.acknowledged || v.state === 'running' || (v.state === 'unknown' && !v.rule_resolution))
@@ -75,7 +75,7 @@ export function validTask(v: unknown, requested: string, sensor?: string, local 
     return v.origin !== 'local' || (String(v.kind) === 'rules.replay' && requested.startsWith('localtask_'));
   }
   if (
-    !object(v) ||
+    !isRecord(v) ||
     v.id !== requested ||
     typeof v.sensor_id !== 'string' ||
     !id.test(v.sensor_id) ||
@@ -86,7 +86,7 @@ export function validTask(v: unknown, requested: string, sensor?: string, local 
     !states.has(String(v.state)) ||
     !Number.isSafeInteger(v.delivery_count) ||
     Number(v.delivery_count) < 0 ||
-    !object(v.receipt)
+    !isRecord(v.receipt)
   )
     return false;
   if (
@@ -100,11 +100,11 @@ export function validTask(v: unknown, requested: string, sensor?: string, local 
     Date.parse(v.expires_at as string) <= Date.parse(v.created_at as string)
   )
     return false;
-  if (v.rule_resolution !== undefined && !object(v.rule_resolution)) return false;
+  if (v.rule_resolution !== undefined && !isRecord(v.rule_resolution)) return false;
   if (String(v.kind).startsWith('response.')) {
     const a = v.response_action;
     if (
-      !object(a) ||
+      !isRecord(a) ||
       a.schema_version !== 'response.action.v1' ||
       !['connector_id', 'device_id', 'lease_id'].every(
         key => typeof a[key] === 'string' && id.test(a[key] as string),

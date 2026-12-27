@@ -1,4 +1,5 @@
 import type { PacketStorage } from './types';
+import { isDateText, isInteger } from './utils/validate.ts';
 
 export const retentionModes = { smart: '智能留存', full: '完整保存', alert_only: '只存告警相关' } as const;
 export const retentionOrigins = { file: '采集器配置文件', local: '采集器本地设置', platform: '平台签名任务' } as const;
@@ -83,9 +84,6 @@ export const packetID = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
 export const packetDigest = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-const date = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
-const integer = (value: unknown, min: number, max: number): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
 export const packetCount = (value: unknown): value is string =>
   typeof value === 'string' && /^(0|[1-9][0-9]{0,19})$/.test(value) && BigInt(value) <= (1n << 64n) - 1n;
 const prefixes = (value: unknown) =>
@@ -99,11 +97,11 @@ export function validRetentionPolicy(value: unknown): value is PacketRetentionPo
   return (
     packetObject(value) &&
     packetID(value.network_domain) &&
-    integer(value.revision, 1, Number.MAX_SAFE_INTEGER) &&
+    isInteger(value.revision, 1, Number.MAX_SAFE_INTEGER) &&
     Object.hasOwn(retentionModes, String(value.mode)) &&
-    integer(value.encrypted_bytes, 0, 1024 ** 2) &&
-    integer(value.plain_bytes, 64 * 1024, 64 * 1024 ** 2) &&
-    (value.dedup_millis === 0 || integer(value.dedup_millis, 10, 500)) &&
+    isInteger(value.encrypted_bytes, 0, 1024 ** 2) &&
+    isInteger(value.plain_bytes, 64 * 1024, 64 * 1024 ** 2) &&
+    (value.dedup_millis === 0 || isInteger(value.dedup_millis, 10, 500)) &&
     prefixes(value.protect) &&
     prefixes(value.observe)
   );
@@ -115,16 +113,16 @@ export function validRetentionObservation(value: unknown): value is PacketRetent
     case 'file':
       return value.task_id === undefined && value.applied_at === undefined;
     case 'local':
-      return value.task_id === undefined && date(value.applied_at);
+      return value.task_id === undefined && isDateText(value.applied_at);
     case 'platform':
-      return packetID(value.task_id) && date(value.applied_at);
+      return packetID(value.task_id) && isDateText(value.applied_at);
     default:
       return false;
   }
 }
 
 export function validRetentionStatus(value: unknown): value is PacketRetentionStatus {
-  if (!packetObject(value) || !date(value.observed_at)) return false;
+  if (!packetObject(value) || !isDateText(value.observed_at)) return false;
   if (value.state === 'not_configured')
     return (
       value.configuration === undefined &&
@@ -139,7 +137,7 @@ export function validRetentionStatus(value: unknown): value is PacketRetentionSt
     (value.reserved_bytes === null || packetCount(value.reserved_bytes)) &&
     packetCount(value.quota_bytes) &&
     packetCount(value.segment_bytes) &&
-    integer(value.rotate_seconds, 1, 3600)
+    isInteger(value.rotate_seconds, 1, 3600)
   );
 }
 
@@ -186,7 +184,7 @@ export function validPacketStorage(value: unknown): value is PacketStorageSettin
     ['free_bytes', 'total_bytes', 'floor_bytes', 'limit_bytes', 'archives', 'stored_bytes'].every(key =>
       packetCount(warm[key]),
     ) &&
-    (warm.oldest_created_at === null || date(warm.oldest_created_at)) &&
-    integer(warm.retention_days, 1, 3650)
+    (warm.oldest_created_at === null || isDateText(warm.oldest_created_at)) &&
+    isInteger(warm.retention_days, 1, 3650)
   );
 }

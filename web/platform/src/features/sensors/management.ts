@@ -1,4 +1,5 @@
 import type { Sensor } from '@starbeacon/shared/types.ts';
+import { isDateText, isRecord } from '@starbeacon/shared/utils/validate.ts';
 
 export interface SensorGroup {
   id: string;
@@ -42,9 +43,6 @@ interface MetadataRecord {
 export type ManagementInput = GroupChange | MetadataChange;
 export type ManagementTarget = { kind: 'group'; record: SensorGroup | null } | { kind: 'metadata'; record: Sensor };
 export const managementID = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
-function record(v: unknown): v is Record<string, unknown> {
-  return !!v && typeof v === 'object' && !Array.isArray(v);
-}
 function text(v: unknown, max: number, required = false): v is string {
   return (
     typeof v === 'string' && v === v.trim() && [...v].length <= max && (!required || !!v) && !/[\p{Cc}\p{Cs}]/u.test(v)
@@ -53,12 +51,9 @@ function text(v: unknown, max: number, required = false): v is string {
 function revision(v: unknown, min = 1): v is number {
   return Number.isSafeInteger(v) && Number(v) >= min && Number(v) <= 1000000;
 }
-function time(v: unknown) {
-  return typeof v === 'string' && Number.isFinite(Date.parse(v));
-}
 function validGroup(v: unknown): v is SensorGroup {
   return (
-    record(v) &&
+    isRecord(v) &&
     managementID(v.id) &&
     revision(v.revision) &&
     text(v.name, 128, true) &&
@@ -66,13 +61,13 @@ function validGroup(v: unknown): v is SensorGroup {
     typeof v.active === 'boolean' &&
     Number.isSafeInteger(v.member_count) &&
     Number(v.member_count) >= 0 &&
-    time(v.created_at) &&
-    time(v.updated_at)
+    isDateText(v.created_at) &&
+    isDateText(v.updated_at)
   );
 }
 export function validGroupPage(v: unknown, limit = 100): v is GroupPage {
   return (
-    record(v) &&
+    isRecord(v) &&
     Array.isArray(v.items) &&
     v.items.length <= limit &&
     v.items.every(validGroup) &&
@@ -109,12 +104,12 @@ export function validManagementReceipt(
   input: ManagementInput,
 ): v is SensorGroup | MetadataRecord {
   if (
-    !record(v) ||
+    !isRecord(v) ||
     v.id !== id ||
     v.revision !== input.expected_revision + 1 ||
     v.name !== input.name ||
     v.description !== input.description ||
-    !time(v.updated_at)
+    !isDateText(v.updated_at)
   )
     return false;
   if (kind === 'group') return 'id' in input && validGroup(v) && v.active === input.active;

@@ -1,3 +1,5 @@
+import { isDateText } from './utils/validate.ts';
+
 export interface EngineHealth {
   schema_version: string;
   state: string;
@@ -31,16 +33,13 @@ const codes: Record<string, string> = {
   engine_observation_changed: '观测期间进程、配置或规则发生变化',
 };
 const sha = /^[a-f0-9]{64}$/;
-function time(value: unknown) {
-  return typeof value === 'string' && Number.isFinite(Date.parse(value));
-}
 export function readEngineHealth(value: unknown): EngineHealth | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const r = value as EngineHealth;
   if (
     r.schema_version !== '1' ||
     !Object.hasOwn(states, r.state) ||
-    !time(r.observed_at) ||
+    !isDateText(r.observed_at) ||
     !Number.isSafeInteger(r.rules_failed) ||
     r.rules_failed < 0 ||
     (r.code !== undefined && typeof r.code !== 'string')
@@ -52,7 +51,7 @@ export function readEngineHealth(value: unknown): EngineHealth | null {
       !['managed_process', 'registered_process'].includes(r.source) ||
       !Number.isSafeInteger(r.pid) ||
       r.pid! <= 0 ||
-      !time(r.started_at) ||
+      !isDateText(r.started_at) ||
       Date.parse(r.started_at!) > Date.parse(r.observed_at) ||
       !sha.test(r.config_sha256 ?? '') ||
       !sha.test(r.rules_sha256 ?? '') ||

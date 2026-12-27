@@ -8,13 +8,13 @@ import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import { scopeNames, type RetentionPolicy } from './retention';
+import { scopeName, type RetentionPolicy } from './retention';
 import { useRetention } from './useRetention';
 const message = useFeedback();
 const state = useRetention(),
   { data, pending, error, actionError, busy, checking, preview, unconfirmed } = state;
 const selected = ref<RetentionPolicy | null>(null),
-  days = ref<number | undefined>(180),
+  days = ref<number>(),
   confirmed = ref(false),
   open = ref(false);
 const rows = computed(
@@ -82,7 +82,7 @@ async function publish() {
 <template>
   <PageHeader
     title="数据留存"
-    description="默认保留 180 天，按数据类别设置未来对象的保留期并复核生效范围。"
+    :description="`${data ? `默认保留 ${data.default_days} 天，` : ''}按数据类别设置未来对象的保留期并复核生效范围。`"
     notice="策略只适用于未来对象。已删除的数据无法恢复，现有对象维持原期限。活动配置和传输缓存使用独立生命周期。"
   >
     <a-button v-if="unconfirmed && !open" @click="open = true">确认原提交</a-button
@@ -105,8 +105,10 @@ async function publish() {
           ><template v-if="column.key === 'days'">{{ record.days }} 天</template
           ><StatusTag
             v-else-if="column.key === 'scope'"
-            :value="record.scope ? scopeNames[record.scope] : '未提供'"
-            :tone="!record.scope || record.scope === 'pending_pipeline' ? statusTerms.未提供 : 'info'"
+            :value="scopeName(record.scope)"
+            :tone="
+              record.scope === 'pending_pipeline' || scopeName(record.scope) === '未提供' ? statusTerms.未提供 : 'info'
+            "
           />
           <a-button
             v-else-if="column.key === 'action'"
@@ -150,7 +152,7 @@ async function publish() {
       <section v-if="preview" class="retention-preview section-gap">
         <h3>影响预览</h3>
         <p>{{ preview.current_days }} 天 → {{ preview.candidate.days }} 天</p>
-        <p>生效范围：{{ scopeNames[preview.scope] }}</p>
+        <p>生效范围：{{ scopeName(preview.scope) }}</p>
         <p>{{ preview.boundary }}</p>
         <p>既有对象期限保持原值；不承诺立即释放存储空间。未来成本需要结合实测数据量核算。</p>
         <p class="muted">预览有效至 {{ formatTime(preview.expires_at) }}</p>

@@ -1,6 +1,7 @@
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { stateNames, type AnalysisRequest } from './analysis';
 import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
+import { isDateText, isID, isRecord } from '@starbeacon/shared/utils/validate.ts';
 
 export interface ReportPlanSpec {
   name: string;
@@ -73,24 +74,15 @@ const runTones = { preparing: 'info', failed: statusTerms.失败, cancelled: sta
 export function planRunTone(run: ReportPlanRun) {
   return run.state === 'submitted' ? statusTone(modelJobTones, run.analysis_state) : runTones[run.state];
 }
-function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-function id(value: unknown) {
-  return typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
-}
-function date(value: unknown) {
-  return typeof value === 'string' && Number.isFinite(Date.parse(value));
-}
 function revision(value: unknown) {
   return Number.isSafeInteger(value) && Number(value) > 0;
 }
 function cursor(value: unknown) {
-  return value === '' || id(value);
+  return value === '' || isID(value);
 }
 export function validPlanSpec(value: unknown): value is ReportPlanSpec {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     typeof value.name !== 'string' ||
     !value.name.trim() ||
     value.name.trim() !== value.name ||
@@ -115,21 +107,21 @@ export function validPlanSpec(value: unknown): value is ReportPlanSpec {
   }
   return value.provider_id === ''
     ? value.provider_revision === 0 && !value.allow_context
-    : id(value.provider_id) && revision(value.provider_revision) && value.allow_context;
+    : isID(value.provider_id) && revision(value.provider_revision) && value.allow_context;
 }
 export function validPlan(value: unknown): value is ReportPlan {
   return (
-    record(value) &&
-    id(value.id) &&
+    isRecord(value) &&
+    isID(value.id) &&
     revision(value.revision) &&
     validPlanSpec(value.spec) &&
-    date(value.updated_at) &&
-    (value.spec.enabled ? date(value.next_at) : value.next_at === null)
+    isDateText(value.updated_at) &&
+    (value.spec.enabled ? isDateText(value.next_at) : value.next_at === null)
   );
 }
 export function validPlanPage(value: unknown): value is ReportPlanPage {
   return (
-    record(value) &&
+    isRecord(value) &&
     value.limit === 32 &&
     typeof value.execution_available === 'boolean' &&
     typeof value.model_execution_available === 'boolean' &&
@@ -141,23 +133,23 @@ export function validPlanPage(value: unknown): value is ReportPlanPage {
 }
 export function validPlanRun(value: unknown): value is ReportPlanRun {
   if (
-    !record(value) ||
-    !id(value.id) ||
+    !isRecord(value) ||
+    !isID(value.id) ||
     !revision(value.plan_revision) ||
-    !date(value.due_at) ||
-    !date(value.effective_at) ||
+    !isDateText(value.due_at) ||
+    !isDateText(value.effective_at) ||
     Date.parse(String(value.effective_at)) < Date.parse(String(value.due_at)) ||
-    !date(value.created_at) ||
-    !date(value.expires_at) ||
-    !(value.finished_at === null || date(value.finished_at)) ||
+    !isDateText(value.created_at) ||
+    !isDateText(value.expires_at) ||
+    !(value.finished_at === null || isDateText(value.finished_at)) ||
     !['preparing', 'submitted', 'failed', 'cancelled'].includes(String(value.state)) ||
     typeof value.code !== 'string' ||
     value.code.length > 128 ||
-    !record(value.request) ||
+    !isRecord(value.request) ||
     !['daily', 'weekly', 'monthly'].includes(String(value.request.kind)) ||
-    !record(value.request.window) ||
-    !date(value.request.window.start) ||
-    !date(value.request.window.end) ||
+    !isRecord(value.request.window) ||
+    !isDateText(value.request.window.start) ||
+    !isDateText(value.request.window.end) ||
     Date.parse(String(value.request.window.end)) <= Date.parse(String(value.request.window.start)) ||
     typeof value.request.period !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}$/.test(value.request.period) ||
@@ -166,8 +158,8 @@ export function validPlanRun(value: unknown): value is ReportPlanRun {
     return false;
   if (value.skipped_from !== null || value.skipped_until !== null) {
     if (
-      !date(value.skipped_from) ||
-      !date(value.skipped_until) ||
+      !isDateText(value.skipped_from) ||
+      !isDateText(value.skipped_until) ||
       Date.parse(String(value.skipped_from)) !== Date.parse(String(value.due_at)) ||
       Date.parse(String(value.skipped_until)) !== Date.parse(String(value.effective_at)) ||
       Date.parse(String(value.skipped_until)) <= Date.parse(String(value.skipped_from))
@@ -175,14 +167,14 @@ export function validPlanRun(value: unknown): value is ReportPlanRun {
       return false;
   }
   return value.state === 'submitted'
-    ? id(value.analysis_id) &&
+    ? isID(value.analysis_id) &&
         (value.analysis_state === '' ||
           (typeof value.analysis_state === 'string' && Object.hasOwn(stateNames, value.analysis_state)))
     : value.analysis_id === '' && value.analysis_state === '';
 }
 export function validRunPage(value: unknown, limit = 20): value is ReportRunPage {
   return (
-    record(value) &&
+    isRecord(value) &&
     cursor(value.next_cursor) &&
     Array.isArray(value.items) &&
     value.items.length <= limit &&

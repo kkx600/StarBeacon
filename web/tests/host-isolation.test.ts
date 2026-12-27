@@ -135,7 +135,8 @@ describe('资产绑定和高影响隔离', () => {
     expect(validResponseHost(host)).toBe(true);
     expect(validResponseHost({ ...host, addresses: [...host.addresses].reverse() })).toBe(false);
     expect(validResponseHost({ ...host, addresses: [] })).toBe(false);
-    expect(validResponseHost({ ...host, extra: true })).toBe(false);
+    expect(validResponseHost({ ...host, extra: true })).toBe(true);
+    expect(validResponseHost({ ...host, host_id: undefined })).toBe(false);
   });
   it('受理不明确时保留原确认、原修订和请求键，受理后跳转任务', async () => {
     request.mockImplementation(async (path: string) => {

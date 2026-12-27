@@ -1,4 +1,5 @@
 import { goJSONDigest } from '@starbeacon/shared/utils/goJSONDigest.ts';
+import { isDateText, isID, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 export const applicationCategories = {
   cloud_storage: '云存储',
   video: '在线视频',
@@ -99,8 +100,6 @@ export interface AppResult {
   limited: boolean;
 }
 export const appStatuses = { unknown: '未知', candidate: '规则候选', conflict: '证据冲突' } as const;
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const id = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
 const text = (v: unknown, max: number, required = false): v is string =>
   typeof v === 'string' &&
   v === v.trim() &&
@@ -108,8 +107,6 @@ const text = (v: unknown, max: number, required = false): v is string =>
   [...v].length <= max &&
   !/[\u0000-\u001f\u007f-\u009f]/.test(v);
 const rev = (v: unknown, min = 1) => Number.isSafeInteger(v) && Number(v) >= min && Number(v) <= 1000000;
-const digest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-const date = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
 const known = (v: Record<string, unknown>, keys: string[]) =>
   Object.keys(v).every(k => keys.includes(k)) && keys.every(k => Object.hasOwn(v, k));
 export const domainCondition = (field: string) => ['http.host', 'tls.sni', 'dns.name'].includes(field);
@@ -124,10 +121,10 @@ export function conditionOperators(field: string): AppCondition['op'][] {
 }
 export function validDefinition(v: unknown): v is AppDefinition {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !known(v, ['schema_version', 'product_id', 'product_name', 'category_id', 'protocols', 'any', 'all', 'exclude']) ||
     v.schema_version !== 'application-rule.v1' ||
-    !id(v.product_id) ||
+    !isID(v.product_id) ||
     !text(v.product_name, 128, true) ||
     !Object.hasOwn(applicationCategories, String(v.category_id)) ||
     !Array.isArray(v.protocols) ||
@@ -147,7 +144,7 @@ export function validDefinition(v: unknown): v is AppDefinition {
     const seen = new Set<string>();
     return conditions.every(c => {
       if (
-        !object(c) ||
+        !isRecord(c) ||
         !known(c, ['field', 'op', 'value']) ||
         !Object.hasOwn(applicationFields, String(c.field)) ||
         !conditionOperators(String(c.field)).includes(c.op as AppCondition['op']) ||
@@ -187,7 +184,7 @@ export function validDefinition(v: unknown): v is AppDefinition {
   });
 }
 export function changeError(v: AppChange): string {
-  if (!id(v.id) || !rev(v.expected_revision, 0) || v.expected_revision === 1000000) return '规则标识或期望修订无效。';
+  if (!isID(v.id) || !rev(v.expected_revision, 0) || v.expected_revision === 1000000) return '规则标识或期望修订无效。';
   if (!text(v.name, 128, true) || !text(v.description, 1000)) return '请填写规则名称，说明不能包含控制字符。';
   if (typeof v.active !== 'boolean' || (v.expected_revision === 0 && !v.active)) return '规则状态无效，创建时须启用。';
   if (!validDefinition(v.definition)) return '请核对产品、类别、协议与条件；正向条件须为产品域名，最多 32 条。';
@@ -210,18 +207,18 @@ export function orderedDefinition(d: AppDefinition): AppDefinition {
 export const appDigest = goJSONDigest;
 export async function validRule(v: unknown, tenant: string): Promise<boolean> {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     v.tenant_id !== tenant ||
-    !id(v.id) ||
+    !isID(v.id) ||
     !rev(v.revision) ||
     !text(v.name, 128, true) ||
     !text(v.description, 1000) ||
     typeof v.active !== 'boolean' ||
     !validDefinition(v.definition) ||
-    !digest(v.definition_sha256) ||
-    !id(v.created_by) ||
-    !date(v.created_at) ||
-    !date(v.expires_at) ||
+    !isSHA256(v.definition_sha256) ||
+    !isID(v.created_by) ||
+    !isDateText(v.created_at) ||
+    !isDateText(v.expires_at) ||
     Date.parse(v.expires_at) <= Date.parse(v.created_at)
   )
     return false;
@@ -235,21 +232,21 @@ export async function validRulePage(
   limit = 20,
 ): Promise<boolean> {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > limit ||
     typeof v.next_cursor !== 'string' ||
     (v.next_cursor !== '' &&
-      (!id(v.next_cursor) ||
+      (!isID(v.next_cursor) ||
         v.items.length !== limit ||
-        !object(v.items.at(-1)) ||
+        !isRecord(v.items.at(-1)) ||
         v.items.at(-1).id !== v.next_cursor))
   )
     return false;
   let prior = cursor;
   for (const row of v.items) {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       typeof row.id !== 'string' ||
       row.id <= prior ||
       (active !== '' && row.active !== (active === 'true')) ||
@@ -262,7 +259,7 @@ export async function validRulePage(
 }
 export async function validRuleReceipt(v: unknown, tenant: string, input: AppChange): Promise<boolean> {
   return (
-    object(v) &&
+    isRecord(v) &&
     v.id === input.id &&
     v.revision === input.expected_revision + 1 &&
     v.name === input.name &&
@@ -287,14 +284,14 @@ export function orderedObservation(o: AppObservation): AppObservation {
 }
 export async function validTestResult(v: unknown, o: AppObservation, definition?: AppDefinition): Promise<boolean> {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     v.schema_version !== 'application-test.v1' ||
     v.origin !== 'user_supplied_metadata' ||
     v.protocol !== o.protocol ||
     !Object.hasOwn(appStatuses, String(v.status)) ||
-    !date(v.evaluated_at) ||
-    !digest(v.observation_sha256) ||
-    !digest(v.rules_sha256) ||
+    !isDateText(v.evaluated_at) ||
+    !isSHA256(v.observation_sha256) ||
+    !isSHA256(v.rules_sha256) ||
     !rev(v.rule_count, 0) ||
     Number(v.rule_count) > 128 ||
     !rev(v.matched_rule_count, 0) ||
@@ -317,11 +314,11 @@ export async function validTestResult(v: unknown, o: AppObservation, definition?
     products = new Set<string>();
   for (const match of v.matches) {
     if (
-      !object(match) ||
-      !id(match.rule_id) ||
+      !isRecord(match) ||
+      !isID(match.rule_id) ||
       ids.has(match.rule_id) ||
       !rev(match.revision) ||
-      !id(match.product_id) ||
+      !isID(match.product_id) ||
       !text(match.product_name, 128, true) ||
       !Object.hasOwn(applicationCategories, String(match.category_id)) ||
       typeof match.evidence_limited !== 'boolean' ||
@@ -330,7 +327,7 @@ export async function validTestResult(v: unknown, o: AppObservation, definition?
       match.evidence.length > 8 ||
       !match.evidence.every(
         e =>
-          object(e) &&
+          isRecord(e) &&
           Object.hasOwn(applicationFields, String(e.field)) &&
           conditionOperators(String(e.field)).includes(e.op as AppCondition['op']) &&
           text(e.pattern, 1024, true),

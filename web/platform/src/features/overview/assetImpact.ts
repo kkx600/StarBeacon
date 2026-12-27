@@ -1,4 +1,5 @@
-import { count, keys, matchesOverviewContext, time, type CoverageScope, type CoverageWindow } from './coverage';
+import { keys, matchesOverviewContext, type CoverageScope, type CoverageWindow } from './coverage';
+import { isCount, isDateText } from '@starbeacon/shared/utils/validate.ts';
 
 export type ImpactQueue = 'confirmed' | 'pending';
 export interface ImpactRow {
@@ -45,9 +46,9 @@ export function validImpact(
     v.queue !== queue ||
     v.page !== page ||
     v.limit !== limit ||
-    !count(v.confirmed) ||
-    !count(v.pending) ||
-    !count(v.without_evidence) ||
+    !isCount(v.confirmed) ||
+    !isCount(v.pending) ||
+    !isCount(v.without_evidence) ||
     typeof v.snapshot !== 'string' ||
     !/^[a-f0-9]{64}$/.test(v.snapshot) ||
     !Array.isArray(v.items) ||
@@ -69,7 +70,7 @@ export function validImpact(
       typeof r.organization_id !== 'string' ||
       (scope.organization_id && scope.organization_id !== r.organization_id) ||
       (scope.network_domain && scope.network_domain !== r.network_domain) ||
-      !time(r.occurred_at) ||
+      !isDateText(r.occurred_at) ||
       instant(r.occurred_at) < instant(window.start) ||
       instant(r.occurred_at) >= instant(window.end) ||
       !Array.isArray(r.references) ||

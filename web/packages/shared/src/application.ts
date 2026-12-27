@@ -1,5 +1,6 @@
 import { goJSONDigest } from './utils/goJSONDigest';
 import { instant } from './utils/instant';
+import { isID, isRecord, isSHA256 } from './utils/validate.ts';
 
 export interface ApplicationState {
   schema_version: 'application-state.v1';
@@ -60,23 +61,20 @@ export const applicationCategoryNames: Record<string, string> = {
   business: '业务系统',
   other: '其他应用',
 };
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const id = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
-const digest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const count = (v: unknown, min = 0, max = 128): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
 const text = (v: unknown, limit: number): v is string =>
   typeof v === 'string' && v.length > 0 && [...v].length <= limit && v === v.trim() && !/[\x00-\x1f\x7f]/.test(v);
 export function basicApplicationState(v: unknown): v is ApplicationState {
   return (
-    object(v) &&
+    isRecord(v) &&
     v.schema_version === 'application-state.v1' &&
-    digest(v.rules_sha256) &&
-    digest(v.state_sha256) &&
+    isSHA256(v.rules_sha256) &&
+    isSHA256(v.state_sha256) &&
     count(v.rule_count) &&
     (v.deployment_id === ''
       ? v.installed_at === null && v.rule_count === 0
-      : id(v.deployment_id) && typeof v.installed_at === 'string' && instant(v.installed_at) !== null)
+      : isID(v.deployment_id) && typeof v.installed_at === 'string' && instant(v.installed_at) !== null)
   );
 }
 export async function validApplicationState(v: unknown): Promise<boolean> {
@@ -93,13 +91,13 @@ export function validApplicationAttribution(
   observed: string,
 ): v is ApplicationAttribution {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     v.schema_version !== 'application-attribution.v1' ||
-    !id(v.deployment_id) ||
-    !digest(v.state_sha256) ||
+    !isID(v.deployment_id) ||
+    !isSHA256(v.state_sha256) ||
     v.raw_sha256 !== rawSHA256 ||
-    !digest(v.raw_sha256) ||
-    !object(v.result)
+    !isSHA256(v.raw_sha256) ||
+    !isRecord(v.result)
   )
     return false;
   const r = v.result;
@@ -112,8 +110,8 @@ export function validApplicationAttribution(
     typeof r.evaluated_at !== 'string' ||
     instant(r.evaluated_at) === null ||
     instant(r.evaluated_at) !== instant(observed) ||
-    !digest(r.rules_sha256) ||
-    !digest(r.observation_sha256) ||
+    !isSHA256(r.rules_sha256) ||
+    !isSHA256(r.observation_sha256) ||
     !count(r.rule_count) ||
     !count(r.matched_rule_count, 0, Number(r.rule_count)) ||
     !Array.isArray(r.matches) ||
@@ -126,11 +124,11 @@ export function validApplicationAttribution(
     products = new Set<string>();
   for (const m of r.matches) {
     if (
-      !object(m) ||
-      !id(m.rule_id) ||
+      !isRecord(m) ||
+      !isID(m.rule_id) ||
       rules.has(m.rule_id) ||
       !count(m.revision, 1, 1000000) ||
-      !id(m.product_id) ||
+      !isID(m.product_id) ||
       !text(m.product_name, 128) ||
       !Object.hasOwn(applicationCategoryNames, String(m.category_id)) ||
       typeof m.evidence_limited !== 'boolean' ||
@@ -139,7 +137,7 @@ export function validApplicationAttribution(
       m.evidence.length > 8 ||
       !m.evidence.every(
         e =>
-          object(e) &&
+          isRecord(e) &&
           ['http.host', 'tls.sni', 'dns.name', 'http.method', 'http.path', 'http.user_agent', 'tls.alpn'].includes(
             String(e.field),
           ) &&
@@ -156,7 +154,7 @@ export function validApplicationAttribution(
     return (
       r.reason === 'visible_name_rule' &&
       products.size === 1 &&
-      object(first) &&
+      isRecord(first) &&
       v.product_id === first.product_id &&
       v.product_name === first.product_name &&
       v.category_id === first.category_id

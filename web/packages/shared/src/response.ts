@@ -1,3 +1,5 @@
+import { isRecord } from './utils/validate.ts';
+
 export interface ResponseConnector {
   connector_id: string;
   device_id: string;
@@ -36,10 +38,9 @@ export const isolationTask = (kind: string) =>
 export const checksResponseLease = (kind: LeaseFollowUp) =>
   kind === 'response.read' || kind === 'response.isolation.read';
 const identifier = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 export function validResponseAsset(v: unknown): v is ResponseAsset {
   return (
-    object(v) &&
+    isRecord(v) &&
     typeof v.asset_id === 'string' &&
     identifier.test(v.asset_id) &&
     Number.isSafeInteger(v.asset_revision) &&
@@ -48,9 +49,8 @@ export function validResponseAsset(v: unknown): v is ResponseAsset {
 }
 export function validResponseHost(v: unknown): v is ResponseHost {
   return (
-    object(v) &&
+    isRecord(v) &&
     validResponseAsset(v) &&
-    Object.keys(v).length === 4 &&
     typeof v.host_id === 'string' &&
     identifier.test(v.host_id) &&
     Array.isArray(v.addresses) &&

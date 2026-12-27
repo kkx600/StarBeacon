@@ -1,6 +1,7 @@
 import { modelJobStates } from '@starbeacon/shared/types.ts';
 import type { Overview } from '../overview/overview';
 import type { ModelResult } from '../models/models';
+import { isDateText, isRecord } from '@starbeacon/shared/utils/validate.ts';
 export type AnalysisKind = 'chat' | 'daily' | 'weekly' | 'monthly' | 'topic';
 export interface AnalysisRequest {
   kind: AnalysisKind;
@@ -123,9 +124,6 @@ export function working(state: string) {
 export function totalAlerts(job: AnalysisJob) {
   return job.evidence.segments.reduce((sum, s) => sum + BigInt(s.events.total), 0n).toString();
 }
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 function id(value: unknown) {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
 }
@@ -135,14 +133,11 @@ function cursor(value: unknown) {
 function text(value: unknown, maximum: number) {
   return typeof value === 'string' && [...value].length <= maximum;
 }
-function date(value: unknown) {
-  return typeof value === 'string' && Number.isFinite(Date.parse(value));
-}
 function window(value: unknown): value is { start: string; end: string } {
   return (
-    record(value) &&
-    date(value.start) &&
-    date(value.end) &&
+    isRecord(value) &&
+    isDateText(value.start) &&
+    isDateText(value.end) &&
     Date.parse(String(value.end)) > Date.parse(String(value.start))
   );
 }
@@ -163,15 +158,15 @@ function unique(values: unknown[]) {
 }
 export function validPage(value: unknown, limit = 50): value is AnalysisPage {
   return (
-    record(value) &&
+    isRecord(value) &&
     typeof value.model_execution_available === 'boolean' &&
     cursor(value.next_cursor) &&
     Array.isArray(value.items) &&
     value.items.length <= limit &&
-    unique(value.items.map(row => (record(row) ? row.id : null))) &&
+    unique(value.items.map(row => (isRecord(row) ? row.id : null))) &&
     value.items.every(
       row =>
-        record(row) &&
+        isRecord(row) &&
         id(row.id) &&
         kind(row.kind) &&
         state(row.state) &&
@@ -180,7 +175,7 @@ export function validPage(value: unknown, limit = 50): value is AnalysisPage {
         cursor(row.thread_id) &&
         text(row.title, 80) &&
         window(row.window) &&
-        date(row.created_at) &&
+        isDateText(row.created_at) &&
         typeof row.cancel_requested === 'boolean' &&
         (row.publication_state === undefined || validPublication(row.publication_state)) &&
         (row.publication_revision === undefined ||
@@ -191,17 +186,17 @@ export function validPage(value: unknown, limit = 50): value is AnalysisPage {
 }
 export function validThreads(value: unknown, limit = 20): value is ThreadPage {
   return (
-    record(value) &&
+    isRecord(value) &&
     cursor(value.next_cursor) &&
     Array.isArray(value.items) &&
     value.items.length <= limit &&
-    unique(value.items.map(row => (record(row) ? row.id : null))) &&
+    unique(value.items.map(row => (isRecord(row) ? row.id : null))) &&
     value.items.every(
       row =>
-        record(row) &&
+        isRecord(row) &&
         id(row.id) &&
         text(row.title, 80) &&
-        date(row.updated_at) &&
+        isDateText(row.updated_at) &&
         id(row.last_job_id) &&
         state(row.state),
     )
@@ -209,35 +204,35 @@ export function validThreads(value: unknown, limit = 20): value is ThreadPage {
 }
 export function validConversation(value: unknown, expectedID: string): value is Conversation {
   return (
-    record(value) &&
+    isRecord(value) &&
     value.id === expectedID &&
     id(value.id) &&
     text(value.title, 80) &&
     cursor(value.next_cursor) &&
     Array.isArray(value.jobs) &&
     value.jobs.length <= 10 &&
-    unique(value.jobs.map(job => (record(job) ? job.id : null))) &&
+    unique(value.jobs.map(job => (isRecord(job) ? job.id : null))) &&
     value.jobs.every(job => validJob(job) && job.request.kind === 'chat' && job.request.thread_id === expectedID)
   );
 }
 export function validJob(value: unknown): value is AnalysisJob {
   if (
-    !record(value) ||
+    !isRecord(value) ||
     !id(value.id) ||
     !state(value.state) ||
     !Number.isSafeInteger(value.revision) ||
     Number(value.revision) < 1 ||
     typeof value.cancel_requested !== 'boolean' ||
-    !date(value.created_at) ||
-    !date(value.expires_at) ||
-    !record(value.request) ||
+    !isDateText(value.created_at) ||
+    !isDateText(value.expires_at) ||
+    !isRecord(value.request) ||
     !kind(value.request.kind) ||
     (value.request.kind === 'topic' && (!text(value.request.title, 80) || !String(value.request.title).trim())) ||
     !window(value.request.window) ||
-    !record(value.result) ||
+    !isRecord(value.result) ||
     !state(value.result.state) ||
     !text(value.result.code, 128) ||
-    !record(value.evidence) ||
+    !isRecord(value.evidence) ||
     !window(value.evidence.window) ||
     typeof value.evidence.sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(value.evidence.sha256)
@@ -256,12 +251,12 @@ export function validJob(value: unknown): value is AnalysisJob {
   let boundary = value.evidence.window.start;
   for (const s of segments) {
     if (
-      !record(s) ||
+      !isRecord(s) ||
       !window(s.window) ||
       s.window.start !== boundary ||
-      !date(s.observed_at) ||
-      !record(s.events) ||
-      !record(s.inventory) ||
+      !isDateText(s.observed_at) ||
+      !isRecord(s.events) ||
+      !isRecord(s.inventory) ||
       !count(s.events.total) ||
       !(['assets', 'groups', 'networks', 'sensors', 'online', 'offline', 'disabled'] as const).every(key =>
         count((s.inventory as Record<string, unknown>)[key]),
@@ -271,12 +266,12 @@ export function validJob(value: unknown): value is AnalysisJob {
     for (const key of ['severity', 'protocols', 'rules', 'sensors'] as const) {
       const distribution = s.events[key];
       if (
-        !record(distribution) ||
+        !isRecord(distribution) ||
         !count(distribution.other) ||
         !count(distribution.error_upper_bound) ||
         !Array.isArray(distribution.buckets) ||
         distribution.buckets.length > 10 ||
-        !distribution.buckets.every(b => record(b) && text(b.key, 128) && count(b.count))
+        !distribution.buckets.every(b => isRecord(b) && text(b.key, 128) && count(b.count))
       )
         return false;
     }
@@ -291,7 +286,7 @@ export function validJob(value: unknown): value is AnalysisJob {
   const usage = value.result.usage;
   if (
     usage !== null &&
-    (!record(usage) ||
+    (!isRecord(usage) ||
       !['input_tokens', 'output_tokens', 'total_tokens'].every(
         key => Number.isSafeInteger(usage[key]) && Number(usage[key]) >= 0,
       ) ||
@@ -306,7 +301,7 @@ export function validJob(value: unknown): value is AnalysisJob {
   const answer = value.answer;
   if (answer === null) return true;
   if (
-    !record(answer) ||
+    !isRecord(answer) ||
     !text(answer.summary, 1200) ||
     !Array.isArray(answer.observations) ||
     !Array.isArray(answer.recommendations) ||
@@ -326,7 +321,7 @@ export function validJob(value: unknown): value is AnalysisJob {
       answer.steps[0]?.kind === 'trigger' &&
       answer.steps.every(
         step =>
-          record(step) &&
+          isRecord(step) &&
           typeof step.kind === 'string' &&
           Object.hasOwn(draftStepNames, step.kind) &&
           text(step.description, 240) &&
@@ -338,7 +333,7 @@ export function validJob(value: unknown): value is AnalysisJob {
   const sources = new Set(analysisFacts(value as unknown as AnalysisJob).map(f => f.id));
   return [...answer.observations, ...answer.recommendations].every(
     row =>
-      record(row) &&
+      isRecord(row) &&
       text(row.text, 512) &&
       Array.isArray(row.sources) &&
       row.sources.length > 0 &&

@@ -1,5 +1,6 @@
 import { instant } from './utils/instant';
 import { goJSONDigest } from './utils/goJSONDigest';
+import { isID, isInteger, isRecord, isSHA256 } from './utils/validate.ts';
 
 export const correlationFields: Record<string, string> = {
   'source.ip': '源 IP',
@@ -98,11 +99,6 @@ export interface CorrelationResult {
   windows: CorrelationWindow[];
 }
 
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const id = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(v);
-const digest = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-const integer = (v: unknown, min: number, max: number): v is number =>
-  typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
 const text = (v: unknown, max: number, required = false): v is string =>
   typeof v === 'string' &&
   v === v.trim() &&
@@ -124,7 +120,7 @@ export const emptyCorrelationDefinition = (): CorrelationDefinition => ({
 });
 export function definitionError(d: unknown): string {
   if (
-    !object(d) ||
+    !isRecord(d) ||
     Object.keys(d).sort().join(',') !==
       'dataset,distinct_field,filter,group_by,metric,schema_version,threshold,window_seconds' ||
     d.schema_version !== 'correlation-rule.v1' ||
@@ -133,8 +129,8 @@ export function definitionError(d: unknown): string {
     new TextEncoder().encode(d.filter).length > 4096 ||
     !['source.ip', 'destination.ip', 'rule.id'].includes(String(d.group_by)) ||
     !['count', 'distinct'].includes(String(d.metric)) ||
-    !integer(d.window_seconds, 15, 3600) ||
-    !integer(d.threshold, 2, 5000) ||
+    !isInteger(d.window_seconds, 15, 3600) ||
+    !isInteger(d.threshold, 2, 5000) ||
     (d.metric === 'count' && d.distinct_field !== '') ||
     (d.metric === 'distinct' &&
       (!Object.hasOwn(correlationFields, String(d.distinct_field)) || d.distinct_field === d.group_by))
@@ -144,8 +140,8 @@ export function definitionError(d: unknown): string {
 }
 export function correlationChangeError(v: CorrelationChange): string {
   if (
-    !id(v.id) ||
-    !integer(v.expected_revision, 0, 999999) ||
+    !isID(v.id) ||
+    !isInteger(v.expected_revision, 0, 999999) ||
     !text(v.name, 128, true) ||
     !text(v.description, 1000) ||
     typeof v.active !== 'boolean'
@@ -167,16 +163,16 @@ export function definitionShape(d: CorrelationDefinition): CorrelationDefinition
 }
 export async function readCorrelationRule(v: unknown, tenant: string): Promise<CorrelationRule> {
   if (
-    !object(v) ||
+    !isRecord(v) ||
     v.tenant_id !== tenant ||
-    !id(v.id) ||
-    !id(v.created_by) ||
-    !integer(v.revision, 1, 1000000) ||
+    !isID(v.id) ||
+    !isID(v.created_by) ||
+    !isInteger(v.revision, 1, 1000000) ||
     !text(v.name, 128, true) ||
     !text(v.description, 1000) ||
     typeof v.active !== 'boolean' ||
     definitionError(v.definition) ||
-    !digest(v.definition_sha256) ||
+    !isSHA256(v.definition_sha256) ||
     !time(v.created_at) ||
     !time(v.expires_at) ||
     instant(v.expires_at)! <= instant(v.created_at)!
@@ -198,9 +194,9 @@ async function cursorPosition(cursor: string, q: CorrelationQuery, tenant: strin
     throw failure();
   }
   if (
-    !object(v) ||
+    !isRecord(v) ||
     Object.keys(v).sort().join(',') !== 'after,scope' ||
-    !id(v.after) ||
+    !isID(v.after) ||
     v.scope !==
       (await goJSONDigest({ tenant, query: { cursor: '', keyword: q.keyword, active: q.active, limit: q.limit } }))
   )
@@ -208,7 +204,7 @@ async function cursorPosition(cursor: string, q: CorrelationQuery, tenant: strin
   return v.after;
 }
 export async function readCorrelationPage(v: unknown, q: CorrelationQuery, tenant: string): Promise<CorrelationPage> {
-  if (!object(v) || !Array.isArray(v.items) || v.items.length > q.limit || typeof v.next_cursor !== 'string')
+  if (!isRecord(v) || !Array.isArray(v.items) || v.items.length > q.limit || typeof v.next_cursor !== 'string')
     throw failure();
   let previous = await cursorPosition(q.cursor, q, tenant);
   for (const raw of v.items) {
@@ -243,7 +239,7 @@ export function correlationRequestError(q: CorrelationRequest, now = Date.now())
   const start = instant(q.start),
     end = instant(q.end);
   if (
-    !integer(q.expected_revision, 1, 1000000) ||
+    !isInteger(q.expected_revision, 1, 1000000) ||
     start === null ||
     end === null ||
     start < 946684800000000000n ||
@@ -263,24 +259,24 @@ export async function readCorrelationResult(
 ): Promise<CorrelationResult> {
   if (q.expected_revision !== rule.revision) throw failure();
   if (
-    !object(v) ||
+    !isRecord(v) ||
     v.schema_version !== 'correlation-backtest.v1' ||
     v.tenant_id !== rule.tenant_id ||
     v.rule_id !== rule.id ||
     v.rule_revision !== rule.revision ||
     v.definition_sha256 !== rule.definition_sha256 ||
-    !object(v.query) ||
+    !isRecord(v.query) ||
     v.query.expected_revision !== q.expected_revision ||
     instant(String(v.query.start)) !== instant(q.start) ||
     instant(String(v.query.end)) !== instant(q.end) ||
     !time(v.observed_at) ||
     instant(v.observed_at)! < instant(q.end)! ||
-    !digest(v.snapshot_sha256) ||
-    !integer(v.unique_events, 0, 5000) ||
-    !integer(v.duplicate_events, 0, 5000 - v.unique_events) ||
-    !integer(v.missing_group, 0, v.unique_events) ||
-    !integer(v.threshold_windows, 0, 512) ||
-    !integer(v.partial_windows, 0, 512) ||
+    !isSHA256(v.snapshot_sha256) ||
+    !isInteger(v.unique_events, 0, 5000) ||
+    !isInteger(v.duplicate_events, 0, 5000 - v.unique_events) ||
+    !isInteger(v.missing_group, 0, v.unique_events) ||
+    !isInteger(v.threshold_windows, 0, 512) ||
+    !isInteger(v.partial_windows, 0, 512) ||
     v.source_coverage !== 'not_attested' ||
     v.execution_authorized !== false ||
     !Array.isArray(v.windows) ||
@@ -299,18 +295,18 @@ export async function readCorrelationResult(
     last = '';
   for (const raw of v.windows) {
     if (
-      !object(raw) ||
-      !digest(raw.detection_id) ||
+      !isRecord(raw) ||
+      !isSHA256(raw.detection_id) ||
       seen.has(raw.detection_id) ||
-      !id(raw.sensor_id) ||
-      !id(raw.sensor_registration_id) ||
+      !isID(raw.sensor_id) ||
+      !isID(raw.sensor_registration_id) ||
       !text(raw.group_value, 128, true) ||
       !time(raw.start) ||
       !time(raw.end) ||
-      !integer(raw.count, 1, 5000) ||
-      !integer(raw.metric_value, 0, raw.count) ||
-      !integer(raw.missing_metric, 0, raw.count) ||
-      !digest(raw.evidence_sha256) ||
+      !isInteger(raw.count, 1, 5000) ||
+      !isInteger(raw.metric_value, 0, raw.count) ||
+      !isInteger(raw.missing_metric, 0, raw.count) ||
+      !isSHA256(raw.evidence_sha256) ||
       !Array.isArray(raw.evidence) ||
       raw.evidence.length !== Math.min(8, raw.count) ||
       raw.evidence_truncated !== raw.count > 8
@@ -352,11 +348,11 @@ export async function readCorrelationResult(
     let prior = '';
     for (const item of raw.evidence) {
       if (
-        !object(item) ||
-        !id(item.event_id) ||
+        !isRecord(item) ||
+        !isID(item.event_id) ||
         item.event_id <= prior ||
         evidenceIDs.has(item.event_id) ||
-        !digest(item.raw_sha256) ||
+        !isSHA256(item.raw_sha256) ||
         !time(item.timestamp) ||
         instant(item.timestamp)! < start ||
         instant(item.timestamp)! >= end ||

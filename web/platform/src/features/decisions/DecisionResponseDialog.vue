@@ -108,8 +108,7 @@ async function load() {
       { signal: read.signal },
     );
     if (read.signal.aborted) return;
-    if (!result || typeof result !== 'object' || Object.keys(result).length !== 1 || !('item' in result))
-      throw new Error('处置记录读取不完整，请重试。');
+    if (!result || typeof result !== 'object' || !('item' in result)) throw new Error('处置记录读取不完整，请重试。');
     if ((props.record.policy.definition.approval_count ?? 1) > 1) {
       const progress = await session.api.request<unknown>(
         '/decision-evaluations/' + encodeURIComponent(props.record.id) + '/response/approvals',

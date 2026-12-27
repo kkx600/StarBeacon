@@ -1,5 +1,6 @@
 import { policyID, type PolicyRecord } from './decisionPolicies';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
+import { isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 export const triggerStates = { pending: '等待模型队列', submitted: '模型队列已受理', skipped: '未提交' } as const;
 export const triggerTones = { pending: 'info', submitted: 'success', skipped: 'warning' } as const;
 export const triggerCodes = {
@@ -28,8 +29,6 @@ export interface AutomaticTriagePage {
   items: AutomaticTriageRecord[];
   next_cursor: string;
 }
-const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const digest = (v: unknown) => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 export function validAutomaticTriagePage(
   v: unknown,
   p: PolicyRecord,
@@ -37,15 +36,14 @@ export function validAutomaticTriagePage(
   limit = defaultPageSize,
 ): v is AutomaticTriagePage {
   if (
-    !object(v) ||
-    Object.keys(v).length !== 2 ||
+    !isRecord(v) ||
     !Array.isArray(v.items) ||
     v.items.length > limit ||
     typeof v.next_cursor !== 'string' ||
     (v.next_cursor !== '' &&
       (!policyID(v.next_cursor) ||
         v.items.length !== limit ||
-        !object(v.items.at(-1)) ||
+        !isRecord(v.items.at(-1)) ||
         v.items.at(-1).id !== v.next_cursor))
   )
     return false;
@@ -53,15 +51,14 @@ export function validAutomaticTriagePage(
   for (const row of v.items) {
     const a = p.definition.continuous?.automatic;
     if (
-      !object(row) ||
-      Object.keys(row).length !== 13 ||
+      !isRecord(row) ||
       !policyID(row.id) ||
       row.id <= prior ||
       row.policy_id !== p.id ||
       row.policy_revision !== p.revision ||
       row.definition_sha256 !== p.definition_sha256 ||
       !policyID(row.event_id) ||
-      !digest(row.raw_sha256) ||
+      !isSHA256(row.raw_sha256) ||
       !a ||
       row.sensor_id !== a.sensor_id ||
       row.registration_id !== a.registration_id ||

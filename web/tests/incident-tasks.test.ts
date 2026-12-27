@@ -192,14 +192,11 @@ describe('协作任务材料与回执契约', () => {
       taskSpecError({ ...incidentTask.spec, description: '材料\n说明\t核对', due_at: null, assignee_id: '' }),
     ).toBe('');
     expect(taskSpecError({ ...incidentTaskDone.spec, status: 'cancelled', assignee_id: '' })).toBe('');
-    for (const spec of [
-      null,
-      [],
-      {},
-      { ...incidentTask.spec, unexpected: true },
-      { ...incidentTask.spec, resolution: null },
-    ])
+    for (const spec of [null, [], {}, { ...incidentTask.spec, resolution: null }])
       expect(validTaskSpec(spec)).toBe(false);
+    expect(validTaskSpec({ ...incidentTask.spec, unexpected: true })).toBe(true);
+    const { due_at: _due, ...missing } = incidentTask.spec;
+    expect(validTaskSpec(missing)).toBe(false);
   });
   it('严格绑定事件、修订、操作人和时间，拒绝重复任务与跨任务历史', () => {
     expect(validTaskRecord(incidentTask, incidentRecord.id)).toBe(true);

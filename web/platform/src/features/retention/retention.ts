@@ -1,3 +1,5 @@
+import { isDateText, isID, isInteger, isRecord } from '@starbeacon/shared/utils/validate.ts';
+
 export interface RetentionPolicy {
   category: string;
   days: number;
@@ -36,55 +38,43 @@ export const scopeNames: Record<RetentionCategory['scope'], string> = {
   new_records: '新建业务记录',
   pending_pipeline: '相应存储流程未提供',
 };
-const categoryIds = new Set([
-  'security_logs',
-  'alerts',
-  'pcap',
-  'network',
-  'operations',
-  'logins',
-  'notifications',
-  'reports',
-  'files',
-  'asset_history',
-  'models',
-  'incidents',
-]);
+export const scopeName = (scope?: string) =>
+  scope && Object.hasOwn(scopeNames, scope) ? scopeNames[scope as RetentionCategory['scope']] : '未提供';
+const validDays = (v: unknown): v is number => isInteger(v, 1, 3650);
 export function validPolicy(value: unknown): value is RetentionPolicy {
-  const p = value as RetentionPolicy | null;
   return (
-    !!p &&
-    typeof p.category === 'string' &&
-    categoryIds.has(p.category) &&
-    Number.isInteger(p.days) &&
-    p.days >= 1 &&
-    p.days <= 3650 &&
-    Number.isSafeInteger(p.revision) &&
-    p.revision >= 1 &&
-    typeof p.updated_at === 'string' &&
-    Number.isFinite(Date.parse(p.updated_at))
+    isRecord(value) &&
+    isID(value.category) &&
+    validDays(value.days) &&
+    isInteger(value.revision, 1, Number.MAX_SAFE_INTEGER) &&
+    isDateText(value.updated_at)
   );
 }
+// 类别目录和默认期限由服务端提供，这里只核对策略与目录逐项对应。
 export function validPage(value: unknown): value is RetentionPage {
-  const p = value as RetentionPage | null;
-  return (
-    !!p &&
-    p.default_days === 180 &&
-    Array.isArray(p.items) &&
-    p.items.length === categoryIds.size &&
-    new Set(p.items.map(item => item?.category)).size === categoryIds.size &&
-    p.items.every(validPolicy) &&
-    Array.isArray(p.catalog) &&
-    p.catalog.length === categoryIds.size &&
-    new Set(p.catalog.map(item => item?.id)).size === categoryIds.size &&
-    p.catalog.every(
+  if (
+    !isRecord(value) ||
+    !validDays(value.default_days) ||
+    !Array.isArray(value.items) ||
+    !value.items.length ||
+    !value.items.every(validPolicy) ||
+    !Array.isArray(value.catalog) ||
+    !value.catalog.every(
       c =>
-        !!c &&
+        isRecord(c) &&
+        isID(c.id) &&
         typeof c.name === 'string' &&
-        typeof c.boundary === 'string' &&
-        Object.hasOwn(scopeNames, c.scope) &&
-        p.items.some(item => item.category === c.id),
+        typeof c.scope === 'string' &&
+        typeof c.boundary === 'string',
     )
+  )
+    return false;
+  const categories = new Set(value.items.map(item => item.category));
+  return (
+    categories.size === value.items.length &&
+    value.catalog.length === categories.size &&
+    new Set(value.catalog.map(c => c.id)).size === categories.size &&
+    value.catalog.every(c => categories.has(c.id))
   );
 }
 export function validPreview(value: unknown, candidate: RetentionCandidate): value is RetentionPreview {

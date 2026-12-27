@@ -1,5 +1,6 @@
 import { validApplicationAttribution } from '@starbeacon/shared/application.ts';
 import type { Alert, SearchRequest } from '@starbeacon/shared/types.ts';
+import { isRecord } from '@starbeacon/shared/utils/validate.ts';
 export const trafficKinds: Record<string, string> = {
   flow: '会话摘要',
   http: 'HTTP',
@@ -96,8 +97,6 @@ export function endpoint(ip: string | undefined, port: number | undefined): stri
   if (!ip) return '无数据';
   return port ? `${ip.includes(':') ? '[' + ip + ']' : ip}:${port}` : ip;
 }
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
 const count = (value: unknown): value is string =>
   typeof value === 'string' &&
   (value === '' || (/^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 18446744073709551615n));
@@ -117,7 +116,7 @@ function validHandshake(value: Record<string, unknown>) {
 }
 function validDetails(value: unknown): value is TrafficDetails {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !['available', 'unavailable'].includes(String(value.state)) ||
     typeof value.truncated !== 'boolean' ||
     !strings(value.source_macs, 16) ||
@@ -133,7 +132,7 @@ function validDetails(value: unknown): value is TrafficDetails {
     dns = value.dns;
   if (flow !== null) {
     if (
-      !object(flow) ||
+      !isRecord(flow) ||
       !['state', 'reason'].every(k => typeof flow[k] === 'string') ||
       !['packets_to_server', 'packets_to_client', 'bytes_to_server', 'bytes_to_client'].every(k => count(flow[k])) ||
       !date(flow.start) ||
@@ -145,7 +144,7 @@ function validDetails(value: unknown): value is TrafficDetails {
   }
   if (
     tls !== null &&
-    (!object(tls) ||
+    (!isRecord(tls) ||
       !validHandshake(tls) ||
       !['subject', 'issuer', 'fingerprint'].every(k => typeof tls[k] === 'string') ||
       !alpns(tls.client_alpns) ||
@@ -154,23 +153,23 @@ function validDetails(value: unknown): value is TrafficDetails {
     return false;
   if (
     value.quic !== undefined &&
-    (!object(value.quic) || !validHandshake(value.quic) || !alpns(value.quic.visible_alpns))
+    (!isRecord(value.quic) || !validHandshake(value.quic) || !alpns(value.quic.visible_alpns))
   )
     return false;
   if (
     dns !== null &&
-    (!object(dns) ||
+    (!isRecord(dns) ||
       !['version', 'type', 'rcode'].every(k => typeof dns[k] === 'string') ||
       !Array.isArray(dns.queries) ||
       dns.queries.length > 32 ||
-      !dns.queries.every(q => object(q) && typeof q.name === 'string' && typeof q.type === 'string'))
+      !dns.queries.every(q => isRecord(q) && typeof q.name === 'string' && typeof q.type === 'string'))
   )
     return false;
   return true;
 }
 export function validTrafficResult(value: unknown, query: TrafficQuery, tenant: string): value is TrafficResult {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !Number.isSafeInteger(value.total) ||
     Number(value.total) < 0 ||
     value.page !== query.page ||
@@ -183,18 +182,18 @@ export function validTrafficResult(value: unknown, query: TrafficQuery, tenant: 
   const ids = new Set<string>();
   return value.items.every(row => {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       typeof row.event_id !== 'string' ||
       ids.has(row.event_id) ||
       row.tenant_id !== tenant ||
       typeof row.sensor_id !== 'string' ||
-      !object(row.event) ||
+      !isRecord(row.event) ||
       !(
         Object.hasOwn(trafficKinds, String(row.event.kind)) ||
         (query.event_kind === 'flow_segment' && row.event.kind === 'flow_segment')
       ) ||
       typeof row.event.original !== 'string' ||
-      !['source', 'destination', 'network', 'http', 'suricata', 'rule'].every(k => object(row[k])) ||
+      !['source', 'destination', 'network', 'http', 'suricata', 'rule'].every(k => isRecord(row[k])) ||
       typeof row['@timestamp'] !== 'string' ||
       !Number.isFinite(Date.parse(row['@timestamp'])) ||
       Date.parse(row['@timestamp']) < Date.parse(query.start) ||

@@ -107,7 +107,6 @@ const validDeployment = (value: Deployment) =>
   (value.last_verified === undefined
     ? !value.current
     : value.last_verified &&
-      Object.keys(value.last_verified).length === 4 &&
       typeof value.last_verified.package_id === 'string' &&
       id.test(value.last_verified.package_id) &&
       Number.isSafeInteger(value.last_verified.revision) &&

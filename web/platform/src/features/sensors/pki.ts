@@ -1,5 +1,6 @@
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
+import { isDateText, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 
 export interface Enrollment {
   id: string;
@@ -49,10 +50,6 @@ export interface CertificatePage {
 }
 export const pkiID = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
-const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-const object = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && !Array.isArray(value);
-const date = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value));
 export function enrollmentError(value: EnrollmentDraft): string {
   if (!pkiID(value.sensor_id)) return '探针标识须为 1–64 位小写字母、数字、下划线或连字符，且以字母或数字开头。';
   if (!pkiID(value.registration_id)) return '注册身份无效，请重新打开创建窗口。';
@@ -84,12 +81,12 @@ export function createEnrollmentInput(tenant: string, value: EnrollmentDraft): E
 }
 export function validEnrollment(value: unknown): value is Enrollment {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !pkiID(value.id) ||
     !pkiID(value.sensor_id) ||
     !pkiID(value.registration_id) ||
-    !date(value.created_at) ||
-    !date(value.expires_at) ||
+    !isDateText(value.created_at) ||
+    !isDateText(value.expires_at) ||
     Date.parse(value.expires_at) <= Date.parse(value.created_at) ||
     typeof value.revoked !== 'boolean' ||
     !['created', 'unused', 'signing', 'issued', 'unknown', 'revoked', 'expired'].includes(String(value.state))
@@ -97,12 +94,12 @@ export function validEnrollment(value: unknown): value is Enrollment {
     return false;
   return (
     (value.job_id === undefined || value.job_id === '' || pkiID(value.job_id)) &&
-    (value.csr_sha256 === undefined || value.csr_sha256 === '' || hash(value.csr_sha256))
+    (value.csr_sha256 === undefined || value.csr_sha256 === '' || isSHA256(value.csr_sha256))
   );
 }
 export function validCertificate(value: unknown): value is ProbeCertificate {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !pkiID(value.id) ||
     !pkiID(value.sensor_id) ||
     !pkiID(value.registration_id) ||
@@ -113,17 +110,17 @@ export function validCertificate(value: unknown): value is ProbeCertificate {
   if (value.chain_pem !== undefined) return false;
   if (
     value.state === 'issued' &&
-    (!hash(value.fingerprint_sha256) ||
+    (!isSHA256(value.fingerprint_sha256) ||
       typeof value.serial !== 'string' ||
       !/^[1-9][0-9]{0,99}$/.test(value.serial) ||
-      !date(value.not_before) ||
-      !date(value.not_after) ||
+      !isDateText(value.not_before) ||
+      !isDateText(value.not_after) ||
       Date.parse(value.not_after) <= Date.parse(value.not_before))
   )
     return false;
   return (
-    (value.revoked_at === undefined || date(value.revoked_at)) &&
-    (value.csr_sha256 === undefined || hash(value.csr_sha256))
+    (value.revoked_at === undefined || isDateText(value.revoked_at)) &&
+    (value.csr_sha256 === undefined || isSHA256(value.csr_sha256))
   );
 }
 function validPage<T>(
@@ -133,7 +130,7 @@ function validPage<T>(
   limit: number,
 ): value is { items: T[]; next_cursor: string } {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     !Array.isArray(value.items) ||
     value.items.length > limit ||
     !value.items.every(validate) ||
@@ -150,7 +147,7 @@ function validPage<T>(
 }
 export function validEnrollmentPage(value: unknown, limit = defaultPageSize): value is EnrollmentPage {
   return (
-    object(value) && typeof value.ca_configured === 'boolean' && validPage(value, validEnrollment, v => v.id, limit)
+    isRecord(value) && typeof value.ca_configured === 'boolean' && validPage(value, validEnrollment, v => v.id, limit)
   );
 }
 export function validCertificatePage(

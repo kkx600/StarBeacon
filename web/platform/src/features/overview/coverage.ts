@@ -1,5 +1,6 @@
 import { pageSizeOptions } from '@starbeacon/shared/pagination.ts';
 import type { Overview } from './overview';
+import { hasFields, isCount, isDateText } from '@starbeacon/shared/utils/validate.ts';
 
 export type CoverageWindow = Overview['window'];
 export interface CoverageScope {
@@ -32,21 +33,14 @@ export interface Coverage {
   limit: number;
   items: CoverageAsset[];
 }
-export const keys = (v: unknown, names: string): v is Record<string, unknown> => {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
-  const expected = names.split(' ');
-  return Object.keys(v).length === expected.length && expected.every(k => Object.hasOwn(v, k));
-};
-export const count = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
-export const time = (value: unknown): value is string =>
-  typeof value === 'string' && Number.isFinite(Date.parse(value));
+export const keys = (v: unknown, names: string): v is Record<string, unknown> => hasFields(v, names.split(' '));
 export function matchesOverviewContext(value: Record<string, unknown>, scope: CoverageScope, window: CoverageWindow) {
   return !(
     !keys(value.scope, 'tenant_id asset_group_id organization_id network_domain') ||
     !Object.entries(scope).every(([k, v]) => (value.scope as Record<string, unknown>)[k] === v) ||
     !keys(value.window, 'start end') ||
-    !time(value.window.start) ||
-    !time(value.window.end) ||
+    !isDateText(value.window.start) ||
+    !isDateText(value.window.end) ||
     Date.parse(value.window.start) !== Date.parse(window.start) ||
     Date.parse(value.window.end) !== Date.parse(window.end)
   );
@@ -67,17 +61,17 @@ export function validCoverage(
     value.page !== page ||
     value.limit !== limit ||
     !pageSizeOptions.some(size => size === limit) ||
-    !count(value.total) ||
-    !count(value.observed) ||
-    !count(value.unseen) ||
-    !count(value.unknown) ||
+    !isCount(value.total) ||
+    !isCount(value.observed) ||
+    !isCount(value.unseen) ||
+    !isCount(value.unknown) ||
     value.total !== value.observed + value.unseen + value.unknown ||
     !Array.isArray(value.items) ||
     value.items.length !== Math.min(limit, Math.max(0, value.total - (page - 1) * limit))
   )
     return false;
   const inWindow = (v: unknown, includeEnd = true) =>
-    time(v) &&
+    isDateText(v) &&
     Date.parse(v) >= Date.parse(window.start) &&
     (includeEnd ? Date.parse(v) <= Date.parse(window.end) : Date.parse(v) < Date.parse(window.end));
   if (value.watermark !== null && !inWindow(value.watermark)) return false;

@@ -1,3 +1,5 @@
+import { isID } from './validate.ts';
+
 export interface ProbeIdentityStatus {
   mode: 'managed' | 'static';
   sensor_id: string;
@@ -7,11 +9,11 @@ export interface ProbeIdentityStatus {
   not_after: string;
   renew_after: string;
 }
-const id = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
 export function validProbeIdentity(value: unknown): value is ProbeIdentityStatus {
   if (!value || typeof value !== 'object') return false;
   const row = value as Record<string, unknown>;
-  if (!id(row.sensor_id) || !id(row.registration_id) || !['static', 'managed'].includes(String(row.mode))) return false;
+  if (!isID(row.sensor_id) || !isID(row.registration_id) || !['static', 'managed'].includes(String(row.mode)))
+    return false;
   if (['private_key', 'key_pem', 'chain_pem', 'csr_pem', 'token'].some(key => key in row)) return false;
   if (row.mode === 'static') return row.fingerprint_sha256 === '';
   const dates = [row.not_before, row.renew_after, row.not_after];

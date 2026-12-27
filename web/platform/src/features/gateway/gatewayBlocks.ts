@@ -1,5 +1,6 @@
 import { cursorQuery } from '@starbeacon/shared/pagination.ts';
 import { session } from '../../session';
+import { isCount, isDateText, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 
 export interface GatewaySettings {
   revision: number;
@@ -98,7 +99,6 @@ export interface GatewayRecords extends GatewayPage<GatewayRecord> {
 
 export const gatewayID = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(value);
-const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 export const gatewayChannel = (executor?: GatewayExecutor) => (executor ? '受管设备阻断' : '受控网关');
 
 export function validGatewayExecutor(value: GatewayExecutor | undefined, observer: string) {
@@ -107,16 +107,14 @@ export function validGatewayExecutor(value: GatewayExecutor | undefined, observe
     (!!value &&
       [value.sensor_id, value.registration_id].every(gatewayID) &&
       value.sensor_id !== observer &&
-      digest(value.config_sha256))
+      isSHA256(value.config_sha256))
   );
 }
-const counter = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
-const timestamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
 
 function validSettings(value: GatewaySettings) {
   return (
     value &&
-    counter(value.revision) &&
+    isCount(value.revision) &&
     typeof value.enabled === 'boolean' &&
     Number.isInteger(value.per_minute) &&
     value.per_minute >= 1 &&
@@ -150,7 +148,7 @@ function validPolicy(row: GatewayPolicy) {
   const d = row?.definition;
   return (
     gatewayID(row?.id) &&
-    counter(row.revision) &&
+    isCount(row.revision) &&
     row.revision > 0 &&
     d &&
     typeof d.name === 'string' &&
@@ -160,17 +158,17 @@ function validPolicy(row: GatewayPolicy) {
     validGatewayExecutor(d.executor, d.sensor_id) &&
     typeof d.rule_id === 'string' &&
     typeof d.rule_revision === 'string' &&
-    counter(d.lease_seconds) &&
-    timestamp(d.valid_until) &&
+    isCount(d.lease_seconds) &&
+    isDateText(d.valid_until) &&
     [d.scope?.sources, d.scope?.destinations].every(
       list => Array.isArray(list) && list.every(v => typeof v === 'string'),
     ) &&
     (!d.follow_up ||
       ([d.follow_up.plugin_id, d.follow_up.connector_id].every(gatewayID) &&
-        counter(d.follow_up.generation) &&
-        digest(d.follow_up.config_sha256) &&
+        isCount(d.follow_up.generation) &&
+        isSHA256(d.follow_up.config_sha256) &&
         ['source', 'destination'].includes(d.follow_up.target_side) &&
-        counter(d.follow_up.ttl_seconds)))
+        isCount(d.follow_up.ttl_seconds)))
   );
 }
 
@@ -203,7 +201,7 @@ function validFlow(v: GatewayFlow) {
     v &&
     typeof v.source_ip === 'string' &&
     typeof v.destination_ip === 'string' &&
-    [v.source_port, v.destination_port].every(port => counter(port) && port > 0 && port <= 65535) &&
+    [v.source_port, v.destination_port].every(port => isCount(port) && port > 0 && port <= 65535) &&
     (v.transport === 'tcp' || v.transport === 'udp')
   );
 }
@@ -212,26 +210,26 @@ function validRecord(v: GatewayRecord) {
     v &&
     [v.id, v.policy_id, v.sensor_id, v.registration_id].every(gatewayID) &&
     validGatewayExecutor(v.executor, v.sensor_id) &&
-    digest(v.event_id) &&
-    digest(v.raw_sha256) &&
-    counter(v.policy_revision) &&
+    isSHA256(v.event_id) &&
+    isSHA256(v.raw_sha256) &&
+    isCount(v.policy_revision) &&
     ['rule', 'review'].includes(v.trigger) &&
     ['pending', 'denied', 'authorized'].includes(v.state) &&
     ['none', 'pending', 'skipped', 'issued'].includes(v.follow_up_state) &&
     validFlow(v.flow) &&
-    timestamp(v.created_at) &&
-    timestamp(v.observed_at) &&
+    isDateText(v.created_at) &&
+    isDateText(v.observed_at) &&
     [v.task_id, v.follow_up_task_id].every(id => id === undefined || gatewayID(id)) &&
     (!v.gateway_result ||
       (v.gateway_result.request_id === v.id &&
-        timestamp(v.gateway_result.verified_at) &&
-        timestamp(v.gateway_result.lease_until) &&
+        isDateText(v.gateway_result.verified_at) &&
+        isDateText(v.gateway_result.lease_until) &&
         (!v.gateway_result.observation ||
           (['paused', 'continued', 'unknown'].includes(v.gateway_result.observation.state) &&
-            timestamp(v.gateway_result.observation.started_at) &&
-            timestamp(v.gateway_result.observation.finished_at) &&
-            counter(v.gateway_result.observation.egress_packets) &&
-            counter(v.gateway_result.observation.original_packets) &&
+            isDateText(v.gateway_result.observation.started_at) &&
+            isDateText(v.gateway_result.observation.finished_at) &&
+            isCount(v.gateway_result.observation.egress_packets) &&
+            isCount(v.gateway_result.observation.original_packets) &&
             (!v.gateway_result.observation.reconnect || validFlow(v.gateway_result.observation.reconnect))))))
   );
 }
@@ -253,7 +251,7 @@ export async function readGatewayRecords(cursor: string, limit: number, signal: 
     !validPage(result, limit) ||
     !result.items.every(validRecord) ||
     typeof result.enabled !== 'boolean' ||
-    !counter(result.online_gateways) ||
+    !isCount(result.online_gateways) ||
     !result.last_day ||
     ![
       result.last_day.total,
@@ -261,7 +259,7 @@ export async function readGatewayRecords(cursor: string, limit: number, signal: 
       result.last_day.continued,
       result.last_day.unknown,
       result.last_day.protected,
-    ].every(counter)
+    ].every(isCount)
   )
     throw new Error('网关记录响应不完整，请刷新后核对。');
   return result;
@@ -297,12 +295,12 @@ export async function readGatewayDevices(sensor: string, registration: string, s
     !result.items.every(
       device =>
         [device?.plugin_id, device?.device_id, device?.connector_id].every(gatewayID) &&
-        digest(device.config_sha256) &&
-        counter(device.generation) &&
+        isSHA256(device.config_sha256) &&
+        isCount(device.generation) &&
         device.generation > 0 &&
-        counter(device.version) &&
+        isCount(device.version) &&
         device.version > 0 &&
-        counter(device.max_ttl_seconds) &&
+        isCount(device.max_ttl_seconds) &&
         device.max_ttl_seconds >= 30 &&
         device.max_ttl_seconds <= 3600,
     )

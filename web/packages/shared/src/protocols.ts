@@ -1,3 +1,5 @@
+import { isRecord } from './utils/validate.ts';
+
 export type ProtocolStatus =
   | 'unknown'
   | 'partial'
@@ -158,10 +160,9 @@ export const inspectionBoundaries = [
   },
 ];
 const digest = /^[a-f0-9]{64}$/;
-const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 export function isProtocolReport(value: unknown): value is ProtocolReport {
   if (
-    !object(value) ||
+    !isRecord(value) ||
     value.schema_version !== 1 ||
     typeof value.observed_at !== 'string' ||
     !Number.isFinite(Date.parse(value.observed_at)) ||
@@ -201,7 +202,7 @@ export function isProtocolReport(value: unknown): value is ProtocolReport {
   const seen = new Set<string>();
   for (const row of value.protocols) {
     if (
-      !object(row) ||
+      !isRecord(row) ||
       typeof row.protocol !== 'string' ||
       !/^[a-z][a-z0-9-]{0,47}$/.test(row.protocol) ||
       seen.has(row.protocol) ||
@@ -230,7 +231,7 @@ export function isProtocolReport(value: unknown): value is ProtocolReport {
     const transports = new Set<string>();
     for (const binding of row.bindings) {
       if (
-        !object(binding) ||
+        !isRecord(binding) ||
         typeof binding.transport !== 'string' ||
         !['tcp', 'udp', 'unknown'].includes(binding.transport) ||
         transports.has(binding.transport) ||
@@ -244,7 +245,7 @@ export function isProtocolReport(value: unknown): value is ProtocolReport {
   const validLimits = limitKeys.slice(0, value.limits.length);
   for (const limit of value.limits) {
     if (
-      !object(limit) ||
+      !isRecord(limit) ||
       typeof limit.key !== 'string' ||
       !validLimits.includes(limit.key) ||
       keys.has(limit.key) ||

@@ -130,11 +130,11 @@ describe('持续决策配置与独立授权契约', () => {
       created_at: new Date().toISOString(),
       expires_at: new Date(Date.now() + 180 * 86400000).toISOString(),
     };
-    expect(validAutomaticTriagePage({ items: [r], next_cursor: '' }, e.policy, '')).toBe(true);
+    for (const item of [r, { ...r, extra: true }])
+      expect(validAutomaticTriagePage({ items: [item], next_cursor: '' }, e.policy, '')).toBe(true);
     for (const item of [
       null,
       {},
-      { ...r, extra: true },
       { ...r, id: '/' },
       { ...r, policy_id: 'other' },
       { ...r, policy_revision: 0 },
@@ -173,9 +173,9 @@ describe('持续决策配置与独立授权契约', () => {
       { items: [r, r], next_cursor: '' },
       { items: [r], next_cursor: r.id },
       { items: [], next_cursor: '/' },
-      { items: [], next_cursor: '', extra: true },
     ])
       expect(validAutomaticTriagePage(p, e.policy, '')).toBe(false);
+    expect(validAutomaticTriagePage({ items: [], next_cursor: '', extra: true }, e.policy, '')).toBe(true);
     expect(validAutomaticTriagePage({ items: [r], next_cursor: '' }, e.policy, r.id)).toBe(false);
   });
   it('自动研判许可独立于执行许可，限定等级和费用额度并绑定策略摘要', async () => {

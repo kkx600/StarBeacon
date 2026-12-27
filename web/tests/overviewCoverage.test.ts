@@ -122,8 +122,9 @@ describe('授权资产监测覆盖率', () => {
       report({ window: { ...window, end: '2026-11-11T11:00:00Z' } }),
       report({ total: 2, observed: 2, items: [asset(0), asset(0)] }),
       report({ total: 1, observed: 1, items: [{ ...asset(0), mirror_at: null, meter_at: null }] }),
-      { ...report(), extra: true },
+      { ...report(), snapshot: undefined },
     ])
       expect(validCoverage(value, scope, window, 1, 20)).toBe(false);
+    expect(validCoverage({ ...report(), extra: true }, scope, window, 1, 20)).toBe(true);
   });
 });

@@ -33,7 +33,6 @@ async function load() {
     if (
       !result ||
       typeof result !== 'object' ||
-      Object.keys(result).length !== 1 ||
       !('item' in result) ||
       (result.item !== null && !(await validContinuousRecord(result.item, e, u.tenant_id, e.created_by)))
     )
