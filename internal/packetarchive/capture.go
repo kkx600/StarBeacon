@@ -31,6 +31,13 @@ type CaptureProgress struct {
 	SocketDrops                      *uint64   `json:"-"`
 }
 
+// 抓包环容量，按每接口计，1 Gbit/s 下每 128 MiB 约缓冲 1 秒。
+// 原包记录每秒刷盘并逐段封存，停顿较长；应用计量只在内存中累计。
+const (
+	ArchiveBufferMiB = 256
+	MeterBufferMiB   = 64
+)
+
 // CapturePackets 独立保存接收字节，不依赖 Suricata 告警、流重组深度或 bypass 状态。
 // 容量不足只停止该证据捕获循环；调用者负责呈现缺失范围，不能把缺失当作无流量。
 func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.Duration, source PacketSource, now func() time.Time, report func(CaptureProgress)) error {

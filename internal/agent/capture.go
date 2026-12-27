@@ -509,10 +509,11 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	hash := fnv.New32a()
 	_, _ = hash.Write([]byte(s.WAL.SensorID))
 	// 引擎默认的抓包环在 500 Mbit/s 下会因短时积压丢包。每线程最多 5 万包，约占 110 MiB，多线程多网卡时按总量分摊。
+	// 抓包块每 10 毫秒交付一次，未装满也占用一块。线程多、单线程流量小时，小块才能让同样的内存缓冲更久。
 	ring := min(50_000, 400_000/max(1, len(settings.Interfaces)*settings.Threads))
 	var interfaces []any
 	for i, name := range settings.Interfaces {
-		value := map[string]any{"interface": name, "threads": settings.Threads, "cluster-id": int((hash.Sum32()+uint32(i))%65000) + 1, "cluster-type": "cluster_flow", "defrag": true, "use-mmap": true, "tpacket-v3": true, "ring-size": ring, "block-size": 1 << 20, "disable-promisc": !*settings.Promiscuous, "checksum-checks": "kernel"}
+		value := map[string]any{"interface": name, "threads": settings.Threads, "cluster-id": int((hash.Sum32()+uint32(i))%65000) + 1, "cluster-type": "cluster_flow", "defrag": true, "use-mmap": true, "tpacket-v3": true, "ring-size": ring, "block-size": 256 << 10, "disable-promisc": !*settings.Promiscuous, "checksum-checks": "kernel"}
 		if settings.BPFFilter != "" {
 			value["bpf-filter"] = settings.BPFFilter
 		}
@@ -524,15 +525,27 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	if reassembly["depth"] == nil {
 		reassembly["depth"] = "1 MiB"
 	}
-	// 已关闭的会话保留 60 秒，500 Mbit/s 稳态约占 400 MiB。模板的 256 MiB 用完后引擎不再识别新会话，且不计为丢包。
-	if value := reassembly["memcap"]; value == nil || engineSize(value) > 0 && engineSize(value) < 1<<30 {
-		reassembly["memcap"] = "1 GiB"
+	// 模板的会话内存按小流量设置，用完后引擎不再跟踪新会话，且不计为丢包。
+	// 已关闭的会话保留 60 秒，500 Mbit/s 稳态重组约占 400 MiB。扫描或大量短连接每秒可新建数万条流，流表需要更大的空间。
+	raiseMemcap(reassembly, "1 GiB")
+	raiseMemcap(configSection(base, "stream"), "256 MiB")
+	flow := configSection(base, "flow")
+	raiseMemcap(flow, "512 MiB")
+	if rows := engineSize(flow["hash-size"]); rows < 1<<18 {
+		flow["hash-size"] = 1 << 18
 	}
 	http := configSection(base, "app-layer", "protocols", "http", "libhtp", "default-config")
 	http["request-body-limit"], http["response-body-limit"] = reassembly["depth"], reassembly["depth"]
 	base["outputs"] = []any{map[string]any{"eve-log": map[string]any{"enabled": true, "filetype": "regular", "filename": "eve.json", "append": true, "threaded": false, "ethernet": true, "community-id": true, "types": captureLogs()}}}
 	raw, err := yaml.Marshal(base)
 	return append([]byte("%YAML 1.1\n---\n"), raw...), err
+}
+
+// raiseMemcap 把过小的内存上限提高到所给值。0 表示不限，与更大的值一样保留。
+func raiseMemcap(section map[string]any, minimum string) {
+	if value := section["memcap"]; value == nil || engineSize(value) > 0 && engineSize(value) < engineSize(minimum) {
+		section["memcap"] = minimum
+	}
 }
 
 // engineSize 按检测引擎的写法读取容量，kb、mb、gb 均按 1024 进位。0 表示不限，无法识别时同样返回 0，由引擎检查配置时报错。

@@ -118,7 +118,7 @@ func (c *flowCapture) capture(ctx context.Context, settings CaptureSettings) err
 				return flowmeter.ErrWindow
 			}
 			// 计量套接字与 Suricata 和原包记录器分别接收报文，不受原包落盘阻塞。
-			source, _, err := packetarchive.OpenSource(name, *settings.Promiscuous, filter)
+			source, _, err := packetarchive.OpenSource(name, *settings.Promiscuous, filter, packetarchive.MeterBufferMiB)
 			if err != nil {
 				return err
 			}

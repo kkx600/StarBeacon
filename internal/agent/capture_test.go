@@ -129,7 +129,7 @@ func TestCaptureRenderOwnsProcessOutputsAndPassivelyCaptures(t *testing.T) {
 		t.Fatal("采集目标或线程配置不一致")
 	}
 	// 两个网卡各两个线程时每个环取单线程上限，线程更多时按总量分摊。
-	if a["ring-size"] != 50000 || a["block-size"] != 1<<20 {
+	if a["ring-size"] != 50000 || a["block-size"] != 256<<10 {
 		t.Fatal("抓包环没有按线程数设置", a["ring-size"], a["block-size"])
 	}
 	capture := value["capture"].(map[string]any)
@@ -168,8 +168,8 @@ func TestCaptureRenderOwnsProcessOutputsAndPassivelyCaptures(t *testing.T) {
 		}
 	}
 	body := configSection(value, "app-layer", "protocols", "http", "libhtp", "default-config")
-	if body["request-body-limit"] != "4 MiB" || body["response-body-limit"] != "4 MiB" || value["stream"].(map[string]any)["memcap"] != "64 MiB" {
-		t.Fatal("HTTP 正文上限没有跟随重组深度，或丢失了模板设置", body)
+	if body["request-body-limit"] != "4 MiB" || body["response-body-limit"] != "4 MiB" || value["stream"].(map[string]any)["memcap"] != "256 MiB" {
+		t.Fatal("HTTP 正文上限没有跟随重组深度，或会话内存仍为模板的小流量设置", body)
 	}
 	if s.base["run-as"] == nil || s.base["pid-file"] == nil || len(s.base["app-layer"].(map[string]any)["protocols"].(map[string]any)) != 1 {
 		t.Fatal("生成配置污染了原模板")
@@ -395,6 +395,31 @@ func TestCaptureRaisesOnlyInsufficientReassemblyMemory(t *testing.T) {
 		}
 		if got := configSection(config, "stream", "reassembly")["memcap"]; got != want {
 			t.Fatal("重组内存上限不符合预期", value, got)
+		}
+	}
+}
+
+func TestCaptureRaisesFlowAndSessionMemory(t *testing.T) {
+	e := captureFixture(t)
+	s := &CaptureSupervisor{Engine: e, WAL: e.WAL, root: t.TempDir()}
+	promiscuous := false
+	for _, c := range []struct{ flow, session, rows, wantFlow, wantSession, wantRows any }{
+		{nil, nil, nil, "512 MiB", "256 MiB", 1 << 18},
+		{"128 MiB", "64 MiB", 65536, "512 MiB", "256 MiB", 1 << 18},
+		{"2 GiB", "1gb", 1 << 20, "2 GiB", "1gb", 1 << 20},
+	} {
+		s.base = map[string]any{"flow": map[string]any{"memcap": c.flow, "hash-size": c.rows}, "stream": map[string]any{"memcap": c.session}}
+		raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config map[string]any
+		if err := yaml.Unmarshal(raw, &config); err != nil {
+			t.Fatal(err)
+		}
+		flow, stream := configSection(config, "flow"), configSection(config, "stream")
+		if flow["memcap"] != c.wantFlow || flow["hash-size"] != c.wantRows || stream["memcap"] != c.wantSession {
+			t.Fatal("流表或会话内存不符合预期", flow, stream["memcap"])
 		}
 	}
 }

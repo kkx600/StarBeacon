@@ -14,9 +14,9 @@ import (
 
 type afSource struct{ handle *afpacket.TPacket }
 
-// OpenSource 为应用计量和原包记录各打开一个抓包环，每接口 64 MiB。
-// 块到时未满也会占用一格，块小而多、交付较慢时环才装得满。500 Mbit/s 下约可缓冲 1 秒，用于吸收落盘造成的停顿。
-func OpenSource(name string, promiscuous bool, filter []bpf.RawInstruction) (PacketSource, string, error) {
+// OpenSource 为应用计量和原包记录各打开一个抓包环，容量由调用方给出。
+// 块到时未满也会占用一格，块小而多、交付较慢时环才装得满。
+func OpenSource(name string, promiscuous bool, filter []bpf.RawInstruction, bufferMiB int) (PacketSource, string, error) {
 	iface, err := net.InterfaceByName(name)
 	if err != nil || len(iface.HardwareAddr) != 6 || iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 		return nil, "", ErrIntegrity
@@ -25,7 +25,7 @@ func OpenSource(name string, promiscuous bool, filter []bpf.RawInstruction) (Pac
 	// 使用 1 MiB frame 为 snaplen 与内核报文头留出空间，明确记录超过 snaplen 的截断。
 	handle, err := afpacket.NewTPacket(
 		afpacket.OptInterface(name), afpacket.SocketRaw, afpacket.TPacketVersion3,
-		afpacket.OptFrameSize(1<<20), afpacket.OptBlockSize(1<<20), afpacket.OptNumBlocks(64),
+		afpacket.OptFrameSize(1<<20), afpacket.OptBlockSize(1<<20), afpacket.OptNumBlocks(bufferMiB),
 		afpacket.OptBlockTimeout(50*time.Millisecond), afpacket.OptPollTimeout(100*time.Millisecond),
 		afpacket.OptAddVLANHeader(false),
 	)
