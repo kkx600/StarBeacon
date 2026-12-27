@@ -11,7 +11,8 @@ const defaultWidth = 120;
 export const columnTitle = (column: { title?: unknown }) => (typeof column.title === 'string' ? column.title : '');
 export const columnID = (column: { key?: unknown; dataIndex?: unknown; title?: unknown }) =>
   String(column.key ?? column.dataIndex ?? columnTitle(column));
-export const widthOf = (column: { width?: unknown }) => (typeof column.width === 'number' ? column.width : defaultWidth);
+export const widthOf = (column: { width?: unknown }) =>
+  typeof column.width === 'number' ? column.width : defaultWidth;
 export const totalWidth = (columns: readonly { width?: unknown }[]) =>
   columns.reduce((sum, column) => sum + widthOf(column), 0);
 

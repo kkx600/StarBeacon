@@ -46,6 +46,8 @@ DEPLOYMENT_FILES = {
         "config/nftables.conf": "deploy/gateway/nftables.conf",
         "systemd/starbeacon-collector.service": "deploy/production/collector/starbeacon-collector.service",
         "systemd/starbeacon-mirror@.service": "deploy/production/collector/starbeacon-mirror@.service",
+        "systemd/starbeacon-nic.service": "deploy/production/collector/starbeacon-nic.service",
+        "systemd/starbeacon-nic.path": "deploy/production/collector/starbeacon-nic.path",
     },
 }
 

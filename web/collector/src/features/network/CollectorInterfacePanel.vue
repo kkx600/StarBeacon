@@ -4,6 +4,9 @@ import type { CaptureConfig, NetworkInterface } from '@starbeacon/shared/types.t
 import { mirrorInterfaces, validHostTrend, type HostTrend } from '@starbeacon/shared/hostMetrics.ts';
 import { useAutoRefresh } from '@starbeacon/shared/composables/useAutoRefresh.ts';
 import InterfaceTable from './InterfaceTable.vue';
+import InterfaceConfigDialog from './InterfaceConfigDialog.vue';
+const emit = defineEmits<{ changed: [] }>();
+const configuring = shallowRef('');
 const props = defineProps<{
   interfaces: NetworkInterface[];
   capture?: CaptureConfig | null;
@@ -44,7 +47,19 @@ onScopeDispose(() => controller?.abort());
         failed ? '暂时无法读取网卡速率，正在重试' : '速率每 5 秒更新，峰值取最近 10 分钟'
       }}</span>
     </div>
-    <InterfaceTable :items="interfaces" :samples="trend?.items ?? []" :mirrors="mirrors" />
+    <InterfaceTable
+      :items="interfaces"
+      :samples="trend?.items ?? []"
+      :mirrors="mirrors"
+      @configure="configuring = $event"
+    />
+    <InterfaceConfigDialog
+      v-if="configuring"
+      :key="configuring"
+      :name="configuring"
+      @close="configuring = ''"
+      @saved="emit('changed')"
+    />
   </section>
 </template>
 <style scoped>

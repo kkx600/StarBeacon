@@ -1,0 +1,9 @@
+[Unit]
+Description=星烽 StarBeacon 镜像网卡配置变更
+
+[Path]
+PathChanged=/var/lib/starbeacon-collector/nic/request.json
+Unit=starbeacon-nic.service
+
+[Install]
+WantedBy=multi-user.target

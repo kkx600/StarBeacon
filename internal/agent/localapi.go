@@ -197,6 +197,7 @@ func LocalHandler(wal *WAL, auth *httpapi.Auth, statePath string, managers ...*T
 		}
 		httpapi.JSON(w, 200, map[string]any{"items": items, "step_seconds": int(step / time.Second)})
 	}))
+	newNICService(wal, statePath, capture).register(m, auth)
 	m.HandleFunc("GET /api/local/v1/network/interfaces", auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
 		v, e := Interfaces()
 		if e != nil {

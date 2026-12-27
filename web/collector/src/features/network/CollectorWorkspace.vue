@@ -146,6 +146,7 @@ async function submit(settings: CaptureSettings) {
             :interfaces="interfaces"
             :capture="capture"
             :load="signal => loadMetrics({ value: 'live' }, signal)"
+            @changed="refresh"
           />
         </KeepAlive>
       </template>

@@ -25,7 +25,8 @@ export const collectorScreens: readonly CollectorScreen[] = [
     workspace: 'network',
     path: '/network/interfaces',
     title: '网卡列表',
-    description: '核对本机网卡、链路状态、MAC 和 IPv4／IPv6 地址；此页面不修改管理网络。',
+    description:
+      '查看各网卡的实时速率、丢弃和地址，配置镜像网卡的启用、MTU、报文合并和接收缓冲。已配置地址的管理网卡只读。',
   },
   {
     view: 'capture',

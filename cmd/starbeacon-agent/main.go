@@ -10,6 +10,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/app"
 	"github.com/kkx600/StarBeacon/internal/collectorupdate"
+	"github.com/kkx600/StarBeacon/internal/nicconfig"
 	"github.com/kkx600/StarBeacon/internal/responsescript"
 )
 
@@ -51,6 +52,13 @@ func maintenance(args []string) (bool, error) {
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == responsescript.WorkerCommand {
 		if responsescript.WorkerMain() != 0 {
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == nicconfig.Command {
+		if err := nicconfig.Main(os.Args[2:], os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "网卡配置未完成：", err)
 			os.Exit(1)
 		}
 		return

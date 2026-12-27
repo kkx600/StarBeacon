@@ -1,0 +1,34 @@
+[Unit]
+Description=星烽 StarBeacon 镜像网卡配置
+Before=starbeacon-collector.service
+After=systemd-udev-settle.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# 采集服务没有网络管理权限，只写入期望配置。本单元复核后执行，拒绝改动有地址或承担路由的网卡。
+ExecStart=/opt/starbeacon/collector/current/bin/starbeacon-agent apply-interfaces
+RuntimeDirectory=starbeacon-nic
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+MemoryDenyWriteExecute=true
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

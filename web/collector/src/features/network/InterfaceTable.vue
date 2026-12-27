@@ -11,6 +11,7 @@ const props = withDefaults(
   defineProps<{ items: NetworkInterface[]; samples?: readonly HostSample[]; mirrors?: readonly string[] }>(),
   { samples: () => [], mirrors: () => [] },
 );
+const emit = defineEmits<{ configure: [name: string] }>();
 const pagination = tablePagination();
 // 镜像口排在最前，其余按流量从高到低。
 const rows = computed(() =>
@@ -35,7 +36,7 @@ function purpose(row: NetworkInterface & { mirror: boolean }) {
 }
 // 镜像主机多为 1200 宽度，MAC 与 MTU 并入名称单元格，全部列无需横向滚动。
 const columns = [
-  { title: '网卡', key: 'name', width: 170 },
+  { title: '网卡', key: 'name', width: 162 },
   { title: '用途', key: 'purpose', width: 78 },
   { title: '状态', key: 'status', width: 82 },
   { title: '接收流量', key: 'rx', width: 108, align: 'right' as const },
@@ -43,11 +44,12 @@ const columns = [
   { title: '包/秒', key: 'packets', width: 78, align: 'right' as const },
   { title: '丢弃/秒', key: 'dropped', width: 76, align: 'right' as const },
   { title: '发送流量', key: 'tx', width: 104, align: 'right' as const },
-  { title: 'IP 地址', key: 'addresses', width: 140, ellipsis: true },
+  { title: 'IP 地址', key: 'addresses', width: 124, ellipsis: true },
+  { title: '操作', key: 'action', width: 68, fixed: 'right' as const },
 ];
 </script>
 <template>
-  <ListTable :columns="columns" :data-source="rows" row-key="name" :pagination="pagination" :scroll="{ x: 944 }">
+  <ListTable :columns="columns" :data-source="rows" row-key="name" :pagination="pagination" :scroll="{ x: 988 }">
     <template #bodyCell="{ column, record }">
       <div v-if="column.key === 'name'" class="interface-name">
         <span class="technical">{{ record.name }}</span>
@@ -70,6 +72,13 @@ const columns = [
       <span v-else-if="column.key === 'addresses'" class="technical" :title="record.addresses.join('、')">{{
         record.addresses.join('、') || '未配置'
       }}</span>
+      <a-button
+        v-else-if="column.key === 'action' && !record.loopback"
+        type="link"
+        size="small"
+        @click="emit('configure', record.name)"
+        >配置</a-button
+      >
       <template v-else-if="column.key === 'purpose'">{{ purpose(record) }}</template>
     </template>
   </ListTable>

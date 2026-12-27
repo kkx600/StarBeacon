@@ -436,6 +436,172 @@
         "x-required-role": "admin"
       }
     },
+    "/api/local/v1/network/interfaces/{name}/config": {
+      "get": {
+        "summary": "读取网卡配置与实际状态",
+        "description": "",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConfig"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-role": "admin"
+      },
+      "put": {
+        "summary": "配置镜像网卡",
+        "description": "期望配置由独立的特权单元复核并执行，回应为执行后的实际状态。有地址、承担路由或虚拟的网卡不能配置。",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterfaceSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceConfig"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-role": "admin"
+      }
+    },
     "/api/local/v1/capture-config": {
       "get": {
         "summary": "读取采集目标",
@@ -2682,6 +2848,118 @@
             }
           }
         },
+        "additionalProperties": false
+      },
+      "InterfaceSettings": {
+        "type": "object",
+        "properties": {
+          "up": {
+            "type": "boolean"
+          },
+          "mtu": {
+            "type": "integer",
+            "minimum": 576,
+            "maximum": 9216
+          },
+          "coalesce": {
+            "type": "boolean",
+            "description": "是否合并报文（GRO 与 LRO），镜像网卡应关闭"
+          },
+          "receive_only": {
+            "type": "boolean",
+            "description": "关闭 IPv6 与 ARP 应答"
+          },
+          "rx_ring": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32768,
+            "description": "接收缓冲描述符数，0 表示保持当前值"
+          }
+        },
+        "required": [
+          "up",
+          "mtu",
+          "coalesce",
+          "receive_only",
+          "rx_ring"
+        ],
+        "additionalProperties": false
+      },
+      "InterfaceConfig": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "protected": {
+            "type": "string",
+            "description": "不能配置的原因，省略表示可以配置"
+          },
+          "state": {
+            "type": "object",
+            "properties": {
+              "up": {
+                "type": "boolean"
+              },
+              "mtu": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "coalesce": {
+                "type": "boolean"
+              },
+              "receive_only": {
+                "type": "boolean"
+              },
+              "rx_ring": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "rx_ring_max": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "driver": {
+                "type": "string"
+              },
+              "speed_mbps": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "up",
+              "mtu"
+            ],
+            "additionalProperties": false
+          },
+          "settings": {
+            "$ref": "#/components/schemas/InterfaceSettings"
+          },
+          "outcome": {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "applied"
+            ],
+            "additionalProperties": false
+          },
+          "capturing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "capturing"
+        ],
         "additionalProperties": false
       },
       "HostHealth": {

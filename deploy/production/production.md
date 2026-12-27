@@ -53,7 +53,7 @@ ln -s "releases/$SB_VERSION" /opt/starbeacon/collector/current
 install -m 0640 config/collector.env /etc/starbeacon/
 install -d -m 0755 /etc/starbeacon/libexec
 install -m 0755 config/bwrap /etc/starbeacon/libexec/bwrap
-install -m 0644 systemd/starbeacon-collector.service 'systemd/starbeacon-mirror@.service' /etc/systemd/system/
+install -m 0644 systemd/starbeacon-collector.service 'systemd/starbeacon-mirror@.service' systemd/starbeacon-nic.service systemd/starbeacon-nic.path /etc/systemd/system/
 install -m 0644 config/nginx-production.conf /etc/nginx/conf.d/starbeacon-collector.conf
 ```
 
@@ -179,7 +179,9 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 }
 ```
 
-镜像网卡只接收流量。`systemctl enable --now starbeacon-mirror@网卡名` 会启用网卡、关闭 IPv6 和 ARP 应答，并关闭 GRO 与 LRO，重启后仍然有效。不要给镜像网卡配置地址。
+镜像网卡只接收流量，不要给它配置地址。用 `systemctl enable --now starbeacon-nic.path starbeacon-nic.service` 启用网卡配置单元后，可以在采集器管理页面的“网卡列表”设置镜像网卡的启用状态、MTU、报文合并、只接收和接收缓冲，重启后自动恢复。采集服务本身没有网络管理权限，由该单元复核后执行。已配置地址、承担默认路由、加入网桥或聚合的网卡以及虚拟网卡一律拒绝改动。需要安装 `ethtool`。
+
+不使用管理页面时，可以改用 `systemctl enable --now starbeacon-mirror@网卡名`，它会启用网卡、关闭 IPv6 和 ARP 应答，并关闭 GRO 与 LRO。同一张网卡只选一种方式。
 
 使用发行版的 `tcpdump` AppArmor 配置时，将下面的读取规则加到 `/etc/apparmor.d/local/usr.bin.tcpdump`。如果调整了 `SB_STATE_PATH`，规则路径使用对应的状态目录。运行 `apparmor_parser -r /etc/apparmor.d/usr.bin.tcpdump` 重载配置，再通过采集器管理端保存并回读实际过滤器。
 
