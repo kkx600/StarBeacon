@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { refreshing } from '@starbeacon/shared/refresh.ts';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('告警管理');
 import { computed, shallowRef, watch } from 'vue';
@@ -79,7 +81,7 @@ watch(
       @apply="apply"
     />
     <SearchExportButton v-if="canExport" dataset="alerts" :query="appliedQuery" :disabled="pending || !!error" />
-    <a-button :loading="pending" @click="refresh">刷新</a-button>
+    <RefreshControl :loading="pending" @refresh="refresh" />
   </PageHeader>
   <AlertFilters
     :advanced="advanced"
@@ -111,7 +113,11 @@ watch(
         <span class="muted">{{ formatTime(range.start) }} — {{ formatTime(range.end) }}</span>
       </div>
       <div class="filter-actions">
-        <MetricBar v-if="!pending && !error" embedded :items="[{ label: '匹配告警', value: result.total }]" />
+        <MetricBar
+          v-if="(!pending || refreshing) && !error"
+          embedded
+          :items="[{ label: '匹配告警', value: result.total }]"
+        />
         <a-button v-if="workflow" :disabled="!checked.length || pending || !!error" @click="openBatch">
           批量分派{{ checked.length ? `（${checked.length}）` : '' }}
         </a-button>

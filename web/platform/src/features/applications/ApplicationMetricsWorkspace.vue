@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { Checkbox, Input, Select } from 'ant-design-vue';
 import type { EChartsCoreOption } from 'echarts/core';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
@@ -12,10 +13,14 @@ import { palette } from '@starbeacon/shared/theme.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { formatBitRate, formatBytes, formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { session } from '../../session';
-import OverviewChart from '../overview/OverviewChart.vue';
+import ChartView from '@starbeacon/shared/components/ChartView.vue';
+import ProtocolDistribution from '../traffic/ProtocolDistribution.vue';
+import { defaultTrafficFilters, validTrafficResult, type ProtocolCount, type TrafficQuery } from '../traffic/traffic';
 import { validMeterPage, type MeterPage, type MeterRank } from './applicationMetrics';
 
 const data = shallowRef<MeterPage>();
+const router = useRouter();
+const protocols = shallowRef<ProtocolCount[]>([]);
 const pending = ref(false),
   error = ref('');
 const range = ref<'live' | 'day' | 'history'>('live'),
@@ -43,6 +48,29 @@ function interval(): [number, number] {
   const duration = range.value === 'live' ? 5 * 60_000 : 24 * 3600_000;
   return [now - duration, now];
 }
+// 协议分布来自会话摘要，与计量窗口分开统计；读取失败不影响流量曲线。
+async function loadProtocols(from: number, to: number, signal: AbortSignal) {
+  const query: TrafficQuery = {
+    ...defaultTrafficFilters(),
+    start: new Date(Math.max(from, to - 31 * 86400_000)).toISOString(),
+    end: new Date(to).toISOString(),
+    page: 1,
+    page_size: 10,
+  };
+  try {
+    const result = await session.api.request<unknown>('/traffic/search', {
+      method: 'POST',
+      body: { ...query, with_protocols: true },
+      signal,
+    });
+    if (!signal.aborted)
+      protocols.value = validTrafficResult(result, query, session.current.value?.tenant_id ?? '')
+        ? (result.protocols ?? [])
+        : [];
+  } catch {
+    if (!signal.aborted) protocols.value = [];
+  }
+}
 async function refresh() {
   active?.abort();
   const [from, to] = interval();
@@ -64,6 +92,7 @@ async function refresh() {
     const result = await session.api.request<unknown>('/traffic/application-metrics?' + params, {
       signal: current.signal,
     });
+    void loadProtocols(from, to, current.signal);
     if (current.signal.aborted) return;
     if (!validMeterPage(result)) throw new Error('应用流量结果未能完整返回。');
     data.value = result;
@@ -187,8 +216,13 @@ watch(session.current, (current, previous) => {
           已观测丢包 {{ formatNumber(BigInt(data.drops)) }} · 未采集丢包计数
           {{ formatNumber(data.unknown_drop_windows) }} 个窗口
         </p>
-        <OverviewChart :option="trend" label="按时间展示观测 IP 带宽，缺失窗口留空。" />
+        <ChartView :option="trend" label="按时间展示观测 IP 带宽，缺失窗口留空。" />
       </section>
+      <ProtocolDistribution
+        :items="protocols"
+        unit=" 会话"
+        @select="protocol => router.push({ path: '/traffic/events', query: { protocol } })"
+      />
       <section class="panel table-panel">
         <div class="table-toolbar">
           <h2>流量分布</h2>

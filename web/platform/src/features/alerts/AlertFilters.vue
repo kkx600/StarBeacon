@@ -124,15 +124,30 @@ function reset() {
 </script>
 <template>
   <form name="alert-filters" @submit.prevent="submit">
-    <ListFilters :columns="3">
+    <ListFilters :columns="4">
       <div class="filter-mode">
         <a-radio-group v-model:value="mode" :disabled="busy" aria-label="检索模式"
           ><a-radio-button value="visual">条件检索</a-radio-button
           ><a-radio-button value="advanced">高级检索</a-radio-button></a-radio-group
         >
       </div>
+      <TimeRangeField
+        id-prefix="alert-filters-hours"
+        v-model:preset="hours"
+        :preset-options="timeOptions"
+        :disabled="busy"
+      />
       <AdvancedFilter v-if="mode === 'advanced'" v-model="form.filter" :disabled="busy" />
       <template v-else>
+        <div class="filter-field">
+          <label for="alert-filters_severity">严重级别</label>
+          <a-select
+            id="alert-filters_severity"
+            v-model:value="form.severity"
+            :disabled="busy"
+            :options="severityOptions"
+          />
+        </div>
         <div class="filter-field">
           <label for="alert-filters_keyword">关键词</label>
           <a-input
@@ -192,15 +207,6 @@ function reset() {
             :maxlength="1024"
           />
         </div>
-        <div class="filter-field">
-          <label for="alert-filters_severity">严重级别</label>
-          <a-select
-            id="alert-filters_severity"
-            v-model:value="form.severity"
-            :disabled="busy"
-            :options="severityOptions"
-          />
-        </div>
       </template>
       <template v-if="workflow">
         <div class="filter-field">
@@ -217,12 +223,6 @@ function reset() {
           />
         </div>
       </template>
-      <TimeRangeField
-        id-prefix="alert-filters-hours"
-        v-model:preset="hours"
-        :preset-options="timeOptions"
-        :disabled="busy"
-      />
       <a-alert v-if="error" :message="error" type="error" show-icon class="filter-error" />
       <template #actions>
         <a-button type="primary" html-type="submit" :loading="busy">查询</a-button>

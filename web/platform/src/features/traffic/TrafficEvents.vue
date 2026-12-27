@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
+import { computed, inject, shallowRef, watch } from 'vue';
+import { routeLocationKey } from 'vue-router';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
+import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 import { formatTime, hasPlatformCapability } from '@starbeacon/shared/types.ts';
 import TrafficFilters from './TrafficFilters.vue';
 import TrafficTable from './TrafficTable.vue';
+import ProtocolDistribution from './ProtocolDistribution.vue';
 import TrafficDetail from './TrafficDetail.vue';
 import { useTraffic } from './useTraffic';
 import type { TrafficQuery, TrafficRecord } from './traffic';
@@ -16,10 +19,13 @@ import SavedSearchTools from '../search/SavedSearchTools.vue';
 import SearchExportButton from '../search/SearchExportButton.vue';
 import type { SavedDefinition, SavedResolution } from '../search/savedSearch';
 const title = usePageTitle('协议流量');
+// 从应用流量页的协议分布进入时带有协议条件。
+const requested = inject(routeLocationKey, undefined)?.query.protocol;
+const protocol = typeof requested === 'string' && /^[a-z0-9-]{1,32}$/.test(requested) ? requested : '';
 const { result, pending, error, appliedQuery, range, definition, fixed, search, page, refresh, applyQuery } =
-    useTraffic(),
+    useTraffic(protocol),
   selected = shallowRef<TrafficRecord | null>(),
-  applied = shallowRef<SavedDefinition>();
+  applied = shallowRef<SavedDefinition | undefined>(protocol ? definition.value : undefined);
 const scoped = computed(() => !!session.current.value?.access?.asset_group_id);
 const canExport = computed(
   () => !session.current.value?.access || hasPlatformCapability(session.current.value, 'exports.run'),
@@ -30,6 +36,14 @@ function apply(value: SavedResolution) {
     value.query as TrafficQuery,
     value.definition.window.mode === 'absolute' ? 0 : value.definition.window.hours,
   );
+}
+// 点击协议后同步筛选表单，再次点击取消。
+function chooseProtocol(protocol: string) {
+  applyQuery(
+    { ...appliedQuery.value, protocol },
+    fixed.value ? 0 : definition.value.window.mode === 'relative' ? definition.value.window.hours : 24,
+  );
+  applied.value = definition.value;
 }
 watch(
   () => [session.current.value?.tenant_id, session.current.value?.id, session.current.value?.role].join('/'),
@@ -52,15 +66,8 @@ watch(
       dataset="context"
       :query="appliedQuery"
       :disabled="pending || !!error"
-    /><a-button :loading="pending" @click="refresh">刷新</a-button>
+    /><RefreshControl :loading="pending" :paused="result.page > 1" @refresh="refresh" />
   </PageHeader>
-  <MetricBar
-    v-if="range && !error"
-    :items="[
-      { label: '匹配记录', value: result.total },
-      { label: '检索窗口', value: `${formatTime(range.start)} — ${formatTime(range.end)}` },
-    ]"
-  />
   <TrafficFilters
     :key="[session.current.value?.tenant_id, session.current.value?.id, session.current.value?.role].join('/')"
     :pending="pending"
@@ -68,16 +75,19 @@ watch(
     :fixed="fixed"
     @search="search"
   />
-  <a-alert
-    v-if="result.total > 10000"
-    type="info"
-    message="当前列表最多浏览前 10,000 条，请缩小时间范围或增加检索条件。"
-    show-icon
-    class="section-gap"
+  <ProtocolDistribution
+    v-if="result.protocols && !error"
+    :items="result.protocols"
+    :selected="appliedQuery.protocol"
+    @select="chooseProtocol"
   />
   <section class="panel">
-    <div class="panel-header">
+    <div class="panel-header traffic-header">
       <h2>流量记录</h2>
+      <span v-if="range && !error" class="page-description"
+        >匹配 {{ formatNumber(result.total) }} 条 · {{ formatTime(range.start) }} 至 {{ formatTime(range.end)
+        }}{{ result.total > 10000 ? ' · 最多浏览前 10,000 条' : '' }}</span
+      >
     </div>
     <StatePanel
       :loading="pending"
@@ -97,3 +107,10 @@ watch(
   </section>
   <TrafficDetail v-if="selected !== undefined" :record="selected" @close="selected = null" />
 </template>
+<style scoped>
+.traffic-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--section-gap);
+}
+</style>

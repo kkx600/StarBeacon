@@ -9,10 +9,11 @@ import {
   type TrafficFilters,
 } from './traffic';
 import { definitionFromQuery } from '../search/savedSearch';
-export function useTraffic() {
+export function useTraffic(protocol = '') {
   const now = new Date(),
     query = shallowRef<TrafficQuery>({
       ...defaultTrafficFilters(),
+      protocol,
       start: new Date(now.getTime() - 86400000).toISOString(),
       end: now.toISOString(),
       page: 1,
@@ -34,7 +35,7 @@ export function useTraffic() {
       try {
         const value = await session.api.request<unknown>('/traffic/search', {
           method: 'POST',
-          body: requested,
+          body: { ...requested, with_protocols: true },
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;

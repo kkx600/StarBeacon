@@ -79,6 +79,7 @@ type Details struct {
 	PacketSource    string                `json:"packet_source"`
 	Direction       string                `json:"direction"`
 	Segment         *PacketSessionSegment `json:"segment,omitempty"`
+	Application     *Application          `json:"application,omitempty"`
 }
 type Record struct {
 	model.Alert
@@ -89,6 +90,8 @@ type Result struct {
 	Total    int64    `json:"total"`
 	Page     int      `json:"page"`
 	PageSize int      `json:"page_size"`
+	// Protocols 是全部命中记录的应用协议分布，仅在请求时返回。
+	Protocols []model.ProtocolCount `json:"protocols,omitempty"`
 }
 
 var errMetadata = errors.New("流量展示元数据无效")
@@ -100,10 +103,17 @@ func Parse(original string) Details {
 		return out
 	}
 	var raw struct {
-		CommunityID  string `json:"community_id"`
-		PacketSource string `json:"pkt_src"`
-		Direction    string `json:"direction"`
-		Flow         *struct {
+		EventType      string    `json:"event_type"`
+		Transport      string    `json:"proto"`
+		Protocol       string    `json:"app_proto"`
+		ClientProtocol string    `json:"app_proto_ts"`
+		ServerProtocol string    `json:"app_proto_tc"`
+		Port           uint16    `json:"dest_port"`
+		TCP            *tcpFlags `json:"tcp"`
+		CommunityID    string    `json:"community_id"`
+		PacketSource   string    `json:"pkt_src"`
+		Direction      string    `json:"direction"`
+		Flow           *struct {
 			Start           string      `json:"start"`
 			End             string      `json:"end"`
 			State           string      `json:"state"`
@@ -279,6 +289,7 @@ func Parse(original string) Details {
 			*pair.target = append(*pair.target, mac.String())
 		}
 	}
+	out.Application = applicationOf(raw.EventType, raw.Transport, normalize.AppProtocol(raw.Protocol, raw.ClientProtocol, raw.ServerProtocol), raw.Protocol != "", raw.Port, raw.TCP)
 	out.State = "available"
 	return out
 }

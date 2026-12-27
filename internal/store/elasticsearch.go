@@ -403,11 +403,11 @@ func ValidateSearch(q *model.SearchRequest) error {
 	return nil
 }
 func (s *Elasticsearch) Search(ctx context.Context, tenant string, q model.SearchRequest) (model.SearchResult, error) {
-	return s.searchEvents(ctx, tenant, q, "alerts", []string{"alert"}, nil, nil)
+	return s.searchEvents(ctx, tenant, q, "alerts", []string{"alert"}, nil, nil, nil)
 }
 
 func (s *Elasticsearch) SearchScoped(ctx context.Context, tenant string, q model.SearchRequest, scope []AssetObservationScope) (model.SearchResult, error) {
-	return s.searchEvents(ctx, tenant, q, "alerts", []string{"alert"}, []any{assetObservationFilter(scope)}, nil)
+	return s.searchEvents(ctx, tenant, q, "alerts", []string{"alert"}, []any{assetObservationFilter(scope)}, nil, nil)
 }
 
 var trafficKinds = slices.Concat([]string{"flow"}, normalize.ProtocolEvents, []string{"anomaly", "fileinfo"})
@@ -465,7 +465,12 @@ func (s *Elasticsearch) searchTraffic(ctx context.Context, tenant string, q mode
 			runtime = packetSessionRetentionMapping()
 		}
 	}
-	return s.searchEvents(ctx, tenant, q.SearchRequest, "context", kinds, filters, runtime)
+	var aggregations map[string]any
+	if q.WithProtocols {
+		// 早期记录把未识别写成 failed，与缺少字段合并计数。
+		aggregations = map[string]any{"protocols": map[string]any{"terms": map[string]any{"field": "network.protocol", "size": 100, "missing": "failed"}}}
+	}
+	return s.searchEvents(ctx, tenant, q.SearchRequest, "context", kinds, filters, runtime, aggregations)
 }
 
 func trafficScope(q model.TrafficSearchRequest) ([]string, []any) {
@@ -485,7 +490,7 @@ func trafficScope(q model.TrafficSearchRequest) ([]string, []any) {
 	return kinds, filters
 }
 
-func (s *Elasticsearch) searchEvents(ctx context.Context, tenant string, q model.SearchRequest, stream string, kinds []string, extra []any, runtime map[string]any) (model.SearchResult, error) {
+func (s *Elasticsearch) searchEvents(ctx context.Context, tenant string, q model.SearchRequest, stream string, kinds []string, extra []any, runtime, aggregations map[string]any) (model.SearchResult, error) {
 	result := model.SearchResult{Items: []model.Alert{}, Page: q.Page, PageSize: q.PageSize}
 	if !contract.ValidID(tenant) {
 		return result, fmt.Errorf("租户标识不合法")
@@ -504,6 +509,9 @@ func (s *Elasticsearch) searchEvents(ctx context.Context, tenant string, q model
 	request := map[string]any{"from": (q.Page - 1) * q.PageSize, "size": q.PageSize, "track_total_hits": true, "timeout": "5s", "query": map[string]any{"bool": boolQuery}, "sort": []any{map[string]string{"@timestamp": "desc"}, map[string]string{"event_id": "asc"}}}
 	if runtime != nil {
 		request["runtime_mappings"] = runtime
+	}
+	if aggregations != nil {
+		request["aggs"] = aggregations
 	}
 	body, _ := json.Marshal(request)
 	return s.readEventPage(ctx, tenant, q, stream, kinds, body)
@@ -584,6 +592,14 @@ func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q mode
 				Source model.Alert `json:"_source"`
 			} `json:"hits"`
 		} `json:"hits"`
+		Aggregations struct {
+			Protocols struct {
+				Buckets []struct {
+					Key   string `json:"key"`
+					Count int64  `json:"doc_count"`
+				} `json:"buckets"`
+			} `json:"protocols"`
+		} `json:"aggregations"`
 	}
 	// 共享索引由查询中的 tenant_id 过滤隔离，命中记录再逐条核对租户与数据流。
 	res, e := s.API.Search(s.API.Search.WithIndex(contract.SearchIndex(stream)), s.API.Search.WithBody(bytes.NewReader(body)), s.API.Search.WithAllowPartialSearchResults(false), s.API.Search.WithAllowNoIndices(true), s.API.Search.WithContext(ctx))
@@ -615,5 +631,16 @@ func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q mode
 		result.Items = append(result.Items, h.Source)
 	}
 	result.Total = total
+	unrecognized := int64(0)
+	for _, bucket := range decoded.Aggregations.Protocols.Buckets {
+		if bucket.Key == "failed" || bucket.Key == "unknown" {
+			unrecognized += bucket.Count
+			continue
+		}
+		result.Protocols = append(result.Protocols, model.ProtocolCount{Protocol: bucket.Key, Count: bucket.Count})
+	}
+	if unrecognized > 0 {
+		result.Protocols = append(result.Protocols, model.ProtocolCount{Count: unrecognized})
+	}
 	return result, nil
 }

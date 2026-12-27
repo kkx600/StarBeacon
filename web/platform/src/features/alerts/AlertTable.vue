@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { TableColumnType, TableProps } from 'ant-design-vue';
+import type { TableProps } from 'ant-design-vue';
+import type { ListColumn } from '@starbeacon/shared/tableColumns.ts';
 import { formatTime, type Alert, type SearchResult } from '@starbeacon/shared/types.ts';
+import ApplicationProtocol from '@starbeacon/shared/components/ApplicationProtocol.vue';
+import { transportName } from '@starbeacon/shared/protocolNames.ts';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
@@ -12,21 +15,22 @@ const emit = defineEmits<{ view: [alert: Alert]; page: [value: number, size: num
 const labels = { critical: '严重', high: '高危', medium: '中危', low: '低危', unknown: '未知' };
 const baseColumns = [
   { title: '告警编号', dataIndex: 'event_id', width: 132, ellipsis: true, className: 'technical' },
-  { title: '告警名称', key: 'name', width: 190, ellipsis: true },
-  { title: '发生时间', key: 'time', width: 168, className: 'technical' },
-  { title: '严重级别', key: 'severity', width: 92 },
-  { title: '源 IP', dataIndex: ['source', 'ip'], width: 128, ellipsis: true, className: 'technical' },
-  { title: '目的 IP', dataIndex: ['destination', 'ip'], width: 128, ellipsis: true, className: 'technical' },
-  { title: '协议', key: 'protocol', width: 78, ellipsis: true },
+  { title: '告警名称', key: 'name', width: 176, ellipsis: true },
+  { title: '发生时间', key: 'time', width: 152 },
+  { title: '严重级别', key: 'severity', width: 82 },
+  { title: '源 IP', dataIndex: ['source', 'ip'], width: 142, ellipsis: true, className: 'technical' },
+  { title: '目的 IP', dataIndex: ['destination', 'ip'], width: 142, ellipsis: true, className: 'technical' },
+  { title: '应用协议', key: 'protocol', width: 84, ellipsis: true },
+  { title: '传输', key: 'transport', width: 56, optional: 3 },
   { title: '规则编号', dataIndex: ['rule', 'id'], width: 100, ellipsis: true, className: 'technical' },
   { title: '操作', key: 'action', width: 68, fixed: 'right' as const },
 ];
-const columns = computed<TableColumnType<Alert>[]>(() =>
+const columns = computed<ListColumn<Alert>[]>(() =>
   props.assignable
     ? [
         ...baseColumns.slice(0, 4),
-        { title: '处理状态', key: 'workflow', width: 92 },
-        { title: '责任人', dataIndex: ['workflow', 'owner_name'], width: 96, ellipsis: true },
+        { title: '处理状态', key: 'workflow', width: 84 },
+        { title: '责任人', dataIndex: ['workflow', 'owner_name'], width: 96, ellipsis: true, optional: 4 },
         ...baseColumns.slice(4),
       ]
     : baseColumns,
@@ -50,7 +54,7 @@ const selection = computed<TableProps<Alert>['rowSelection']>(() =>
     :data-source="result.items"
     row-key="event_id"
     :row-selection="selection"
-    :scroll="{ x: assignable ? 1308 : 1084 }"
+    :scroll="{ x: assignable ? 1370 : 1146 }"
   >
     <template #bodyCell="{ column, record }">
       <button
@@ -72,9 +76,12 @@ const selection = computed<TableProps<Alert>['rowSelection']>(() =>
         :tone="record.workflow.status === 'expired' ? 'neutral' : assessmentStatusTones[record.workflow.status]"
         :value="record.workflow.status === 'expired' ? '已过期' : assessmentStatuses[record.workflow.status]"
       />
-      <template v-else-if="column.key === 'protocol'">{{
-        record.network.protocol || record.network.transport || '未提供'
-      }}</template>
+      <ApplicationProtocol
+        v-else-if="column.key === 'protocol'"
+        :protocol="record.network.protocol"
+        :port="record.destination.port"
+      />
+      <template v-else-if="column.key === 'transport'">{{ transportName(record.network.transport) }}</template>
       <template v-else-if="column.key === 'time'">{{ formatTime(record['@timestamp']) }}</template>
       <button v-else-if="column.key === 'action'" type="button" class="record-link" @click="emit('view', record)">
         查看

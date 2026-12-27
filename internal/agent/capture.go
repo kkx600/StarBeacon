@@ -544,7 +544,12 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	// 模板的会话内存按小流量设置，用完后引擎不再跟踪新会话，且不计为丢包。
 	// 已关闭的会话保留 60 秒，500 Mbit/s 稳态重组约占 400 MiB。扫描或大量短连接每秒可新建数万条流，流表需要更大的空间。
 	raiseMemcap(reassembly, "1 GiB")
-	raiseMemcap(configSection(base, "stream"), "256 MiB")
+	stream := configSection(base, "stream")
+	raiseMemcap(stream, "256 MiB")
+	if stream["midstream"] == nil {
+		// 引擎启动前已建立的长连接没有握手，默认不跟踪，既识别不出协议也不参与检测。
+		stream["midstream"] = true
+	}
 	flow := configSection(base, "flow")
 	raiseMemcap(flow, "512 MiB")
 	if rows := engineSize(flow["hash-size"]); rows < 1<<18 {

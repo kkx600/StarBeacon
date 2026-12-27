@@ -77,7 +77,7 @@ func (a *API) SearchTraffic(ctx context.Context, user model.Principal, q model.T
 	if err != nil {
 		return traffic.Result{}, err
 	}
-	result := traffic.Result{Items: []traffic.Record{}, Total: stored.Total, Page: stored.Page, PageSize: stored.PageSize}
+	result := traffic.Result{Items: []traffic.Record{}, Total: stored.Total, Page: stored.Page, PageSize: stored.PageSize, Protocols: stored.Protocols}
 	for _, item := range stored.Items {
 		details := traffic.Parse(item.Event.Original)
 		if item.Event.Kind == traffic.PacketSessionKind {

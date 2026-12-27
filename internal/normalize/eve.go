@@ -26,16 +26,19 @@ var ProtocolEvents = []string{"http", "http2", "dns", "tls", "quic", "ssh", "smt
 	"krb5", "ldap", "snmp", "sip", "ike", "mqtt", "rfb", "tftp", "dcerpc", "pgsql", "modbus", "dnp3", "enip"}
 
 type Eve struct {
-	Timestamp string      `json:"timestamp"`
-	EventType string      `json:"event_type"`
-	SrcIP     string      `json:"src_ip"`
-	DestIP    string      `json:"dest_ip"`
-	SrcPort   uint16      `json:"src_port"`
-	DestPort  uint16      `json:"dest_port"`
-	Proto     string      `json:"proto"`
-	AppProto  string      `json:"app_proto"`
-	FlowID    json.Number `json:"flow_id"`
-	Ether     struct {
+	Timestamp string `json:"timestamp"`
+	EventType string `json:"event_type"`
+	SrcIP     string `json:"src_ip"`
+	DestIP    string `json:"dest_ip"`
+	SrcPort   uint16 `json:"src_port"`
+	DestPort  uint16 `json:"dest_port"`
+	Proto     string `json:"proto"`
+	AppProto  string `json:"app_proto"`
+	// 两个方向识别结果不同时，引擎另外给出各方向的值。
+	AppProtoClient string      `json:"app_proto_ts"`
+	AppProtoServer string      `json:"app_proto_tc"`
+	FlowID         json.Number `json:"flow_id"`
+	Ether          struct {
 		Src  string `json:"src_mac"`
 		Dest string `json:"dest_mac"`
 	} `json:"ether"`
@@ -51,6 +54,17 @@ type Eve struct {
 		URL      string `json:"url"`
 		Hostname string `json:"hostname"`
 	} `json:"http"`
+}
+
+// AppProtocol 返回引擎识别出的应用协议。总体结果缺失或失败时，采用任一方向已识别的结果，
+// 例如中途接入的连接只有返回方向可以辨认。failed 和 unknown 表示没有识别，按缺测处理。
+func AppProtocol(values ...string) string {
+	for _, value := range values {
+		if value = strings.ToLower(value); value != "" && value != "failed" && value != "unknown" {
+			return value
+		}
+	}
+	return ""
 }
 
 func Decode(raw []byte) (Eve, error) {
@@ -127,11 +141,7 @@ func Normalize(tenant, sensor, registration string, r *sensorv1.EventRecord, rec
 		}
 	}
 	out.Network.Transport = strings.ToLower(v.Proto)
-	out.Network.Protocol = strings.ToLower(v.AppProto)
-	if out.Network.Protocol == "failed" || out.Network.Protocol == "unknown" {
-		// 引擎没有识别出应用协议时填写这两个值，按缺测处理，原始事件保持不变。
-		out.Network.Protocol = ""
-	}
+	out.Network.Protocol = AppProtocol(v.AppProto, v.AppProtoClient, v.AppProtoServer)
 	if out.Network.Protocol == "" {
 		// 协议事务日志可省略 app_proto；白名单事件类型本身来自对应协议解析器。
 		// flow、alert、文件与统计事件不具有这种语义，保持缺测。

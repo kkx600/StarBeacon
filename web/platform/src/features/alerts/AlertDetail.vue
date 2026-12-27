@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { protocolName, transportName } from '@starbeacon/shared/protocolNames.ts';
 import { computed, inject, ref, watch } from 'vue';
 import { Modal as AModal, Descriptions as ADescriptions, Tabs } from 'ant-design-vue';
 const TabPane = Tabs.TabPane;
@@ -105,7 +106,8 @@ function startPlaybook() {
               >{{ alert.destination.ip ?? '未提供' }} / {{ alert.destination.mac ?? '无数据' }}</a-descriptions-item
             >
             <a-descriptions-item label="传输 / 应用协议"
-              >{{ alert.network.transport ?? '未提供' }} / {{ alert.network.protocol ?? '未提供' }}</a-descriptions-item
+              >{{ transportName(alert.network.transport) }} /
+              {{ protocolName(alert.network.protocol, alert.destination.port) || '未识别' }}</a-descriptions-item
             >
             <a-descriptions-item label="请求方法 / 路径"
               >{{ alert.http.method ?? '未提供' }} / {{ alert.http.path ?? '未提供' }}</a-descriptions-item

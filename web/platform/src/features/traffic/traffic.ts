@@ -1,5 +1,6 @@
 import { validApplicationAttribution } from '@starbeacon/shared/application.ts';
 import type { Alert, SearchRequest } from '@starbeacon/shared/types.ts';
+import { validApplicationState, type ApplicationState } from '@starbeacon/shared/protocolNames.ts';
 import { isRecord } from '@starbeacon/shared/utils/validate.ts';
 export const trafficKinds: Record<string, string> = {
   flow: '会话摘要',
@@ -87,6 +88,7 @@ export interface TrafficDetails {
   packet_source: string;
   direction: string;
   segment?: unknown;
+  application?: ApplicationState;
 }
 export interface TrafficRecord extends Alert {
   details: TrafficDetails;
@@ -98,6 +100,12 @@ export interface TrafficResult {
   total: number;
   page: number;
   page_size: number;
+  protocols?: ProtocolCount[];
+}
+// protocol 为空表示没有识别出应用协议。
+export interface ProtocolCount {
+  protocol: string;
+  count: number;
 }
 export const defaultTrafficFilters = (): TrafficFilters => ({
   event_kind: 'flow',
@@ -157,6 +165,7 @@ function validDetails(value: unknown): value is TrafficDetails {
       value.file === undefined
     );
   if (!['community_id', 'packet_source', 'direction'].every(k => typeof value[k] === 'string')) return false;
+  if (!validApplicationState(value.application)) return false;
   const flow = value.flow,
     tls = value.tls,
     dns = value.dns;
@@ -215,6 +224,18 @@ export function validTrafficResult(value: unknown, query: TrafficQuery, tenant: 
     !Array.isArray(value.items) ||
     value.items.length !==
       Math.min(query.page_size, Math.max(Number(value.total) - (query.page - 1) * query.page_size, 0))
+  )
+    return false;
+  if (
+    value.protocols !== undefined &&
+    (!Array.isArray(value.protocols) ||
+      !value.protocols.every(
+        row =>
+          isRecord(row) &&
+          typeof row.protocol === 'string' &&
+          Number.isSafeInteger(row.count) &&
+          Number(row.count) >= 0,
+      ))
   )
     return false;
   const ids = new Set<string>();

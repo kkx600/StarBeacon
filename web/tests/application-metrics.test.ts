@@ -33,15 +33,27 @@ afterEach(() => request.mockReset());
 
 describe('应用流量页面', () => {
   it('展示已经计量的 IP 字节与最近活跃会话，失败时保留已读取的观测', async () => {
-    request.mockResolvedValueOnce(metrics).mockRejectedValueOnce(new Error('应用流量服务异常'));
+    const traffic = vi.fn().mockResolvedValueOnce(metrics).mockRejectedValueOnce(new Error('应用流量服务异常'));
+    const protocols = [
+      { protocol: 'tls', count: 750 },
+      { protocol: 'ssh', count: 200 },
+      { protocol: '', count: 50 },
+    ];
+    request.mockImplementation((path: string) =>
+      path === '/traffic/search'
+        ? Promise.resolve({ items: [], total: 0, page: 1, page_size: 10, protocols })
+        : traffic(path),
+    );
     const wrapper = mount(ApplicationMetricsWorkspace, {
-      global: { plugins: [registerAnt], stubs: { OverviewChart: true } },
+      global: { plugins: [registerAnt], stubs: { ChartView: true } },
     });
     try {
       await flushPromises();
       expect(wrapper.text()).toContain('示例业务');
       expect(wrapper.text()).toContain('228 KB');
       expect(wrapper.text()).toContain('最近窗口活跃会话');
+      expect(wrapper.text()).toContain('SSH200 会话 · 20.0%');
+      expect(wrapper.text()).toContain('无应用协议 50 会话 · 5.0%');
       expect(request.mock.calls[0]?.[0]).toMatch(/^\/traffic\/application-metrics\?start=.+&end=.+/);
       await wrapper.get('form').trigger('submit');
       await flushPromises();

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { refreshing } from '@starbeacon/shared/refresh.ts';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { DownloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
 import { Select as ASelect } from 'ant-design-vue';
@@ -88,7 +89,7 @@ const columns = [
   { title: '协议', key: 'protocol', width: 58 },
   { title: '采集器', key: 'sensor', width: 100, ellipsis: true },
   { title: '观测字节', key: 'original', width: 84 },
-  { title: '留存字节', key: 'retained', width: 84 },
+  { title: '留存字节', key: 'retained', width: 84, optional: 3 },
   { title: '操作', key: 'action', width: 184, fixed: 'right' as const },
 ];
 const retentions = Object.entries(segmentRetentionLabels).map(([value, label]) => ({ value, label }));
@@ -215,7 +216,7 @@ onScopeDispose(stopDownload);
       ><DownloadOutlined />导出本页</a-button
     >
   </PageHeader>
-  <MetricBar v-if="!pending && !error" :items="metrics" />
+  <MetricBar v-if="(!pending || refreshing) && !error" :items="metrics" />
 
   <ListFilters label="会话检索" wide>
     <TimeRangeField v-model:preset="fields.hours" :preset-options="flowWindows" label="时间" />

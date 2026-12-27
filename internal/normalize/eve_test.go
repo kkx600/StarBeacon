@@ -83,3 +83,11 @@ func TestProtocolTransactionsKeepAnExplicitProtocolWithoutAppProto(t *testing.T)
 		}
 	}
 }
+
+func TestAppProtocolFallsBackToRecognizedDirection(t *testing.T) {
+	for want, values := range map[string][]string{"tls": {"failed", "", "TLS"}, "http": {"http", "failed", "tls"}, "": {"failed", "unknown", ""}} {
+		if got := AppProtocol(values...); got != want {
+			t.Errorf("%v 识别为 %q，应为 %q", values, got, want)
+		}
+	}
+}

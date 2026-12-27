@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Modal as AModal, Descriptions as ADescriptions } from 'ant-design-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
+import ApplicationProtocol from '@starbeacon/shared/components/ApplicationProtocol.vue';
+import { transportName } from '@starbeacon/shared/protocolNames.ts';
 import { formatBytes } from '@starbeacon/shared/utils/format.ts';
 import { packetCountLabel, trafficKinds, type TrafficRecord } from './traffic';
 import ApplicationAttribution from '@starbeacon/shared/components/ApplicationAttribution.vue';
@@ -37,9 +39,14 @@ const digests = [
         class="section-gap"
       />
       <a-descriptions bordered :column="1" size="small">
-        <a-descriptions-item label="记录类型 / 协议"
-          >{{ trafficKinds[record.event.kind] }} /
-          {{ record.network.protocol || record.network.transport || '无数据' }}</a-descriptions-item
+        <a-descriptions-item label="记录类型">{{ trafficKinds[record.event.kind] }}</a-descriptions-item>
+        <a-descriptions-item label="应用协议 / 传输协议"
+          ><ApplicationProtocol
+            :protocol="record.network.protocol"
+            :port="record.destination.port"
+            :state="record.details.application"
+          />
+          / {{ transportName(record.network.transport) }}</a-descriptions-item
         >
         <a-descriptions-item label="事件 / 探针标识"
           ><span class="technical">{{ record.event_id }} / {{ record.sensor_id }}</span></a-descriptions-item
