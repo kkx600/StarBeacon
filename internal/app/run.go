@@ -320,7 +320,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 					return nil
 				case <-timer.C:
 					started := time.Now()
-					report, err := db.SweepHistory(run)
+					report, err := db.DrainHistory(run, 40*time.Second)
 					telemetry.HistoryDuration.Observe(time.Since(started).Seconds())
 					for table, count := range report.ByTable {
 						if count > 0 {

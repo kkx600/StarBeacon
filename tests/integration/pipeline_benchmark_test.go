@@ -89,15 +89,19 @@ func newPipelineBench(b *testing.B) *pipelineBench {
 
 func (p *pipelineBench) serve(b *testing.B, service *ingest.Server) string {
 	b.Helper()
-	pki := filepath.Join(p.directory, "pki")
+	return serveIngest(b, filepath.Join(p.directory, "pki"), service)
+}
+
+func serveIngest(t testing.TB, pki string, service *ingest.Server) string {
+	t.Helper()
 	server, err := transport.TLS(filepath.Join(pki, "ca.crt"), filepath.Join(pki, "server.crt"), filepath.Join(pki, "server.key"), true)
-	require(b, err)
+	require(t, err)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require(b, err)
+	require(t, err)
 	grpcServer := grpc.NewServer(grpc.Creds(credentials.NewTLS(server)), grpc.MaxRecvMsgSize(4<<20))
 	sensorv1.RegisterSensorServiceServer(grpcServer, service)
 	go func() { _ = grpcServer.Serve(listener) }()
-	b.Cleanup(grpcServer.Stop)
+	t.Cleanup(grpcServer.Stop)
 	return listener.Addr().String()
 }
 

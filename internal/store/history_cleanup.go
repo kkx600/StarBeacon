@@ -83,10 +83,31 @@ var historyCategories = []historyCategory{
 	{"alert_source_periods", "expires_at", "true"},
 }
 
+const historyTableLimit = 256
+
 type HistorySweep struct {
 	Tenants int
 	Deleted int64
 	ByTable map[string]int64
+}
+
+// DrainHistory 在限定时间内连续执行小批清理，直到没有积压。每批写入一行的回执表每分钟可达数万行，
+// 单轮上限追不上写入速度时会无限增长。每轮仍是独立的短事务，不长时间占用行锁。
+func (p *Postgres) DrainHistory(ctx context.Context, budget time.Duration) (HistorySweep, error) {
+	total := HistorySweep{ByTable: map[string]int64{}}
+	for deadline := time.Now().Add(budget); ; {
+		report, err := p.SweepHistory(ctx)
+		total.Tenants += report.Tenants
+		total.Deleted += report.Deleted
+		backlog := false
+		for table, count := range report.ByTable {
+			total.ByTable[table] += count
+			backlog = backlog || count >= historyTableLimit
+		}
+		if err != nil || !backlog || !time.Now().Before(deadline) {
+			return total, err
+		}
+	}
 }
 
 // 每轮最多访问 32 个租户、删除 4096 条记录；单租户最多 1024 条、单表最多 256 条。
@@ -205,7 +226,7 @@ func (p *Postgres) sweepTenantHistory(ctx context.Context, tenant string, budget
 			}
 			// 批内按每表的最大删除量预留预算，不能用尚未返回的删除数预支额度。
 			// 同一事务顺序执行，减少空分类的数据库往返，不改变引用检查和分类续点。
-			limit := min(256, remaining)
+			limit := min(historyTableLimit, remaining)
 			size := min(remaining/limit, len(historyCategories)-visited)
 			batch := &pgx.Batch{}
 			for offset := range size {

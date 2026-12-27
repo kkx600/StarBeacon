@@ -289,10 +289,11 @@ func checkPackedPacketArchive(t *testing.T, backend string, open func(context.Co
 		if pending() != 3 {
 			t.Fatal("持久确认与三份分段待办未原子登记")
 		}
-		require(t, f.Runtime.ProjectPacketSessions(ctx, other, func(store.PacketSessionBatch) error {
+		_, err = f.Runtime.ProjectPacketSessions(ctx, other, func(store.PacketSessionBatch) error {
 			t.Fatal("其他租户领取了会话分段")
 			return nil
-		}))
+		})
+		require(t, err)
 		var index string
 		write := func(batch store.PacketSessionBatch) error {
 			index = batch.Index
@@ -302,7 +303,7 @@ func checkPackedPacketArchive(t *testing.T, backend string, open func(context.Co
 			return errors.Join(es.Bulk(ctx, batch.Index, batch.Documents)...)
 		}
 		lost := errors.New("写入已完成但调用端未收到结果")
-		if err = f.Runtime.ProjectPacketSessions(ctx, tenant, func(batch store.PacketSessionBatch) error {
+		if _, err = f.Runtime.ProjectPacketSessions(ctx, tenant, func(batch store.PacketSessionBatch) error {
 			if err := write(batch); err != nil {
 				return err
 			}
@@ -316,7 +317,8 @@ func checkPackedPacketArchive(t *testing.T, backend string, open func(context.Co
 			t.Fatal("未知结果没有登记重试")
 		}
 		for range 3 {
-			require(t, f.Runtime.ProjectPacketSessions(ctx, tenant, write))
+			_, err = f.Runtime.ProjectPacketSessions(ctx, tenant, write)
+			require(t, err)
 		}
 		if pending() != 0 {
 			t.Fatal("成功投影没有回收已处理待办")

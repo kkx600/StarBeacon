@@ -16,6 +16,22 @@ import (
 // BenchmarkEVEToConfirmedQueue 测量单台采集器读取、落盘、取批到确认回收的速度，不含网络。
 // TMPDIR 应指向真实磁盘，内存盘会掩盖刷盘开销。
 func BenchmarkEVEToConfirmedQueue(b *testing.B) {
+	// 断网积压排空后，队列文件会留下大量空闲页。恢复后的速度不应受其影响。
+	for name, backlog := range map[string]int{"fresh": 0, "after-backlog": 150_000} {
+		b.Run(name, func(b *testing.B) { benchmarkQueue(b, backlog) })
+	}
+}
+
+func confirmNext(wal *WAL) (int, error) {
+	batch, err := wal.Next("context")
+	if err != nil || batch == nil {
+		return 0, err
+	}
+	ack := &sensorv1.IngestAck{BatchId: batch.BatchId, ProducerEpoch: batch.ProducerEpoch, AcceptedRanges: contract.Ranges(batch.Records), Status: sensorv1.AckStatus_ACK_STATUS_ACCEPTED, SensorRegistrationId: batch.SensorRegistrationId, StreamId: batch.StreamId, BatchSha256: batch.BatchSha256}
+	return len(batch.Records), wal.Confirm(batch, ack)
+}
+
+func benchmarkQueue(b *testing.B, backlog int) {
 	const events = 20_000
 	directory := b.TempDir()
 	path := filepath.Join(directory, "eve.json")
@@ -40,26 +56,37 @@ func BenchmarkEVEToConfirmedQueue(b *testing.B) {
 		if err != nil {
 			b.Fatal(err)
 		}
+		payload := make([]byte, 900)
+		for first := 0; first < backlog; first += contract.MaxBatchRecords {
+			entries := make([]Entry, contract.MaxBatchRecords)
+			for i := range entries {
+				entries[i] = Entry{Stream: "context", Route: "route", Record: &sensorv1.EventRecord{SourceGenerationId: "src_backlog", SourceOffset: uint64(first + i), Payload: payload}}
+			}
+			if err = wal.AppendBatch(Source{}, entries); err != nil {
+				b.Fatal(err)
+			}
+		}
+		for remaining := backlog; remaining > 0; {
+			count, err := confirmNext(wal)
+			if err != nil || count == 0 {
+				b.Fatal(count, err)
+			}
+			remaining -= count
+		}
 		reader := &EVEReader{WAL: wal, Path: path, Route: func(context.Context, string) (string, error) { return "route", nil }}
 		b.StartTimer()
 		uploaded := make(chan error, 1)
 		go func() {
 			for confirmed := 0; confirmed < events; {
-				batch, err := wal.Next("context")
+				count, err := confirmNext(wal)
 				if err != nil {
 					uploaded <- err
 					return
 				}
-				if batch == nil {
+				if count == 0 {
 					time.Sleep(time.Millisecond)
-					continue
 				}
-				ack := &sensorv1.IngestAck{BatchId: batch.BatchId, ProducerEpoch: batch.ProducerEpoch, AcceptedRanges: contract.Ranges(batch.Records), Status: sensorv1.AckStatus_ACK_STATUS_ACCEPTED, SensorRegistrationId: batch.SensorRegistrationId, StreamId: batch.StreamId, BatchSha256: batch.BatchSha256}
-				if err = wal.Confirm(batch, ack); err != nil {
-					uploaded <- err
-					return
-				}
-				confirmed += len(batch.Records)
+				confirmed += count
 			}
 			uploaded <- nil
 		}()

@@ -83,11 +83,12 @@ type PacketSessionBatch struct {
 	Documents []model.Alert
 }
 
-// ProjectPacketSessions 领取一个已持久确认的定稿段，保持行锁直至不可变写入完成。
-func (p *Postgres) ProjectPacketSessions(ctx context.Context, tenant string, project func(PacketSessionBatch) error) error {
+// ProjectPacketSessions 领取一个已持久确认的定稿段，保持行锁直至不可变写入完成。返回是否领取到待办。
+func (p *Postgres) ProjectPacketSessions(ctx context.Context, tenant string, project func(PacketSessionBatch) error) (bool, error) {
 	if !contract.ValidID(tenant) || project == nil {
-		return packetarchive.ErrIntegrity
+		return false, packetarchive.ErrIntegrity
 	}
+	found := false
 	var workErr error
 	dbErr := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
 		var archiveID string
@@ -102,6 +103,7 @@ func (p *Postgres) ProjectPacketSessions(ctx context.Context, tenant string, pro
 		if err != nil {
 			return err
 		}
+		found = true
 		workErr = decodePacketSessionBatch(tenant, archiveID, raw, &batch)
 		if workErr == nil {
 			workErr = project(batch)
@@ -115,7 +117,7 @@ func (p *Postgres) ProjectPacketSessions(ctx context.Context, tenant string, pro
 		_, err = tx.Exec(ctx, `DELETE FROM packet_session_outbox WHERE tenant_id=$1 AND archive_id=$2`, tenant, archiveID)
 		return err
 	})
-	return errors.Join(dbErr, workErr)
+	return found, errors.Join(dbErr, workErr)
 }
 
 func decodePacketSessionBatch(tenant, archiveID string, raw []byte, batch *PacketSessionBatch) error {

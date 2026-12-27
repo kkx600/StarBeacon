@@ -2,9 +2,7 @@
 package packetanalysis
 
 import (
-	"bytes"
 	"encoding/hex"
-	"encoding/xml"
 	"errors"
 	"io"
 	"strconv"
@@ -59,49 +57,6 @@ type Packet struct {
 	FieldsLimited    bool           `json:"fields_limited,omitempty"`
 }
 
-// outputBudget 限制输出总量和单包内存，并在解码前截短属性。重组数据的十六进制可达数十 MiB，展示只需要开头部分。
-type outputBudget struct {
-	source         io.Reader
-	total, packet  int64
-	exceeded       bool
-	quoted, entity bool
-	length         int
-}
-
-func (b *outputBudget) Read(p []byte) (int, error) {
-	for {
-		if b.total <= 0 || b.packet <= 0 {
-			b.exceeded = true
-			return 0, ErrOutputLimit
-		}
-		n, err := b.source.Read(p[:min(int64(len(p)), b.total)])
-		b.total -= int64(n)
-		kept := b.trim(p[:n])
-		b.packet -= int64(kept)
-		if kept > 0 || err != nil || len(p) == 0 {
-			return kept, err
-		}
-	}
-}
-
-// trim 原地去掉属性超出长度的部分，不从转义序列中间截断。
-func (b *outputBudget) trim(data []byte) (kept int) {
-	for _, c := range data {
-		switch {
-		case c == '"':
-			b.quoted, b.entity, b.length = !b.quoted, false, 0
-		case b.quoted:
-			if b.length++; b.length > maxRawAttribute+1 && !b.entity {
-				continue
-			}
-			b.entity = c == '&' || b.entity && c != ';'
-		}
-		data[kept] = c
-		kept++
-	}
-	return kept
-}
-
 // nodeBudget 限制单包字段数。超出的字段略过并标记，不影响其余报文。
 type nodeBudget struct {
 	left    int
@@ -113,44 +68,47 @@ func ReadPDML(source io.Reader, maxBytes int64, emit func(Packet) error) (int, e
 	if source == nil || emit == nil || maxBytes < 1 || maxBytes > MaxPDMLBytes {
 		return 0, ErrOutputLimit
 	}
-	bounded := &outputBudget{source: source, total: maxBytes + 1, packet: MaxPacketPDMLBytes}
-	count, err := readPackets(xml.NewDecoder(bounded), bounded, emit)
-	if bounded.exceeded {
+	reader := newPDMLReader(source, maxBytes)
+	count, err := readPackets(reader, emit)
+	if reader.exceeded {
 		return count, ErrOutputLimit
 	}
 	return count, err
 }
 
-func readPackets(decoder *xml.Decoder, budget *outputBudget, emit func(Packet) error) (int, error) {
+func readPackets(reader *pdmlReader, emit func(Packet) error) (int, error) {
 	var opened, closed bool
 	var count int
 	var last uint32
 	for {
-		token, err := decoder.Token()
+		token, err := reader.next()
 		if err != nil {
-			if errors.Is(err, io.EOF) && closed {
+			return count, err
+		}
+		switch token {
+		case pdmlEnd:
+			if closed {
 				return count, nil
 			}
 			return count, ErrPDMLFormat
-		}
-		switch t := token.(type) {
-		case xml.ProcInst:
-			if opened || (t.Target != "xml" && t.Target != "xml-stylesheet") {
+		case pdmlInstruction:
+			if opened || reader.element != "xml" && reader.element != "xml-stylesheet" {
 				return count, ErrPDMLFormat
 			}
-		case xml.StartElement:
-			if !opened && t.Name == (xml.Name{Local: "pdml"}) {
+		case pdmlComment:
+		case pdmlOpen:
+			if !opened && reader.element == "pdml" {
 				opened = true
 				continue
 			}
-			if !opened || closed || t.Name != (xml.Name{Local: "packet"}) {
+			if !opened || closed || reader.element != "packet" {
 				return count, ErrPDMLFormat
 			}
 			if count == MaxPacketRows {
 				return count, ErrOutputLimit
 			}
 			fields := nodeBudget{left: maxPacketNodes}
-			layers, err := readNodes(decoder, t.Name, 0, &fields)
+			layers, err := readNodes(reader, "packet", 0, &fields)
 			if err != nil {
 				return count, err
 			}
@@ -159,117 +117,92 @@ func readPackets(decoder *xml.Decoder, budget *outputBudget, emit func(Packet) e
 				return count, ErrPDMLFormat
 			}
 			packet.FieldsLimited = fields.limited
-			budget.packet = MaxPacketPDMLBytes
+			reader.packet = MaxPacketPDMLBytes
 			if err := emit(packet); err != nil {
 				return count, err
 			}
 			count++
 			last = packet.Ordinal
-		case xml.EndElement:
-			if !opened || closed || t.Name != (xml.Name{Local: "pdml"}) {
+		case pdmlClose:
+			if !opened || closed || reader.element != "pdml" {
 				return count, ErrPDMLFormat
 			}
 			closed = true
-		case xml.CharData:
-			if len(bytes.TrimSpace(t)) != 0 {
-				return count, ErrPDMLFormat
-			}
-		case xml.Comment:
-		default:
-			return count, ErrPDMLFormat
 		}
 	}
 }
 
-func readNodes(decoder *xml.Decoder, parent xml.Name, depth int, budget *nodeBudget) ([]ProtocolNode, error) {
+func readNodes(reader *pdmlReader, parent string, depth int, budget *nodeBudget) ([]ProtocolNode, error) {
 	var nodes []ProtocolNode
 	for {
-		token, err := decoder.Token()
+		token, err := reader.next()
 		if err != nil {
-			return nil, ErrPDMLFormat
+			return nil, err
 		}
-		switch t := token.(type) {
-		case xml.StartElement:
-			if t.Name.Space != "" || (t.Name.Local != "proto" && t.Name.Local != "field") {
+		switch token {
+		case pdmlOpen:
+			element := reader.element
+			if element != "proto" && element != "field" {
 				return nil, ErrPDMLFormat
 			}
 			if budget.left == 0 || depth >= maxNodeDepth {
 				budget.limited = true
-				if decoder.Skip() != nil {
-					return nil, ErrPDMLFormat
+				if err := reader.skip(); err != nil {
+					return nil, err
 				}
 				continue
 			}
 			budget.left--
-			node, err := readNode(t)
+			node, err := reader.node()
 			if err != nil {
 				return nil, err
 			}
-			node.Subfields, err = readNodes(decoder, t.Name, depth+1, budget)
+			node.Subfields, err = readNodes(reader, element, depth+1, budget)
 			if err != nil {
 				return nil, err
 			}
 			nodes = append(nodes, node)
-		case xml.EndElement:
-			if t.Name != parent {
+		case pdmlClose:
+			if reader.element != parent {
 				return nil, ErrPDMLFormat
 			}
 			return nodes, nil
-		case xml.CharData:
-			if len(bytes.TrimSpace(t)) != 0 {
-				return nil, ErrPDMLFormat
-			}
 		default:
 			return nil, ErrPDMLFormat
 		}
 	}
 }
 
-func readNode(element xml.StartElement) (ProtocolNode, error) {
-	node := ProtocolNode{isProtocol: element.Name.Local == "proto"}
-	var offset, length, displayName, value string
-	for _, attr := range element.Attr {
-		if attr.Name.Space != "" {
-			return ProtocolNode{}, ErrPDMLFormat
-		}
-		switch attr.Name.Local {
-		case "name":
-			if len(attr.Value) > 256 {
-				return ProtocolNode{}, ErrOutputLimit
-			}
-			node.Name = attr.Value
-		case "show":
-			node.Display = attr.Value
-		case "showname":
-			displayName = attr.Value
-		case "pos":
-			offset = attr.Value
-		case "size":
-			length = attr.Value
-		case "value":
-			value = attr.Value
-		}
+func (r *pdmlReader) node() (ProtocolNode, error) {
+	node := ProtocolNode{isProtocol: r.element == "proto"}
+	name, show, value := r.attributes[attributeName], r.attributes[attributeShow], r.attributes[attributeValue]
+	if len(name) > 256 {
+		return ProtocolNode{}, ErrOutputLimit
 	}
-	if node.Name == "timestamp" && len(value) <= 32 {
-		node.epoch = value
-	}
+	node.Name = r.intern(name)
 	if len(value) <= 32 {
-		node.wireValue = value
+		node.wireValue = string(value)
+		if node.Name == "timestamp" {
+			node.epoch = node.wireValue
+		}
 	}
 	if node.Name == "tcp.payload" && len(value) <= maxRawAttribute {
-		if payload, err := hex.DecodeString(value); err == nil {
+		payload := make([]byte, hex.DecodedLen(len(value)))
+		if _, err := hex.Decode(payload, value); err == nil {
 			node.tcpPayload = payload
 		}
 	}
-	if node.Display == "" {
-		node.Display = displayName
+	if len(show) == 0 {
+		show = r.attributes[attributeShowName]
 	}
-	if len(node.Display) > maxAttribute {
-		node.Display = strings.ToValidUTF8(node.Display[:maxAttribute], "")
+	if len(show) > maxAttribute {
+		node.Display = strings.ToValidUTF8(string(show[:maxAttribute]), "")
 		node.DisplayLimited = true
+	} else {
+		node.Display = string(show)
 	}
-	start, startErr := strconv.ParseUint(offset, 10, 32)
-	size, sizeErr := strconv.ParseUint(length, 10, 32)
+	start, startErr := strconv.ParseUint(string(r.attributes[attributePosition]), 10, 32)
+	size, sizeErr := strconv.ParseUint(string(r.attributes[attributeSize]), 10, 32)
 	if startErr == nil && sizeErr == nil && size > 0 {
 		node.Range = &EngineRange{Offset: strconv.FormatUint(start, 10), Length: strconv.FormatUint(size, 10), Status: "engine_hint"}
 	}

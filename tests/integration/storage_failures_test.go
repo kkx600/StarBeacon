@@ -37,13 +37,26 @@ type disconnectQuery struct {
 	fired  atomic.Bool
 }
 
-func (d *disconnectQuery) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
-	if strings.HasPrefix(strings.TrimSpace(data.SQL), d.prefix) && d.fired.CompareAndSwap(false, true) {
+func (d *disconnectQuery) before(ctx context.Context, conn *pgx.Conn, query string) {
+	if strings.HasPrefix(strings.TrimSpace(query), d.prefix) && d.fired.CompareAndSwap(false, true) {
 		_ = conn.PgConn().Close(ctx)
 	}
+}
+func (d *disconnectQuery) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	d.before(ctx, conn, data.SQL)
 	return ctx
 }
 func (*disconnectQuery) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// 合并为一次往返的查询以批量方式发送，断线须同样覆盖。
+func (d *disconnectQuery) TraceBatchStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceBatchStartData) context.Context {
+	for _, query := range data.Batch.QueuedQueries {
+		d.before(ctx, conn, query.SQL)
+	}
+	return ctx
+}
+func (*disconnectQuery) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {}
+func (*disconnectQuery) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData)     {}
 
 func disconnectedStore(t *testing.T, ctx context.Context, dsn, prefix string) (*store.Postgres, *disconnectQuery) {
 	t.Helper()
@@ -153,7 +166,7 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 	lock := "SELECT pg_advisory_xact_lock"
 	audit := "INSERT INTO operation_audits"
 	ops := []operation{
-		{"tenant_transaction", []string{"begin", "SELECT set_config"}, func(db *store.Postgres) error { _, e := db.RetentionPolicies(ctx, tenant); return e }},
+		{"tenant_transaction", []string{"begin", "SELECT category"}, func(db *store.Postgres) error { _, e := db.RetentionPolicies(ctx, tenant); return e }},
 		{"asset_save", []string{lock, "SELECT revision,data FROM inventory_objects", "SELECT active,data ? 'rule' FROM inventory_objects", "INSERT INTO inventory_objects", "INSERT INTO inventory_history", audit}, func(db *store.Postgres) error {
 			_, e := db.SaveInventory(ctx, u, "assets", "asset_seed", 1, asset, "asset_save")
 			return e

@@ -52,16 +52,19 @@ func Token() string {
 }
 func Hash(s string) string { v := sha256.Sum256([]byte(s)); return hex.EncodeToString(v[:]) }
 func Open(ctx context.Context, dsn string) (*Postgres, error) {
-	return OpenPool(ctx, dsn, 16)
+	return OpenPool(ctx, dsn, 0)
 }
 
-// OpenPool 按并发需要设置连接上限。
+// OpenPool 按并发需要设置连接上限，0 表示默认的 16 个。
 func OpenPool(ctx context.Context, dsn string, connections int32) (*Postgres, error) {
 	c, e := pgxpool.ParseConfig(dsn)
 	if e != nil {
 		return nil, e
 	}
 	c.MaxConns = connections
+	if connections < 1 {
+		c.MaxConns = 16
+	}
 	c.MinConns = 2
 	c.MaxConnLifetime = 30 * time.Minute
 	p, e := pgxpool.NewWithConfig(ctx, c)

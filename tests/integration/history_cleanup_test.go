@@ -413,3 +413,29 @@ func TestHistoryCleanupLockedBusinessRowTimesOutAndRecovers(t *testing.T) {
 		t.Fatal("回滚或重试造成清理账目不一致", progress)
 	}
 }
+
+// 每批上报写入一条准入回执。单轮清理上限低于写入速度时该表会无限增长。
+func TestHistoryBacklogIsDrainedWithinOneSchedule(t *testing.T) {
+	ctx, stop := context.WithTimeout(t.Context(), 60*time.Second)
+	defer stop()
+	f := newIsolatedDatabase(t, ctx)
+	require(t, admin.Bootstrap(ctx, f.Owner, "backlog", "积压清理", "backlog", store.Token(), "admin"))
+	_, err := f.Owner.Pool.Exec(ctx, `INSERT INTO sensors(tenant_id,id,name,registration_id) VALUES('backlog','sensor','探针','registration')`)
+	require(t, err)
+	_, err = f.Owner.Pool.Exec(ctx, `INSERT INTO ingest_source_receipts(tenant_id,batch_id,sensor_id,registration_id,source_ids,expires_at)
+		SELECT 'backlog',lpad(n::text,64,'0'),'sensor','registration','{source}',now()+CASE WHEN n<=3000 THEN interval '-1 minute' ELSE interval '1 hour' END FROM generate_series(1,3010) n`)
+	require(t, err)
+	report, err := f.Runtime.DrainHistory(ctx, 30*time.Second)
+	require(t, err)
+	var remaining int
+	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT count(*) FROM ingest_source_receipts`).Scan(&remaining))
+	if report.ByTable["ingest_source_receipts"] != 3000 || remaining != 10 {
+		t.Fatal("到期回执没有在一次调度内清完，或误删未到期回执", report.ByTable, remaining)
+	}
+	started := time.Now()
+	report, err = f.Runtime.DrainHistory(ctx, 30*time.Second)
+	require(t, err)
+	if report.Deleted != 0 || time.Since(started) > 5*time.Second {
+		t.Fatal("没有积压时应立即结束", report.Deleted, time.Since(started))
+	}
+}
