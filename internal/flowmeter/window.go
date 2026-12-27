@@ -105,6 +105,9 @@ func (w Window) Validate(now time.Time) error {
 			}
 			continue
 		}
+		if w.Limited && !row.A.IsValid() && !row.B.IsValid() && row.Label.valid() {
+			continue // 超出明细行数后按应用合并的流量。
+		}
 		if !row.A.IsValid() || !row.B.IsValid() || row.A.Is4In6() || row.B.Is4In6() || row.A.Zone() != "" || row.B.Zone() != "" || row.A.Compare(row.B) > 0 || !row.Label.valid() {
 			return ErrWindow
 		}

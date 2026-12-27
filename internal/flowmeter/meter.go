@@ -2,6 +2,7 @@ package flowmeter
 
 import (
 	"cmp"
+	"maps"
 	"net/netip"
 	"slices"
 	"sync"
@@ -229,6 +230,34 @@ func maxTime(a, b time.Time) time.Time {
 	return a
 }
 
+// mergeAddresses 在地址对超出明细行数时保留流量最大的地址对，其余按应用合并。合并只丢失地址，应用和识别状态的总量不变。
+func mergeAddresses(rows []Bucket, other *Bucket) []Bucket {
+	labels := make(map[Label]struct{})
+	for _, row := range rows {
+		labels[row.Label] = struct{}{}
+	}
+	keep := MaxRows - 1 - min(len(labels), MaxRows/2)
+	merged := make(map[Label]Bucket)
+	for _, row := range rows[keep:] {
+		value := merged[row.Label]
+		value.Label = row.Label
+		value.add(row)
+		merged[row.Label] = value
+	}
+	rest := slices.SortedFunc(maps.Values(merged), func(a, b Bucket) int {
+		return cmp.Or(cmp.Compare(b.AToB+b.BToA, a.AToB+a.BToA), cmp.Compare(a.Status, b.Status), cmp.Compare(a.Product, b.Product), cmp.Compare(a.Category, b.Category), cmp.Compare(a.ProductName, b.ProductName))
+	})
+	rows = rows[:keep]
+	for i, row := range rest {
+		if i < MaxRows/2 {
+			rows = append(rows, row)
+		} else {
+			other.add(row)
+		}
+	}
+	return rows
+}
+
 func aggregate(window *tally) ([]Bucket, bool) {
 	type dimension struct {
 		a, b netip.Addr
@@ -250,16 +279,14 @@ func aggregate(window *tally) ([]Bucket, bool) {
 		return cmp.Or(cmp.Compare(b.AToB+b.BToA, a.AToB+a.BToA), a.A.Compare(b.A), a.B.Compare(b.B),
 			cmp.Compare(a.Status, b.Status), cmp.Compare(a.Product, b.Product), cmp.Compare(a.Category, b.Category), cmp.Compare(a.ProductName, b.ProductName))
 	})
-	other := window.other
+	other, limited := window.other, window.limited
 	if len(rows) > MaxRows || other.Packets > 0 && len(rows) == MaxRows {
-		for _, row := range rows[MaxRows-1:] {
-			other.add(row)
-		}
-		rows = rows[:MaxRows-1]
+		rows = mergeAddresses(rows, &other)
+		limited = true
 	}
 	if other.Packets > 0 {
 		other.Status = "other"
 		rows = append(rows, other)
 	}
-	return rows, window.limited || other.Packets > 0
+	return rows, limited || other.Packets > 0
 }

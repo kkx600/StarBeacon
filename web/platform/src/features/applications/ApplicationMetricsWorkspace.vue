@@ -183,7 +183,7 @@ watch(session.current, (current, previous) => {
         </div>
         <p class="muted">
           {{ data.latest ? '最新窗口 ' + formatTime(data.latest) + ' · ' : '' }}
-          共 {{ formatNumber(data.windows) }} 个计量窗口 · 不完整 {{ formatNumber(data.limited_windows) }} 个 ·
+          共 {{ formatNumber(data.windows) }} 个计量窗口 · 明细受限 {{ formatNumber(data.limited_windows) }} 个 ·
           已观测丢包 {{ formatNumber(BigInt(data.drops)) }} · 未采集丢包计数
           {{ formatNumber(data.unknown_drop_windows) }} 个窗口
         </p>
