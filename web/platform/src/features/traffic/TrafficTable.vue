@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import IPAddress from '../../components/IPAddress.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import ApplicationProtocol from '@starbeacon/shared/components/ApplicationProtocol.vue';
 import { transportName } from '@starbeacon/shared/protocolNames.ts';
 import { formatBytes } from '@starbeacon/shared/utils/format.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { applicationStatuses } from '@starbeacon/shared/application.ts';
-import { endpoint, packetCountLabel, trafficKinds, type TrafficRecord, type TrafficResult } from './traffic';
+import { packetCountLabel, trafficKinds, type TrafficRecord, type TrafficResult } from './traffic';
 
 defineProps<{ result: TrafficResult }>();
 const emit = defineEmits<{ view: [record: TrafficRecord] }>();
@@ -14,8 +15,8 @@ const columns = [
   { title: '记录类型', key: 'kind', width: 100, optional: 3 },
   { title: '应用协议', key: 'protocol', width: 150, ellipsis: true },
   { title: '传输', key: 'transport', width: 60 },
-  { title: '源端点', key: 'source', width: 150, className: 'technical', ellipsis: true },
-  { title: '目的端点', key: 'destination', width: 150, className: 'technical', ellipsis: true },
+  { title: '源端点', key: 'source', width: 158 },
+  { title: '目的端点', key: 'destination', width: 158 },
   { title: '事件时间', key: 'time', width: 156 },
   { title: '流编号', key: 'flow', width: 145, className: 'technical', ellipsis: true },
   { title: '探针编号', dataIndex: 'sensor_id', width: 145, className: 'technical', ellipsis: true },
@@ -47,9 +48,7 @@ function directionalCount(record: TrafficRecord, direction: 'server' | 'client')
       />
       <template v-else-if="column.key === 'transport'">{{ transportName(record.network.transport) }}</template>
       <template v-else-if="column.key === 'source' || column.key === 'destination'">
-        <span :title="endpoint(record[column.key].ip, record[column.key].port)">
-          {{ endpoint(record[column.key].ip, record[column.key].port) }}
-        </span>
+        <IPAddress :ip="record[column.key].ip" :port="record[column.key].port" />
       </template>
       <template v-else-if="column.key === 'flow'">{{ record.suricata.flow_id || '未提供' }}</template>
       <span v-else-if="column.key === 'application'" :title="applicationLabel(record)">{{

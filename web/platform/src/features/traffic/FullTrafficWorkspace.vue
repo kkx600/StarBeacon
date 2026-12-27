@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { refreshing } from '@starbeacon/shared/refresh.ts';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { DownloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
@@ -20,7 +21,7 @@ import { formatBytes } from '@starbeacon/shared/utils/format.ts';
 import type { SegmentFlowSource } from '@starbeacon/shared/packetInspection.ts';
 import { session } from '../../session';
 import { usePacketStorage } from '../settings/usePacketStorage';
-import { endpoint } from './traffic';
+import IPAddress from '../../components/IPAddress.vue';
 import {
   defaultFlowFilters,
   flowCSV,
@@ -84,8 +85,8 @@ const columns = [
   { title: '编号', dataIndex: 'event_id', width: 86, className: 'technical', ellipsis: true },
   { title: '首包时间', key: 'start', width: 154 },
   { title: '原包留存', key: 'retention', width: 134 },
-  { title: '端点 A', key: 'source', width: 142, className: 'technical', ellipsis: true },
-  { title: '端点 B', key: 'destination', width: 142, className: 'technical', ellipsis: true },
+  { title: '端点 A', key: 'source', width: 158 },
+  { title: '端点 B', key: 'destination', width: 158 },
   { title: '协议', key: 'protocol', width: 58 },
   { title: '采集器', key: 'sensor', width: 100, ellipsis: true },
   { title: '观测字节', key: 'original', width: 84 },
@@ -214,7 +215,7 @@ onScopeDispose(stopDownload);
     <RouterLink :to="settingsLink">全流量存储</RouterLink>
     <a-button :disabled="pending || !!error || !result.items.length" @click="exportPage"
       ><DownloadOutlined />导出本页</a-button
-    >
+    ><RefreshControl :loading="pending" :paused="applied.page > 1" @refresh="search" />
   </PageHeader>
   <MetricBar v-if="(!pending || refreshing) && !error" :items="metrics" />
 
@@ -289,9 +290,7 @@ onScopeDispose(stopDownload);
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'start'">{{ formatTime(record.details.segment.first_observed) }}</template>
           <template v-else-if="column.key === 'source' || column.key === 'destination'">
-            <span :title="endpoint(record[column.key].ip, record[column.key].port)">{{
-              endpoint(record[column.key].ip, record[column.key].port)
-            }}</span>
+            <IPAddress :ip="record[column.key].ip" :port="record[column.key].port" />
           </template>
           <template v-else-if="column.key === 'protocol'">{{ record.network.transport?.toUpperCase() }}</template>
           <span v-else-if="column.key === 'sensor'" :title="record.sensor_id">{{

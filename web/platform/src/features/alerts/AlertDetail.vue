@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IPAddress from '../../components/IPAddress.vue';
 import { protocolName, transportName } from '@starbeacon/shared/protocolNames.ts';
 import { computed, inject, ref, watch } from 'vue';
 import { Modal as AModal, Descriptions as ADescriptions, Tabs } from 'ant-design-vue';
@@ -100,10 +101,12 @@ function startPlaybook() {
               ><span class="technical">{{ alert.event_id }}</span></a-descriptions-item
             >
             <a-descriptions-item label="源 IP / MAC"
-              >{{ alert.source.ip ?? '未提供' }} / {{ alert.source.mac ?? '无数据' }}</a-descriptions-item
+              ><IPAddress :ip="alert.source.ip" :port="alert.source.port" inline /> /
+              {{ alert.source.mac ?? '无数据' }}</a-descriptions-item
             >
             <a-descriptions-item label="目的 IP / MAC"
-              >{{ alert.destination.ip ?? '未提供' }} / {{ alert.destination.mac ?? '无数据' }}</a-descriptions-item
+              ><IPAddress :ip="alert.destination.ip" :port="alert.destination.port" inline /> /
+              {{ alert.destination.mac ?? '无数据' }}</a-descriptions-item
             >
             <a-descriptions-item label="传输 / 应用协议"
               >{{ transportName(alert.network.transport) }} /

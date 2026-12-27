@@ -14937,6 +14937,116 @@
         }
       }
     },
+    "/api/v1/addresses/resolve": {
+      "post": {
+        "summary": "查询地址归属",
+        "description": "在本机离线库查询公网 IPv4 地址的归属地，并匹配登记的资产或网段。不访问外部服务。",
+        "x-required-role": "viewer",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "addresses": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 200,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "addresses"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AddressInfo"
+                      }
+                    },
+                    "database": {
+                      "type": "boolean",
+                      "description": "是否已装载归属地库"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "database"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sensors/{id}/metrics": {
       "get": {
         "summary": "读取探针运行数据趋势",
@@ -32928,6 +33038,69 @@
           "retain_until",
           "delivery_count",
           "updated_at"
+        ],
+        "additionalProperties": false
+      },
+      "AddressInfo": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "public": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": "object",
+            "description": "IPv4 公网地址的归属地，未知字段省略",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "country": {
+                "type": "string"
+              },
+              "province": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "isp": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "owner": {
+            "type": "object",
+            "description": "登记的在用资产，没有资产时为范围最小的在用网段",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "assets",
+                  "networks"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "address",
+          "public"
         ],
         "additionalProperties": false
       },

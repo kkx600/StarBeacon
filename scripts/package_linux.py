@@ -20,7 +20,7 @@ ROLES = {"platform": ("starbeacon", "starbeacon-ingest", "starbeacon-worker", "s
 ROLE_LABELS = {"starbeacon": "platform", "starbeacon-ingest": "ingest", "starbeacon-worker": "worker", "starbeacon-agent": "agent", "starbeaconctl": "starbeaconctl"}
 UPX_VERSION = "5.2.1"
 GO_VERSION = "1.27.4"
-DEPLOYMENT_FILE_LIMIT = 1024 * 1024
+DEPLOYMENT_FILE_LIMIT = 16 * 1024 * 1024
 DEPLOYMENT_FILES = {
     "platform": {
         "docs/production.md": "deploy/production/production.md",
@@ -31,6 +31,9 @@ DEPLOYMENT_FILES = {
         "deploy/compose.pki.yaml": "deploy/compose.pki.yaml",
         "deploy/step-ca/probe.tpl": "deploy/step-ca/probe.tpl",
         "scripts/init_step_ca.py": "scripts/init_step_ca.py",
+        "share/geoip/ip2region_v4.xdb": "deploy/production/geoip/ip2region_v4.xdb",
+        "share/geoip/LICENSE.md": "deploy/production/geoip/LICENSE.md",
+        "share/geoip/README.md": "deploy/production/geoip/README.md",
         "systemd/starbeacon-platform.service": "deploy/production/platform/starbeacon-platform.service",
         "systemd/starbeacon-ingest.service": "deploy/production/platform/starbeacon-ingest.service",
         "systemd/starbeacon-worker.service": "deploy/production/platform/starbeacon-worker.service",

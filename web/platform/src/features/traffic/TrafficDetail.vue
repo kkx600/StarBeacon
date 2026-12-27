@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IPAddress from '../../components/IPAddress.vue';
 import { Modal as AModal, Descriptions as ADescriptions } from 'ant-design-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import ApplicationProtocol from '@starbeacon/shared/components/ApplicationProtocol.vue';
@@ -58,10 +59,12 @@ const digests = [
           ></a-descriptions-item
         >
         <a-descriptions-item label="源 IP / MAC"
-          >{{ record.source.ip || '无数据' }} / {{ record.source.mac || '无数据' }}</a-descriptions-item
+          ><IPAddress :ip="record.source.ip" :port="record.source.port" inline /> /
+          {{ record.source.mac || '无数据' }}</a-descriptions-item
         >
         <a-descriptions-item label="目的 IP / MAC"
-          >{{ record.destination.ip || '无数据' }} / {{ record.destination.mac || '无数据' }}</a-descriptions-item
+          ><IPAddress :ip="record.destination.ip" :port="record.destination.port" inline /> /
+          {{ record.destination.mac || '无数据' }}</a-descriptions-item
         >
         <a-descriptions-item label="会话源侧 MAC 集合">{{
           record.details.source_macs.join('、') || '无数据'

@@ -72,6 +72,7 @@ type Config struct {
 	PacketCapture                                                             bool
 	PacketDir, PacketBackend, PacketCodec                                     string
 	PacketAnalysisRootFS                                                      string
+	GeoIPDatabase                                                             string
 	PacketAnalysisKeyReferences                                               string
 	PacketRetentionFile                                                       string
 	PacketColdDir, PacketColdBucket, PacketColdClass                          string
@@ -332,6 +333,10 @@ func Load(role string) (Config, error) {
 			return c, fmt.Errorf("原包对象存储配置不完整或未启用 TLS")
 		}
 		if role == "platform" {
+			c.GeoIPDatabase = env("GEOIP_DATABASE", "")
+			if c.GeoIPDatabase != "" && !filepath.IsAbs(c.GeoIPDatabase) {
+				return c, fmt.Errorf("归属地库须使用绝对路径")
+			}
 			c.PacketAnalysisRootFS = env("PACKET_ANALYSIS_ROOTFS", "")
 			c.PacketAnalysisKeyReferences = env("PACKET_ANALYSIS_KEY_REFERENCES", "")
 			if c.PacketAnalysisRootFS != "" && (!filepath.IsAbs(c.PacketAnalysisRootFS) || c.PacketBackend == "") {

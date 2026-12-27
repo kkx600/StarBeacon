@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import IPAddress from '../../components/IPAddress.vue';
 import { computed } from 'vue';
 import type { TableProps } from 'ant-design-vue';
 import type { ListColumn } from '@starbeacon/shared/tableColumns.ts';
@@ -18,8 +19,8 @@ const baseColumns = [
   { title: '告警名称', key: 'name', width: 176, ellipsis: true },
   { title: '发生时间', key: 'time', width: 152 },
   { title: '严重级别', key: 'severity', width: 82 },
-  { title: '源 IP', dataIndex: ['source', 'ip'], width: 142, ellipsis: true, className: 'technical' },
-  { title: '目的 IP', dataIndex: ['destination', 'ip'], width: 142, ellipsis: true, className: 'technical' },
+  { title: '源地址', key: 'source', width: 142 },
+  { title: '目的地址', key: 'destination', width: 142 },
   { title: '应用协议', key: 'protocol', width: 84, ellipsis: true },
   { title: '传输', key: 'transport', width: 56, optional: 3 },
   { title: '规则编号', dataIndex: ['rule', 'id'], width: 100, ellipsis: true, className: 'technical' },
@@ -76,6 +77,7 @@ const selection = computed<TableProps<Alert>['rowSelection']>(() =>
         :tone="record.workflow.status === 'expired' ? 'neutral' : assessmentStatusTones[record.workflow.status]"
         :value="record.workflow.status === 'expired' ? '已过期' : assessmentStatuses[record.workflow.status]"
       />
+      <IPAddress v-else-if="column.key === 'source' || column.key === 'destination'" :ip="record[column.key].ip" />
       <ApplicationProtocol
         v-else-if="column.key === 'protocol'"
         :protocol="record.network.protocol"

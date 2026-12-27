@@ -55,6 +55,7 @@ describe('业务导航与路由契约', () => {
     await Promise.all([
       import('../platform/src/views/RulesView.vue'),
       import('../platform/src/views/CorrelationView.vue'),
+      ...Object.values(import.meta.glob('../platform/src/features/{rules,correlation}/*.vue')).map(load => load()),
     ]);
   });
   it('从检测规则入口可进入关联目录和回测，并能返回规则包，专属选择不泄漏到其他页面', async () => {

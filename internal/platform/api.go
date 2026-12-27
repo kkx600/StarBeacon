@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/assistant"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/geoip"
 	"github.com/kkx600/StarBeacon/internal/governance"
 	"github.com/kkx600/StarBeacon/internal/hosthealth"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
@@ -60,9 +61,11 @@ type API struct {
 	Authority             probepki.Authority
 	overviewFlight        singleflight.Group
 	ruleCatalogs          ruleCatalogs
-	exportMu              sync.Mutex
-	exportActive          map[string]bool
-	decryptionBusy        atomic.Bool
+	// GeoIP 为空时不显示归属地。
+	GeoIP          *geoip.Database
+	exportMu       sync.Mutex
+	exportActive   map[string]bool
+	decryptionBusy atomic.Bool
 }
 
 func (a *API) Handler() http.Handler {
@@ -71,6 +74,7 @@ func (a *API) Handler() http.Handler {
 	a.registerGovernance(m)
 	httpapi.Health(m, a.Ready)
 	m.HandleFunc("GET /api/v1/sensors", a.Auth.Require(false, a.sensors))
+	m.HandleFunc("POST /api/v1/addresses/resolve", a.Auth.Require(false, a.resolveAddresses))
 	m.HandleFunc("PATCH /api/v1/sensors/{id}", a.Auth.Require(true, a.setSensor))
 	m.HandleFunc("GET /api/v1/sensors/{id}/metrics", a.Auth.Require(false, a.sensorMetrics))
 	m.HandleFunc("GET /api/v1/sensors/{id}/protocol-qualifications", a.Auth.Require(false, a.protocolQualifications))

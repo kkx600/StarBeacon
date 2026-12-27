@@ -1,6 +1,12 @@
 import { afterEach, vi } from 'vitest';
 import { enableAutoUnmount } from '@vue/test-utils';
 
+// 地址归属查询由专门用例核对，其余用例不产生附加请求。
+vi.mock('../platform/src/addressInfo', () => ({
+  addressInfo: () => undefined,
+  addressNote: () => '',
+  requestAddress: () => {},
+}));
 // 默认关闭列表自动刷新，使计时用例只观察页面自身的轮询；自动刷新由专门用例开启。
 localStorage.setItem('starbeacon.refresh-seconds', '0');
 Object.defineProperty(window, 'matchMedia', {
