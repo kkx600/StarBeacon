@@ -125,7 +125,7 @@ class BackendRunnerTests(unittest.TestCase):
             calls.append(args)
             if args[0] == "ps":
                 return subprocess.CompletedProcess(args, 0, stdout=b"")
-            if args[:2] == ["up", "-d"]:
+            if args[:2] == ["up", "-d"] and "capture-fixture" in args:
                 raise subprocess.TimeoutExpired(args, 60)
             return subprocess.CompletedProcess(args, 0)
 
@@ -134,6 +134,32 @@ class BackendRunnerTests(unittest.TestCase):
         self.assertIn(["stop", "capture-fixture"], calls)
         self.assertIn(["rm", "-f", "-v", "capture-fixture"], calls)
         self.assertFalse(any("capture-runner" in row and row[0] == "run" for row in calls))
+
+    def test_lanes_are_isolated_and_always_removed(self):
+        runner = {"image": "fixture", "build": {}, "environment": {}, "tmpfs": [], "depends_on": {}}
+        services = {name: {"image": name, "volumes": [name + ":" + path]} for name, path in (
+            ("postgres", "/var/lib/postgresql"), ("redis", "/data"), ("nats", "/data"), ("elasticsearch", "/usr/share/elasticsearch/data"))}
+        services["nats"]["volumes"].append("./nats.conf:/config/nats.conf:ro")
+        definition = {"services": {**services, "runner": runner}, "volumes": {name: {} for name in services}}
+        remote_acceptance.configure_lanes(definition)
+        self.assertEqual(set(definition["volumes"]), set(services))
+        for i in range(2, remote_acceptance.LANES + 1):
+            lane = definition["services"][f"runner-{i}"]
+            self.assertEqual(set(lane["depends_on"]), {f"{name}-{i}" for name in services})
+            for name in services:
+                self.assertFalse(any(value.startswith(name + ":") for value in definition["services"][f"{name}-{i}"]["volumes"]))
+        calls = []
+
+        def compose(state, args, **options):
+            calls.append(args)
+            if args[-1] == "runner":
+                raise subprocess.CalledProcessError(1, args)
+            return subprocess.CompletedProcess(args, 0, stdout=b"")
+
+        with patch.object(remote_acceptance, "compose", side_effect=compose), patch.object(remote_acceptance, "ssh"), self.assertRaises(subprocess.CalledProcessError):
+            remote_acceptance.run_backend(self.state)
+        self.assertEqual(calls[-1][:4], ["rm", "-f", "-s", "-v"])
+        self.assertEqual(set(calls[-1][4:]), set(definition["services"]) - set(services) - {"runner"})
 
     def test_running_executor_blocks_mutations(self):
         with patch.object(remote_acceptance, "compose", return_value=subprocess.CompletedProcess([], 0, stdout=b"running\n")), patch.object(remote_acceptance, "ssh") as ssh, self.assertRaises(ValueError):

@@ -147,8 +147,11 @@ func TestCodecCancellationBudgetsAndIOFailures(t *testing.T) {
 	if _, err := EncodeFrames(ctx, io.Discard, bytes.NewReader(raw), "zstd", MinFrameBytes); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	// 有界零流生成器避免测试为了检查上限而自身分配整个大文件。
-	if _, err := EncodeFrames(context.Background(), io.Discard, io.LimitReader(zeros{}, MaxSegmentBytes+1), "none", MaxFrameBytes); !errors.Is(err, ErrLimit) {
+	const limit = 4 * MaxFrameBytes
+	if _, err := encodeFrames(context.Background(), io.Discard, io.LimitReader(zeros{}, limit), "none", MaxFrameBytes, limit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := encodeFrames(context.Background(), io.Discard, io.LimitReader(zeros{}, limit+1), "none", MaxFrameBytes, limit); !errors.Is(err, ErrLimit) {
 		t.Fatal(err)
 	}
 	var stored bytes.Buffer

@@ -69,6 +69,7 @@ func TestProtocolSnapshotDoesNotWaitForNativeInspection(t *testing.T) {
 }
 
 func TestNativeProtocolObservationUsesFrozenConfigurationAndInvalidatesCache(t *testing.T) {
+	t.Parallel()
 	binary, template := os.Getenv("SB_TEST_SURICATA_BINARY"), os.Getenv("SB_TEST_SURICATA_CONFIG")
 	if binary == "" || template == "" {
 		t.Skip("原生协议能力检查需 Suricata 8.0.7 和隔离环境")

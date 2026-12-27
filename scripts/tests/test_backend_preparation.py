@@ -20,7 +20,7 @@ class BackendPreparationTests(unittest.TestCase):
         with mock.patch.object(acceptance, 'compose', side_effect=compose), mock.patch.object(acceptance, 'ssh'):
             acceptance.run_backend(self.state)
         preparations = [(args, timeout) for args, timeout in calls if '--entrypoint' in args and 'go' in args]
-        self.assertEqual(len(preparations), 2)
+        self.assertEqual(len(preparations), 1)
         for args, timeout in preparations:
             self.assertIn('-run=^$', args)
             self.assertIn('-count=1', args)

@@ -40,12 +40,12 @@ class BaselineTimeoutTest(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
 
     def test_failed_unit_does_not_start_integration_and_keeps_final_report(self):
-        self.check_report("go-unit", expected=3)
+        self.check_report("go-unit", expected=3, calls=3)
 
     def test_integration_deadline_keeps_final_report(self):
-        self.check_report("go-integration", expected=4)
+        self.check_report("go-integration", expected=4, calls=5)
 
-    def check_report(self, failure, expected):
+    def check_report(self, failure, expected, calls):
         (self.root / "source.json").write_text(json.dumps({"commit": "a" * 40, "workspace_sha256": "b" * 64, "clean_commit": False}))
         def execute(arguments, environment, name, timeout=600):
             return {"name": name, "status": "failed" if name == failure else "passed", "exit_code": None if name == failure else 0, "timed_out": name == failure}
@@ -57,4 +57,4 @@ class BaselineTimeoutTest(unittest.TestCase):
         self.assertEqual(len(report["results"]), expected)
         self.assertEqual(report["results"][-1]["name"], failure)
         self.assertTrue(report["results"][-1]["timed_out"])
-        self.assertEqual(run.call_count, expected)
+        self.assertEqual(run.call_count, calls)

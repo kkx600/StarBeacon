@@ -108,6 +108,10 @@ func (index Encoding) frameCodec(frame Frame) string {
 // EncodeFrames 在已经封存的原包副本上执行；失败时调用者保留原副本，不提交半成品目录。
 // 每帧独立编码并有独立摘要，读取器不把原始偏移直接用于压缩对象 Range。
 func EncodeFrames(ctx context.Context, target io.Writer, source io.Reader, codec string, frameBytes int) (Encoding, error) {
+	return encodeFrames(ctx, target, source, codec, frameBytes, MaxSegmentBytes)
+}
+
+func encodeFrames(ctx context.Context, target io.Writer, source io.Reader, codec string, frameBytes int, limit int64) (Encoding, error) {
 	index := Encoding{Schema: Schema, Codec: codec, FrameBytes: frameBytes, Frames: []Frame{}}
 	if source == nil || target == nil || frameBytes < MinFrameBytes || frameBytes > MaxFrameBytes || frameBytes&(frameBytes-1) != 0 || codec != "none" && codec != "zstd" {
 		return index, ErrLimit
@@ -137,7 +141,7 @@ func EncodeFrames(ctx context.Context, target io.Writer, source io.Reader, codec
 		if n == 0 {
 			break
 		}
-		if index.RawBytes+int64(n) > MaxSegmentBytes || len(index.Frames) == MaxFrames {
+		if index.RawBytes+int64(n) > limit || len(index.Frames) == MaxFrames {
 			return index, ErrLimit
 		}
 		raw, stored := buffer[:n], buffer[:n]

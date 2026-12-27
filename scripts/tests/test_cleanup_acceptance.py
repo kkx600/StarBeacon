@@ -390,7 +390,10 @@ class BuildCacheCleanupTests(unittest.TestCase):
             return original_run(arguments, **kwargs)
         before_mode = (self.directory / "go-build-cache").stat().st_mode & 0o777
         with mock.patch.object(cleanup.subprocess, "run", side_effect=run):
-            result = cleanup.cleanup_build_cache(self.directory, self.project, apply=True)
+            kept = cleanup.cleanup_build_cache(self.directory, self.project, apply=True)
+            self.assertEqual((kept["status"], kept["kept"][0]["name"]), ("passed", "go-build-cache"))
+            self.assertTrue((self.directory / "go-build-cache/compiled").exists())
+            result = cleanup.cleanup_build_cache(self.directory, self.project, apply=True, limit=0)
         self.assertEqual(result["status"], "passed")
         self.assertEqual(list((self.directory / "go-build-cache").iterdir()), [])
         self.assertEqual((self.directory / "go-build-cache").stat().st_mode & 0o777, before_mode)

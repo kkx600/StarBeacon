@@ -43,13 +43,13 @@ def verify_execution(source, baseline, capture, directory, root=pathlib.Path("/s
             raise ValueError("执行证据遗漏原始日志或覆盖率")
     integration = next(row for row in rows if row["name"] == "go-integration")
     strategy = integration.get("strategy")
-    if strategy not in (None, integration_execution.LEGACY_STRATEGY, integration_execution.STRATEGY):
+    if strategy not in (None, integration_execution.STRATEGY):
         raise ValueError("集成执行策略未纳入验收契约")
     if strategy is not None:
         integration_execution.verify(directory, integration)
         required = {"go-integration-manifest.json", "go-integration-inventory.jsonl"}
         for i in range(1, integration["group_count"] + 1):
-            required.update({f"go-integration-{i:02d}.jsonl", f"go-integration-{i:02d}.cover"})
+            required.add(f"go-integration-{i:02d}.jsonl")
         if not required.issubset({e["path"] for e in baseline["evidence"]}):
             raise ValueError("集成分组缺少独立原始证据")
     for path in (directory / "go-unit.jsonl", directory / "go-integration.jsonl", directory / "capture/go-capture.jsonl"):

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """执行双端前端工程检查，冻结可复核源码和实际执行证据。"""
 import argparse
+import concurrent.futures
 import datetime
 import hashlib
 import json
@@ -14,6 +15,7 @@ import time
 from source_snapshot import snapshot, verify
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+MAX_WORKERS = 16
 
 
 # 前端覆盖率只统计本工程三个前端源码目录；源码缺失、覆盖块跳过或路径越界都不能计入。
@@ -54,8 +56,8 @@ def save(path: pathlib.Path, value: dict) -> None:
 
 
 def qualify(output: pathlib.Path, root: pathlib.Path = ROOT, max_workers: int = 1) -> dict:
-    if type(max_workers) is not int or not 1 <= max_workers <= 4:
-        raise ValueError("前端测试并行数须为 1–4")
+    if type(max_workers) is not int or not 1 <= max_workers <= MAX_WORKERS:
+        raise ValueError(f"前端测试并行数须为 1–{MAX_WORKERS}")
     root, output = root.resolve(), output.absolute()
     if ".." in output.parts or not output.is_relative_to(root / ".local/acceptance") or output.is_symlink() or any(p.is_symlink() for p in output.parents):
         raise ValueError("证据目录必须位于本工程 .local/acceptance 内")
@@ -70,25 +72,33 @@ def qualify(output: pathlib.Path, root: pathlib.Path = ROOT, max_workers: int = 
     evidence = output / "frontend.json"
     save(evidence, report)
     tool_tests = [str(p.relative_to(root)) for p in sorted((root / "web/scripts").glob("*.test.mjs"))]
-    steps = [
-        ("tool-tests", ["node", "--test", "--test-reporter=tap", *tool_tests], 120),
-        ("coverage", ["pnpm", "--dir", "web", "exec", "vitest", "run", "--coverage", f"--maxWorkers={max_workers}", "--reporter=default", "--reporter=json", "--outputFile=" + str(output / "tests.json"), "--coverage.reportsDirectory=" + str(output / "coverage")], 600),
-        ("typecheck", ["pnpm", "--dir", "web", "typecheck"], 300),
-        ("build", ["pnpm", "--dir", "web", "build"], 300),
+    phases = [
+        [("tool-tests", ["node", "--test", "--test-reporter=tap", *tool_tests], 120)],
+        # 类型检查和构建不依赖用例结果，与用例同时执行。
+        [("coverage", ["pnpm", "--dir", "web", "exec", "vitest", "run", "--coverage", f"--maxWorkers={max_workers}", "--reporter=default", "--reporter=json", "--outputFile=" + str(output / "tests.json"), "--coverage.reportsDirectory=" + str(output / "coverage")], 600),
+         ("typecheck", ["pnpm", "--dir", "web", "typecheck"], 300),
+         ("build", ["pnpm", "--dir", "web", "build"], 300)],
     ]
+
+    def execute(step):
+        name, command, deadline = step
+        started = time.monotonic()
+        with (output / (name + ".log")).open("xb") as log:
+            result = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, timeout=deadline)
+        return {"name": name, "exit_code": result.returncode, "duration_seconds": round(time.monotonic() - started, 3)}
+
     try:
         if not tool_tests:
             raise ValueError("前端工具测试目录为空")
-        for name, command, deadline in steps:
-            started = time.monotonic()
-            with (output / (name + ".log")).open("xb") as log:
-                result = subprocess.run(command, cwd=root, stdout=log, stderr=subprocess.STDOUT, timeout=deadline)
-            row = {"name": name, "exit_code": result.returncode, "duration_seconds": round(time.monotonic() - started, 3)}
-            report["steps"].append(row)
+        for steps in phases:
+            with concurrent.futures.ThreadPoolExecutor(len(steps)) as pool:
+                rows = list(pool.map(execute, steps))
+            report["steps"].extend(rows)
             save(evidence, report)
-            print(json.dumps(row), flush=True)
-            if result.returncode != 0:
-                raise ValueError("前端检查未通过：" + name)
+            print(json.dumps(rows), flush=True)
+            failed = [row["name"] for row in rows if row["exit_code"] != 0]
+            if failed:
+                raise ValueError("前端检查未通过：" + "、".join(failed))
             verify(root, manifest)
         tool_counts = {key: int(value) for key, value in re.findall(r"^# (tests|pass|fail|cancelled|skipped|todo) (\d+)$", (output / "tool-tests.log").read_text(), re.MULTILINE)}
         if (tool_counts.get("tests", 0) <= 0 or tool_counts.get("tests") != tool_counts.get("pass")
@@ -115,7 +125,7 @@ def qualify(output: pathlib.Path, root: pathlib.Path = ROOT, max_workers: int = 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=pathlib.Path, required=True)
-    parser.add_argument("--max-workers", type=int, choices=range(1, 5), default=1, help="按执行容器资源配置 1–4 个测试进程，不改变超时、覆盖率或用例范围")
+    parser.add_argument("--max-workers", type=int, choices=range(1, MAX_WORKERS + 1), default=1, help=f"按执行主机资源配置 1–{MAX_WORKERS} 个测试进程，不改变超时、覆盖率或用例范围")
     args = parser.parse_args()
     result = qualify(args.output, max_workers=args.max_workers)
     # 当前轮次已结束才清理旧材料；清理状态独立报告，不能改变测试通过或失败的事实。

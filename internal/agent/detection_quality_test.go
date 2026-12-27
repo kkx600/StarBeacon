@@ -21,6 +21,7 @@ import (
 )
 
 func TestNativeDetectionQualityTCPAndIPReassemblyOnNonstandardPort(t *testing.T) {
+	t.Parallel()
 	binary, cfg := os.Getenv("SB_TEST_SURICATA_BINARY"), os.Getenv("SB_TEST_SURICATA_CONFIG")
 	if binary == "" || cfg == "" {
 		t.Skip("检测质量验证需固定版本 Suricata 和原生隔离环境")

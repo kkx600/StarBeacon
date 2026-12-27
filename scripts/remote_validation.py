@@ -2,6 +2,7 @@
 """同步当前工作区，在远程执行关口二的指定组并回传报告。"""
 
 import argparse
+import concurrent.futures
 import datetime
 import fcntl
 import hashlib
@@ -19,6 +20,7 @@ import time
 import remote_acceptance as acceptance
 import remote_backend_job as jobs
 from cleanup_acceptance import cleanup_local, save_report
+from qualify_frontend import MAX_WORKERS
 from source_snapshot import snapshot, verify
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -227,7 +229,7 @@ def run_remote_checks(args, output, groups, results, frozen_source=None):
             ))
 
 
-def worker(group, toolchain_path, frontend_workers=2):
+def worker(group, toolchain_path, frontend_workers):
     staging = ROOT.parent
     evidence = staging / "reports" / group
     evidence.mkdir()
@@ -237,32 +239,37 @@ def worker(group, toolchain_path, frontend_workers=2):
     local_frontend = pathlib.Path(".local/acceptance/frontend")
     if group == "frontend":
         verify(ROOT, json.loads((staging / "web-source.json").read_text()))
-        checks = [
-            ("toolchain", ["sh", "-c", "node --version && pnpm --version"]),
-            ("web-install", ["pnpm", "--dir", "web", "install", "--frozen-lockfile"]),
-            ("prototype-install", ["pnpm", "--dir", "prototype", "install", "--frozen-lockfile"]),
-            ("web-format", ["pnpm", "--dir", "web", "format:check"]),
-            ("prototype-format", ["pnpm", "--dir", "prototype", "format:check"]),
-            ("frontend", [sys.executable, "scripts/qualify_frontend.py", "--output", str(local_frontend), "--max-workers", str(frontend_workers)]),
-            ("prototype-tests", ["node", "--test", "--test-reporter=tap",
-                               *(str(p.relative_to(ROOT)) for p in sorted((ROOT / "prototype/scripts").glob("*.test.mjs")))]),
-            *((name, ["pnpm", "--dir", "prototype", name]) for name in
-              ("check:coverage", "check:workspaces", "check:collector", "check:theme", "build", "check:screenshots")),
+        phases = [
+            [("toolchain", ["sh", "-c", "node --version && pnpm --version"])],
+            [("web-install", ["pnpm", "--dir", "web", "install", "--frozen-lockfile"]),
+             ("prototype-install", ["pnpm", "--dir", "prototype", "install", "--frozen-lockfile"])],
+            [("web-format", ["pnpm", "--dir", "web", "format:check"]),
+             ("prototype-format", ["pnpm", "--dir", "prototype", "format:check"]),
+             ("frontend", [sys.executable, "scripts/qualify_frontend.py", "--output", str(local_frontend), "--max-workers", str(frontend_workers)]),
+             ("prototype-tests", ["node", "--test", "--test-reporter=tap",
+                                 *(str(p.relative_to(ROOT)) for p in sorted((ROOT / "prototype/scripts").glob("*.test.mjs")))]),
+             *((name, ["pnpm", "--dir", "prototype", name]) for name in
+               ("check:coverage", "check:workspaces", "check:collector", "check:theme", "build", "check:screenshots"))],
         ]
     else:
         os.environ.setdefault("GOCACHE", str(staging / "go-cache"))
         os.environ.setdefault("GOPATH", str(staging / "go"))
-        checks = [
-            ("toolchain", ["make", "check-toolchain"]),
-            ("alignment", [sys.executable, "scripts/check_alignment.py", "--check"]),
-            ("quality-tests", [sys.executable, "-m", "unittest", "discover", "-s", "tests/quality", "-v"]),
-            ("script-tests", [sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests", "-v"]),
+        phases = [
+            [("toolchain", ["make", "check-toolchain"])],
+            [("alignment", [sys.executable, "scripts/check_alignment.py", "--check"]),
+             ("quality-tests", [sys.executable, "-m", "unittest", "discover", "-s", "tests/quality", "-v"]),
+             ("script-tests", [sys.executable, "-m", "unittest", "discover", "-s", "scripts/tests", "-v"])],
         ]
     results = []
     passed = False
+
+    def run_phase(checks):
+        """同一阶段的检查互不依赖，全部执行完再判断，一轮即可看到所有失败。"""
+        with concurrent.futures.ThreadPoolExecutor(len(checks)) as pool:
+            return all(list(pool.map(lambda check: command(evidence, results, check[0].replace(":", "-"), check[1], timeout=1200), checks)))
+
     try:
-        passed = all(command(evidence, results, name.replace(":", "-"), arguments, timeout=1200)
-                     for name, arguments in checks)
+        passed = all(run_phase(checks) for checks in phases)
         for row in results:
             name = row["name"]
             if name in ("quality-tests", "script-tests", "prototype-tests"):
@@ -358,13 +365,13 @@ def main():
     parser.add_argument("--backend-state", type=pathlib.Path,
                         default=os.environ.get("SB_CHECK_BACKEND_STATE", str(ACCEPTANCE_DIR / "remote.json")))
     parser.add_argument("--backend-build", choices=("remote", "cached"), default=os.environ.get("SB_CHECK_BACKEND_BUILD", "remote"))
-    parser.add_argument("--frontend-workers", type=int, choices=range(1, 5), default=os.environ.get("SB_CHECK_FRONTEND_WORKERS", "2"),
-                        help="前端执行进程数，默认 2，范围 1–4")
+    parser.add_argument("--frontend-workers", type=int, choices=range(1, MAX_WORKERS + 1), default=os.environ.get("SB_CHECK_FRONTEND_WORKERS", "12"),
+                        help=f"前端执行进程数，默认 12，范围 1–{MAX_WORKERS}")
     parser.add_argument("--worker", choices=("frontend", "contract"), help=argparse.SUPPRESS)
     args = parser.parse_args()
 
-    if not 1 <= args.frontend_workers <= 4:
-        parser.error("前端执行进程数须为 1–4")
+    if not 1 <= args.frontend_workers <= MAX_WORKERS:
+        parser.error(f"前端执行进程数须为 1–{MAX_WORKERS}")
     if args.worker:
         return worker(args.worker, args.toolchain_path, args.frontend_workers)
     if args.group not in (*GROUPS, "all") or args.backend_build not in ("remote", "cached"):

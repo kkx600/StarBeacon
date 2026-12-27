@@ -5,8 +5,12 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import time
 import urllib.parse
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from integration_execution import binary_command
 
 def main():
     report_dir = pathlib.Path("/reports/capture")
@@ -32,7 +36,7 @@ def main():
     started = time.monotonic()
     path = report_dir / "go-capture.jsonl"
     with path.open("w") as output:
-        result = subprocess.run(["go", "test", "-race", "-json", "-tags=integration,captureintegration", "-count=1", "-timeout=180s", "-coverpkg=./cmd/...,./internal/...", "-coverprofile=" + str(report_dir / "go-capture.cover"), "-run=^TestManagedCaptureNativeLiveHTTPEndToEnd$", "./tests/integration"], cwd="/source", env=environment, stdout=output, stderr=subprocess.STDOUT, timeout=240)
+        result = subprocess.run(binary_command(pathlib.Path("/reports"), "-test.timeout=180s", "-test.coverprofile=" + str(report_dir / "go-capture.cover"), "-test.run=^TestManagedCaptureNativeLiveHTTPEndToEnd$", binary="capture.test"), cwd="/source/tests/integration", env=environment, stdout=output, stderr=subprocess.STDOUT, timeout=240)
     evidence = [{"path": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in (path, report_dir / "go-capture.cover") if p.exists()]
     source = json.loads(pathlib.Path("/reports/source.json").read_text())
     report = {"schema_version": 1, "workspace_sha256": source["workspace_sha256"], "commit": source["commit"], "clean_commit": source["clean_commit"], "environment": "remote_docker", "project": os.environ["SB_ACCEPTANCE_PROJECT"], "scope": "managed_af_packet_live_http_to_search_and_notification", "status": "passed" if result.returncode == 0 else "failed", "exit_code": result.returncode, "duration_seconds": round(time.monotonic() - started, 3), "evidence": evidence}

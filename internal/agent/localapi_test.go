@@ -22,6 +22,7 @@ import (
 )
 
 func TestLocalManagementAuthenticationNetworkConfigurationAndStorageFailure(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "local.db")
 	wal, err := OpenWAL(path, "tenant_local", "sensor_local", "registration_local", 4*1024*1024)
 	if err != nil {

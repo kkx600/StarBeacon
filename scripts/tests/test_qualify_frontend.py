@@ -79,7 +79,7 @@ class FrontendQualificationTest(unittest.TestCase):
         self.assertEqual(calls[0].kwargs["timeout"], 600)
 
     def test_invalid_worker_count_fails_before_creating_output(self):
-        for value in (0, 5, True, 1.5, "4"):
+        for value in (0, 17, True, 1.5, "4"):
             with self.assertRaises(ValueError):
                 frontend.qualify(self.output, self.root, max_workers=value)
             self.assertFalse(self.output.exists())

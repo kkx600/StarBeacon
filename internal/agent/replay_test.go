@@ -21,6 +21,7 @@ import (
 )
 
 func TestNativeReplay(t *testing.T) {
+	t.Parallel()
 	binary, cfg := os.Getenv("SB_TEST_SURICATA_BINARY"), os.Getenv("SB_TEST_SURICATA_CONFIG")
 	if binary == "" || cfg == "" {
 		t.Skip("需要明确指定受信任的原生 Suricata 8.0.7")

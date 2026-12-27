@@ -18,6 +18,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE_PATHS = ("go.mod", "go.sum", "cmd", "internal", "migrations", "api/sensor", "tests", "scripts/check_go_coverage.py", "scripts/init_step_ca.py", "scripts/remote_acceptance.py", "scripts/remote_backend_job.py", "scripts/remote_validation.py", "deploy/step-ca", "deploy/Dockerfile.acceptance", "deploy/Dockerfile.acceptance.dockerignore", "deploy/security")
 STEP_CA_IMAGE = "cr.smallstep.com/smallstep/step-ca:0.30.2@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270"
 PERSISTENT_DIRECTORY = "/var/lib/starbeacon-acceptance"
+# 各步骤复用一条连接。短时间反复握手会触发远端 MaxStartups 限流，使跟踪中断。
+SSH = ("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+       "-o", "ControlMaster=auto", "-o", "ControlPersist=60", "-o", "ControlPath=/tmp/starbeacon-ssh-%C")
 
 # 工程实例的配置、设备身份和挂载依据必须跨宿主临时目录回收保留。
 PREPARE_DIRECTORY = r'''
@@ -49,6 +52,39 @@ DEPENDENCY_IMAGES = {
 }
 
 
+# 每条通道独占数据库、队列、缓存、索引和网络命名空间，用例无需为并行改写。
+LANES = 8
+LANE_SERVICES = ("postgres", "redis", "nats", "elasticsearch")
+RUNNERS = ("runner", "capture-runner", *(f"runner-{i}" for i in range(2, LANES + 1)))
+
+
+def lane_names(prefixes):
+    return [f"{name}-{i}" for i in range(2, LANES + 1) for name in prefixes]
+
+
+def configure_lanes(definition):
+    """辅助通道的数据放在内存盘，停止即清空，不在宿主留下数据卷。"""
+    services = definition["services"]
+    storage = {
+        "postgres": ("/var/lib/postgresql:rw,nosuid,nodev,size=2g", "3g"),
+        "redis": ("/data:rw,nosuid,nodev,size=256m", "512m"),
+        "nats": ("/data:rw,nosuid,nodev,size=1g", "1536m"),
+        "elasticsearch": ("/usr/share/elasticsearch/data:rw,nosuid,nodev,size=2g,uid=1000,gid=0,mode=0770", "3g"),
+    }
+    for i in range(2, LANES + 1):
+        for name, (mount, memory) in storage.items():
+            service = json.loads(json.dumps(services[name]))
+            target = mount.split(":", 1)[0]
+            service["volumes"] = [value for value in service.get("volumes", []) if value.split(":")[1] != target]
+            service.update(tmpfs=[mount], mem_limit=memory)
+            services[f"{name}-{i}"] = service
+        lane = json.loads(json.dumps(services["runner"]))
+        lane.pop("build", None)
+        lane.update(entrypoint=["python3", "/source/tests/acceptance/baseline.py", str(i)], cpus="4", mem_limit="6g", pids_limit=1024, tmpfs=["/tmp:rw,exec,nosuid,nodev,size=4g,mode=1777"])
+        lane["depends_on"] = {f"{name}-{i}": {"condition": "service_healthy" if "healthcheck" in services[name] else "service_started"} for name in LANE_SERVICES}
+        services[f"runner-{i}"] = lane
+
+
 def dependency_secrets():
     """环境变量会再次经过 NATS 配置解析；固定字母前缀避免随机值被当作数字。"""
     values = {key: secrets.token_hex(24) for key in ("POSTGRES_PASSWORD", "SB_RUNTIME_DB_PASSWORD", "REDIS_PASSWORD", "NATS_TOKEN")}
@@ -73,6 +109,9 @@ def configure_runner(state, definition):
     # 原生隔离器的已退出后代由 PID 1 回收，不让长期观测耗尽容器 PID 配额。
     runner["init"] = True
     runner["security_opt"] = ["no-new-privileges:true", "seccomp=" + state["directory"] + "/bubblewrap-seccomp.json", "apparmor=" + state["project"] + "_runner", "systempaths=unconfined"]
+    # 主通道先独占主机编译和执行单元测试，随后与辅助通道一起执行集成用例。
+    runner.update(cpus="28", mem_limit="18g", pids_limit=4096, tmpfs=["/tmp:rw,exec,nosuid,nodev,size=10g,mode=1777"])
+    runner["environment"]["GOFLAGS"] = "-mod=readonly -p=16"
     capture = json.loads(json.dumps(runner))
     capture.pop("build", None)
     if state.get("step_ca_image"):
@@ -86,6 +125,7 @@ def configure_runner(state, definition):
     capture["environment"]["SB_TEST_CAPTURE_ENDPOINT"] = "http://capture-fixture:8088"
     capture["depends_on"]["capture-fixture"] = {"condition": "service_started"}
     definition["services"]["capture-runner"] = capture
+    configure_lanes(definition)
     definition["services"]["capture-fixture"] = {"image": runner["image"], "platform": "linux/amd64", "entrypoint": ["python3", "/source/tests/acceptance/http_fixture.py"], "read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"], "mem_limit": "64m", "cpus": "0.25", "pids_limit": 32, "tmpfs": ["/tmp:rw,noexec,nosuid,nodev,size=8m"]}
 
 def configure_security(state):
@@ -248,7 +288,7 @@ USER 0:0
 RUN rm -rf /source
 WORKDIR /source
 COPY . .
-RUN {modules}GOPROXY=off go mod verify && SB_BUILD_GO_CACHE=$(mktemp -d /tmp/starbeacon-go-cache-XXXXXXXX) && CGO_ENABLED=0 GOPROXY=off GOCACHE="$SB_BUILD_GO_CACHE" go build -trimpath -cover -covermode=atomic -coverpkg=./cmd/...,./internal/... -o /usr/local/bin/ ./cmd/... && rm -rf -- "$SB_BUILD_GO_CACHE"
+RUN --mount=type=cache,id={state["project"]}-go-build,target=/var/cache/go-build {modules}GOPROXY=off go mod verify && CGO_ENABLED=0 GOPROXY=off GOCACHE=/var/cache/go-build GOFLAGS="-mod=readonly -p=16" go build -trimpath -cover -covermode=atomic -coverpkg=./cmd/...,./internal/... -o /usr/local/bin/ ./cmd/...
 USER 65532:65532
 LABEL org.opencontainers.image.revision={state["commit"]} io.starbeacon.acceptance.source={checksum} io.starbeacon.acceptance.base={original} io.starbeacon.acceptance.dependencies={dependency_hash}
 ENTRYPOINT ["python3", "/source/tests/acceptance/baseline.py"]
@@ -263,7 +303,7 @@ ENTRYPOINT ["python3", "/source/tests/acceptance/baseline.py"]
 
 def ssh(host, arguments, **options):
     command = shlex.join([str(value) for value in arguments])
-    return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", host, command], check=True, **options)
+    return subprocess.run([*SSH, host, command], check=True, **options)
 
 def read_state(path):
     state = json.loads(path.read_text())
@@ -326,26 +366,32 @@ def run_backend(state, *, compose_phase=None, host_call=None):
     """预编译、基线、真实网卡与覆盖合并共用一套执行步骤。"""
     run = compose_phase or (lambda phase, args, **options: compose(state, args, **options))
     host = host_call or (lambda args, **options: ssh(state["host"], args, **options))
-    running = run("check-runners", ["ps", "--status", "running", "-q", "runner", "capture-runner"], stdout=subprocess.PIPE, timeout=15)
+    running = run("check-runners", ["ps", "--status", "running", "-q", *RUNNERS], stdout=subprocess.PIPE, timeout=15)
     if running.stdout.strip():
         raise ValueError("验收执行器仍在运行，不能并发重用测试数据")
     stale = ("backend-job.json", "baseline.json", "backend.json", "go-live-merged.cover", "go-live-coverage.json", "go-capture-cli.cover", "capture/capture.json")
     host(["rm", "-f", *(state["directory"] + "/reports/" + name for name in stale)], timeout=15)
-    for name, owner in (("go-build-cache", "65532:65532"), ("capture-go-build-cache", "0:0")):
-        cache = state["directory"] + "/" + name
-        host(["mkdir", "-p", "-m", "700", cache], timeout=15)
-        host(["chown", owner, cache], timeout=15)
-    go_cache = state["directory"] + "/go-build-cache:/tmp/go-cache"
-    capture_cache = state["directory"] + "/capture-go-build-cache:/tmp/go-cache"
-    run("prepare-go", ["run", "--rm", "--no-deps", "--volume", go_cache, "--entrypoint", "go", "runner", "test", "-race", "-json", "-count=1", "-coverpkg=./cmd/...,./internal/...", "-run=^$", "./cmd/...", "./internal/..."], timeout=600)
-    run("baseline", ["run", "--rm", "--no-deps", "--volume", go_cache, "runner"], timeout=3000)
+    shared = [state["directory"] + "/reports/" + name for name in ("bin", "lanes", "go-cli-counters")]
+    host(["rm", "-rf", *shared], timeout=60)
+    host(["install", "-d", "-m", "700", "-o", "65532", "-g", "65532", *shared], timeout=15)
+    cache = state["directory"] + "/go-build-cache"
+    host(["mkdir", "-p", "-m", "700", cache], timeout=15)
+    host(["chown", "65532:65532", cache], timeout=15)
+    go_cache = cache + ":/tmp/go-cache"
+    run("prepare-go", ["run", "--rm", "--no-deps", "--volume", go_cache, "--entrypoint", "go", "runner", "test", "-race", "-json", "-count=1", "-tags=integration", "-coverpkg=./cmd/...,./internal/...", "-run=^$", "./cmd/...", "./internal/...", "./tests/integration"], timeout=600)
+    lanes = lane_names(("runner", *LANE_SERVICES))
+    try:
+        run("start-lanes", ["up", "-d", "--no-build", *lane_names(["runner"])], timeout=300)
+        run("baseline", ["run", "--rm", "--no-deps", "--volume", go_cache, "runner"], timeout=3000)
+    finally:
+        run("remove-lanes", ["rm", "-f", "-s", "-v", *lanes], timeout=120)
     try:
         run("start-fixture", ["up", "-d", "--no-build", "capture-fixture"], timeout=60)
-        run("prepare-capture", ["run", "--rm", "--no-deps", "--volume", capture_cache, "--entrypoint", "go", "capture-runner", "test", "-race", "-json", "-count=1", "-tags=integration,captureintegration", "-coverpkg=./cmd/...,./internal/...", "-run=^$", "./tests/integration"], timeout=600)
-        run("capture", ["run", "--rm", "--no-deps", "--volume", capture_cache, "capture-runner"], timeout=360)
+        run("capture", ["run", "--rm", "--no-deps", "capture-runner"], timeout=360)
     finally:
         run("stop-fixture", ["stop", "capture-fixture"], timeout=30)
         run("remove-fixture", ["rm", "-f", "-v", "capture-fixture"], timeout=30)
+        host(["rm", "-rf", state["directory"] + "/reports/bin"], timeout=60)
     run("combine", ["run", "--rm", "--no-deps", "--volume", go_cache, "--entrypoint", "python3", "runner", "/source/tests/acceptance/combine_backend.py"], timeout=180)
 
 
@@ -436,7 +482,7 @@ def sync(path):
     state = read_state(path)
     ssh(state["host"], guarded(state, []), timeout=15)
     definition = json.loads(ssh(state["host"], ["cat", state["directory"] + "/compose.json"], stdout=subprocess.PIPE).stdout)
-    runners = [name for name in ("runner", "capture-runner") if name in definition["services"]]
+    runners = [name for name in RUNNERS if name in definition["services"]]
     result = compose(state, ["ps", "--status", "running", "-q", *runners], stdout=subprocess.PIPE)
     if result.stdout.strip():
         raise ValueError("验收执行器仍在运行，不能更换其源代码")

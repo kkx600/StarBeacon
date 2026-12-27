@@ -48,6 +48,7 @@ func saveRecoveryFixture(t *testing.T, e *Engine, v ruleTransaction) []byte {
 
 // 任何恢复资格错误都必须在规则写入之前失败，并保留原始材料供运维核对。
 func TestRuleRecoveryRejectsDamagedMaterialAndForeignState(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		mutate func(*testing.T, *Engine, *ruleTransaction, *[]byte)

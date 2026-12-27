@@ -21,6 +21,7 @@ PRIVATE_PARTS = {"data", "pki", "trust", "credentials", "identity", "wal", "stat
 PRIVATE_SUFFIXES = {".env", ".key", ".pem", ".crt", ".db", ".sqlite", ".bolt", ".wal"}
 TTL_SECONDS = 48 * 3600
 CACHE_BASE = pathlib.Path("/var/lib/starbeacon-acceptance")
+CACHE_LIMIT = 20 << 30
 
 
 def version_key(value):
@@ -436,8 +437,12 @@ def cleanup_docker(*, apply=False, command=docker_command, audit=None):
     return plan
 
 
-def cleanup_build_cache(directory, project, *, apply=False, emit=None):
-    """仅回收有持久归属标记的验收编译缓存，不回收 Docker 共享构建层。"""
+def tree_bytes(path):
+    return sum(entry.lstat().st_size for entry in path.rglob("*"))
+
+
+def cleanup_build_cache(directory, project, *, apply=False, emit=None, limit=CACHE_LIMIT):
+    """编译缓存供后续验收复用，超过上限才整体回收。不回收 Docker 共享构建层。"""
     if not re.fullmatch(r"sbacc_[a-f0-9]{16}", project):
         raise ValueError("验收项目标识无效")
     directory = pathlib.Path(directory)
@@ -454,21 +459,26 @@ def cleanup_build_cache(directory, project, *, apply=False, emit=None):
             return {"kind": "build_cache", "status": "busy", "reason": "存在运行中的 Go 工具进程"}
         if result.returncode != 1:
             raise ValueError("无法核对编译进程，保留缓存")
-    cache_names = ("go-build-cache", "capture-go-build-cache")
-    rows = []
+    rows, kept = [], []
     before = shutil.disk_usage(directory).free
-    for name in cache_names:
+    for name in ("go-build-cache",):
         path = directory / name
         if not path.exists():
             continue
         safe_directory(path)
+        size = tree_bytes(path)
+        if size <= limit:
+            kept.append({"name": name, "bytes": size})
+            continue
         info = path.stat()
         rows.append({"name": name, "device": info.st_dev, "inode": info.st_ino,
                      "uid": info.st_uid, "gid": info.st_gid, "mode": stat.S_IMODE(info.st_mode)})
     plan = {"kind": "build_cache", "status": "planned", "project": project,
-            "directory": str(directory), "caches": rows, "disk_free_before": before}
+            "directory": str(directory), "caches": rows, "kept": kept, "limit_bytes": limit, "disk_free_before": before}
     if not apply:
         return plan
+    if not rows:
+        return {**plan, "status": "passed"}
     # 持久记录先于重命名和删除；中断后隔离目录仍有明确项目归属与来源。
     journal = directory / "cleanup"
     if journal.is_symlink():
@@ -596,8 +606,10 @@ def main(argv=None):
             parser.error("远程清理的项目与目录必须成对提供")
         project, directory = (args.project, args.directory) if args.project else remote_project(args.host)
         command += ["--directory", directory, "--project", project]
+        # 本文件会整体送到远端执行，连接参数只在本机需要时读取。
+        from remote_acceptance import SSH
         try:
-            response = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", args.host, shlex.join(command)],
+            response = subprocess.run([*SSH, args.host, shlex.join(command)],
                                       input=pathlib.Path(__file__).read_text(), text=True, capture_output=True, timeout=3700)
             if response.returncode not in (0, 2):
                 result = {"kind": args.kind, "status": "unavailable", "reason": "远程入口或项目执行环境不可用，未取得清理结果", "remote_exit_code": response.returncode}
