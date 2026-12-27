@@ -64,6 +64,14 @@ func signature(key, value string) string {
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
+const (
+	maxChatBytes = 64 << 10
+	// 单个索引批次最多 500 条告警，通用 webhook 携带全部摘要，须容纳最长的规则名称。
+	maxWebhookBytes = 1 << 20
+	// MaxMergedBytes 限制合并发送的正文大小，常见接收端都能接受。
+	MaxMergedBytes = 48 << 10
+)
+
 func (s Sender) webhook(ctx context.Context, config Config, message Message) Outcome {
 	target, err := s.Policy.URL(config.Endpoint)
 	if err != nil {
@@ -92,7 +100,11 @@ func (s Sender) webhook(ctx context.Context, config Config, message Message) Out
 		payload = fields
 	}
 	data, err := json.Marshal(payload)
-	if err != nil || len(data) > 65536 {
+	limit := maxChatBytes
+	if config.Kind == "webhook" {
+		limit = maxWebhookBytes
+	}
+	if err != nil || len(data) > limit {
 		return Outcome{State: "failed", Code: "message_too_large"}
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(data))

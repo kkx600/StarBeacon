@@ -126,7 +126,8 @@ func (n *Notifier) deliver(ctx context.Context) error {
 					slog.Warn("处置通知待重试")
 				}
 				cancel()
-				work, cancel = context.WithTimeout(ctx, 5*time.Second)
+				// 领取不随停止信号取消：提交后丢失租约的任务只能标为结果未知。停止后发送立即失败，任务退回重试。
+				work, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 				lease, leaseError := n.DB.LeaseNotification(work, tenant, n.Vault)
 				cancel()
 				if errors.Is(leaseError, pgx.ErrNoRows) || lease.ID == "" {

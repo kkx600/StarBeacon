@@ -290,11 +290,17 @@ func enqueueChannelMessage(ctx context.Context, tx pgx.Tx, target notificationTa
 	}
 	for _, recipient := range recipients {
 		jobID := "delivery_" + Hash(id + "/" + recipient)[:55]
-		if _, err := tx.Exec(ctx, `INSERT INTO notification_deliveries(tenant_id,id,batch_id,recipient,state,expires_at) SELECT tenant_id,$3,id,$4,$5,expires_at FROM notification_batches WHERE tenant_id=$1 AND id=$2`, tenant, id, jobID, recipient, state); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO notification_deliveries(tenant_id,id,batch_id,recipient,state,urgent,expires_at) SELECT tenant_id,$3,id,$4,$5,$6,expires_at FROM notification_batches WHERE tenant_id=$1 AND id=$2`, tenant, id, jobID, recipient, state, urgent(message)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// urgent 判断消息是否优先投递：高危以上告警、处置进展和渠道测试。
+func urgent(message notify.Message) bool {
+	return message.Test || message.HasResponse() || message.Gateway != nil || message.DecisionTimeout != nil ||
+		slices.ContainsFunc(message.Alerts, func(a notify.Summary) bool { return a.Severity == "critical" || a.Severity == "high" })
 }
 
 type Delivery struct {
@@ -429,7 +435,11 @@ type NotificationLease struct {
 	ID, Token, TenantID string
 	Config              notify.Config
 	Message             notify.Message
+	// Merged 是随 ID 合并在同一次发送中的其他投递，共用租约和回执。
+	Merged []string
 }
+
+func (l NotificationLease) deliveries() []string { return append([]string{l.ID}, l.Merged...) }
 
 func (p *Postgres) LeaseNotification(ctx context.Context, tenant string, vault *secrets.Vault) (NotificationLease, error) {
 	var lease NotificationLease
@@ -440,7 +450,7 @@ func (p *Postgres) LeaseNotification(ctx context.Context, tenant string, vault *
 		var channel, recipient string
 		var revision int64
 		var message []byte
-		err := tx.QueryRow(ctx, `SELECT d.id,b.channel_id,b.channel_revision,d.recipient,b.message FROM notification_deliveries d JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id JOIN notification_channels c ON c.tenant_id=b.tenant_id AND c.id=b.channel_id WHERE c.next_delivery_at<=now() AND d.tenant_id=$1 AND d.state IN ('queued','retry') AND d.next_attempt_at<=now() AND d.expires_at>now() ORDER BY d.next_attempt_at,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED`, tenant).Scan(&lease.ID, &channel, &revision, &recipient, &message)
+		err := tx.QueryRow(ctx, `SELECT d.id,b.channel_id,b.channel_revision,d.recipient,b.message FROM notification_deliveries d JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id JOIN notification_channels c ON c.tenant_id=b.tenant_id AND c.id=b.channel_id WHERE c.next_delivery_at<=now() AND d.tenant_id=$1 AND d.state IN ('queued','retry') AND d.next_attempt_at<=now() AND d.expires_at>now() ORDER BY d.urgent DESC,d.next_attempt_at,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED`, tenant).Scan(&lease.ID, &channel, &revision, &recipient, &message)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				// 空队列也必须提交过期租约的处理结果。
@@ -486,17 +496,73 @@ func (p *Postgres) LeaseNotification(ctx context.Context, tenant string, vault *
 		if _, err := tx.Exec(ctx, `UPDATE notification_channels SET next_delivery_at=now()+CASE WHEN kind IN ('syslog_tls','syslog_tcp') THEN interval '0 seconds' ELSE interval '3 seconds' END WHERE tenant_id=$1 AND id=$2`, tenant, channel); err != nil {
 			return err
 		}
+		if !strings.HasPrefix(lease.Config.Kind, "syslog_") {
+			if err := mergeQueuedAlerts(ctx, tx, tenant, channel, revision, recipient, &lease); err != nil {
+				return err
+			}
+		}
 		lease.Token = Token()
 		lease.TenantID = tenant
 		lease.Message.ID = lease.ID
 		lease.Message.Recipient = recipient
-		_, err = tx.Exec(ctx, `UPDATE notification_deliveries SET state='running',version=version+1,attempts=attempts+1,lease_token=$3,lease_until=now()+interval '30 seconds',updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2`, tenant, lease.ID, lease.Token)
+		_, err = tx.Exec(ctx, `UPDATE notification_deliveries SET state='running',version=version+1,attempts=attempts+1,lease_token=$3,lease_until=now()+interval '30 seconds',updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=ANY($2)`, tenant, lease.deliveries(), lease.Token)
 		return err
 	})
 	if err == nil && lease.ID == "" {
 		return lease, pgx.ErrNoRows
 	}
 	return lease, err
+}
+
+// mergeQueuedAlerts 将同一渠道、同一接收人排队中的普通告警并入本次发送。渠道限速固定时，
+// 逐批发送会在告警密集时积压数小时。合并受条数和正文大小两项上限约束。
+// 升级与再次发生的提醒、处置和测试消息各自独立发送。
+func mergeQueuedAlerts(ctx context.Context, tx pgx.Tx, tenant, channel string, revision int64, recipient string, lease *NotificationLease) error {
+	if lease.Message.Test || lease.Message.AlertPhase != nil || len(lease.Message.Alerts) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT d.id,b.message->'alerts' FROM notification_deliveries d JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id
+		WHERE d.tenant_id=$1 AND b.channel_id=$2 AND b.channel_revision=$3 AND d.recipient=$4 AND d.id<>$5 AND d.state IN('queued','retry') AND d.next_attempt_at<=now() AND d.expires_at>now()
+		AND NOT b.message ? 'alert_phase' AND NOT (b.message->>'test')::boolean AND jsonb_typeof(b.message->'alerts')='array' AND b.message->'alerts'<>'[]'
+		ORDER BY d.urgent DESC,d.next_attempt_at,d.id LIMIT $6 FOR UPDATE OF d SKIP LOCKED`, tenant, channel, revision, recipient, lease.ID, contract.MaxBatchRecords)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	encoded, err := json.Marshal(lease.Message)
+	if err != nil {
+		return err
+	}
+	size := len(encoded)
+	seen := map[string]bool{}
+	for _, alert := range lease.Message.Alerts {
+		seen[alert.ID] = true
+	}
+	for rows.Next() {
+		var id string
+		var raw []byte
+		if err := rows.Scan(&id, &raw); err != nil {
+			return err
+		}
+		var alerts []notify.Summary
+		if err := json.Unmarshal(raw, &alerts); err != nil {
+			return err
+		}
+		size += len(raw)
+		if len(lease.Message.Alerts)+len(alerts) > contract.MaxBatchRecords || size > notify.MaxMergedBytes {
+			break
+		}
+		for _, alert := range alerts {
+			if !seen[alert.ID] {
+				seen[alert.ID] = true
+				lease.Message.Alerts = append(lease.Message.Alerts, alert)
+			}
+		}
+		lease.Merged = append(lease.Merged, id)
+	}
+	rows.Close()
+	notify.SortAlerts(lease.Message.Alerts)
+	return rows.Err()
 }
 
 func (p *Postgres) FinishNotification(ctx context.Context, lease NotificationLease, out notify.Outcome) error {
@@ -508,8 +574,8 @@ func (p *Postgres) FinishNotification(ctx context.Context, lease NotificationLea
 		return err
 	}
 	return p.TenantTx(ctx, lease.TenantID, func(tx pgx.Tx) error {
-		changed, err := tx.Exec(ctx, `UPDATE notification_deliveries SET state=CASE WHEN $4='retry' AND attempts>=5 THEN 'failed' ELSE $4 END,version=version+1,lease_token=NULL,lease_until=NULL,receipt=$5,next_attempt_at=now()+make_interval(secs=>LEAST(300,5*power(2,attempts)::integer)),updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND lease_token=$3 AND state='running' AND lease_until>now()`, lease.TenantID, lease.ID, lease.Token, out.State, data)
-		if err == nil && changed.RowsAffected() != 1 {
+		changed, err := tx.Exec(ctx, `UPDATE notification_deliveries SET state=CASE WHEN $4='retry' AND attempts>=5 THEN 'failed' ELSE $4 END,version=version+1,lease_token=NULL,lease_until=NULL,receipt=$5,next_attempt_at=now()+make_interval(secs=>LEAST(300,5*power(2,attempts)::integer)),updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=ANY($2) AND lease_token=$3 AND state='running' AND lease_until>now()`, lease.TenantID, lease.deliveries(), lease.Token, out.State, data)
+		if err == nil && changed.RowsAffected() != int64(len(lease.deliveries())) {
 			return ErrConflict
 		}
 		return err

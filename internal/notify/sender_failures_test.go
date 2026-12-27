@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/notify"
 	"github.com/kkx600/StarBeacon/internal/outbound"
 )
@@ -184,7 +187,7 @@ func TestSenderRejectsOversizedUnencodableAndUnavailableTargets(t *testing.T) {
 				}
 				message := fixtureMessage()
 				if mode == "size" {
-					message.Alerts[0].RuleName = strings.Repeat("名", 70000)
+					message.Alerts[0].RuleName = strings.Repeat("名", 400000)
 				} else {
 					message.CreatedAt = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
 				}
@@ -235,5 +238,31 @@ func TestSenderRejectsOversizedUnencodableAndUnavailableTargets(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// 单个索引批次最多 500 条告警，规则名称取最长时仍须完整送达通用 webhook。
+func TestWebhookCarriesLargestAlertBatch(t *testing.T) {
+	received := make(chan int, 1)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var message notify.Message
+		if err := json.NewDecoder(r.Body).Decode(&message); err != nil {
+			t.Error(err)
+		}
+		received <- len(message.Alerts)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	message := fixtureMessage()
+	message.Alerts = make([]notify.Summary, contract.MaxBatchRecords)
+	for i := range message.Alerts {
+		message.Alerts[i] = notify.Summary{ID: fmt.Sprintf("event_%d", i), SensorID: "sensor_owned", Timestamp: time.Now().UTC(), Severity: "high", RuleID: "100001", RuleName: strings.Repeat("规", 256)}
+	}
+	config := fixtureConfig("webhook", server.URL+"/owned")
+	if outcome := (notify.Sender{Policy: fixturePolicy(server)}).Send(context.Background(), config, message); outcome.State != "accepted" {
+		t.Fatal("满批告警未送达", outcome)
+	}
+	if count := <-received; count != contract.MaxBatchRecords {
+		t.Fatal("接收端收到的告警不完整", count)
 	}
 }

@@ -2,11 +2,13 @@
 package notify
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/mail"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -255,14 +257,55 @@ func (m Message) Text() string {
 	} else {
 		output.WriteString("星烽 StarBeacon 安全告警\n")
 	}
-	for _, alert := range m.Alerts[:min(10, len(m.Alerts))] {
-		output.WriteString(alert.Severity + " · " + alert.RuleName + " · " + alert.ID + "\n")
-	}
-	if len(m.Alerts) > 10 {
-		output.WriteString("该批次还有其他告警，请在平台告警中心查看。\n")
-	}
+	writeAlerts(&output, m.Alerts)
 	output.WriteString("投递标识：" + m.ID)
 	return output.String()
+}
+
+// severityNames 按处理先后排列。
+var severityNames = []struct{ key, name string }{{"critical", "严重"}, {"high", "高危"}, {"medium", "中危"}, {"low", "低危"}, {"unknown", "未知"}}
+
+func severityRank(severity string) int {
+	for i, item := range severityNames {
+		if item.key == severity {
+			return i
+		}
+	}
+	return len(severityNames) - 1
+}
+
+// SortAlerts 将合并后的告警按级别从高到低、时间从新到旧排列。
+func SortAlerts(alerts []Summary) {
+	slices.SortStableFunc(alerts, func(a, b Summary) int {
+		return cmp.Or(cmp.Compare(severityRank(a.Severity), severityRank(b.Severity)), b.Timestamp.Compare(a.Timestamp))
+	})
+}
+
+const maxAlertLines = 10
+
+// writeAlerts 在告警较少时逐条列出，较多时按规则汇总，避免同一规则占满正文。
+func writeAlerts(output *strings.Builder, alerts []Summary) {
+	name := func(a Summary) string { return severityNames[severityRank(a.Severity)].name + " · " + a.RuleName }
+	if len(alerts) <= maxAlertLines {
+		for _, alert := range alerts {
+			output.WriteString(name(alert) + " · " + alert.ID + "\n")
+		}
+		return
+	}
+	counts := map[string]int{}
+	order := []string{}
+	for _, alert := range alerts {
+		key := name(alert)
+		if counts[key] == 0 {
+			order = append(order, key)
+		}
+		counts[key]++
+	}
+	output.WriteString("共 " + strconv.Itoa(len(alerts)) + " 条告警，按规则汇总：\n")
+	for _, key := range order[:min(maxAlertLines, len(order))] {
+		output.WriteString(key + " · " + strconv.Itoa(counts[key]) + " 条\n")
+	}
+	output.WriteString("明细和其他告警请在平台告警中心查看。\n")
 }
 
 func Encode(config Config) ([]byte, error) { return json.Marshal(config) }

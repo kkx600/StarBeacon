@@ -133,4 +133,10 @@ func TestEmailAddressesTLSAndRecipientBounds(t *testing.T) {
 	if !strings.Contains(message.Text(), "其他告警") {
 		t.Fatal("多告警批次未提示详情入口")
 	}
+	now := time.Now()
+	message.Alerts = []notify.Summary{{ID: "a", Severity: "low", RuleName: "扫描", Timestamp: now}, {ID: "b", Severity: "critical", RuleName: "利用", Timestamp: now.Add(-time.Hour)}, {ID: "c", Severity: "critical", RuleName: "外联", Timestamp: now}}
+	notify.SortAlerts(message.Alerts)
+	if text := message.Text(); !strings.Contains(text, "严重 · 外联 · c\n严重 · 利用 · b\n低危 · 扫描 · a\n") {
+		t.Fatal("少量告警应按级别和时间逐条列出", text)
+	}
 }
