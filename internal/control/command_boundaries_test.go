@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,12 +148,12 @@ func TestCommandValidationRejectsUnsafeSignedInputs(t *testing.T) {
 	}
 	large := pkg
 	large.Text = strings.Repeat("\n", 600*1024)
-	if _, err = RulePayload(large); err == nil {
+	if _, err = RulePayload(large); !errors.Is(err, ErrPayloadSize) {
 		t.Fatal("JSON 转义后的规则包超限未拒绝")
 	}
 	p := rp
 	p.Package = &large
-	if _, err = ReplayPayload(p); err == nil {
+	if _, err = ReplayPayload(p); !errors.Is(err, ErrPayloadSize) {
 		t.Fatal("JSON 转义后的重放参数超限未拒绝")
 	}
 }

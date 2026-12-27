@@ -115,12 +115,23 @@ func TestRuleSyncPersistenceAuthorizationRecoveryAndFaults(t *testing.T) {
 			}
 		})
 	}
-	for i, scenario := range []string{"offline", "trust", "capability", "digest", "disabled", "registration", "owner", "sample_expired", "task_failed", "task_unknown", "missing_task", "apply_unverified"} {
+	// 规则包本身刚好放得下，回放和发布附带的样本或授权信息会使任务超出上限。
+	limit := control.RulePackage{PackageID: "rules_limit", Revision: 1, EngineVersion: "8.0.7", SHA256: strings.Repeat("0", 64),
+		Text: `alert tcp any any -> any any (msg:"limit"; content:"example"; sid:1008124; rev:1;)` + strings.Repeat("\n", 300*1024) + "#"}
+	encoded, err := control.RulePayload(limit)
+	require(t, err)
+	limit.Text += strings.Repeat("a", control.MaxPayload-len(encoded)-32)
+	_, err = f.Runtime.SaveRulePackage(ctx, u, limit.PackageID, "临界规则", limit.Text, 0, "limit")
+	require(t, err)
+	for i, scenario := range []string{"offline", "trust", "capability", "digest", "disabled", "registration", "owner", "sample_expired", "task_failed", "task_unknown", "missing_task", "apply_unverified", "package_replay", "package_apply"} {
 		t.Run(scenario, func(t *testing.T) {
 			c := base
 			c.ID = "sync_case_" + strconv.Itoa(i)
 			c.Spec.SensorID = "sensor_case_" + strconv.Itoa(i)
 			c.Spec.RegistrationID = "registration_case_" + strconv.Itoa(i)
+			if strings.HasPrefix(scenario, "package_") {
+				c.Spec.PackageID = limit.PackageID
+			}
 			h := health
 			switch scenario {
 			case "trust":
@@ -181,6 +192,11 @@ func TestRuleSyncPersistenceAuthorizationRecoveryAndFaults(t *testing.T) {
 				modify(`UPDATE sensor_tasks SET state='unknown' WHERE tenant_id=$1 AND id=$2`, tenant, task)
 			case "missing_task":
 				modify(`UPDATE rule_sync_runs SET tasks='["task_missing","","",""]' WHERE tenant_id=$1 AND plan_id=$2`, tenant, c.ID)
+			case "package_replay":
+				modify(`UPDATE sensor_tasks SET state='succeeded',receipt='{}' WHERE tenant_id=$1 AND id=$2`, tenant, task)
+			case "package_apply":
+				modify(`UPDATE sensor_tasks SET state='succeeded',receipt='{}' WHERE tenant_id=$1 AND id=$2`, tenant, task)
+				modify(`UPDATE rule_sync_runs SET stage=2,tasks=jsonb_build_array($3::text,$3::text,$3::text,'') WHERE tenant_id=$1 AND plan_id=$2`, tenant, c.ID, task)
 			case "apply_unverified":
 				modify(`UPDATE sensor_tasks SET state='succeeded',receipt='{}' WHERE tenant_id=$1 AND id=$2`, tenant, task)
 				modify(`UPDATE rule_sync_runs SET stage=3,tasks=jsonb_build_array('','','',$3::text) WHERE tenant_id=$1 AND plan_id=$2`, tenant, c.ID, task)
@@ -191,6 +207,9 @@ func TestRuleSyncPersistenceAuthorizationRecoveryAndFaults(t *testing.T) {
 			read()
 			if state != "blocked" {
 				t.Fatal("异常继续推进", scenario, state, code)
+			}
+			if strings.HasPrefix(scenario, "package_") && code != "package_too_large" {
+				t.Fatal("超限原因没有留档", scenario, code)
 			}
 			if scenario == "sample_expired" {
 				modify(`UPDATE replay_samples SET expires_at=now()+interval '180 days' WHERE tenant_id=$1 AND id=$2`, tenant, c.Spec.PositiveSampleID)

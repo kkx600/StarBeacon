@@ -26,6 +26,9 @@ const Schema = "sensor.command.v1"
 const ReceiptSchema = "sensor.receipt.v1"
 const MaxPayload = 1024 * 1024
 
+// ErrPayloadSize 表示规则包编码后超过任务上限。相同输入重试结果不变，调度方据此停止计划。
+var ErrPayloadSize = errors.New("规则包编码超过 1 MiB 设备任务上限，请拆分规则包")
+
 var ErrExpired = errors.New("任务过期或时间不可信")
 
 type Command struct {
@@ -156,7 +159,7 @@ func ReplayPayload(p Replay) (json.RawMessage, error) {
 		return nil, e
 	}
 	if len(raw) > MaxPayload {
-		return nil, errors.New("重放参数超过设备任务上限")
+		return nil, ErrPayloadSize
 	}
 	return raw, nil
 }
@@ -195,7 +198,7 @@ func RulePayload(p RulePackage) (json.RawMessage, error) {
 		return nil, e
 	}
 	if len(raw) > MaxPayload {
-		return nil, errors.New("规则包编码超过 1 MiB 设备任务上限，请拆分规则包")
+		return nil, ErrPayloadSize
 	}
 	return raw, nil
 }

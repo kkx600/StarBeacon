@@ -458,12 +458,12 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			if run.Stage == 2 {
 				sample = plan.Spec.NegativeSampleID
 			}
-			v, err := scanSample(tx.QueryRow(ctx, `SELECT id,name,size,sha256,format,created_at,expires_at,origin FROM replay_samples WHERE tenant_id=$1 AND id=$2 AND state='ready' AND expires_at>now()+interval '31 minutes' FOR SHARE`, tenant, sample))
-			if errors.Is(err, pgx.ErrNoRows) {
+			v, sampleErr := scanSample(tx.QueryRow(ctx, `SELECT id,name,size,sha256,format,created_at,expires_at,origin FROM replay_samples WHERE tenant_id=$1 AND id=$2 AND state='ready' AND expires_at>now()+interval '31 minutes' FOR SHARE`, tenant, sample))
+			if errors.Is(sampleErr, pgx.ErrNoRows) {
 				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "sample_unavailable")
 			}
-			if err != nil {
-				return err
+			if sampleErr != nil {
+				return sampleErr
 			}
 			payload, err = control.ReplayPayload(control.Replay{SampleID: v.ID, SampleSHA256: v.SHA256, SampleSize: v.Size, RuleMode: "package", Package: &rules, Origin: v.Origin})
 		} else {
@@ -481,6 +481,10 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			}
 			payload, err = control.RulePayload(rules)
 		}
+		// 回放和发布比装载检查多带样本或授权信息，接近上限的规则包到这里才会超出。
+		if errors.Is(err, control.ErrPayloadSize) {
+			return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "package_too_large")
+		}
 		if err != nil {
 			return err
 		}
@@ -496,6 +500,9 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			}
 			if errors.Is(taskErr, ErrConflict) || errors.Is(taskErr, pgx.ErrNoRows) || errors.Is(taskErr, rulerelease.ErrQualification) {
 				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "task_qualification_changed")
+			}
+			if errors.Is(taskErr, control.ErrPayloadSize) {
+				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "package_too_large")
 			}
 			return taskErr
 		}

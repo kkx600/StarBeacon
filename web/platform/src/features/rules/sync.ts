@@ -91,6 +91,7 @@ export const syncCodes: Record<string, string> = {
   rules_digest_unavailable: '设备未上报有效规则摘要',
   rules_digest_changed: '实际规则已变化，请核对后重新授权',
   sample_unavailable: '样本不存在、已到期或剩余有效期不足',
+  package_too_large: '规则包超过单次下发上限，请拆分后重新保存计划',
   task_record_unavailable: '任务档案不可读取，禁止推定执行结果',
   task_qualification_changed: '发布资格或在途任务条件变化，请核对独立任务回执',
   apply_receipt_unverified: '发布回执缺少有效实际规则回读',
