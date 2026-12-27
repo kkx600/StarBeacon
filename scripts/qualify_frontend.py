@@ -75,7 +75,8 @@ def qualify(output: pathlib.Path, root: pathlib.Path = ROOT, max_workers: int = 
     phases = [
         # 类型检查和构建先行。它们与用例同时执行会争用处理器，使单个用例误报超时。
         [("tool-tests", ["node", "--test", "--test-reporter=tap", *tool_tests], 120),
-         ("typecheck", ["pnpm", "--dir", "web", "typecheck"], 300),
+         ("typecheck", ["pnpm", "--dir", "web", "-r", "--filter", "./platform", "--filter", "./collector", "run", "typecheck"], 300),
+         ("typecheck-tests", ["pnpm", "--dir", "web", "exec", "vue-tsc", "--noEmit", "-p", "tsconfig.tests.json"], 300),
          ("build", ["pnpm", "--dir", "web", "build"], 300)],
         [("coverage", ["pnpm", "--dir", "web", "exec", "vitest", "run", "--coverage", f"--maxWorkers={max_workers}", "--reporter=default", "--reporter=json", "--outputFile=" + str(output / "tests.json"), "--coverage.reportsDirectory=" + str(output / "coverage")], 600)],
     ]
