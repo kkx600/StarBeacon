@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -113,7 +114,19 @@ func (r *Runner) Parse(ctx context.Context, input, filter string, emit func(Pack
 	return r.parse(ctx, input, nil, MaxPDMLBytes, emit, "analyze", filter)
 }
 
+// Summarize 从指定序号之后只读取摘要字段。
+func (r *Runner) Summarize(ctx context.Context, input, filter string, after uint32, emit func(Packet) error) (int, error) {
+	if _, err := NativeSummaryArguments(filter, after); err != nil {
+		return 0, err
+	}
+	return r.execute(ctx, input, nil, emit, func(output io.Reader) (int, error) { return ReadSummary(output, emit) }, "summarize", filter, strconv.FormatUint(uint64(after), 10))
+}
+
 func (r *Runner) parse(ctx context.Context, input string, keys *os.File, outputLimit int64, emit func(Packet) error, args ...string) (int, error) {
+	return r.execute(ctx, input, keys, emit, func(output io.Reader) (int, error) { return ReadPDML(output, outputLimit, emit) }, args...)
+}
+
+func (r *Runner) execute(ctx context.Context, input string, keys *os.File, emit func(Packet) error, read func(io.Reader) (int, error), args ...string) (int, error) {
 	if r == nil || !filepath.IsAbs(input) || emit == nil {
 		return 0, ErrIsolation
 	}
@@ -136,7 +149,7 @@ func (r *Runner) parse(ctx context.Context, input string, keys *os.File, outputL
 	if err := cmd.Start(); err != nil {
 		return 0, ErrIsolation
 	}
-	count, readErr := ReadPDML(stdout, outputLimit, emit)
+	count, readErr := read(stdout)
 	interrupted := ctx.Err()
 	if readErr != nil {
 		cancel()

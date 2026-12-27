@@ -13,9 +13,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const MaxTLSKeyBytes = 64 << 10
-const MaxTLSCaptureBytes = 16 << 20
-
 var ErrKeyReference = errors.New("案件密钥引用不可用或授权已失效")
 
 type DecryptionRequest struct {

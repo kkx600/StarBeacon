@@ -135,7 +135,9 @@ func (p *Postgres) FinishPacketAnalysis(ctx context.Context, l PacketAnalysisLea
 
 func insertPacketAnalysisFrames(ctx context.Context, tx pgx.Tx, l PacketAnalysisLease, rows io.Reader, tally int) error {
 	decoder := json.NewDecoder(io.LimitReader(rows, packetanalysis.MaxRowBytes+1))
-	batch := make([]json.RawMessage, 0, 64)
+	// 摘要行只有数百字节，带协议树的行可达数十 KiB，因此同时按行数和字节数分批。
+	const maxRows, maxBytes = 1000, 4 << 20
+	batch, size := make([]json.RawMessage, 0, maxRows), 0
 	write := func() error {
 		data, err := json.Marshal(batch)
 		if err != nil {
@@ -144,7 +146,7 @@ func insertPacketAnalysisFrames(ctx context.Context, tx pgx.Tx, l PacketAnalysis
 		_, err = tx.Exec(ctx, `INSERT INTO packet_analysis_frames(tenant_id,job_id,ordinal,result)
 		  SELECT $1,$2,(v->>'ordinal')::integer,v FROM jsonb_array_elements($3::jsonb) AS input(v)`,
 			l.Actor.TenantID, l.ID, data)
-		batch = batch[:0]
+		batch, size = batch[:0], 0
 		return err
 	}
 	for range tally {
@@ -152,8 +154,8 @@ func insertPacketAnalysisFrames(ctx context.Context, tx pgx.Tx, l PacketAnalysis
 		if err := decoder.Decode(&value); err != nil {
 			return err
 		}
-		batch = append(batch, value)
-		if len(batch) == cap(batch) {
+		batch, size = append(batch, value), size+len(value)
+		if len(batch) == maxRows || size >= maxBytes {
 			if err := write(); err != nil {
 				return err
 			}

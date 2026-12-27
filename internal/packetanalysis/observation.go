@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -53,10 +54,7 @@ type ProtocolFlow struct {
 func networkFlows(layers []ProtocolNode) []ProtocolFlow {
 	var flows []ProtocolFlow
 	current, tunnel := -1, ""
-	for _, node := range layers {
-		if !node.isProtocol {
-			continue
-		}
+	for _, node := range withQuotedHeaders(layers) {
 		switch node.Name {
 		case "icmp", "icmpv6", "gre", "vxlan", "geneve", "gtp", "gtpv2", "l2tp", "ipip":
 			tunnel = node.Name
@@ -90,6 +88,44 @@ func networkFlows(layers []ProtocolNode) []ProtocolFlow {
 		}
 	}
 	return flows
+}
+
+// withQuotedHeaders 按出现顺序列出协议层。TShark 把差错报文引用的首部放在 ICMP 层内部，这里一并取出。
+func withQuotedHeaders(layers []ProtocolNode) []ProtocolNode {
+	out := make([]ProtocolNode, 0, len(layers))
+	for _, node := range layers {
+		if !node.isProtocol {
+			continue
+		}
+		out = append(out, node)
+		if node.Name == "icmp" || node.Name == "icmpv6" {
+			out = append(out, withQuotedHeaders(node.Subfields)...)
+		}
+	}
+	return out
+}
+
+// protocolSequence 优先采用解析器报告的协议序列，其中包含嵌套在其他层内部的协议。
+func protocolSequence(layers []ProtocolNode) []string {
+	names := []string{}
+	for _, layer := range layers {
+		if !layer.isProtocol {
+			continue
+		}
+		if sequence := fieldDisplay(layer, "frame.protocols"); layer.Name == "frame" && sequence != "" {
+			for name := range strings.SplitSeq(sequence, ":") {
+				// ethertype 只是分派步骤，不是协议层。
+				if name != "" && name != "ethertype" {
+					names = append(names, name)
+				}
+			}
+			return names
+		}
+		if layer.Name != "geninfo" && layer.Name != "frame" && layer.Name != "" {
+			names = append(names, layer.Name)
+		}
+	}
+	return names
 }
 
 func fieldDisplay(node ProtocolNode, name string) string {

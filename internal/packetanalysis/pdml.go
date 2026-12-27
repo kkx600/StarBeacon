@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +56,8 @@ type Packet struct {
 	OriginalLength   uint32         `json:"original_length"`
 	Layers           []ProtocolNode `json:"layers"`
 	FieldsLimited    bool           `json:"fields_limited,omitempty"`
+	// summary 表示 Layers 只含协议名和端点，没有完整协议树。
+	summary bool
 }
 
 // nodeBudget 限制单包字段数。超出的字段略过并标记，不影响其余报文。
@@ -210,7 +213,7 @@ func (r *pdmlReader) node() (ProtocolNode, error) {
 }
 
 func packetMetadata(layers []ProtocolNode) (Packet, error) {
-	packet := Packet{Layers: layers}
+	packet := Packet{Layers: unwrapFields(layers)}
 	var seen uint8
 	for _, layer := range layers {
 		if layer.Name != "geninfo" || !layer.isProtocol {
@@ -250,6 +253,21 @@ func packetMetadata(layers []ProtocolNode) (Packet, error) {
 		return Packet{}, ErrPDMLFormat
 	}
 	return packet, nil
+}
+
+// unwrapFields 去掉 TShark 为顶层字段套上的占位协议。其中的原始数据字段与完整协议树中的 data 层等价。
+func unwrapFields(layers []ProtocolNode) []ProtocolNode {
+	for i := len(layers) - 1; i >= 0; i-- {
+		if layers[i].Name != "fake-field-wrapper" {
+			continue
+		}
+		fields := layers[i].Subfields
+		for j := range fields {
+			fields[j].isProtocol = fields[j].isProtocol || fields[j].Name == "data"
+		}
+		layers = slices.Replace(layers, i, i+1, fields...)
+	}
+	return layers
 }
 
 func unsignedField(value string) (uint32, error) {

@@ -6,9 +6,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -181,10 +183,11 @@ func TestAnalysisKeepsCompletedPacketsWhenBudgetEnds(t *testing.T) {
 
 func TestAnalysisKeepsSummariesAfterProtocolTreeBudget(t *testing.T) {
 	input, packets := pcapFixture(t, 3, 40)
-	for i, size := range []int{1 << 10, MaxTreeBytes, 1 << 10} {
+	const trees = 64 << 10
+	for i, size := range []int{1 << 10, trees, 1 << 10} {
 		packets[i].Layers = []ProtocolNode{{Name: "ip", isProtocol: true, Display: strings.Repeat("x", size)}}
 	}
-	out, err := BuildResult(t.Context(), t.TempDir(), input, Source{ID: "fixture", Kind: "sample", Format: "pcap"}, Input{}, fixtureParser{packets})
+	out, err := buildResult(t.Context(), t.TempDir(), input, Source{ID: "fixture", Kind: "sample", Format: "pcap"}, Input{}, fixtureParser{packets}, trees, MaxCaptureBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,6 +206,90 @@ func TestAnalysisKeepsSummariesAfterProtocolTreeBudget(t *testing.T) {
 		}
 		if row.LayersOmitted != (i > 0) || (len(row.Layers) > 0) != (i == 0) || len(row.Protocols) != 1 || row.SHA256 == "" {
 			t.Fatal("摘要不完整或没有标记协议树已省略", i, row.LayersOmitted, row.Protocols)
+		}
+	}
+}
+
+type summarizingParser struct {
+	fixtureParser
+	after *uint32
+}
+
+func (p summarizingParser) Summarize(_ context.Context, _, _ string, after uint32, emit func(Packet) error) (int, error) {
+	*p.after = after
+	count := 0
+	for _, packet := range p.packets[after:] {
+		line := fmt.Sprintf("%d\t%d.000000000\t%d\t%d\tip:udp:dns\t192.0.2.1\t192.0.2.2\t\t\t\t\t5353\t53\t\t\t\t\t", packet.Ordinal, packet.EngineCapturedAt.Unix(), packet.OriginalLength, packet.CapturedLength)
+		n, err := ReadSummary(strings.NewReader(line+"\n"), emit)
+		if count += n; err != nil {
+			return count, err
+		}
+	}
+	return count, nil
+}
+
+func TestAnalysisSwitchesToSummaryFieldsAfterTreeBudget(t *testing.T) {
+	const packets, trees = 40, 8 << 10
+	input, parsed := pcapFixture(t, packets, 1<<10)
+	for i := range parsed {
+		parsed[i].Layers = []ProtocolNode{{Name: "ip", isProtocol: true, Display: strings.Repeat("x", 1<<10)}}
+	}
+	var after uint32
+	source := Source{ID: "fixture", Kind: "sample", Format: "pcap"}
+	// 导出预算只放得下前 10 个报文，逐包结果仍须覆盖全部报文。
+	out, err := buildResult(t.Context(), t.TempDir(), input, source, Input{}, summarizingParser{fixtureParser{parsed}, &after}, trees, 24+10*(16+1<<10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if out.Hits != packets || out.Limit == nil || *out.Limit != (Limit{Reason: "export", Through: 10}) || after == 0 || after >= packets {
+		t.Fatal("没有切换到摘要，或导出上限中断了处理", out.Hits, out.Limit, after)
+	}
+	if _, err := out.Rows.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(out.Rows)
+	for ordinal := uint32(1); ordinal <= packets; ordinal++ {
+		var row ResultPacket
+		if err := decoder.Decode(&row); err != nil {
+			t.Fatal(err)
+		}
+		if row.Ordinal != ordinal || row.LayersOmitted != (ordinal >= after) || row.SHA256 == "" {
+			t.Fatal("报文缺失、重复或没有标记协议树已省略", ordinal, row.Ordinal, row.LayersOmitted)
+		}
+		if ordinal > after && (len(row.Flows) != 1 || row.Flows[0].TargetPort != 53 || strings.Join(row.Protocols, " ") != "ip udp dns" || row.ProtocolEvidence != nil) {
+			t.Fatal("摘要缺少会话端点或协议", ordinal, row.Flows, row.Protocols)
+		}
+	}
+	proof, err := buildResult(t.Context(), t.TempDir(), input, source, Input{Filter: "tcp.stream == 0", IncludeDependencies: true}, summarizingParser{fixtureParser{parsed}, new(uint32)}, trees, MaxCaptureBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proof.Close()
+	if proof.Hits != packets || proof.Session == nil {
+		t.Fatal("会话完整性核对不能改用摘要字段", proof.Hits, proof.Session)
+	}
+}
+
+func TestSummaryKeepsLayerOrderAndReassemblyReferences(t *testing.T) {
+	line := "7\t1700000000.123456789\t150\t120\teth:ethertype:ip:gre:ip:tcp:tls\t10.0.0.1,192.0.2.1\t10.0.0.2,192.0.2.2\t\t\t1234\t443\t\t\t\t\t3,4\t\t5,7\n"
+	var packet Packet
+	if count, err := ReadSummary(strings.NewReader(line), func(p Packet) error { packet = p; return nil }); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	flows := networkFlows(packet.Layers)
+	if len(flows) != 2 || flows[0].Layer != "outer" || flows[0].Source != "10.0.0.1" || flows[1].Layer != "inner" || flows[1].Tunnel != "gre" || flows[1].Target != "192.0.2.2" || flows[1].TargetPort != 443 {
+		t.Fatal("外层与内层端点没有按层次还原", flows)
+	}
+	if refs := packetDependencies(packet); !slices.Equal(refs, []uint32{3, 4, 5}) {
+		t.Fatal("重组引用不完整", refs)
+	}
+	if packet.EngineCapturedAt.UnixNano() != 1700000000123456789 || packet.CapturedLength != 120 || packet.OriginalLength != 150 {
+		t.Fatal("时间或长度错误", packet)
+	}
+	for name, damaged := range map[string]string{"缺列": "7\t1700000000.1\t1\t1\n", "序号重复": line + line, "长度矛盾": strings.Replace(line, "150\t120", "120\t150", 1), "时间无效": strings.Replace(line, "1700000000.123456789", "昨天", 1)} {
+		if _, err := ReadSummary(strings.NewReader(damaged), func(Packet) error { return nil }); !errors.Is(err, ErrPDMLFormat) {
+			t.Fatal("损坏的摘要被接受", name, err)
 		}
 	}
 }

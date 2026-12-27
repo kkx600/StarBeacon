@@ -38,7 +38,6 @@ RUN set -eu; \
 WORKDIR /source
 COPY go.mod go.sum ./
 COPY internal/packetanalysis/command.go ./internal/packetanalysis/command.go
-COPY internal/packetanalysis/pdml.go ./internal/packetanalysis/pdml.go
 COPY deploy/packet-analysis ./deploy/packet-analysis
 RUN CGO_ENABLED=0 GOPROXY=off go build -trimpath -o /rootfs/opt/tshark/bin/packet-analysis ./deploy/packet-analysis \
     && mkdir -p /rootfs/evidence /rootfs/dev /rootfs/proc \

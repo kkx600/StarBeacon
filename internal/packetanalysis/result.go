@@ -64,8 +64,15 @@ func (w *boundedOutput) rollback(left int64) error {
 	return file.Truncate(size)
 }
 
+// errTreesFull 表示协议树预算已经用完，其余报文改用摘要字段处理。
+var errTreesFull = errors.New("协议树预算已用完")
+
 // BuildResult 在输出或时间预算用完时保留已完整处理的报文，并记录停止位置。ZIP 包含匹配包、逐包证据清单及版本，原始档案保持独立。
-func BuildResult(ctx context.Context, staging string, input *os.File, source Source, request Input, parser Parser) (_ *Result, err error) {
+func BuildResult(ctx context.Context, staging string, input *os.File, source Source, request Input, parser Parser) (*Result, error) {
+	return buildResult(ctx, staging, input, source, request, parser, MaxTreeBytes, MaxCaptureBytes)
+}
+
+func buildResult(ctx context.Context, staging string, input *os.File, source Source, request Input, parser Parser, trees, captured int64) (_ *Result, err error) {
 	if input == nil || parser == nil {
 		return nil, ErrIsolation
 	}
@@ -106,8 +113,8 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 	if err != nil {
 		return nil, err
 	}
+	selected.output.left = min(selected.output.left, captured)
 	rows := &boundedOutput{target: out.Rows, left: MaxRowBytes}
-	trees := int64(MaxTreeBytes)
 	var through uint32
 	windows := make(map[observationPoint]DirectionWindow)
 	var ordinals []bool
@@ -116,24 +123,33 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 	}
 	filter := strings.TrimSpace(request.Filter)
 	proof := newTCPProof(filter, request.IncludeDependencies)
-	out.Hits, err = parser.Parse(ctx, input.Name(), filter, func(packet Packet) error {
+	summarizer, _ := parser.(Summarizer)
+	exporting, exported := ordinals == nil, uint32(0)
+	handle := func(packet Packet) error {
+		if out.Hits == MaxPacketRows {
+			return ErrOutputLimit
+		}
 		frame, raw, err := capture.Match(ctx, packet)
 		if err != nil {
 			return err
 		}
 		dependencies := packetDependencies(packet)
-		confirmPacketRanges(packet.Layers, raw, frame.LinkType)
+		if !packet.summary {
+			confirmPacketRanges(packet.Layers, raw, frame.LinkType)
+		}
 		flows := networkFlows(packet.Layers)
 		names := []string{}
-		for _, layer := range packet.Layers {
-			if layer.isProtocol && layer.Name != "" && layer.Name != "geninfo" && layer.Name != "frame" && !slices.Contains(names, layer.Name) {
-				names = append(names, layer.Name)
+		for _, name := range protocolSequence(packet.Layers) {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
 			}
 		}
-		result := ResultPacket{Frame: frame, FieldsLimited: packet.FieldsLimited, Protocols: names, Flows: flows,
-			DependsOn: dependencies, ProtocolEvidence: qualifyProtocols(frame, packet.Layers, dependencies)}
+		result := ResultPacket{Frame: frame, FieldsLimited: packet.FieldsLimited, Protocols: names, Flows: flows, DependsOn: dependencies}
+		if !packet.summary {
+			result.ProtocolEvidence = qualifyProtocols(frame, packet.Layers, dependencies)
+		}
 		var row []byte
-		if trees > 0 {
+		if trees > 0 && !packet.summary {
 			result.Layers = packet.Layers
 			if row, err = json.Marshal(result); err != nil {
 				return err
@@ -158,8 +174,16 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 			for _, dependency := range dependencies {
 				ordinals[dependency] = true
 			}
-		} else if err := selected.add(ctx, frame); err != nil {
-			return err
+		} else if exporting {
+			// 导出原包写满后只停止复制，逐包结果继续生成。不加过滤条件时，完整原包可直接下载原归档。
+			switch err := selected.add(ctx, frame); {
+			case err == nil:
+				exported = frame.Ordinal
+			case exported > 0 && errors.Is(err, ErrOutputLimit):
+				exporting = false
+			default:
+				return err
+			}
 		}
 		if _, err := rows.Write(append(row, '\n')); err != nil {
 			return err
@@ -169,9 +193,23 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 			proof.proof.Exclude("packet_fields_limited")
 		}
 		through = frame.Ordinal
-		return proof.observe(frame, packet.Layers, flows)
-	})
+		out.Hits++
+		if err := proof.observe(frame, packet.Layers, flows); err != nil {
+			return err
+		}
+		// 会话完整性核对需要每个报文的载荷，仍读取完整协议树。
+		if result.Layers == nil && !packet.summary && summarizer != nil && proof == nil {
+			return errTreesFull
+		}
+		return nil
+	}
+	_, err = parser.Parse(ctx, input.Name(), filter, handle)
+	if errors.Is(err, errTreesFull) {
+		_, err = summarizer.Summarize(ctx, input.Name(), filter, through, handle)
+	}
 	switch {
+	case err == nil && ordinals == nil && !exporting:
+		out.Limit = &Limit{Reason: "export", Through: exported}
 	case err == nil:
 	case through > 0 && errors.Is(err, ErrOutputLimit):
 		out.Limit = &Limit{Reason: "output", Through: through}
@@ -180,7 +218,7 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 	default:
 		return nil, err
 	}
-	mode, selectedCount := "matching_packets", out.Hits
+	mode, selectedCount := "matching_packets", selected.exported
 	if ordinals != nil {
 		mode = "matching_packets_with_reported_dependencies"
 		var last uint32

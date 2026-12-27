@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strconv"
 	"syscall"
 
 	"github.com/kkx600/StarBeacon/internal/packetanalysis"
@@ -49,6 +50,15 @@ func launch(args []string) error {
 			return err
 		}
 		inputLimit = packetanalysis.MaxInputBytes
+	case len(args) == 3 && args[0] == "summarize":
+		after, err := strconv.ParseUint(args[2], 10, 32)
+		if err != nil {
+			return errors.New("摘要起始序号无效")
+		}
+		if command, err = packetanalysis.NativeSummaryArguments(args[1], uint32(after)); err != nil {
+			return err
+		}
+		inputLimit = packetanalysis.MaxInputBytes
 	case len(args) == 1 && args[0] == "decryption-baseline":
 		command, inputLimit = packetanalysis.NativeDecryptionArguments(false), packetanalysis.MaxTLSCaptureBytes
 	case len(args) == 1 && args[0] == "decryption-verify":
@@ -72,7 +82,7 @@ func launch(args []string) error {
 	}{
 		{syscall.RLIMIT_AS, 4 << 30},
 		{syscall.RLIMIT_CPU, 600},
-		{syscall.RLIMIT_FSIZE, packetanalysis.MaxPacketPDMLBytes},
+		{syscall.RLIMIT_FSIZE, packetanalysis.MaxNativeFileBytes},
 		{syscall.RLIMIT_NOFILE, 64},
 		{syscall.RLIMIT_CORE, 0},
 	} {

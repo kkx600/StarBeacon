@@ -4,6 +4,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"runtime"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -88,7 +89,8 @@ func NewAnalysis(db *store.Postgres, vault *secrets.Vault, policy outbound.Polic
 	}
 	river.AddWorker(workers, packets)
 	if packets.Parser != nil {
-		queues[packetanalysis.Queue] = river.QueueConfig{MaxWorkers: 1}
+		// 每个解析器最多占用一个处理器核心和 4 GiB 内存，按处理器数量保留余量。
+		queues[packetanalysis.Queue] = river.QueueConfig{MaxWorkers: min(4, max(1, runtime.GOMAXPROCS(0)/8))}
 	}
 	return river.NewClient(riverpgxv5.New(db.Pool), &river.Config{
 		Schema: assistant.QueueSchema, Workers: workers, Queues: queues,

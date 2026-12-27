@@ -114,3 +114,25 @@ func TestReadPDMLBoundsDisplayAndReturnsConsumerErrors(t *testing.T) {
 		t.Fatal("消费者失败被伪装为已交付的结果", count, err)
 	}
 }
+
+func TestReadPDMLUnwrapsFieldsAndFindsQuotedHeaders(t *testing.T) {
+	quoted := `<proto name="ip"><field name="ip.src" show="192.0.2.1"/><field name="ip.dst" show="192.0.2.53"/></proto><proto name="udp"><field name="udp.srcport" show="5353"/><field name="udp.dstport" show="53"/></proto>`
+	input := "<pdml>" + frame(1, "", `<proto name="frame"><field name="frame.protocols" show="eth:ethertype:ip:icmp:ip:udp:dns"/></proto><proto name="ip"><field name="ip.src" show="192.0.2.53"/><field name="ip.dst" show="192.0.2.1"/></proto><proto name="icmp">`+quoted+`</proto>`) +
+		frame(2, "", `<proto name="ip"/><proto name="fake-field-wrapper"><field name="data" value="61"/></proto>`) +
+		frame(3, "", `<proto name="tcp"/><proto name="fake-field-wrapper"><field name="tcp.segments"/></proto><proto name="http"/>`) + "</pdml>"
+	var names []string
+	var flows []ProtocolFlow
+	if _, err := ReadPDML(strings.NewReader(input), 1<<20, func(packet Packet) error {
+		names = append(names, strings.Join(protocolSequence(packet.Layers), " "))
+		flows = append(flows, networkFlows(packet.Layers)...)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(names, "|") != "eth ip icmp ip udp dns|ip data|tcp http" {
+		t.Fatal("协议名包含内部占位或缺少嵌套协议", names)
+	}
+	if len(flows) != 2 || flows[1] != (ProtocolFlow{Layer: "quoted", Source: "192.0.2.1", Target: "192.0.2.53", Transport: "udp", SourcePort: 5353, TargetPort: 53, Tunnel: "icmp"}) {
+		t.Fatal("没有识别差错报文引用的会话", flows)
+	}
+}

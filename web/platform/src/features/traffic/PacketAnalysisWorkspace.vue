@@ -135,6 +135,13 @@ const limitReasons = {
   time: '解析达到时限',
   export: '导出的原包达到大小上限',
 };
+function limitMessage(limit: NonNullable<Job['limit']>) {
+  const scope =
+    limit.reason === 'export'
+      ? `下载文件只包含到第 ${limit.through_ordinal} 号报文，逐包结果不受影响`
+      : `只处理到第 ${limit.through_ordinal} 号报文，其后的报文没有检查`;
+  return `${limitReasons[limit.reason]}，${scope}。`;
+}
 const jobs = shallowRef<JobsPage>({ items: [], available: false });
 const frames = shallowRef<FramesPage>({ items: [], hits: 0 });
 const selected = shallowRef<Job | null>(null);
@@ -521,7 +528,9 @@ onScopeDispose(() => {
             :value="states[record.state]"
             :tone="statusTerms[states[record.state]]"
           />
-          <span v-else-if="column.key === 'hits'">{{ record.hits }}{{ record.limit ? '（部分）' : '' }}</span>
+          <span v-else-if="column.key === 'hits'"
+            >{{ record.hits }}{{ record.limit && record.limit.reason !== 'export' ? '（部分）' : '' }}</span
+          >
           <span v-else-if="column.key === 'created'">{{ formatTime(record.created_at) }}</span>
           <a-button
             v-else-if="column.key === 'action'"
@@ -635,7 +644,7 @@ onScopeDispose(() => {
         type="warning"
         show-icon
         class="section-gap"
-        :message="`${limitReasons[selected.limit.reason]}，只处理到第 ${selected.limit.through_ordinal} 号报文，其后的报文没有检查。`"
+        :message="limitMessage(selected.limit)"
       >
         <template #action
           ><a-button size="small" :disabled="working" @click="continueAfter(selected)">填入续查条件</a-button></template

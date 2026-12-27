@@ -257,7 +257,16 @@ func randomPDML(random *rand.Rand) string {
 }
 
 func TestPDMLReaderMatchesStandardDecoder(t *testing.T) {
-	random := rand.New(rand.NewPCG(1, 2))
+	for seed := range uint64(6) {
+		t.Run(strconv.FormatUint(seed, 10), func(t *testing.T) {
+			t.Parallel()
+			comparePDMLReaders(t, rand.New(rand.NewPCG(seed, 2)), 500)
+		})
+	}
+}
+
+func comparePDMLReaders(t *testing.T, random *rand.Rand, samples int) {
+	t.Helper()
 	read := func(parse func(io.Reader, int64, func(Packet) error) (int, error), input string) ([]Packet, error) {
 		var packets []Packet
 		_, err := parse(strings.NewReader(input), int64(len(input)), func(packet Packet) error {
@@ -267,7 +276,7 @@ func TestPDMLReaderMatchesStandardDecoder(t *testing.T) {
 		return packets, err
 	}
 	accepted, rejected := 0, 0
-	for range 3000 {
+	for range samples {
 		input := randomPDML(random)
 		damaged := random.IntN(3) != 0
 		if damaged {
@@ -298,7 +307,7 @@ func TestPDMLReaderMatchesStandardDecoder(t *testing.T) {
 			rejected++
 		}
 	}
-	if accepted < 500 || rejected < 500 {
+	if accepted < samples/6 || rejected < samples/6 {
 		t.Fatal("样本没有同时覆盖接受与拒绝", accepted, rejected)
 	}
 }

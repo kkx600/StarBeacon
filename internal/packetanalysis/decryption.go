@@ -6,21 +6,9 @@ import (
 	"slices"
 )
 
-const EvidenceKeyPath = "/evidence/session.keys"
-const decryptionFilter = "(tls || quic) && (http || http2 || http3)"
-
 type DecryptionFinding struct {
 	Ordinal  uint32 `json:"ordinal"`
 	Protocol string `json:"protocol"`
-}
-
-// NativeDecryptionArguments 固定输入、字段范围及密钥文件，禁止从用户输入追加解析器选项。
-func NativeDecryptionArguments(authorized bool) []string {
-	args, _ := NativeArguments(decryptionFilter)
-	if authorized {
-		args = append(args, "-o", "tls.keylog_file:"+EvidenceKeyPath)
-	}
-	return args
 }
 
 // VerifyDecryption 对同一冻结输入做有授权密钥和无密钥的比较，只返回新增应用协议的包序号。

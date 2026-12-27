@@ -197,11 +197,12 @@ it('部分结果说明处理位置，可带入续查条件，并提示省略的�
     limit: { reason: 'output', through_ordinal: 5662 },
     source: { ...job.source, id: 'packet_big' },
   };
+  const exported = { ...job, id: 'analysis_export', hits: 9, limit: { reason: 'export', through_ordinal: 7 } };
   const api = new ApiClient('/api/v1');
   vi.spyOn(api, 'request').mockImplementation(async path => {
     if (path.endsWith('/packets/2')) return { ...frame, layers_omitted: true };
     if (path.includes('/packets?')) return { items: [frame], hits: 1 };
-    return { items: [partial], available: true };
+    return { items: [partial, exported], available: true };
   });
   const router = createRouter({
     history: createMemoryHistory(),
@@ -229,4 +230,12 @@ it('部分结果说明处理位置，可带入续查条件，并提示省略的�
   expect(wrapper.get<HTMLInputElement>('input[aria-label="显示过滤器"]').element.value).toBe('frame.number > 5662');
   await press('协议树');
   expect(wrapper.text()).toContain('frame.number == 2');
+  expect(wrapper.text()).not.toContain('9（部分）');
+  await wrapper
+    .findAll('button')
+    .filter(button => button.text() === '查看')
+    .at(-1)!
+    .trigger('click');
+  await flushPromises();
+  expect(wrapper.text()).toContain('下载文件只包含到第 7 号报文，逐包结果不受影响。');
 });

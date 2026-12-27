@@ -11,11 +11,17 @@
 ```sh
 mkdir -p .local/packet-analysis/build/internal/packetanalysis .local/packet-analysis/build/deploy
 cp go.mod go.sum .local/packet-analysis/build/
-cp internal/packetanalysis/command.go internal/packetanalysis/pdml.go .local/packet-analysis/build/internal/packetanalysis/
+cp internal/packetanalysis/command.go .local/packet-analysis/build/internal/packetanalysis/
 cp -R deploy/packet-analysis .local/packet-analysis/build/deploy/
 docker build -f deploy/Dockerfile.packet-analysis -t starbeacon/packet-analysis:4.6.9 .local/packet-analysis/build
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 4g --cpus 2 --pids-limit 64 starbeacon/packet-analysis:4.6.9 --version
+```
+
+改动启动参数、解析代码或升级 TShark 后，在 `home_dev` 用真实解析器核对摘要与完整协议树是否一致：
+
+```sh
+PACKET_ANALYSIS_ROOTFS=<导出的根文件系统> go test -tags packetnative -run Native ./internal/packetanalysis
 ```
 
 ## 部署
@@ -26,6 +32,6 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
 
 授权清单记录 `tenant_id`、`actor_id`、`case_id`、`capture_sha256`、`key_sha256` 和 RFC 3339 格式的 `expires_at`，有效期最长一天。授权绑定正在处理的案件、负责人和原包摘要，移除授权清单即可撤销。核验最多读取 16 MiB 已冻结原包。结果记录因本次授权新增的应用协议及包序号，普通取证和 PCAP 导出仍使用原始捕获材料。
 
-作业镜像内使用 UID 65532，挂载原始输入只读，内核命名空间内只有回环接口。Bubblewrap 在初始隔离完成后加载系统调用过滤器，禁止解析器创建或加入新的命名空间。运行入口使用固定参数进行两遍解析，限制地址空间、CPU 时间、文件大小及打开文件数。平台单进程取证队列并发为 1，每租户最多排队或运行 2 个任务。
+作业镜像内使用 UID 65532，挂载原始输入只读，内核命名空间内只有回环接口。Bubblewrap 在初始隔离完成后加载系统调用过滤器，禁止解析器创建或加入新的命名空间。运行入口使用固定参数进行两遍解析，限制地址空间、CPU 时间、文件大小及打开文件数。平台每 8 个处理器核心同时运行 1 个任务，最少 1 个，最多 4 个，每租户最多排队或运行 2 个任务。每个任务最多占用 4 GiB 内存和约 3 GiB 暂存空间。
 
 取证包保全延长应用管理的派生制品留存。对象桶保留策略、对象锁和探针原包保全在生产存储验收中单独确认。运行平台容器时使用经批准的命名空间策略和只读挂载。
