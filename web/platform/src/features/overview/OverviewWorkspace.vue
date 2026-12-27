@@ -4,7 +4,6 @@ import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref } from '
 import { useRouter } from 'vue-router';
 import {
   Modal as AModal,
-  Table as ATable,
   Progress as AProgress,
   Checkbox as ACheckbox,
   Collapse as ACollapse,
@@ -13,6 +12,7 @@ import {
   theme,
 } from 'ant-design-vue';
 import type { EChartsCoreOption } from 'echarts/core';
+import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { palette, screenChartPalette } from '@starbeacon/shared/theme.ts';
@@ -79,11 +79,11 @@ const trend = computed<EChartsCoreOption>(() => ({
   xAxis: {
     ...axis.value,
     type: 'category',
-    data: data.value?.events.trend.map(b => formatTime(b.key, { timeZone: 'UTC' })) ?? [],
+    data: data.value?.events.trend.map(b => formatTime(b.key)) ?? [],
     axisLabel: {
       ...axis.value.axisLabel,
       hideOverlap: true,
-      formatter: (value: string) => (value.length >= 19 ? `${value.slice(5, 13)}时` : value),
+      formatter: (value: string) => (value.length >= 19 ? value.slice(5, 16) : value),
     },
   },
   yAxis: { ...axis.value, type: 'value', min: 0, minInterval: 1, name: '告警数' },
@@ -131,9 +131,11 @@ function severityColor(level: string) {
   if (level === 'low') return lineColor.value;
   return palette.chartNeutral;
 }
+// 日粒度由服务端按 UTC 自然日分桶，刻度仍按浏览器时区标出每个桶的起点。
+const trendInterval = computed(() => (data.value?.events.interval === 'day' ? '按天（UTC 日界）' : '按小时'));
 const trendLabel = computed(() =>
   data.value
-    ? `已索引告警趋势，UTC ${data.value.window.start} 至 ${data.value.window.end}，${data.value.events.interval === 'day' ? '按天' : '按小时'}汇总，${data.value.alert_progress?.state === 'complete' ? '共' : '已观测'} ${data.value.events.total} 条告警。图形用于近似展示。`
+    ? `已索引告警趋势，${formatTime(data.value.window.start)} 至 ${formatTime(data.value.window.end)}，${trendInterval.value}汇总，${data.value.alert_progress?.state === 'complete' ? '共' : '已观测'} ${data.value.events.total} 条告警。图形用于近似展示。`
     : '暂无告警趋势数据',
 );
 function distributionLabel(title: string, value: Distribution) {
@@ -242,7 +244,7 @@ function alerts() {
             <section class="panel overview-wide">
               <div class="panel-header">
                 <h2>告警趋势</h2>
-                <span>{{ data.events.interval === 'day' ? '按天' : '按小时' }} · UTC</span>
+                <span>{{ trendInterval }}</span>
               </div>
               <OverviewChart
                 v-if="data.events.total !== '0' && data.events.trend.length"
@@ -343,17 +345,14 @@ function alerts() {
           ><p class="muted">
             其他：{{ countText(detail.other) }} · 分布误差上界：{{ countText(detail.error_upper_bound) }}
           </p>
-          <div class="table-wrap">
-            <a-table
-              :data-source="[...detail.buckets]"
-              :columns="[
-                { title: '分布项', dataIndex: 'key' },
-                { title: '告警数', dataIndex: 'count' },
-              ]"
-              row-key="key"
-              :pagination="false"
-              :scroll="{ x: 420 }"
-            /></div></template
+          <ListTable
+            :data-source="[...detail.buckets]"
+            :columns="[
+              { title: '分布项', dataIndex: 'key' },
+              { title: '告警数', dataIndex: 'count' },
+            ]"
+            row-key="key"
+            :scroll="{ x: 420 }" /></template
       ></a-modal>
     </a-config-provider>
   </section>
@@ -454,6 +453,7 @@ function alerts() {
 .overview-screen {
   --text: var(--screen-text);
   --muted: var(--screen-muted);
+  --field-label: var(--screen-muted);
   --surface: var(--screen-panel);
   --line: var(--screen-line);
   --primary: var(--screen-blue);

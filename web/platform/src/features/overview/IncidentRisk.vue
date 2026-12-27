@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { Input as AInput, Modal as AModal, Select as ASelect, Table as ATable } from 'ant-design-vue';
+import { Input as AInput, Modal as AModal, Select as ASelect } from 'ant-design-vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
+import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PriorityPanel from './PriorityPanel.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
@@ -219,19 +220,20 @@ const scopeText = computed(() => {
               <AlertSourceProgress :progress="data.alert_progress" />
             </details>
             <template v-if="data.items.length">
-              <a-table :columns="columns" :data-source="data.items" row-key="id" size="small" :pagination="false">
+              <ListTable :columns="columns" :data-source="data.items">
                 <template #bodyCell="{ column, record }"
                   ><template v-if="column.key === 'score'">{{ scoreText(record as RiskRow) }}</template
                   ><template v-else-if="column.key === 'band'">{{ riskBandText(record as RiskRow) }}</template
                   ><a-button
                     v-else-if="column.key === 'action'"
                     type="link"
+                    size="small"
                     :disabled="pending"
                     @click="openRow(record.id)"
                     >查看评分依据</a-button
                   ></template
                 >
-              </a-table>
+              </ListTable>
               <ListPager
                 :page="data.page"
                 :page-size="data.limit"

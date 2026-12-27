@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { Input as AInput, Modal as AModal, Table as ATable } from 'ant-design-vue';
+import { Input as AInput, Modal as AModal } from 'ant-design-vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
+import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
@@ -172,14 +173,7 @@ const columns = [
           {{ data.scope.organization_id || '全部授权组织' }} · {{ data.scope.network_domain || '全部授权网络域'
           }}<template v-if="data.scope.asset_group_id"> · 授权资产组 {{ data.scope.asset_group_id }}</template>
         </p>
-        <a-table
-          row-key="id"
-          size="small"
-          :columns="columns"
-          :data-source="data.items"
-          :pagination="false"
-          :loading="pending"
-        >
+        <ListTable :columns="columns" :data-source="data.items" :loading="pending">
           <template #bodyCell="{ column, record }">
             <StatusTag
               v-if="column.key === 'state'"
@@ -190,7 +184,7 @@ const columns = [
               record[column.key] ? formatTime(record[column.key]) : '—'
             }}</template>
           </template>
-        </a-table>
+        </ListTable>
         <ListPager
           :page="data.page"
           :page-size="data.limit"

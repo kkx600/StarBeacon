@@ -327,6 +327,13 @@ async function cancel(id: string) {
 .assistant-composer {
   margin-bottom: 12px;
 }
+.assistant-context,
+.assistant-composer {
+  padding: var(--section-gap) var(--panel-inset);
+}
+.assistant-conversation > :is(.ant-alert, .ant-btn) {
+  margin-inline: var(--panel-inset);
+}
 .assistant-fields {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
@@ -351,7 +358,7 @@ async function cancel(id: string) {
 .assistant-turn {
   display: grid;
   gap: 8px;
-  padding: 12px 0;
+  padding: var(--section-gap) var(--panel-inset);
   border-top: 1px solid var(--line);
 }
 .assistant-question {
@@ -381,6 +388,6 @@ async function cancel(id: string) {
 .assistant-composer > .muted,
 .assistant-context > .muted {
   font-size: 12px;
-  margin-bottom: 0;
+  margin: var(--related-gap) 0 0;
 }
 </style>

@@ -60,6 +60,9 @@ h2 {
   font-size: 13px;
   max-width: 72ch;
 }
+.muted {
+  color: var(--muted);
+}
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);

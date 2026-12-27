@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { Table as ATable } from 'ant-design-vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
+import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import PriorityPanel from './PriorityPanel.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -128,30 +128,22 @@ function togglePanel() {
             </a-button>
           </div>
           <template v-if="expanded">
-            <div class="table-wrap">
-              <a-table
-                :columns="columns"
-                :data-source="data.items"
-                :pagination="false"
-                row-key="id"
-                table-layout="fixed"
-              >
-                <template #bodyCell="{ column, record }">
-                  <StatusTag
-                    v-if="column.key === 'status'"
-                    :value="taskStatuses[record.status as keyof typeof taskStatuses]"
-                    :tone="incidentTaskStatusTones[record.status as keyof typeof taskStatuses]"
-                  />
-                  <template v-else-if="column.key === 'assignee'">{{ record.assignee_name || '未分派' }}</template>
-                  <template v-else-if="column.key === 'due'">{{ formatTime(record.due_at) }}</template>
-                  <router-link
-                    v-else-if="column.key === 'incident'"
-                    :to="{ path: '/incidents', query: { incident_id: record.incident_id } }"
-                    >查看事件</router-link
-                  >
-                </template>
-              </a-table>
-            </div>
+            <ListTable :columns="columns" :data-source="data.items">
+              <template #bodyCell="{ column, record }">
+                <StatusTag
+                  v-if="column.key === 'status'"
+                  :value="taskStatuses[record.status as keyof typeof taskStatuses]"
+                  :tone="incidentTaskStatusTones[record.status as keyof typeof taskStatuses]"
+                />
+                <template v-else-if="column.key === 'assignee'">{{ record.assignee_name || '未分派' }}</template>
+                <template v-else-if="column.key === 'due'">{{ formatTime(record.due_at) }}</template>
+                <router-link
+                  v-else-if="column.key === 'incident'"
+                  :to="{ path: '/incidents', query: { incident_id: record.incident_id } }"
+                  >查看事件</router-link
+                >
+              </template>
+            </ListTable>
             <ListPager
               :page="data.page"
               :page-size="data.limit"

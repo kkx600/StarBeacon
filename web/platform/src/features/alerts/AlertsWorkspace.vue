@@ -110,10 +110,12 @@ watch(
         <h2>告警列表</h2>
         <span class="muted">{{ formatTime(range.start) }} — {{ formatTime(range.end) }}</span>
       </div>
-      <a-button v-if="workflow" :disabled="!checked.length || pending || !!error" @click="openBatch">
-        批量分派{{ checked.length ? `（${checked.length}）` : '' }}
-      </a-button>
-      <MetricBar v-if="!pending && !error" embedded :items="[{ label: '匹配告警', value: result.total }]" />
+      <div class="filter-actions">
+        <MetricBar v-if="!pending && !error" embedded :items="[{ label: '匹配告警', value: result.total }]" />
+        <a-button v-if="workflow" :disabled="!checked.length || pending || !!error" @click="openBatch">
+          批量分派{{ checked.length ? `（${checked.length}）` : '' }}
+        </a-button>
+      </div>
     </div>
     <StatePanel
       :loading="pending"

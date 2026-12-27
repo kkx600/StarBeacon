@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { Select } from 'ant-design-vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import ListPager from '../packages/shared/src/components/ListPager.vue';
 import GatewayBlocksView from '../platform/src/views/GatewayBlocksView.vue';
@@ -192,8 +193,20 @@ function action(w: { findAll(selector: 'button'): DOMWrapper<HTMLButtonElement>[
 }
 function field(text: string) {
   return body()
-    .findAll('.ant-modal label')
-    .find(label => label.text().startsWith(text))!;
+    .findAll('.ant-modal .ant-form-item, .ant-modal .ant-checkbox-wrapper')
+    .find(item => item.text().startsWith(text))!;
+}
+function choice(w: VueWrapper, id: string) {
+  return w.findAllComponents(Select).find(item => item.props('id') === 'gateway-policy-' + id)!;
+}
+async function choose(w: VueWrapper, id: string, value: string) {
+  choice(w, id).vm.$emit('update:value', value);
+  await flushPromises();
+}
+const choices = (w: VueWrapper, id: string) => choice(w, id).props('options') as { value: string; label: string }[];
+async function send(form: Pick<DOMWrapper<Element>, 'trigger'>) {
+  await form.trigger('submit');
+  await flushPromises();
 }
 async function screen(
   component: typeof GatewayBlocksView | typeof GatewayBlockSettings | typeof GatewayPolicyEditor,
@@ -305,17 +318,15 @@ describe('网关阻断记录', () => {
 
 describe('网关阻断设置', () => {
   it('绑定独立执行网关，拒绝绑定未回读的保存结果', async () => {
-    await screen(GatewayPolicyEditor, { policy: archived });
+    const w = await screen(GatewayPolicyEditor, { policy: archived });
     const editor = body().get('.ant-modal');
-    const selector = field('执行网关').get('select');
     const selected = [executorBinding.sensor_id, executorBinding.registration_id, executorBinding.config_sha256].join(
       '/',
     );
-    expect(selector.findAll('option').map(option => option.element.value)).toEqual(['', selected]);
-    await selector.setValue(selected);
+    expect(choices(w, 'executor').map(option => option.value)).toEqual(['', selected]);
+    await choose(w, 'executor', selected);
     request.mockResolvedValueOnce({ ...archived, revision: archived.revision + 1 });
-    await editor.get('form').trigger('submit');
-    await flushPromises();
+    await send(editor.get('form'));
     expect(request).toHaveBeenCalledWith(
       '/gateway-block/policies/' + archived.id,
       expect.objectContaining({
@@ -341,7 +352,7 @@ describe('网关阻断设置', () => {
       await flushPromises();
     }
     const form = w.get('form');
-    const limit = form.get('input[type=number]');
+    const limit = form.get('input[role=spinbutton]');
     await limit.setValue(61);
     await form.trigger('submit');
     expect(w.text()).toContain('每分钟限额须为 1 至 60');
@@ -355,7 +366,7 @@ describe('网关阻断设置', () => {
     request.mockResolvedValueOnce({ revision: 2, enabled: true, per_minute: 16 });
     await action(w, '刷新设置').trigger('click');
     await flushPromises();
-    expect((w.get('form input[type=number]').element as HTMLInputElement).value).toBe('16');
+    expect((w.get('form input[role=spinbutton]').element as HTMLInputElement).value).toBe('16');
     await action(w, '新建策略').trigger('click');
     await flushPromises();
     await action(body().get('.ant-modal'), '取消').trigger('click');
@@ -367,7 +378,7 @@ describe('网关阻断设置', () => {
     expect(w.text()).toContain('验收网关策略');
     expect(w.text()).toContain('未预授权');
     await w.get('form input[type=checkbox]').setValue(true);
-    await w.get('form input[type=number]').setValue(17);
+    await w.get('form input[role=spinbutton]').setValue(17);
     await action(w, '保存设置').trigger('click');
     await flushPromises();
     expect(request).toHaveBeenCalledWith(
@@ -380,17 +391,15 @@ describe('网关阻断设置', () => {
     expect(w.text()).toContain('网关设置已保存');
     await w.get('[data-row-key="policy_gateway"] button').trigger('click');
     await flushPromises();
-    await body().get('.ant-modal form').trigger('submit');
+    await send(body().get('.ant-modal form'));
     expect(body().get('.ant-modal').text()).toContain('选择当前部署的联动插件');
-    const plugin = field('联动插件及设备').get('select');
-    expect(plugin.findAll('option').map(x => x.text())).toContain('plugin_owned（原绑定）');
-    await plugin.setValue(`plugin_owned/2/connector_owned/${device.config_sha256}`);
+    expect(choices(w, 'plugin').map(option => option.label)).toContain('plugin_owned（原绑定）');
+    await choose(w, 'plugin', `plugin_owned/2/connector_owned/${device.config_sha256}`);
     await field('联动封禁时长').get('input').setValue(121);
-    await body().get('.ant-modal form').trigger('submit');
+    await send(body().get('.ant-modal form'));
     expect(body().get('.ant-modal').text()).toContain('封禁时长须为');
     await field('联动封禁时长').get('input').setValue(90);
-    await body().get('.ant-modal form').trigger('submit');
-    await flushPromises();
+    await send(body().get('.ant-modal form'));
     expect(request).toHaveBeenCalledWith(
       '/gateway-block/policies/policy_gateway',
       expect.objectContaining({
@@ -412,33 +421,31 @@ describe('网关阻断设置', () => {
     await action(w, '新建策略').trigger('click');
     await flushPromises();
     const form = body().get('.ant-modal form');
-    await form.trigger('submit');
+    await send(form);
     expect(form.text()).toContain('选择已注册的采集器');
     await field('策略标识').get('input').setValue('owned');
     await field('名称').get('input').setValue('实验新建');
-    await field('观测采集器').get('select').setValue('sensor_owned/registration_owned');
-    await form.trigger('submit');
+    await choose(w, 'sensor', 'sensor_owned/registration_owned');
+    await send(form);
     expect(form.text()).toContain('规则编号和修订');
     await field('规则编号').get('input').setValue('1003340');
     await field('规则修订').get('input').setValue('1');
-    await form.trigger('submit');
+    await send(form);
     expect(form.text()).toContain('各填写 1 至 16 个 CIDR');
     await field('源侧 CIDR').get('textarea').setValue('10.203.35.0/24，10.203.37.0/24');
     await field('目的侧 CIDR').get('textarea').setValue('10.203.36.0/24');
     await field('网关租约').get('input').setValue(4);
-    await form.trigger('submit');
+    await send(form);
     expect(form.text()).toContain('5 至 60 秒');
     await field('网关租约').get('input').setValue(10);
     await field('授权截止时间').get('input').setValue('');
-    await form.trigger('submit');
+    await send(form);
     expect(form.text()).toContain('未来 24 小时');
     await field('授权截止时间').get('input').setValue('2026-11-26T07:00');
     request.mockRejectedValueOnce(new Error('策略修订已变化'));
-    await form.trigger('submit');
-    await flushPromises();
+    await send(form);
     expect(form.text()).toContain('策略修订已变化');
-    await form.trigger('submit');
-    await flushPromises();
+    await send(form);
     expect(request).toHaveBeenCalledWith(
       '/gateway-block/policies/owned',
       expect.objectContaining({
@@ -466,8 +473,7 @@ describe('网关阻断设置', () => {
     await action(form, '重读插件').trigger('click');
     await flushPromises();
     await field('启用策略').get('input').setValue(false);
-    await form.trigger('submit');
-    await flushPromises();
+    await send(form);
     expect(w.emitted('saved')).toHaveLength(1);
     expect(request).toHaveBeenCalledWith(
       '/gateway-block/policies/policy_gateway',

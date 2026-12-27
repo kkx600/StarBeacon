@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { Input as AInput, Table as ATable } from 'ant-design-vue';
+import { Input as AInput } from 'ant-design-vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
+import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PriorityPanel from './PriorityPanel.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
@@ -192,19 +193,20 @@ const basis = { host: '端点进程结果', service: '业务不可用', alert: '
               {{ data.scope.network_domain || '全部授权网络域' }}
             </p>
             <template v-if="data.items.length">
-              <a-table :columns="columns" :data-source="data.items" row-key="id" size="small" :pagination="false">
+              <ListTable :columns="columns" :data-source="data.items">
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'at'">{{ formatTime(record.occurred_at) }}</template>
                   <a-button
                     v-else-if="column.key === 'basis'"
                     type="link"
+                    size="small"
                     :aria-expanded="expanded === record.id"
                     :disabled="loading"
                     @click="toggle(record.id)"
                     >{{ basis[record.basis as keyof typeof basis] }}</a-button
                   >
                 </template>
-              </a-table>
+              </ListTable>
               <template v-for="item in data.items" :key="item.id">
                 <div v-if="expanded === item.id" class="impact-refs">
                   <strong>{{ item.name }}的证据引用</strong>

@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
-import { Alert as AAlert, Button as AButton, Table as ATable } from 'ant-design-vue';
+import {
+  Alert as AAlert,
+  Button as AButton,
+  Checkbox as ACheckbox,
+  InputNumber as AInputNumber,
+  Table as ATable,
+} from 'ant-design-vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
@@ -115,18 +121,10 @@ function policySaved() {
         <AAlert v-if="saveError" type="error" show-icon :message="saveError" />
         <AAlert v-if="notice" type="success" show-icon :message="notice" />
         <div class="gateway-settings-fields">
-          <label><input v-model="enabled" type="checkbox" :disabled="saving" />启用连接阻断</label>
-          <label>
-            每分钟限额
-            <input
-              v-model.number="perMinute"
-              class="ant-input limit-input"
-              type="number"
-              min="1"
-              max="60"
-              required
-              :disabled="saving"
-            />
+          <ACheckbox v-model:checked="enabled" :disabled="saving">启用连接阻断</ACheckbox>
+          <label for="gateway-block-limit">
+            每分钟限额（1–60）
+            <AInputNumber id="gateway-block-limit" v-model:value="perMinute" class="limit-input" :disabled="saving" />
           </label>
           <AButton type="primary" html-type="submit" :disabled="!dirty" :loading="saving">保存设置</AButton>
           <AButton :disabled="saving" @click="loadSettings">刷新设置</AButton>
@@ -219,6 +217,7 @@ function policySaved() {
 .gateway-settings {
   display: grid;
   gap: var(--related-gap);
+  padding-top: var(--section-gap);
 }
 .gateway-settings-fields,
 .gateway-settings-fields label {
@@ -231,7 +230,7 @@ function policySaved() {
   gap: var(--field-gap);
 }
 .limit-input {
-  width: 72px;
+  width: 88px;
 }
 .gateway-settings p {
   margin: 0;

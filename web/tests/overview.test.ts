@@ -17,6 +17,7 @@ import { useAlerts } from '../platform/src/features/alerts/useAlerts';
 import OverviewWorkspace from '../platform/src/features/overview/OverviewWorkspace.vue';
 import OverviewChart from '../platform/src/features/overview/OverviewChart.vue';
 import { palette, screenChartPalette } from '../packages/shared/src/theme';
+import { formatTime } from '../packages/shared/src/types';
 const { request, setOption, resize, dispose, chartInit } = vi.hoisted(() => ({
   request: vi.fn(),
   setOption: vi.fn(),
@@ -196,6 +197,10 @@ describe('态势数据范围与交互', () => {
     const charts = wrapper.findAllComponents(OverviewChart);
     expect(charts[0]!.props('option')).toMatchObject({ yAxis: { minInterval: 1 }, series: [{ showSymbol: true }] });
     expect(charts[0]!.props('label')).toContain('9007199254740993');
+    expect(charts[0]!.props('option')).toMatchObject({
+      xAxis: { data: overview.events.trend.map(bucket => formatTime(bucket.key)) },
+    });
+    expect(charts[0]!.props('label')).toContain(formatTime(overview.window.start));
     expect(charts[1]!.props('option')).toMatchObject({ xAxis: { minInterval: 1 } });
     expect(charts[1]!.props('label')).toContain('http：10 条');
     const buttons = wrapper.findAll('button').filter(b => b.text().includes('查看分布'));
@@ -265,6 +270,7 @@ describe('态势数据范围与交互', () => {
     await flushPromises();
     expect(wrapper.text()).toContain('态势大屏');
     expect(wrapper.text()).toContain('暂无已索引告警');
+    expect(wrapper.text()).toContain('按天（UTC 日界）');
     expect(wrapper.text()).toContain('暂无告警趋势数据');
     expect(chartInit).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('暂无协议数据');

@@ -83,16 +83,6 @@ function reset() {
 }
 </script>
 <template>
-  <PageHeader :title="pageTitle" description="配置通知与日志转发的订阅，核对投递状态和渠道回执。">
-    <a-button v-if="view !== 'archives'" :loading="pending" @click="state.refresh">刷新</a-button>
-    <a-button
-      v-if="view === 'channels'"
-      type="primary"
-      :disabled="!available || busy || channels.length >= 50"
-      @click="edit(null)"
-      >创建渠道</a-button
-    >
-  </PageHeader>
   <WorkspaceTabs
     :active="view"
     :items="[
@@ -103,6 +93,16 @@ function reset() {
     label="通知中心功能"
     @change="change"
   />
+  <PageHeader :title="pageTitle" description="配置通知与日志转发的订阅，核对投递状态和渠道回执。">
+    <a-button v-if="view !== 'archives'" :loading="pending" @click="state.refresh">刷新</a-button>
+    <a-button
+      v-if="view === 'channels'"
+      type="primary"
+      :disabled="!available || busy || channels.length >= 50"
+      @click="edit(null)"
+      >创建渠道</a-button
+    >
+  </PageHeader>
   <a-alert v-if="actionError && !editorOpen" type="error" :message="actionError" show-icon class="section-gap" />
   <a-alert
     v-if="view === 'channels' && !pending && !available && !error"

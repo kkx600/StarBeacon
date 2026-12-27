@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { Modal as AModal, Table as ATable } from 'ant-design-vue';
+import { Modal as AModal } from 'ant-design-vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
+import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import PriorityPanel from './PriorityPanel.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -174,31 +175,23 @@ function togglePanel() {
             >
           </div>
           <template v-if="expanded">
-            <div class="table-wrap">
-              <a-table
-                :columns="columns"
-                :data-source="data.items"
-                :pagination="false"
-                row-key="id"
-                table-layout="fixed"
-              >
-                <template #bodyCell="{ column, record }">
-                  <template v-if="column.key === 'source'"
-                    >{{ record.sensor_id }} ／ {{ record.interface || '采集引擎' }}</template
-                  >
-                  <template v-else-if="column.key === 'reason'">{{ collectionReason(record.reason) }}</template>
-                  <template v-else-if="column.key === 'updated'">{{ formatTime(record.last_recorded_at) }}</template>
-                  <button
-                    v-else-if="column.key === 'detail'"
-                    type="button"
-                    class="record-link"
-                    @click="showEvidence(record.id)"
-                  >
-                    依据
-                  </button>
-                </template>
-              </a-table>
-            </div>
+            <ListTable :columns="columns" :data-source="data.items">
+              <template #bodyCell="{ column, record }">
+                <template v-if="column.key === 'source'"
+                  >{{ record.sensor_id }} ／ {{ record.interface || '采集引擎' }}</template
+                >
+                <template v-else-if="column.key === 'reason'">{{ collectionReason(record.reason) }}</template>
+                <template v-else-if="column.key === 'updated'">{{ formatTime(record.last_recorded_at) }}</template>
+                <button
+                  v-else-if="column.key === 'detail'"
+                  type="button"
+                  class="record-link"
+                  @click="showEvidence(record.id)"
+                >
+                  依据
+                </button>
+              </template>
+            </ListTable>
             <ListPager
               :page="data.page"
               :page-size="data.limit"

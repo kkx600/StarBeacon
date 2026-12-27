@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { Alert as AAlert, Button as AButton, Modal as AModal } from 'ant-design-vue';
+import {
+  Alert as AAlert,
+  Button as AButton,
+  Checkbox as ACheckbox,
+  InputNumber as AInputNumber,
+  Modal as AModal,
+  Select as ASelect,
+} from 'ant-design-vue';
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import type { Sensor } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
@@ -126,8 +133,41 @@ async function loadDevices(registration: string, followUp: boolean) {
     if (catalog === controller) devicePending.value = false;
   }
 }
-function changeRegistration() {
+const registrationOptions = computed(() => [
+  ...(fallbackRegistration.value && d
+    ? [{ value: d.sensor_id + '/' + d.registration_id, label: `${d.sensor_id} · ${d.registration_id}（原绑定）` }]
+    : []),
+  ...sensors.value.map(sensor => ({
+    value: registrationOf(sensor),
+    label: `${sensor.name} · ${registrationOf(sensor)}`,
+  })),
+]);
+const executorOptions = computed(() => [
+  { value: '', label: '与观测采集器相同' },
+  ...(d?.executor && !executors.value.some(item => item.key === priorExecutor)
+    ? [{ value: priorExecutor, label: `${d.executor.sensor_id} · ${d.executor.registration_id}（原绑定）` }]
+    : []),
+  ...executors.value.map(({ key, name, executor }) => ({
+    value: key,
+    label: `${name} · ${executor.sensor_id}/${executor.registration_id}`,
+  })),
+]);
+const pluginOptions = computed(() => [
+  ...(prior && !devices.value.some(device => pluginKey(device) === priorPlugin)
+    ? [{ value: priorPlugin, label: `${prior.plugin_id}（原绑定）` }]
+    : []),
+  ...devices.value.map(device => ({
+    value: pluginKey(device),
+    label: `${device.plugin_id} · v${device.version} · ${device.device_id} · 代次 ${device.generation}`,
+  })),
+]);
+function changeRegistration(value: unknown) {
+  draft.value.registration = String(value ?? '');
   if (draft.value.executor.split('/')[0] === draft.value.registration.split('/')[0]) draft.value.executor = '';
+  draft.value.plugin = '';
+}
+function changeExecutor(value: unknown) {
+  draft.value.executor = String(value ?? '');
   draft.value.plugin = '';
 }
 watch(
@@ -150,7 +190,12 @@ const words = (value: string) =>
     .split(/[\s,，]+/)
     .filter(Boolean);
 function toDefinition(): GatewayDefinition {
-  const input = draft.value;
+  const input = {
+    ...draft.value,
+    id: draft.value.id.trim(),
+    rule: draft.value.rule.trim(),
+    revision: draft.value.revision.trim(),
+  };
   const [sensor, registration] = input.registration.split('/');
   if (!gatewayID(input.id) || !input.name.trim() || !gatewayID(sensor) || !gatewayID(registration))
     throw new Error('请填写策略标识、名称并选择已注册的采集器。');
@@ -233,7 +278,7 @@ async function submit() {
   try {
     const definition = toDefinition();
     saving.value = true;
-    await saveGatewayPolicy(draft.value.id, props.policy?.revision ?? 0, definition, controller.signal);
+    await saveGatewayPolicy(draft.value.id.trim(), props.policy?.revision ?? 0, definition, controller.signal);
     if (!controller.signal.aborted) emit('saved');
   } catch (err) {
     if (!controller.signal.aborted) error.value = err instanceof Error ? err.message : '保存失败，请刷新后核对。';
@@ -254,117 +299,113 @@ async function submit() {
     :mask-closable="false"
     @cancel="emit('close')"
   >
-    <form @submit.prevent="submit">
+    <a-form layout="vertical" :model="draft" :disabled="saving" @finish="submit">
       <AAlert v-if="error" type="error" show-icon :message="error" class="section-gap" />
-      <fieldset :disabled="saving" class="policy-fields">
-        <label
-          >策略标识<input v-model.trim="draft.id" class="ant-input" maxlength="64" :readonly="!!policy" required
-        /></label>
-        <label>名称<input v-model.trim="draft.name" class="ant-input" maxlength="120" required /></label>
-        <label
-          >触发方式
-          <select v-model="draft.trigger" class="ant-input">
-            <option value="rule">规则即时触发</option>
-            <option value="review">研判后触发</option>
-          </select>
-        </label>
-        <label
-          >观测采集器
-          <select v-model="draft.registration" class="ant-input" required @change="changeRegistration">
-            <option value="" disabled>{{ sensorPending ? '读取采集器目录中' : '选择采集器' }}</option>
-            <option v-if="fallbackRegistration && d" :value="d.sensor_id + '/' + d.registration_id">
-              {{ d.sensor_id }} · {{ d.registration_id }}（原绑定）
-            </option>
-            <option v-for="sensor in sensors" :key="sensor.id" :value="registrationOf(sensor)">
-              {{ sensor.name }} · {{ registrationOf(sensor) }}
-            </option>
-          </select>
-        </label>
-        <label>
-          执行网关
-          <select v-model="draft.executor" class="ant-input" @change="draft.plugin = ''">
-            <option value="">与观测采集器相同</option>
-            <option v-if="d?.executor && !executors.some(item => item.key === priorExecutor)" :value="priorExecutor">
-              {{ d.executor.sensor_id }} · {{ d.executor.registration_id }}（原绑定）
-            </option>
-            <option v-for="item in executors" :key="item.key" :value="item.key">
-              {{ item.name }} · {{ item.executor.sensor_id }}/{{ item.executor.registration_id }}
-            </option>
-          </select>
-        </label>
+      <div class="policy-fields">
+        <a-form-item label="策略标识" html-for="gateway-policy-id" required>
+          <a-input id="gateway-policy-id" v-model:value="draft.id" :maxlength="64" :readonly="!!policy" />
+        </a-form-item>
+        <a-form-item label="名称" html-for="gateway-policy-name" required>
+          <a-input id="gateway-policy-name" v-model:value="draft.name" :maxlength="120" />
+        </a-form-item>
+        <a-form-item label="触发方式" html-for="gateway-policy-trigger">
+          <ASelect
+            id="gateway-policy-trigger"
+            v-model:value="draft.trigger"
+            :options="[
+              { value: 'rule', label: '规则即时触发' },
+              { value: 'review', label: '研判后触发' },
+            ]"
+            @keydown.esc.stop
+          />
+        </a-form-item>
+        <a-form-item label="观测采集器" html-for="gateway-policy-sensor" required>
+          <ASelect
+            id="gateway-policy-sensor"
+            :value="draft.registration || undefined"
+            :placeholder="sensorPending ? '读取采集器目录中' : '选择采集器'"
+            :options="registrationOptions"
+            @update:value="changeRegistration"
+            @keydown.esc.stop
+          />
+        </a-form-item>
+        <a-form-item label="执行网关" html-for="gateway-policy-executor" class="wide">
+          <ASelect
+            id="gateway-policy-executor"
+            :value="draft.executor"
+            :options="executorOptions"
+            @update:value="changeExecutor"
+            @keydown.esc.stop
+          />
+        </a-form-item>
         <div v-if="sensorError" class="wide policy-message" role="alert">
           {{ sensorError }} <AButton size="small" @click="loadSensors">重读目录</AButton>
         </div>
-        <label>规则编号<input v-model.trim="draft.rule" class="ant-input" inputmode="numeric" required /></label>
-        <label>规则修订<input v-model.trim="draft.revision" class="ant-input" inputmode="numeric" required /></label>
-        <label
-          >源侧 CIDR<textarea v-model="draft.sources" class="ant-input" rows="2" placeholder="每行一个 CIDR" required />
-        </label>
-        <label
-          >目的侧 CIDR<textarea
-            v-model="draft.destinations"
-            class="ant-input"
-            rows="2"
+        <a-form-item label="规则编号" html-for="gateway-policy-rule" required>
+          <a-input id="gateway-policy-rule" v-model:value="draft.rule" inputmode="numeric" />
+        </a-form-item>
+        <a-form-item label="规则修订" html-for="gateway-policy-revision" required>
+          <a-input id="gateway-policy-revision" v-model:value="draft.revision" inputmode="numeric" />
+        </a-form-item>
+        <a-form-item label="源侧 CIDR" html-for="gateway-policy-sources" required>
+          <a-textarea id="gateway-policy-sources" v-model:value="draft.sources" :rows="2" placeholder="每行一个 CIDR" />
+        </a-form-item>
+        <a-form-item label="目的侧 CIDR" html-for="gateway-policy-destinations" required>
+          <a-textarea
+            id="gateway-policy-destinations"
+            v-model:value="draft.destinations"
+            :rows="2"
             placeholder="每行一个 CIDR"
-            required
           />
-        </label>
-        <label
-          >网关租约（秒）<input
-            v-model.number="draft.lease"
-            type="number"
-            class="ant-input"
-            :min="draft.followUp ? 8 : 5"
-            max="60"
-            required
-        /></label>
-        <label>授权截止时间<input v-model="draft.expires" type="datetime-local" class="ant-input" required /></label>
-        <label class="wide policy-check"><input v-model="draft.enabled" type="checkbox" />启用策略</label>
-        <label class="wide policy-check"
-          ><input v-model="draft.followUp" type="checkbox" />流量暂停后允许自动签发联动封禁</label
-        >
+        </a-form-item>
+        <a-form-item :label="`网关租约（${draft.followUp ? 8 : 5}–60 秒）`" html-for="gateway-policy-lease" required>
+          <AInputNumber id="gateway-policy-lease" v-model:value="draft.lease" />
+        </a-form-item>
+        <a-form-item label="授权截止时间" html-for="gateway-policy-expires" required>
+          <a-input id="gateway-policy-expires" v-model:value="draft.expires" type="datetime-local" />
+        </a-form-item>
+        <ACheckbox v-model:checked="draft.enabled" class="wide">启用策略</ACheckbox>
+        <ACheckbox v-model:checked="draft.followUp" class="wide">流量暂停后允许自动签发联动封禁</ACheckbox>
         <template v-if="draft.followUp">
-          <label class="wide"
-            >联动插件及设备
-            <select v-model="draft.plugin" class="ant-input">
-              <option value="" disabled>{{ devicePending ? '读取插件目录中' : '选择当前部署' }}</option>
-              <option v-if="prior && !devices.some(device => pluginKey(device) === priorPlugin)" :value="priorPlugin">
-                {{ prior.plugin_id }}（原绑定）
-              </option>
-              <option v-for="device in devices" :key="device.plugin_id" :value="pluginKey(device)">
-                {{ device.plugin_id }} · v{{ device.version }} · {{ device.device_id }} · 代次 {{ device.generation }}
-              </option>
-            </select>
-          </label>
+          <a-form-item label="联动插件及设备" html-for="gateway-policy-plugin" class="wide" required>
+            <ASelect
+              id="gateway-policy-plugin"
+              :value="draft.plugin || undefined"
+              :placeholder="devicePending ? '读取插件目录中' : '选择当前部署'"
+              :options="pluginOptions"
+              @update:value="value => (draft.plugin = String(value ?? ''))"
+              @keydown.esc.stop
+            />
+          </a-form-item>
           <div v-if="!devicePending && draft.registration && !devices.length" class="wide policy-message" role="status">
             {{ deviceError || '当前采集器暂无通过心跳核对的联动插件。' }}
             <AButton size="small" @click="loadDevices(draft.registration, true)">重读插件</AButton>
           </div>
-          <label
-            >封禁方向
-            <select v-model="draft.side" class="ant-input">
-              <option value="source">告警源地址</option>
-              <option value="destination">告警目的地址</option>
-            </select>
-          </label>
-          <label
-            >联动封禁时长（秒）
-            <input
-              v-model.number="draft.ttl"
-              type="number"
-              class="ant-input"
-              min="30"
-              :max="current?.max_ttl_seconds ?? 3600"
-              required
+          <a-form-item label="封禁方向" html-for="gateway-policy-side">
+            <ASelect
+              id="gateway-policy-side"
+              v-model:value="draft.side"
+              :options="[
+                { value: 'source', label: '告警源地址' },
+                { value: 'destination', label: '告警目的地址' },
+              ]"
+              @keydown.esc.stop
             />
-          </label>
+          </a-form-item>
+          <a-form-item
+            :label="`联动封禁时长（30–${current?.max_ttl_seconds ?? 3600} 秒）`"
+            html-for="gateway-policy-ttl"
+            required
+          >
+            <AInputNumber id="gateway-policy-ttl" v-model:value="draft.ttl" />
+          </a-form-item>
         </template>
-      </fieldset>
+      </div>
       <div class="policy-actions">
-        <AButton :disabled="saving" @click="emit('close')">取消</AButton>
+        <AButton @click="emit('close')">取消</AButton>
         <AButton type="primary" html-type="submit" :loading="saving">保存策略</AButton>
       </div>
-    </form>
+    </a-form>
   </AModal>
 </template>
 
@@ -372,27 +413,25 @@ async function submit() {
 .policy-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--field-gap);
-  border: 0;
-  margin: 0;
-  padding: 0;
+  gap: 0 var(--field-gap);
 }
-.policy-fields label {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+.policy-fields > * {
   min-width: 0;
-  gap: var(--label-gap);
 }
-.policy-fields .ant-input {
-  min-width: 0;
+.policy-fields :deep(.ant-input-number) {
   width: 100%;
 }
-.policy-fields .policy-check,
+.policy-fields > .ant-checkbox-wrapper {
+  margin: 0 0 var(--section-gap);
+}
 .policy-actions,
 .policy-message {
   display: flex;
   align-items: center;
   gap: var(--related-gap);
+}
+.policy-message {
+  margin-bottom: var(--section-gap);
 }
 .wide {
   grid-column: 1 / -1;
@@ -400,10 +439,5 @@ async function submit() {
 .policy-actions {
   justify-content: flex-end;
   margin-top: var(--field-gap);
-}
-@media (max-width: 560px) {
-  .policy-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 </style>

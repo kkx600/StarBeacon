@@ -43,8 +43,8 @@ function openStop() {
         ><p>每个目标独立验证。前一批心跳与观察窗口核对通过后启用下一批，回滚需单独发起。</p></PageHelp
       >
     </div>
-    <a-space wrap
-      ><template v-if="state.detailID.value"
+    <div class="filter-actions">
+      <template v-if="state.detailID.value"
         ><a-button @click="state.back">返回列表</a-button
         ><a-button :loading="state.detailPending.value" @click="state.show(state.detailID.value)">刷新执行状态</a-button
         ><a-button
@@ -61,8 +61,8 @@ function openStop() {
         ><a-button type="primary" :disabled="state.saving.value || !!state.unconfirmed.value" @click="state.open"
           >创建分批发布</a-button
         ></template
-      ></a-space
-    >
+      >
+    </div>
   </div>
   <a-alert
     v-if="state.unconfirmed.value && !state.creating.value && !state.stopping.value"

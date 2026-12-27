@@ -244,6 +244,18 @@ onScopeDispose(() => {
 });
 </script>
 <template>
+  <RuleWorkspaceNavigation v-if="route.meta.navWorkspace === 'rules'" :can-manage="canEdit" />
+  <WorkspaceTabs
+    v-else
+    :active="view"
+    :items="
+      session.current.value?.role === 'admin'
+        ? views
+        : views.filter(v => v.key === 'packages' || v.key === 'applications')
+    "
+    label="规则管理功能"
+    @change="change"
+  />
   <PageHeader
     :title="pageTitle"
     description="管理不可变规则包修订，核对原生装载检查、样本回放和发布条件。"
@@ -262,18 +274,6 @@ onScopeDispose(() => {
       ></a-space
     >
   </PageHeader>
-  <RuleWorkspaceNavigation v-if="route.meta.navWorkspace === 'rules'" :can-manage="canEdit" />
-  <WorkspaceTabs
-    v-else
-    :active="view"
-    :items="
-      session.current.value?.role === 'admin'
-        ? views
-        : views.filter(v => v.key === 'packages' || v.key === 'applications')
-    "
-    label="规则管理功能"
-    @change="change"
-  />
   <template v-if="view === 'packages'">
     <section class="panel table-panel">
       <div class="table-toolbar">

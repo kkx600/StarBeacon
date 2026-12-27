@@ -169,6 +169,7 @@ watch(admin, value => {
 });
 </script>
 <template>
+  <WorkspaceTabs :active="view" :items="views" label="探针管理功能" @change="changeView" />
   <PageHeader :title="pageTitle" description="查看连接与健康状态，维护当前租户的探针分组与部署信息。">
     <RouterLink
       v-if="view === 'devices' && admin"
@@ -190,7 +191,6 @@ watch(admin, value => {
       >创建分组</a-button
     >
   </PageHeader>
-  <WorkspaceTabs :active="view" :items="views" label="探针管理功能" @change="changeView" />
   <a-alert v-if="actionError && !formOpen" type="error" :message="actionError" show-icon class="section-gap" />
   <template v-if="view === 'devices'">
     <a-form

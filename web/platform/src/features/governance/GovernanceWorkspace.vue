@@ -17,8 +17,8 @@ const tabs = [
 </script>
 
 <template>
-  <PageHeader :title="title" />
   <WorkspaceTabs label="认证与授权功能" :items="tabs" :active="view" @change="change" />
+  <PageHeader :title="title" />
   <RolesWorkspace v-if="view === 'roles'" />
   <ServicesWorkspace v-else-if="view === 'services'" />
   <OIDCWorkspace v-else />
