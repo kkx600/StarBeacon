@@ -3,17 +3,43 @@ package worker
 import (
 	"context"
 	"log/slog"
+	"strconv"
+	"sync"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
+// sampledMinutes 记录本进程已尝试登记的分钟。每租户每分钟只需一条样本，其余告警批次不必再访问数据库。
+type sampledMinutes struct {
+	mu     sync.Mutex
+	owners map[string]string
+}
+
+// claim 只允许每分钟的首个批次登记，同一批次重投时仍可继续原来的样本。
+func (s *sampledMinutes) claim(minute, batch string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if owner, seen := s.owners[minute]; seen {
+		return owner == batch
+	}
+	if len(s.owners) >= 4096 || s.owners == nil {
+		s.owners = make(map[string]string)
+	}
+	s.owners[minute] = batch
+	return true
+}
+
 func (w *Indexer) sampleAlertPipeline(ctx context.Context, stream, index, batch string, docs []model.Alert) store.PipelineProbe {
 	if stream != "alerts" || w.DB == nil || len(docs) == 0 {
 		return store.PipelineProbe{}
 	}
 	fact := docs[0]
+	minute := fact.TenantID + "/" + strconv.FormatInt(fact.ReceivedAt.Unix()/60, 10)
+	if !w.samples.claim(minute, batch) {
+		return store.PipelineProbe{}
+	}
 	call, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	picked, err := w.DB.SampleAlertPipeline(call, index, batch, fact)

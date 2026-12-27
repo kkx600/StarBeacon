@@ -35,6 +35,7 @@ type Indexer struct {
 	DB  *store.Postgres
 	// Concurrency 限制每条数据流同时处理的批次，0 表示默认值。事件按标识幂等写入，批次完成顺序不影响结果。
 	Concurrency int
+	samples     sampledMinutes
 }
 
 // eventIndex 核对路由冻结的共享索引属于同一数据流并覆盖路由日；重投沿用同一索引，按同一 _id 去重。
