@@ -82,6 +82,10 @@ func (b *Bus) Ensure(ctx context.Context, replicas int, maxBytes int64) error {
 			age = 0
 			retention = jetstream.WorkQueuePolicy
 		}
+		if s.name == Indexed {
+			// 只保留尚未完成通知的批次，确认后立即删除。按时长保留会写满额度并使索引停止。
+			retention = jetstream.InterestPolicy
+		}
 		if s.name == Quarantine {
 			age = 180 * 24 * time.Hour
 		}
@@ -91,6 +95,10 @@ func (b *Bus) Ensure(ctx context.Context, replicas int, maxBytes int64) error {
 			messageBytes = 256 * 1024
 		}
 		budget, discard := maxBytes, jetstream.DiscardNew
+		if s.name == Quarantine {
+			// 写满时淘汰最旧的隔离记录，持续发送坏数据的来源不能阻塞其他数据入库。
+			discard = jetstream.DiscardOld
+		}
 		if s.name == RawArchive {
 			budget, discard = min(maxBytes, 64*1024*1024), jetstream.DiscardOld
 		}
@@ -118,6 +126,13 @@ func (b *Bus) Publish(ctx context.Context, subject, id string, v any) error {
 	}
 	return nil
 }
+
+// NotificationConsumer 须在索引开始前建立。没有消费者时完成通知不会保留；停用通知 72 小时后消费者自动移除。
+func (b *Bus) NotificationConsumer(ctx context.Context) (jetstream.Consumer, error) {
+	return b.JS.CreateOrUpdateConsumer(ctx, b.StreamName(Indexed), jetstream.ConsumerConfig{Durable: "notification-outbox-v1", AckPolicy: jetstream.AckExplicitPolicy, DeliverPolicy: jetstream.DeliverAllPolicy,
+		AckWait: 60 * time.Second, MaxAckPending: 128, MaxDeliver: -1, MaxWaiting: 4, InactiveThreshold: 72 * time.Hour})
+}
+
 func (b *Bus) Consumer(ctx context.Context, stream string) (jetstream.Consumer, error) {
 	stream = b.StreamName(stream)
 	return b.JS.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{Durable: "indexer-v1", AckPolicy: jetstream.AckExplicitPolicy, DeliverPolicy: jetstream.DeliverAllPolicy, AckWait: 60 * time.Second, MaxAckPending: 512, MaxDeliver: -1, MaxWaiting: 16})

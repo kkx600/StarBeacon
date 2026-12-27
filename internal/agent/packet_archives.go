@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -187,50 +186,92 @@ func (p *PacketArchiveController) captureInterfaces(ctx context.Context, setting
 	return group.Wait()
 }
 
+// packetUploads 是同时封存和上传的原包段数。单段受压缩、摘要和平台核验限制，逐段处理跟不上高带宽留存。
+const packetUploads = 4
+
+// Upload 并行处理最早的几段原包。某段失败时单独退避，不阻塞后面的各段。
 func (p *PacketArchiveController) Upload(ctx context.Context, client sensorv1.SensorServiceClient) error {
-	backoff := time.Second
+	active := map[string]bool{}
+	finished := make(chan string)
+	var running sync.WaitGroup
+	defer running.Wait()
 	for ctx.Err() == nil {
-		row, err := p.Spool.NextPending()
-		if errors.Is(err, os.ErrNotExist) {
-			if !pause(ctx, 200*time.Millisecond) {
-				return nil
-			}
-			continue
+		rows, err := p.Spool.Pending(packetUploads)
+		if err != nil {
+			p.WAL.setFailure("packet_upload_unavailable", true)
 		}
-		if err == nil && row.State == "acknowledged" && row.Acknowledgement != nil {
-			err = p.Spool.Confirm(*row.Acknowledgement)
-		} else if err == nil {
-			row, err = p.Spool.Prepare(ctx, row.ID, p.Config.PacketCodec)
-			if err == nil {
-				if last := row.Capture.Retention; last != nil && (last.OriginalPackets > 0 || last.Degradation != "") {
-					p.mu.Lock()
-					p.state.LastSeal = last
-					p.mu.Unlock()
-				}
-				call, cancel := context.WithTimeout(ctx, packetarchive.TransferTimeout(row.Manifest.Encoding))
-				err = p.uploadOne(call, client, row)
-				cancel()
+		for _, row := range rows {
+			if active[row.ID] || len(active) == packetUploads {
+				continue
 			}
+			active[row.ID] = true
+			running.Go(func() {
+				p.uploadUntilConfirmed(ctx, client, row)
+				select {
+				case finished <- row.ID:
+				case <-ctx.Done():
+				}
+			})
+		}
+		wait := time.NewTimer(200 * time.Millisecond)
+		select {
+		case id := <-finished:
+			delete(active, id)
+		case <-wait.C:
+		case <-ctx.Done():
+		}
+		wait.Stop()
+	}
+	return nil
+}
+
+func (p *PacketArchiveController) uploadUntilConfirmed(ctx context.Context, client sensorv1.SensorServiceClient, row packetarchive.LocalRecord) {
+	for backoff := time.Second; ; backoff = min(backoff*2, 30*time.Second) {
+		err := p.uploadSegment(ctx, client, row)
+		if ctx.Err() != nil {
+			return
 		}
 		p.WAL.setFailure("packet_upload_unavailable", err != nil)
-		if err != nil {
-			if errors.Is(err, packetarchive.ErrIntegrity) || status.Code(err) == codes.DataLoss {
-				_ = p.Spool.Quarantine(row.ID, "packet_validation_failed")
-			}
-			if !pause(ctx, backoff) {
-				return nil
-			}
-			backoff = min(backoff*2, 30*time.Second)
-		} else {
+		if err == nil {
 			p.mu.Lock()
 			at := time.Now().UTC()
 			p.state.LastConfirmedID, p.state.LastConfirmedAt = row.ID, &at
 			p.mu.Unlock()
-			backoff = time.Second
+			return
+		}
+		if errors.Is(err, packetarchive.ErrIntegrity) || status.Code(err) == codes.DataLoss {
+			if p.Spool.Quarantine(row.ID, "packet_validation_failed") == nil {
+				return
+			}
+		}
+		if !pause(ctx, backoff) {
+			return
 		}
 	}
-	return nil
 }
+
+func (p *PacketArchiveController) uploadSegment(ctx context.Context, client sensorv1.SensorServiceClient, row packetarchive.LocalRecord) error {
+	// 重试时状态可能已经前进，例如平台确认后本机尚未删除原件。
+	row, err := p.Spool.Record(row.ID)
+	if err != nil {
+		return err
+	}
+	if row.State == "acknowledged" && row.Acknowledgement != nil {
+		return p.Spool.Confirm(*row.Acknowledgement)
+	}
+	if row, err = p.Spool.Prepare(ctx, row.ID, p.Config.PacketCodec); err != nil {
+		return err
+	}
+	if last := row.Capture.Retention; last != nil && (last.OriginalPackets > 0 || last.Degradation != "") {
+		p.mu.Lock()
+		p.state.LastSeal = last
+		p.mu.Unlock()
+	}
+	call, cancel := context.WithTimeout(ctx, packetarchive.TransferTimeout(row.Manifest.Encoding))
+	defer cancel()
+	return p.uploadOne(call, client, row)
+}
+
 func (p *PacketArchiveController) uploadOne(ctx context.Context, client sensorv1.SensorServiceClient, row packetarchive.LocalRecord) error {
 	file, row, err := p.Spool.OpenStored(row.ID)
 	if err != nil {

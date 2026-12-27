@@ -65,6 +65,8 @@ func TestNotificationHTTPDurableOutboxTLSReceiptAndIsolation(t *testing.T) {
 		}
 	}()
 	require(t, queue.Ensure(ctx, 1, 16*1024*1024))
+	_, err = queue.NotificationConsumer(ctx)
+	require(t, err)
 	tenants := []string{store.RandomID("it_notice_a_"), store.RandomID("it_notice_b_")}
 	password := store.Token()
 	for _, tenant := range tenants {

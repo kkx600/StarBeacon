@@ -13,9 +13,10 @@ import (
 	"github.com/kkx600/StarBeacon/internal/notify"
 	"github.com/kkx600/StarBeacon/internal/secrets"
 	"github.com/kkx600/StarBeacon/internal/store"
-	"github.com/nats-io/nats.go/jetstream"
 	"golang.org/x/sync/errgroup"
 )
+
+const notificationConcurrency = 8
 
 type Notifier struct {
 	Bus    *bus.Bus
@@ -49,47 +50,27 @@ func (n *Notifier) Enqueue(ctx context.Context, data []byte) error {
 	return n.DB.EnqueueNotifications(ctx, batch.TenantID, batch.BatchID, batch.Alerts, n.Vault, "")
 }
 
+// enqueueOrQuarantine 对永久错误先隔离摘要再确认，坏批次不能无限占据处理位。
+// 不保留未经验证的正文，避免把注入的凭据写入隔离日志。
+func (n *Notifier) enqueueOrQuarantine(ctx context.Context, data []byte) error {
+	err := n.Enqueue(ctx, data)
+	if !errors.Is(err, notify.ErrBatch) {
+		return err
+	}
+	digest := store.Hash(string(data))
+	return n.Bus.Publish(ctx, "sb.quarantine", "notify_"+digest, map[string]any{"reason": "notification_batch_invalid", "sha256": digest, "bytes": len(data), "quarantined_at": time.Now().UTC()})
+}
+
 func (n *Notifier) consume(ctx context.Context) error {
 	for ctx.Err() == nil {
-		consumer, err := n.Bus.JS.CreateOrUpdateConsumer(ctx, n.Bus.StreamName(bus.Indexed), jetstream.ConsumerConfig{Durable: "notification-outbox-v1", AckPolicy: jetstream.AckExplicitPolicy, DeliverPolicy: jetstream.DeliverAllPolicy, AckWait: 60 * time.Second, MaxAckPending: 4, MaxDeliver: -1, MaxWaiting: 4})
+		consumer, err := n.Bus.NotificationConsumer(ctx)
 		if err == nil {
-			for ctx.Err() == nil {
-				messages, fetchError := consumer.Fetch(1, jetstream.FetchMaxWait(time.Second))
-				if fetchError != nil {
-					err = fetchError
-					break
-				}
-				for message := range messages.Messages() {
-					work, cancel := context.WithTimeout(ctx, 45*time.Second)
-					enqueueError := n.Enqueue(work, message.Data())
-					if errors.Is(enqueueError, notify.ErrBatch) {
-						// 永久错误先持久隔离摘要再确认，坏批次不能无限占据消费槽位。
-						// 不保留未经验证的正文，避免把注入的凭据写入隔离日志。
-						digest := store.Hash(string(message.Data()))
-						enqueueError = n.Bus.Publish(work, "sb.quarantine", "notify_"+digest, map[string]any{"reason": "notification_batch_invalid", "sha256": digest, "bytes": len(message.Data()), "quarantined_at": time.Now().UTC()})
-					}
-					if enqueueError == nil {
-						enqueueError = message.DoubleAck(work)
-					} else {
-						_ = message.NakWithDelay(5 * time.Second)
-					}
-					cancel()
-					if enqueueError != nil && ctx.Err() == nil {
-						slog.Warn("通知批次持久化待重试")
-					}
-				}
-				if fetchError := messages.Error(); fetchError != nil && !errors.Is(fetchError, context.DeadlineExceeded) {
-					err = fetchError
-					break
-				}
-			}
+			err = consume(ctx, bus.Indexed, consumer, notificationConcurrency, n.enqueueOrQuarantine)
 		}
 		if ctx.Err() != nil {
 			return nil
 		}
-		if err != nil {
-			slog.Warn("通知队列暂时不可用")
-		}
+		slog.Warn("通知队列暂时不可用", "error", err)
 		select {
 		case <-ctx.Done():
 			return nil

@@ -171,7 +171,6 @@ type Spool struct {
 	TenantID, SensorID, RegistrationID string
 	RetentionFile                      string
 	mu                                 sync.Mutex
-	prepareMu                          sync.Mutex
 }
 
 type PendingCapture struct {
@@ -336,26 +335,26 @@ func (s *Spool) List() (rows []LocalRecord, err error) {
 	return rows, err
 }
 
-// NextPending 只返回一个可处理任务，隔离现场保留的中断文件不会阻塞其他已封存切片。
-func (s *Spool) NextPending() (row LocalRecord, err error) {
-	err = s.DB.View(func(tx *bolt.Tx) error {
+// Pending 按封存顺序返回最早的若干待上传记录，不含隔离现场保留的中断文件。各段互相独立，可以同时压缩和上传。
+func (s *Spool) Pending(limit int) ([]LocalRecord, error) {
+	var rows []LocalRecord
+	err := s.DB.View(func(tx *bolt.Tx) error {
 		c := tx.Bucket(spoolWork).Cursor()
-		if k, id := c.First(); k != nil {
+		for k, id := c.First(); k != nil && len(rows) < limit; k, id = c.Next() {
 			var meta spoolEntry
-			if len(k) != 8 || json.Unmarshal(tx.Bucket(spoolIndex).Get(id), &meta) != nil || meta.ID != string(id) || !s.owns(meta.Capture) || meta.Sequence != binary.BigEndian.Uint64(k) {
+			var row LocalRecord
+			if len(k) != 8 || json.Unmarshal(tx.Bucket(spoolIndex).Get(id), &meta) != nil || meta.ID != string(id) || !s.owns(meta.Capture) || meta.Sequence != binary.BigEndian.Uint64(k) ||
+				meta.State != "sealed" && meta.State != "ready" && meta.State != "acknowledged" {
 				return ErrIntegrity
 			}
-			if meta.State == "sealed" || meta.State == "ready" || meta.State == "acknowledged" {
-				if readPacketRecord(tx.Bucket(spoolBucket).Get(id), &row) != nil || row.ID != meta.ID || row.State != meta.State || row.Sequence != meta.Sequence || !reflect.DeepEqual(row.Capture, meta.Capture) || !s.owns(row.Capture) {
-					return ErrIntegrity
-				}
-				return nil
+			if readPacketRecord(tx.Bucket(spoolBucket).Get(id), &row) != nil || row.ID != meta.ID || row.State != meta.State || row.Sequence != meta.Sequence || !reflect.DeepEqual(row.Capture, meta.Capture) || !s.owns(row.Capture) {
+				return ErrIntegrity
 			}
-			return ErrIntegrity
+			rows = append(rows, row)
 		}
-		return os.ErrNotExist
+		return nil
 	})
-	return row, err
+	return rows, err
 }
 
 func (s *Spool) Reserved() (int64, error) {
@@ -681,9 +680,8 @@ func openFile(path string, limit int64) (*os.File, error) {
 	return f, nil
 }
 
+// Prepare 压缩并核对一段已封存的原包。不同记录可以并行，同一记录由调用方保证只处理一次。
 func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, error) {
-	s.prepareMu.Lock()
-	defer s.prepareMu.Unlock()
 	row, err := s.Record(id)
 	if err != nil {
 		return row, err

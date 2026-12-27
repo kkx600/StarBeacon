@@ -373,7 +373,7 @@ def run_backend(state, *, compose_phase=None, host_call=None):
     host(["rm", "-f", *(state["directory"] + "/reports/" + name for name in stale)], timeout=15)
     shared = [state["directory"] + "/reports/" + name for name in ("bin", "lanes", "go-cli-counters")]
     host(["rm", "-rf", *shared], timeout=60)
-    host(["install", "-d", "-m", "700", "-o", "65532", "-g", "65532", *shared], timeout=15)
+    host(["install", "-d", "-m", "755", "-o", "65532", "-g", "65532", *shared], timeout=15)
     cache = state["directory"] + "/go-build-cache"
     host(["mkdir", "-p", "-m", "700", cache], timeout=15)
     host(["chown", "65532:65532", cache], timeout=15)
@@ -381,16 +381,18 @@ def run_backend(state, *, compose_phase=None, host_call=None):
     run("prepare-go", ["run", "--rm", "--no-deps", "--volume", go_cache, "--entrypoint", "go", "runner", "test", "-race", "-json", "-count=1", "-tags=integration", "-coverpkg=./cmd/...,./internal/...", "-run=^$", "./cmd/...", "./internal/...", "./tests/integration"], timeout=600)
     lanes = lane_names(("runner", *LANE_SERVICES))
     try:
-        run("start-lanes", ["up", "-d", "--no-build", *lane_names(["runner"])], timeout=300)
-        run("baseline", ["run", "--rm", "--no-deps", "--volume", go_cache, "runner"], timeout=3000)
+        try:
+            run("start-lanes", ["up", "-d", "--no-build", *lane_names(["runner"])], timeout=300)
+            run("baseline", ["run", "--rm", "--no-deps", "--volume", go_cache, "runner"], timeout=3000)
+        finally:
+            run("remove-lanes", ["rm", "-f", "-s", "-v", *lanes], timeout=120)
+        try:
+            run("start-fixture", ["up", "-d", "--no-build", "capture-fixture"], timeout=60)
+            run("capture", ["run", "--rm", "--no-deps", "capture-runner"], timeout=360)
+        finally:
+            run("stop-fixture", ["stop", "capture-fixture"], timeout=30)
+            run("remove-fixture", ["rm", "-f", "-v", "capture-fixture"], timeout=30)
     finally:
-        run("remove-lanes", ["rm", "-f", "-s", "-v", *lanes], timeout=120)
-    try:
-        run("start-fixture", ["up", "-d", "--no-build", "capture-fixture"], timeout=60)
-        run("capture", ["run", "--rm", "--no-deps", "capture-runner"], timeout=360)
-    finally:
-        run("stop-fixture", ["stop", "capture-fixture"], timeout=30)
-        run("remove-fixture", ["rm", "-f", "-v", "capture-fixture"], timeout=30)
         host(["rm", "-rf", state["directory"] + "/reports/bin"], timeout=60)
     run("combine", ["run", "--rm", "--no-deps", "--volume", go_cache, "--entrypoint", "python3", "runner", "/source/tests/acceptance/combine_backend.py"], timeout=180)
 

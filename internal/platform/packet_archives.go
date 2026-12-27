@@ -17,7 +17,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
-var packetDownloads = make(chan struct{}, 4)
+var packetDownloads = make(chan struct{}, 16)
 var sessionExports = make(chan struct{}, 2)
 
 func (a *API) registerPacketArchives(m *http.ServeMux) {

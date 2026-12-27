@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
@@ -198,14 +197,15 @@ func (w *Indexer) Process(ctx context.Context, data []byte) error {
 			return e
 		}
 	}
-	ids := make([]string, 0, len(docs))
 	for _, d := range docs {
-		ids = append(ids, d.EventID)
 		telemetry.ObserveCommit(d.ObservedAt)
 	}
 	telemetry.Indexed.WithLabelValues(batch.StreamId).Add(float64(len(docs)))
 	telemetry.Quarantined.Add(float64(quarantined))
-	return w.Bus.Publish(ctx, "sb.indexed", batch.BatchId, map[string]any{"tenant_id": envelope.TenantID, "batch_id": batch.BatchId, "index": index, "event_ids": ids, "alerts": notify.Summaries(docs), "quarantined": quarantined, "indexed_at": time.Now().UTC()})
+	if batch.StreamId != "alerts" || len(docs) == 0 {
+		return nil
+	}
+	return w.Bus.Publish(ctx, "sb.indexed", batch.BatchId, map[string]any{"tenant_id": envelope.TenantID, "batch_id": batch.BatchId, "alerts": notify.Summaries(docs), "quarantined": quarantined})
 }
 
 // recordAlerts 登记告警触发的后续动作。登记与索引重投共享稳定事件身份，暂时性失败时不确认原消息。
@@ -236,57 +236,6 @@ func (w *Indexer) recordAlerts(ctx context.Context, tenant string, features stor
 	return nil
 }
 
-// consume 有空闲处理位时才向队列领取下一批，不在本地预取，避免排队占用确认时限。
-func (w *Indexer) consume(ctx context.Context, name string, consumer jetstream.Consumer, process func(context.Context, []byte) error) error {
-	messages, e := consumer.Messages(jetstream.PullMaxMessages(1))
-	if e != nil {
-		return e
-	}
-	defer context.AfterFunc(ctx, messages.Stop)()
-	defer messages.Stop()
-	limit := w.Concurrency
-	if limit < 1 {
-		limit = DefaultConcurrency
-	}
-	slots := make(chan struct{}, limit)
-	var running sync.WaitGroup
-	defer running.Wait()
-	for {
-		select {
-		case slots <- struct{}{}:
-		case <-ctx.Done():
-			return nil
-		}
-		m, e := messages.Next()
-		if e != nil {
-			<-slots
-			if ctx.Err() != nil {
-				return nil
-			}
-			// 心跳缺失由客户端自动重新领取，其余错误表示消费者已经不可用。
-			if errors.Is(e, jetstream.ErrNoHeartbeat) {
-				slog.Warn("等待消息超时，继续领取", "stream", name)
-				continue
-			}
-			return e
-		}
-		running.Go(func() {
-			defer func() { <-slots }()
-			work, cancel := context.WithTimeout(ctx, 45*time.Second)
-			defer cancel()
-			e := process(work, m.Data())
-			if e == nil {
-				e = m.DoubleAck(work)
-			} else {
-				_ = m.NakWithDelay(5 * time.Second)
-			}
-			if e != nil {
-				slog.Error("索引批次待重试", "stream", name, "error", e)
-			}
-		})
-	}
-}
-
 func (w *Indexer) Run(ctx context.Context) error {
 	if e := w.ES.EnsurePolicy(ctx); e != nil {
 		return e
@@ -301,6 +250,10 @@ func (w *Indexer) Run(ctx context.Context) error {
 		}
 		consumers = append(consumers, consumer)
 	}
+	limit := w.Concurrency
+	if limit < 1 {
+		limit = DefaultConcurrency
+	}
 	group, ctx := errgroup.WithContext(ctx)
 	if w.DB != nil {
 		group.Go(func() error { return w.qualityLoop(ctx) })
@@ -313,7 +266,7 @@ func (w *Indexer) Run(ctx context.Context) error {
 		if name == bus.FlowMetrics {
 			process = w.ProcessFlowMetrics
 		}
-		group.Go(func() error { return w.consume(ctx, name, consumer, process) })
+		group.Go(func() error { return consume(ctx, name, consumer, limit, process) })
 	}
 	return group.Wait()
 }

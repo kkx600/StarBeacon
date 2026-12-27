@@ -37,13 +37,13 @@ func TestConfirmedCacheDoesNotExhaustHighVolumeQueue(t *testing.T) {
 		t.Fatal("列表没有按有界最近记录读取", err)
 	}
 	row := readyCapture(t, s, "packet_pending")
-	if _, err := s.NextPending(); err != nil {
+	if _, err := nextPending(s); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Confirm(acknowledgement(row)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.NextPending(); !errors.Is(err, os.ErrNotExist) {
+	if _, err = nextPending(s); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 }
@@ -87,14 +87,14 @@ func TestArchiveQueueSkipsQuarantineAndRejectsCorruptIndexes(t *testing.T) {
 	}
 	first := readyCapture(t, s, "packet_first")
 	second := readyCapture(t, s, "packet_second")
-	got, err := s.NextPending()
+	got, err := nextPending(s)
 	if err != nil || got.ID != first.ID {
 		t.Fatal("隔离记录阻塞有序任务", err)
 	}
 	if err = s.Confirm(acknowledgement(first)); err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.NextPending()
+	got, err = nextPending(s)
 	if err != nil || got.ID != second.ID {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestArchiveQueueSkipsQuarantineAndRejectsCorruptIndexes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.NextPending(); !errors.Is(err, ErrIntegrity) {
+	if _, err = nextPending(s); !errors.Is(err, ErrIntegrity) {
 		t.Fatal("索引身份漂移被接受", err)
 	}
 	if _, err = s.List(); !errors.Is(err, ErrIntegrity) {

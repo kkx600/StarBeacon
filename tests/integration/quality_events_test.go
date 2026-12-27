@@ -147,6 +147,8 @@ func TestQualityEventsDurableHeartbeatIndexingNotificationsAndIsolation(t *testi
 	require(t, err)
 	defer queue.Close()
 	require(t, queue.Ensure(ctx, 1, 16*1024*1024))
+	_, err = queue.NotificationConsumer(ctx)
+	require(t, err)
 	defer func() {
 		clean, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()

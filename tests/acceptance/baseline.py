@@ -72,6 +72,7 @@ def main():
     # 每轮只保留本次产物，不能让旧合并报告或旧成功日志混入当前证据。
     for name in ("migrate.jsonl", "runtime-role.jsonl", "go-unit.jsonl", "go-integration.jsonl", "go-cli-format.jsonl", "pcap-inspection-benchmark.jsonl", "go-cli.cover", "go-unit.cover", "go-integration.cover", "go-merged.cover", "go-coverage.json", "baseline.json"):
         (REPORTS / name).unlink(missing_ok=True)
+    integration_execution.reset(REPORTS)
     counters = REPORTS / "go-cli-counters"
     environment = lane_environment(counters)
     results = initialize(environment, counters)

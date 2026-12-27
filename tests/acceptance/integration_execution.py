@@ -156,14 +156,18 @@ def format_coverage(directories, output, environment, execute, name):
     return execute(["go", "tool", "covdata", "textfmt", "-i=" + ",".join(str(path) for path in directories), "-o=" + str(output)], environment, name)
 
 
+def reset(directory):
+    """上一轮的日志和覆盖率不能留在本轮报告中。"""
+    for path in directory.glob("go-integration*"):
+        path.unlink()
+
+
 def run(directory, environment, execute):
     started = time.monotonic()
     result = {"name": "go-integration", "status": "failed", "exit_code": 1, "strategy": STRATEGY}
     manifest = {"schema_version": 1, "strategy": STRATEGY, "status": "failed", "tests": [], "groups": []}
     lanes = directory / "lanes"
     try:
-        for path in directory.glob("go-integration*"):
-            path.unlink()
         lanes.mkdir(exist_ok=True)
         for path in (lanes / "groups.json", *lanes.glob("[0-9]*")):
             path.unlink(missing_ok=True)

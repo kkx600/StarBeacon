@@ -145,21 +145,21 @@ func TestEVEBackpressureCancellationAndRecordLimitsPreserveCheckpoint(t *testing
 	}
 	t.Run("bounded_batch", func(t *testing.T) {
 		w, r, path := readerFor(t, 8*1024*1024)
-		if err := os.WriteFile(path, []byte(strings.Repeat(eveSample+"\n", 101)), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(strings.Repeat(eveSample+"\n", contract.MaxBatchRecords+1)), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.Poll(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		n, _, _ := w.Stats()
-		if n != 100 {
+		if n != contract.MaxBatchRecords {
 			t.Fatal("单次读取未遵守批量上限", n)
 		}
 		if err := r.Poll(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		n, _, _ = w.Stats()
-		if n != 101 {
+		if n != contract.MaxBatchRecords+1 {
 			t.Fatal("下一次读取丢失剩余事件", n)
 		}
 	})

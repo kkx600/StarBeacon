@@ -540,6 +540,11 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			}
 			return es.Ping(ctx)
 		})
+		if vault != nil {
+			if _, e := queue.NotificationConsumer(startup); e != nil {
+				return e
+			}
+		}
 		indexer := &worker.Indexer{Bus: queue, ES: es, DB: db, Concurrency: c.IndexConcurrency}
 		group.Go(func() error { return indexer.Run(run) })
 		if vault != nil {

@@ -3,23 +3,34 @@
 package integration
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gopacket/gopacket"
 	"github.com/jackc/pgx/v5"
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/admin"
+	"github.com/kkx600/StarBeacon/internal/agent"
 	"github.com/kkx600/StarBeacon/internal/bus"
+	"github.com/kkx600/StarBeacon/internal/config"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/ingest"
+	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/normalize"
+	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/transport"
 	"github.com/kkx600/StarBeacon/internal/worker"
@@ -49,16 +60,11 @@ func benchSetting(name string, fallback int) int {
 
 func newPipelineBench(b *testing.B) *pipelineBench {
 	b.Helper()
-	if os.Getenv("SB_MODE") != "development" || os.Getenv("SB_MIGRATION_DATABASE_URL") == "" {
-		b.Skip("仅在独立开发依赖中运行")
-	}
 	ctx := b.Context()
-	p := &pipelineBench{tenant: store.RandomID("bench_"), directory: b.TempDir()}
+	database := newIsolatedDatabase(b, ctx)
+	p := &pipelineBench{owner: database.Owner, tenant: store.RandomID("bench_"), directory: b.TempDir()}
 	var err error
-	p.owner, err = store.Open(ctx, os.Getenv("SB_MIGRATION_DATABASE_URL"))
-	require(b, err)
-	b.Cleanup(p.owner.Close)
-	p.db, err = store.OpenPool(ctx, os.Getenv("SB_DATABASE_URL"), int32(benchSetting("CONNECTIONS", 16)))
+	p.db, err = store.OpenPool(ctx, database.RuntimeDSN, int32(benchSetting("CONNECTIONS", 16)))
 	require(b, err)
 	b.Cleanup(p.db.Close)
 	p.queue, err = bus.OpenNamespace(ctx, os.Getenv("SB_NATS_URL"), store.RandomID("bench_"))
@@ -75,23 +81,35 @@ func newPipelineBench(b *testing.B) *pipelineBench {
 	p.es, err = store.OpenES(os.Getenv("SB_ES_URL"), "")
 	require(b, err)
 	require(b, p.es.EnsurePolicy(ctx))
+	b.Cleanup(func() { deleteTenantEvents(b, p.es, p.tenant) })
 	require(b, admin.DevPKI(filepath.Join(p.directory, "pki"), nil))
 	require(b, admin.Bootstrap(ctx, p.owner, p.tenant, "吞吐测量", p.tenant, store.Token(), "admin"))
-	b.Cleanup(func() {
-		deleteTenantEvents(b, p.es, p.tenant)
-		clean, stop := context.WithTimeout(context.Background(), 30*time.Second)
-		defer stop()
-		require(b, p.owner.TenantTx(clean, p.tenant, func(tx pgx.Tx) error {
-			for _, table := range []string{"alert_pipeline_samples", "ingest_source_receipts", "operation_audits", "login_audits", "retention_policies", "routes", "sensors", "users"} {
-				if _, err := tx.Exec(clean, "DELETE FROM "+table+" WHERE tenant_id=$1", p.tenant); err != nil {
-					return fmt.Errorf("%s: %w", table, err)
-				}
-			}
-			_, err := tx.Exec(clean, "DELETE FROM tenants WHERE id=$1", p.tenant)
-			return err
-		}))
-	})
 	return p
+}
+
+func (p *pipelineBench) serve(b *testing.B, service *ingest.Server) string {
+	b.Helper()
+	pki := filepath.Join(p.directory, "pki")
+	server, err := transport.TLS(filepath.Join(pki, "ca.crt"), filepath.Join(pki, "server.crt"), filepath.Join(pki, "server.key"), true)
+	require(b, err)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require(b, err)
+	grpcServer := grpc.NewServer(grpc.Creds(credentials.NewTLS(server)), grpc.MaxRecvMsgSize(4<<20))
+	sensorv1.RegisterSensorServiceServer(grpcServer, service)
+	go func() { _ = grpcServer.Serve(listener) }()
+	b.Cleanup(grpcServer.Stop)
+	return listener.Addr().String()
+}
+
+func (p *pipelineBench) client(b *testing.B, address, name string) sensorv1.SensorServiceClient {
+	b.Helper()
+	directory := filepath.Join(p.directory, name)
+	identity, err := transport.TLS(filepath.Join(p.directory, "pki/ca.crt"), filepath.Join(directory, "agent.crt"), filepath.Join(directory, "agent.key"), false)
+	require(b, err)
+	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(identity)))
+	require(b, err)
+	b.Cleanup(func() { _ = connection.Close() })
+	return sensorv1.NewSensorServiceClient(connection)
 }
 
 func (p *pipelineBench) sensor(b *testing.B, name string) transport.SensorIdentity {
@@ -183,26 +201,13 @@ func BenchmarkIngestThroughput(b *testing.B) {
 	for _, load := range []struct{ sensors, records int }{{1, 500}, {16, 500}, {64, 20}} {
 		b.Run(fmt.Sprintf("sensors-%d-records-%d", load.sensors, load.records), func(b *testing.B) {
 			p := newPipelineBench(b)
-			pki := filepath.Join(p.directory, "pki")
-			server, err := transport.TLS(filepath.Join(pki, "ca.crt"), filepath.Join(pki, "server.crt"), filepath.Join(pki, "server.key"), true)
-			require(b, err)
-			listener, err := net.Listen("tcp", "127.0.0.1:0")
-			require(b, err)
-			grpcServer := grpc.NewServer(grpc.Creds(credentials.NewTLS(server)), grpc.MaxRecvMsgSize(4<<20))
-			sensorv1.RegisterSensorServiceServer(grpcServer, &ingest.Server{DB: p.db, Bus: p.queue})
-			go func() { _ = grpcServer.Serve(listener) }()
-			defer grpcServer.Stop()
+			address := p.serve(b, &ingest.Server{DB: p.db, Bus: p.queue})
 			batches := make([][]*sensorv1.EventBatch, load.sensors)
 			clients := make([]sensorv1.SensorServiceClient, load.sensors)
 			for i := range load.sensors {
 				name := fmt.Sprintf("bench_%d", i)
 				id := p.sensor(b, name)
-				identity, err := transport.TLS(filepath.Join(pki, "ca.crt"), filepath.Join(p.directory, name, "agent.crt"), filepath.Join(p.directory, name, "agent.key"), false)
-				require(b, err)
-				connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(credentials.NewTLS(identity)))
-				require(b, err)
-				defer connection.Close()
-				clients[i] = sensorv1.NewSensorServiceClient(connection)
+				clients[i] = p.client(b, address, name)
 				route, err := clients[i].GetRoute(b.Context(), &sensorv1.RouteRequest{StreamId: "context"})
 				require(b, err)
 				for n := i; n < b.N; n += load.sensors {
@@ -239,6 +244,236 @@ func BenchmarkIngestThroughput(b *testing.B) {
 			b.StopTimer()
 			b.ReportMetric(float64(accepted.Load())/b.Elapsed().Seconds(), "events/s")
 			b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "batches/s")
+		})
+	}
+}
+
+// BenchmarkPacketArchiveIngest 测量平台核验并保存原包分段的速度，按原始字节计。TMPDIR 应指向真实磁盘。
+func BenchmarkPacketArchiveIngest(b *testing.B) {
+	const packets, payload = 45_000, 1400
+	for _, sensors := range []int{1, 4, 12} {
+		b.Run(fmt.Sprintf("sensors-%d", sensors), func(b *testing.B) {
+			p := newPipelineBench(b)
+			objects, err := packetarchive.NewLocalObjects(filepath.Join(p.directory, "objects"))
+			require(b, err)
+			staging := filepath.Join(p.directory, "staging")
+			require(b, os.Mkdir(staging, 0700))
+			address := p.serve(b, &ingest.Server{DB: p.db, ControlOnly: true, Packets: objects, PacketStaging: staging})
+			type segment struct{ manifest, stored []byte }
+			segments := make([][]segment, sensors)
+			clients := make([]sensorv1.SensorServiceClient, sensors)
+			frames := benchFrames(payload)
+			for n := range b.N {
+				i := n % sensors
+				name := fmt.Sprintf("bench_%d", i)
+				if clients[i] == nil {
+					p.sensor(b, name)
+					clients[i] = p.client(b, address, name)
+				}
+				var registration string
+				require(b, p.owner.TenantTx(b.Context(), p.tenant, func(tx pgx.Tx) error {
+					return tx.QueryRow(b.Context(), "SELECT registration_id FROM sensors WHERE tenant_id=$1 AND id=$2", p.tenant, name).Scan(&registration)
+				}))
+				start := time.Now().UTC().Add(-time.Hour)
+				capture := packetarchive.Capture{ID: store.RandomID("packet_"), TenantID: p.tenant, SensorID: name, RegistrationID: registration, RunID: "run_bench", Interface: "eth0", InterfaceMAC: "02:00:00:00:00:01", SettingsSHA256: packetarchive.Digest([]byte("bench")), StartedAt: start}
+				var raw, stored bytes.Buffer
+				recorder, err := packetarchive.NewRecorder(&raw, capture, 256<<20)
+				require(b, err)
+				for k := range packets {
+					frame := frames[k%len(frames)]
+					require(b, recorder.Write(gopacket.CaptureInfo{Timestamp: start.Add(time.Duration(k) * 20 * time.Microsecond), CaptureLength: len(frame), Length: len(frame)}, frame, nil))
+				}
+				drops := uint64(0)
+				capture, err = recorder.Seal(start.Add(time.Second), "rotation", &drops)
+				require(b, err)
+				encoding, err := packetarchive.EncodeFrames(b.Context(), &stored, bytes.NewReader(raw.Bytes()), "zstd", packetarchive.MaxFrameBytes)
+				require(b, err)
+				manifest, _, err := (packetarchive.Manifest{Capture: capture, Encoding: encoding}).JSON()
+				require(b, err)
+				segments[i] = append(segments[i], segment{manifest, stored.Bytes()})
+				b.SetBytes(encoding.RawBytes)
+			}
+			b.ResetTimer()
+			upload, ctx := errgroup.WithContext(b.Context())
+			for i, client := range clients {
+				upload.Go(func() error {
+					for _, item := range segments[i] {
+						stream, err := client.UploadPacketArchive(ctx)
+						if err != nil {
+							return err
+						}
+						if err = stream.Send(&sensorv1.PacketArchiveChunk{ManifestJson: item.manifest}); err != nil {
+							return err
+						}
+						for offset := 0; offset < len(item.stored); offset += 128 << 10 {
+							if err = stream.Send(&sensorv1.PacketArchiveChunk{Offset: uint64(offset), Data: item.stored[offset:min(offset+128<<10, len(item.stored))]}); err != nil {
+								break
+							}
+						}
+						if _, err = stream.CloseAndRecv(); err != nil {
+							return err
+						}
+					}
+					return nil
+				})
+			}
+			require(b, upload.Wait())
+		})
+	}
+}
+
+// BenchmarkSearchLatency 测量 30 个并发用户查询最近 24 小时数据的响应时间。SB_BENCH_EVENTS 调整协议记录条数。
+func BenchmarkSearchLatency(b *testing.B) {
+	const users = 30
+	p := newPipelineBench(b)
+	ctx := b.Context()
+	id := p.sensor(b, "bench_sensor")
+	events := benchSetting("EVENTS", 200_000)
+	now := time.Now().UTC()
+	load, _ := errgroup.WithContext(ctx)
+	load.SetLimit(32)
+	for _, stream := range []struct {
+		name  string
+		count int
+	}{{"alerts", events / 10}, {"context", events}} {
+		route, err := p.db.Route(ctx, id, stream.name)
+		require(b, err)
+		require(b, p.es.EnsureIndex(ctx, route.Index, route.Partition))
+		for first := 0; first < stream.count; first += contract.MaxBatchRecords {
+			load.Go(func() error {
+				batch := eventBatch(id, stream.name, route.Token, first, contract.MaxBatchRecords)
+				docs := make([]model.Alert, 0, len(batch.Records))
+				for _, record := range batch.Records {
+					doc, err := normalize.Normalize(id.TenantID, id.SensorID, id.RegistrationID, record, now)
+					if err != nil {
+						return err
+					}
+					docs = append(docs, doc)
+				}
+				return errors.Join(p.es.Bulk(ctx, route.Index, docs)...)
+			})
+		}
+	}
+	require(b, load.Wait())
+	response, err := p.es.API.Indices.Refresh(p.es.API.Indices.Refresh.WithIndex(contract.SharedIndexPrefix+"*"), p.es.API.Indices.Refresh.WithContext(ctx))
+	require(b, err)
+	response.Body.Close()
+	query := func(n int) model.SearchRequest {
+		q := model.SearchRequest{Start: now.Add(-24 * time.Hour), End: now.Add(time.Hour), Page: 1 + n%5, PageSize: 20}
+		switch n % 4 {
+		case 1:
+			q.SourceIP = fmt.Sprintf("10.%d.%d.%d", n*500>>16&255, n*500>>8&255, n*500&255)
+		case 2:
+			q.Protocol = "tcp"
+		case 3:
+			q.DestinationIP = fmt.Sprintf("198.51.100.%d", n%250)
+		}
+		return q
+	}
+	for _, kind := range []string{"alerts", "traffic"} {
+		b.Run(kind, func(b *testing.B) {
+			latencies := make([]time.Duration, b.N)
+			var next atomic.Int64
+			group, ctx := errgroup.WithContext(b.Context())
+			for range users {
+				group.Go(func() error {
+					for {
+						n := int(next.Add(1)) - 1
+						if n >= b.N {
+							return nil
+						}
+						started := time.Now()
+						var err error
+						if kind == "alerts" {
+							_, err = p.es.Search(ctx, id.TenantID, query(n))
+						} else {
+							_, err = p.es.SearchTraffic(ctx, id.TenantID, model.TrafficSearchRequest{SearchRequest: query(n)})
+						}
+						if err != nil {
+							return err
+						}
+						latencies[n] = time.Since(started)
+					}
+				})
+			}
+			require(b, group.Wait())
+			slices.Sort(latencies)
+			b.ReportMetric(float64(b.N)/b.Elapsed().Seconds(), "queries/s")
+			for _, percent := range []int{50, 95, 99} {
+				b.ReportMetric(float64(latencies[(len(latencies)-1)*percent/100].Milliseconds()), fmt.Sprintf("p%d-ms", percent))
+			}
+		})
+	}
+}
+
+// benchFrames 生成 64 条 UDP 流的报文，正文一半随机、一半为零，压缩率与普通业务流量接近。
+func benchFrames(payload int) [][]byte {
+	frames := make([][]byte, 64)
+	for i := range frames {
+		frame := make([]byte, 42+payload)
+		copy(frame, []byte{2, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 2, 8, 0, 0x45, 0})
+		binary.BigEndian.PutUint16(frame[16:], uint16(28+payload))
+		frame[22], frame[23] = 64, 17
+		copy(frame[26:], []byte{10, 0, 0, byte(i), 198, 51, 100, 7})
+		binary.BigEndian.PutUint16(frame[34:], uint16(20000+i))
+		binary.BigEndian.PutUint16(frame[36:], 9000)
+		binary.BigEndian.PutUint16(frame[38:], uint16(8+payload))
+		_, _ = rand.Read(frame[42 : 42+payload/2])
+		frames[i] = frame
+	}
+	return frames
+}
+
+// BenchmarkPacketArchiveDelivery 测量单台采集器从已封存原包到平台确认的持续速度，按原始字节计。
+func BenchmarkPacketArchiveDelivery(b *testing.B) {
+	const segment, payload = 64 << 20, 1400
+	for _, retention := range []string{"full", "smart"} {
+		b.Run(retention, func(b *testing.B) {
+			p := newPipelineBench(b)
+			objects, err := packetarchive.NewLocalObjects(filepath.Join(p.directory, "objects"))
+			require(b, err)
+			staging := filepath.Join(p.directory, "staging")
+			require(b, os.Mkdir(staging, 0700))
+			address := p.serve(b, &ingest.Server{DB: p.db, ControlOnly: true, Packets: objects, PacketStaging: staging})
+			id := p.sensor(b, "bench_probe")
+			wal, err := agent.OpenWAL(filepath.Join(p.directory, "agent.db"), id.TenantID, id.SensorID, id.RegistrationID, 1<<30)
+			require(b, err)
+			b.Cleanup(func() { _ = wal.Close() })
+			spool, err := packetarchive.NewSpool(wal.DB, filepath.Join(p.directory, "packets"), id.TenantID, id.SensorID, id.RegistrationID, 8<<30, segment)
+			require(b, err)
+			spool.RetentionFile = filepath.Join(p.directory, "retention.json")
+			require(b, os.WriteFile(spool.RetentionFile, fmt.Appendf(nil, `{"network_domain":"bench","revision":1,"mode":%q}`, retention), 0600))
+			frames := benchFrames(payload)
+			const packets = (segment - 2<<20) / (payload + 100)
+			for n := range b.N {
+				start := time.Now().UTC().Add(-time.Hour)
+				pending, err := spool.Begin(packetarchive.Capture{ID: fmt.Sprintf("packet_%06d", n), TenantID: id.TenantID, SensorID: id.SensorID, RegistrationID: id.RegistrationID, RunID: "run_bench", Interface: "eth0", InterfaceMAC: "02:00:00:00:00:01", SettingsSHA256: packetarchive.Digest([]byte("bench")), StartedAt: start})
+				require(b, err)
+				for k := range packets {
+					frame := frames[k%len(frames)]
+					require(b, pending.Recorder.Write(gopacket.CaptureInfo{Timestamp: start.Add(time.Duration(k) * 20 * time.Microsecond), CaptureLength: len(frame), Length: len(frame)}, frame, nil))
+				}
+				drops := uint64(0)
+				require(b, pending.Seal(start.Add(time.Second), "rotation", &drops))
+			}
+			b.SetBytes(packets * int64(len(frames[0])))
+			controller := &agent.PacketArchiveController{Spool: spool, WAL: wal, Config: config.Config{PacketCodec: "zstd"}}
+			client := p.client(b, address, "bench_probe")
+			run, stop := context.WithCancel(b.Context())
+			done := make(chan error, 1)
+			b.ResetTimer()
+			go func() { done <- controller.Upload(run, client) }()
+			for {
+				remaining, err := spool.Unconfirmed()
+				require(b, err)
+				if remaining == 0 {
+					break
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+			b.StopTimer()
+			stop()
+			require(b, <-done)
 		})
 	}
 }

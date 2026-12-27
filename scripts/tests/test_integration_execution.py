@@ -103,6 +103,7 @@ class IntegrationExecutionTest(unittest.TestCase):
         for flag in ("omit", "skip", "duplicate", "process_failure"):
             setattr(self, flag, True)
             (self.root / "go-integration.cover").write_text("old proof")
+            execution.reset(self.root)
             result = execution.run(self.root, {}, self.execute)
             self.assertEqual(result["status"], "failed", flag)
             self.assertFalse((self.root / "go-integration.cover").exists(), flag)

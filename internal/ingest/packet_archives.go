@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"time"
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
@@ -18,7 +19,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var packetTransfers = make(chan struct{}, 4)
+// 每路传输都要解码并核验整段原包，并发随处理器数量变化。暂存空间另由 ReserveStaging 约束。
+var packetTransfers = make(chan struct{}, min(32, max(4, runtime.GOMAXPROCS(0))))
 
 func (s *Server) UploadPacketArchive(stream grpc.ClientStreamingServer[sensorv1.PacketArchiveChunk, sensorv1.PacketArchiveAck]) error {
 	if !s.ControlOnly || s.Packets == nil || s.PacketStaging == "" {
@@ -140,9 +142,7 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 	if offset != manifest.Encoding.StoredBytes || hex.EncodeToString(hash.Sum(nil)) != manifest.Encoding.StoredSHA256 {
 		return status.Error(codes.DataLoss, "原包存储字节与冻结摘要不一致")
 	}
-	if err = file.Sync(); err != nil {
-		return status.Error(codes.Unavailable, "原包验证暂存尚未持久")
-	}
+	// 暂存文件只供本次核验，结束即删除，持久化由对象存储写入保证，不单独刷盘。
 	decoded, err := os.CreateTemp(s.PacketStaging, ".packet-validation-")
 	if err != nil {
 		return status.Error(codes.Unavailable, "原包格式验证暂存不可用")
@@ -150,9 +150,6 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 	defer decoded.Close()
 	defer os.Remove(decoded.Name())
 	if err = packetarchive.ReadRange(ctx, decoded, packetarchive.RangeFile(file), manifest.Encoding, 0, manifest.Encoding.RawBytes); err == nil {
-		err = decoded.Sync()
-	}
-	if err == nil {
 		err = packetarchive.ValidateManifestRawFile(ctx, decoded, manifest)
 	}
 	if err != nil {

@@ -23,7 +23,7 @@ type isolatedDatabase struct {
 }
 
 // 全库扫描与角色权限测试使用专属数据库，避免清理其他用例的租户或变更共享账号。
-func newIsolatedDatabase(t *testing.T, ctx context.Context) *isolatedDatabase {
+func newIsolatedDatabase(t testing.TB, ctx context.Context) *isolatedDatabase {
 	t.Helper()
 	if os.Getenv("SB_MODE") != "development" || os.Getenv("SB_MIGRATION_DATABASE_URL") == "" || os.Getenv("SB_DATABASE_URL") == "" {
 		t.Skip("需要独立开发依赖")
@@ -83,7 +83,7 @@ func newIsolatedDatabase(t *testing.T, ctx context.Context) *isolatedDatabase {
 	return fixture
 }
 
-func testDatabaseURL(t *testing.T, raw, database, role, password string) string {
+func testDatabaseURL(t testing.TB, raw, database, role, password string) string {
 	t.Helper()
 	v, err := url.Parse(raw)
 	if err != nil || (v.Scheme != "postgres" && v.Scheme != "postgresql") || v.Host == "" {

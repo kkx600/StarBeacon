@@ -311,3 +311,14 @@ func TestSpoolClosedDatabaseAndDamagedFilesFailClosed(t *testing.T) {
 		}
 	})
 }
+
+func nextPending(s *Spool) (LocalRecord, error) {
+	rows, err := s.Pending(1)
+	if err == nil && len(rows) == 0 {
+		err = os.ErrNotExist
+	}
+	if err != nil {
+		return LocalRecord{}, err
+	}
+	return rows[0], nil
+}

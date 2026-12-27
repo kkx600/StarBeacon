@@ -31,6 +31,8 @@ func verifyApplicationIndexingSupplementIsolation(t *testing.T, ctx context.Cont
 	require(t, err)
 	defer queue.Close()
 	require(t, queue.Ensure(ctx, 1, 16<<20))
+	_, err = queue.NotificationConsumer(ctx)
+	require(t, err)
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -81,7 +83,6 @@ func verifyApplicationIndexingSupplementIsolation(t *testing.T, ctx context.Cont
 		message, err := stream.GetLastMsgForSubject(ctx, queue.Subject("sb.indexed"))
 		require(t, err)
 		var indexed struct {
-			EventIDs    []string         `json:"event_ids"`
 			Alerts      []notify.Summary `json:"alerts"`
 			Quarantined int              `json:"quarantined"`
 		}
@@ -90,7 +91,7 @@ func verifyApplicationIndexingSupplementIsolation(t *testing.T, ctx context.Cont
 		if mode == "valid" {
 			expectedQuarantined = 0
 		}
-		if len(indexed.EventIDs) != 1 || indexed.EventIDs[0] != record.EventId || len(indexed.Alerts) != 1 || indexed.Alerts[0].ID != record.EventId || indexed.Quarantined != expectedQuarantined {
+		if len(indexed.Alerts) != 1 || indexed.Alerts[0].ID != record.EventId || indexed.Quarantined != expectedQuarantined {
 			t.Fatal("附加分类丢失原告警通知或隔离计数", mode, indexed)
 		}
 		if mode != "valid" {

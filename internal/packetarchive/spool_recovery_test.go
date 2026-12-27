@@ -55,7 +55,7 @@ func TestUploadCursorIsIndependentOfQuarantinedHistory(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.NextPending()
+	got, err := nextPending(s)
 	if err != nil || got.ID != row.ID {
 		t.Fatal("历史隔离记录阻塞原包传输", err)
 	}
@@ -65,7 +65,7 @@ func TestUploadCursorIsIndependentOfQuarantinedHistory(t *testing.T) {
 	if err = s.Quarantine(row.ID, "integrity_failure"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.NextPending(); !errors.Is(err, os.ErrNotExist) {
+	if _, err = nextPending(s); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("已隔离记录仍被重复上传", err)
 	}
 	if info, err := os.Stat(filepath.Join(s.Dir, row.ID+".raw")); err != nil || info.Size() == 0 {
@@ -96,7 +96,7 @@ func TestSpoolRebuildsDerivedQueuesWithoutChangingOriginals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := rebuilt.NextPending()
+	got, err := nextPending(rebuilt)
 	if err != nil || got.ID != second.ID || got.ManifestSHA256 != second.ManifestSHA256 {
 		t.Fatal("恢复改变了待传对象", err)
 	}
@@ -110,7 +110,7 @@ func TestSpoolRebuildsDerivedQueuesWithoutChangingOriginals(t *testing.T) {
 	if err = rebuilt.Confirm(acknowledgement(second)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = rebuilt.NextPending(); !errors.Is(err, os.ErrNotExist) {
+	if _, err = nextPending(rebuilt); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("确认对象仍在传输队列", err)
 	}
 	rows, err := rebuilt.List()
@@ -172,7 +172,7 @@ func TestSpoolCursorRejectsIdentityStateAndSequenceDrift(t *testing.T) {
 				if _, err = s.List(); !errors.Is(err, ErrIntegrity) {
 					t.Fatal("无效目录游标被接受", err)
 				}
-			} else if _, err = s.NextPending(); !errors.Is(err, ErrIntegrity) {
+			} else if _, err = nextPending(s); !errors.Is(err, ErrIntegrity) {
 				t.Fatal("无效上传对象被接受", err)
 			}
 			after, err := os.ReadFile(filepath.Join(s.Dir, row.ID+".raw"))

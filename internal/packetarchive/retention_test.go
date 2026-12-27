@@ -28,7 +28,7 @@ func retentionSpool(t *testing.T) (*Spool, *bolt.DB) {
 	return s, db
 }
 
-func installRetention(t *testing.T, s *Spool, raw string) {
+func installRetention(t testing.TB, s *Spool, raw string) {
 	t.Helper()
 	tmp := s.RetentionFile + ".next"
 	if err := os.WriteFile(tmp, []byte(raw), 0600); err != nil {

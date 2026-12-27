@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -158,6 +160,8 @@ type packetProtocolServer struct {
 	sensorv1.UnimplementedSensorServiceServer
 	mutate func(*sensorv1.PacketArchiveAck)
 	fail   bool
+	gate   func()
+	reject string
 }
 
 // 仅验证官方 gRPC 流和本地回收契约；真实证书授权由独立数据库集成测试负责。
@@ -169,9 +173,15 @@ func (s *packetProtocolServer) UploadPacketArchive(stream grpc.ClientStreamingSe
 	if err != nil {
 		return err
 	}
+	if s.gate != nil {
+		s.gate()
+	}
 	m, err := packetarchive.ParseManifest(first.ManifestJson)
 	if err != nil || len(first.Data) != 0 || first.Offset != 0 {
 		return status.Error(codes.InvalidArgument, "首块目录无效")
+	}
+	if m.Capture.ID == s.reject {
+		return status.Error(codes.ResourceExhausted, "测试单段拒收")
 	}
 	var data bytes.Buffer
 	for {
@@ -322,6 +332,50 @@ func TestPacketControllerUploadCancellationAndInvalidReceiptQuarantine(t *testin
 	cancel()
 	if err := <-done; err != nil || observed.LastConfirmedID != "packet_loop" || observed.LastConfirmedAt == nil || observed.ReservedBytes != "0" {
 		t.Fatal("上传循环未观测实际确认", observed, err)
+	}
+}
+
+func TestPacketUploadRunsSegmentsInParallelAndIsolatesFailure(t *testing.T) {
+	p, _ := packetControllerFixture(t)
+	ids := []string{"packet_a", "packet_b", "packet_c", "packet_d"}
+	for _, id := range ids {
+		localPacketFixture(t, p, id, false)
+	}
+	var arrived sync.WaitGroup
+	arrived.Add(packetUploads)
+	var entries atomic.Int32
+	together := make(chan struct{})
+	go func() { arrived.Wait(); close(together) }()
+	client := packetProtocolClient(t, &packetProtocolServer{reject: "packet_a", gate: func() {
+		if entries.Add(1) <= packetUploads {
+			arrived.Done()
+		}
+		select {
+		case <-together:
+		case <-time.After(5 * time.Second):
+			t.Error("各段没有同时上传")
+		}
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- p.Upload(ctx, client) }()
+	states := func() (confirmed int) {
+		for _, id := range ids[1:] {
+			if row, err := p.Spool.Record(id); err == nil && row.State == "confirmed" {
+				confirmed++
+			}
+		}
+		return confirmed
+	}
+	for deadline := time.Now().Add(10 * time.Second); states() != 3 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil || states() != 3 {
+		t.Fatal("一段被拒收后其余各段没有完成", err, states())
+	}
+	if row, err := p.Spool.Record("packet_a"); err != nil || row.State != "ready" {
+		t.Fatal("被拒收的原包没有保留", row.State, err)
 	}
 }
 
