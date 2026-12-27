@@ -21,7 +21,12 @@ import (
 func (w *WAL) Health(ctx context.Context, path string) model.HostHealth {
 	h := model.HostHealth{Version: buildinfo.Version, ObservedAt: time.Now().UTC(), Errors: []string{}, CaptureStatus: "eve_reader_only"}
 	h.Hostname, _ = os.Hostname()
-	if v, e := cpu.PercentWithContext(ctx, 0, false); e == nil && len(v) > 0 {
+	if w.hostMetrics != nil {
+		h.Metrics = w.hostMetrics.Latest()
+	}
+	if h.Metrics != nil {
+		h.CPUPercent = &h.Metrics.CPU
+	} else if v, e := cpu.PercentWithContext(ctx, 0, false); e == nil && len(v) > 0 {
 		h.CPUPercent = &v[0]
 	} else {
 		h.Errors = append(h.Errors, "cpu_unavailable")

@@ -81,6 +81,7 @@ var historyCategories = []historyCategory{
 	{"protocol_qualifications", "expires_at", "true"},
 	{"rule_releases", "expires_at", `superseded_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM rule_sync_plans p JOIN rule_sync_runs r ON r.tenant_id=p.tenant_id AND r.plan_id=p.id WHERE p.tenant_id=h.tenant_id AND p.release_id=h.id)`},
 	{"alert_source_periods", "expires_at", "true"},
+	{"sensor_metrics", "expires_at", "true"},
 }
 
 const historyTableLimit = 256

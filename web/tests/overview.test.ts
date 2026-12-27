@@ -15,7 +15,7 @@ import GroupAssetSummary from '../platform/src/features/overview/GroupAssetSumma
 import { useOverview } from '../platform/src/features/overview/useOverview';
 import { useAlerts } from '../platform/src/features/alerts/useAlerts';
 import OverviewWorkspace from '../platform/src/features/overview/OverviewWorkspace.vue';
-import OverviewChart from '../platform/src/features/overview/OverviewChart.vue';
+import ChartView from '../packages/shared/src/components/ChartView.vue';
 import { palette, screenChartPalette } from '../packages/shared/src/theme';
 import { formatTime } from '../packages/shared/src/types';
 const { request, setOption, resize, dispose, chartInit } = vi.hoisted(() => ({
@@ -193,8 +193,8 @@ describe('态势数据范围与交互', () => {
     expect(wrapper.text()).toContain('9007.19 万亿');
     expect(wrapper.text()).toContain('登记资产');
     expect(wrapper.text()).toContain('按小时');
-    await vi.waitFor(() => expect(wrapper.findAllComponents(OverviewChart)).toHaveLength(3));
-    const charts = wrapper.findAllComponents(OverviewChart);
+    await vi.waitFor(() => expect(wrapper.findAllComponents(ChartView)).toHaveLength(3));
+    const charts = wrapper.findAllComponents(ChartView);
     expect(charts[0]!.props('option')).toMatchObject({ yAxis: { minInterval: 1 }, series: [{ showSymbol: true }] });
     expect(charts[0]!.props('label')).toContain('9007199254740993');
     expect(charts[0]!.props('option')).toMatchObject({
@@ -235,8 +235,8 @@ describe('态势数据范围与交互', () => {
       global: { plugins: [registerAnt, router] },
     });
     try {
-      await vi.waitFor(() => expect(wrapper.findAllComponents(OverviewChart)).toHaveLength(3));
-      const charts = wrapper.findAllComponents(OverviewChart);
+      await vi.waitFor(() => expect(wrapper.findAllComponents(ChartView)).toHaveLength(3));
+      const charts = wrapper.findAllComponents(ChartView);
       expect(wrapper.classes()).toContain('overview-screen');
       const labels = charts.map(chart => chart.props('label'));
       for (const [i, chart] of charts.entries())
@@ -247,8 +247,8 @@ describe('态势数据范围与交互', () => {
         });
       await wrapper.setProps({ screen: false });
       expect(wrapper.classes()).not.toContain('overview-screen');
-      await vi.waitFor(() => expect(wrapper.findAllComponents(OverviewChart)).toHaveLength(3));
-      const dashboard = wrapper.findAllComponents(OverviewChart);
+      await vi.waitFor(() => expect(wrapper.findAllComponents(ChartView)).toHaveLength(3));
+      const dashboard = wrapper.findAllComponents(ChartView);
       expect(dashboard.map(chart => chart.props('label'))).toEqual(labels);
       expect(dashboard[0]!.props('option')).toMatchObject({ series: [{ lineStyle: { color: palette.primary } }] });
     } finally {
@@ -312,7 +312,7 @@ describe('态势数据范围与交互', () => {
         disconnect = disconnect;
       },
     );
-    const wrapper = mount(OverviewChart, { props: { label: '告警趋势', option: { series: [] } } });
+    const wrapper = mount(ChartView, { props: { label: '告警趋势', option: { series: [] } } });
     expect(chartInit).toHaveBeenCalledOnce();
     expect(setOption).toHaveBeenCalledWith(
       expect.objectContaining({

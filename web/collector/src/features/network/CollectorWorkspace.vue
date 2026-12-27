@@ -16,12 +16,15 @@ const ReplayWorkspace = panel(() => import('@starbeacon/shared/components/Replay
 const PacketArchiveWorkspace = panel(() => import('@starbeacon/shared/components/PacketArchiveWorkspace.vue'));
 const ProtocolCapabilitiesDialog = panel(() => import('@starbeacon/shared/components/ProtocolCapabilitiesDialog.vue'));
 const DetectionQualityDialog = panel(() => import('@starbeacon/shared/components/DetectionQualityDialog.vue'));
+const SensorMetrics = panel(() => import('@starbeacon/shared/components/SensorMetrics.vue'));
 const CollectorSyslogPanel = panel(() => import('./CollectorSyslogPanel.vue'));
 const CollectorIdentity = panel(() => import('./CollectorIdentity.vue'));
 const ResponseConfiguration = panel(() => import('./ResponseConfiguration.vue'));
 const ResponseConnectors = panel(() => import('@starbeacon/shared/components/ResponseConnectors.vue'));
 </script>
 <script setup lang="ts">
+import { refreshing } from '@starbeacon/shared/refresh.ts';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, shallowRef } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -37,6 +40,7 @@ import { session } from '../../session';
 import { collectorScreens, collectorScreen, collectorWorkspaces } from '../../navigation';
 import { useCollector } from './useCollector';
 import { useCollectorDiagnostics } from './useCollectorDiagnostics';
+import { mirrorInterfaces } from '@starbeacon/shared/hostMetrics.ts';
 import type { CaptureSettings } from '@starbeacon/shared/types.ts';
 import { captureErrors } from '@starbeacon/shared/types.ts';
 const message = useFeedback();
@@ -77,7 +81,7 @@ const { health, interfaces, capture, pending, saving, error, refresh, save } = u
     const selected: ('health' | 'interfaces' | 'capture')[] = [];
     if (['overview', 'responses', 'syslog'].includes(view.value)) selected.push('health');
     if (['interfaces', 'capture'].includes(view.value)) selected.push('interfaces');
-    if (view.value === 'capture') selected.push('capture');
+    if (['interfaces', 'capture'].includes(view.value)) selected.push('capture');
     return selected;
   },
 });
@@ -91,6 +95,14 @@ const {
   enabled: () => administrator.value && currentPath.value,
   open: () => protocolsOpen.value === true || qualityOpen.value === true,
 });
+// 时间跨度与采集器保留的样本一致：实时 10 分钟、1 小时和 1 天。
+const metricRanges = [
+  { value: 'live', label: '最近 10 分钟', seconds: 600, refresh: 5 },
+  { value: 'hour', label: '最近 1 小时', seconds: 3600, refresh: 15 },
+  { value: 'day', label: '最近 24 小时', seconds: 86400, refresh: 60 },
+];
+const loadMetrics = (range: { value: string }, signal: AbortSignal) =>
+  session.api.request<unknown>('/metrics?range=' + range.value, { signal });
 async function submit(settings: CaptureSettings) {
   try {
     if (await save(settings)) {
@@ -123,13 +135,18 @@ async function submit(settings: CaptureSettings) {
       <PageHeader :title="screen.title" :description="screen.description">
         <a-button :disabled="saving" @click="qualityOpen = true">检测质量</a-button
         ><a-button :disabled="saving" @click="protocolsOpen = true">协议能力</a-button
-        ><a-button v-if="observed" :loading="pending" :disabled="saving" @click="refresh">刷新</a-button>
+        ><RefreshControl v-if="observed" :loading="pending" :disabled="saving" @refresh="refresh" />
       </PageHeader>
       <template v-if="view === 'interfaces'">
         <StatePanel v-if="pending || error" :loading="pending" :error="error" @retry="refresh" />
         <!-- 短暂读取和失败时移出表格，重试后保留页码并显示本次回读。 -->
         <KeepAlive>
-          <CollectorInterfacePanel v-if="!pending && !error" :interfaces="interfaces" />
+          <CollectorInterfacePanel
+            v-if="(!pending || refreshing) && !error"
+            :interfaces="interfaces"
+            :capture="capture"
+            :load="signal => loadMetrics({ value: 'live' }, signal)"
+          />
         </KeepAlive>
       </template>
       <template v-else-if="observed">
@@ -140,7 +157,10 @@ async function submit(settings: CaptureSettings) {
           description="尚未取得本机运行状态。"
           @retry="refresh"
         >
-          <template v-if="view === 'overview'"><HealthSummary v-if="health" :health="health" /></template>
+          <template v-if="view === 'overview' && health">
+            <SensorMetrics :ranges="metricRanges" :load="loadMetrics" :mirrors="mirrorInterfaces(health.capture)" />
+            <HealthSummary :health="health" />
+          </template>
           <CollectorSyslogPanel v-else-if="view === 'syslog'" :health="health" />
           <template v-else-if="view === 'responses'"
             ><ResponseConfiguration /><ResponseConnectors :items="health?.response_connectors ?? []"

@@ -14809,6 +14809,129 @@
         }
       }
     },
+    "/api/v1/sensors/{id}/metrics": {
+      "get": {
+        "summary": "读取探针运行数据趋势",
+        "description": "返回处理器、内存、磁盘、关键进程和各网卡速率。范围不超过 7 天，超过 360 个点时按 step_seconds 合并；没有上报的时段不返回数据点。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "sensor_id",
+                    "step_seconds",
+                    "items"
+                  ],
+                  "properties": {
+                    "sensor_id": {
+                      "type": "string"
+                    },
+                    "step_seconds": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "每个点覆盖的时长"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HostSample"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求未完成，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求未完成，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "起始时间，须在最近 30 天内"
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "结束时间，不含该时刻"
+          }
+        ],
+        "x-required-role": "viewer"
+      }
+    },
     "/api/v1/sensors/{id}/metadata": {
       "put": {
         "summary": "维护探针管理信息",
@@ -31717,9 +31840,146 @@
         ],
         "additionalProperties": false
       },
+      "HostProcess": {
+        "type": "object",
+        "required": [
+          "cpu_percent",
+          "memory_bytes"
+        ],
+        "properties": {
+          "cpu_percent": {
+            "type": "number",
+            "minimum": 0,
+            "description": "单个处理器核心为 100"
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "InterfaceRate": {
+        "type": "object",
+        "required": [
+          "name",
+          "rx_bps",
+          "tx_bps",
+          "rx_pps",
+          "tx_pps",
+          "rx_drop_pps",
+          "rx_peak_bps"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 15
+          },
+          "rx_bps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "tx_bps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rx_pps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "tx_pps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rx_drop_pps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rx_peak_bps": {
+            "type": "number",
+            "minimum": 0,
+            "description": "区间内最高的接收速率"
+          }
+        },
+        "additionalProperties": false
+      },
+      "HostSample": {
+        "type": "object",
+        "description": "一个采样区间的平均值，at 为区间时刻。",
+        "required": [
+          "at",
+          "seconds",
+          "cpu_percent",
+          "cores",
+          "load1",
+          "memory_used",
+          "memory_total",
+          "disk_used",
+          "disk_total",
+          "interfaces"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "cpu_percent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100.5
+          },
+          "cores": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "load1": {
+            "type": "number",
+            "minimum": 0
+          },
+          "memory_used": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "memory_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "disk_used": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "disk_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "agent": {
+            "$ref": "#/components/schemas/HostProcess"
+          },
+          "engine": {
+            "$ref": "#/components/schemas/HostProcess"
+          },
+          "interfaces": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRate"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "HostHealth": {
         "type": "object",
         "properties": {
+          "metrics": {
+            "$ref": "#/components/schemas/HostSample"
+          },
           "version": {
             "type": "string"
           },
@@ -37022,6 +37282,10 @@
       "TrafficSearchRequest": {
         "type": "object",
         "properties": {
+          "with_protocols": {
+            "type": "boolean",
+            "description": "为 true 时同时返回全部命中记录的应用协议分布"
+          },
           "start": {
             "type": "string",
             "format": "date-time"
@@ -37442,6 +37706,30 @@
       "TrafficDetails": {
         "type": "object",
         "properties": {
+          "application": {
+            "type": "object",
+            "description": "会话的应用协议识别结果。service 按目的端口推测，仅供参考。",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "identified",
+                  "no_data",
+                  "not_established",
+                  "midstream",
+                  "unrecognized",
+                  "not_applicable"
+                ]
+              },
+              "service": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "additionalProperties": false
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -37937,6 +38225,28 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          },
+          "protocols": {
+            "type": "array",
+            "maxItems": 101,
+            "description": "应用协议分布，protocol 为空表示没有识别出应用协议",
+            "items": {
+              "type": "object",
+              "properties": {
+                "protocol": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "protocol",
+                "count"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

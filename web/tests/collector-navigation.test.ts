@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { defineComponent, h, shallowRef, type ShallowRef } from 'vue';
 import { createMemoryHistory } from 'vue-router';
@@ -104,23 +104,39 @@ const protocolReport: ProtocolReport = {
 };
 function respond(path: string) {
   return Promise.resolve(
-    path === '/health'
-      ? health
-      : path === '/network/interfaces'
-        ? { items: [iface] }
-        : path === '/capture-config'
-          ? capture
-          : path === '/identity'
-            ? identity
-            : path === '/packet-archives'
-              ? { items: [], limit: 200, available: true }
-              : path === '/replay/samples'
-                ? { items: [], available: true }
-                : path === '/response-config-check'
-                  ? {}
-                  : { items: [] },
+    path.startsWith('/metrics?')
+      ? { step_seconds: 5, items: [] }
+      : path === '/health'
+        ? health
+        : path === '/network/interfaces'
+          ? { items: [iface] }
+          : path === '/capture-config'
+            ? capture
+            : path === '/identity'
+              ? identity
+              : path === '/packet-archives'
+                ? { items: [], limit: 200, available: true }
+                : path === '/replay/samples'
+                  ? { items: [], available: true }
+                  : path === '/response-config-check'
+                    ? {}
+                    : { items: [] },
   );
 }
+// 页面与弹窗按需加载，先完成编译，避免占用交互用例的期限。
+beforeAll(() =>
+  Promise.all([
+    import('../packages/shared/src/components/SensorMetrics.vue'),
+    import('../packages/shared/src/components/ReplayWorkspace.vue'),
+    import('../packages/shared/src/components/PacketArchiveWorkspace.vue'),
+    import('../packages/shared/src/components/ProtocolCapabilitiesDialog.vue'),
+    import('../packages/shared/src/components/DetectionQualityDialog.vue'),
+    import('../packages/shared/src/components/ResponseConnectors.vue'),
+    import('../collector/src/features/network/CollectorSyslogPanel.vue'),
+    import('../collector/src/features/network/CollectorIdentity.vue'),
+    import('../collector/src/features/network/ResponseConfiguration.vue'),
+  ]),
+);
 beforeEach(() => {
   user.value = principal;
   request.mockReset().mockImplementation(respond);
@@ -211,13 +227,17 @@ describe('采集器管理页面的实际导航', () => {
     expect(wrapper.text()).toContain('12.0%');
     expect(wrapper.text()).toContain('无数据');
     expect(wrapper.text()).toContain('probe-local');
-    expect(request.mock.calls.map(call => call[0])).toEqual(['/health']);
+    await vi.waitFor(() => expect(request.mock.calls.map(call => call[0])).toEqual(['/health', '/metrics?range=live']));
     request.mockClear();
     await router.push('/network/interfaces');
     await flushPromises();
     expect(wrapper.text()).toContain('2001:db8::1/64');
     expect(wrapper.text()).not.toContain('CPU 使用率');
-    expect(request.mock.calls.map(call => call[0])).toEqual(['/network/interfaces']);
+    expect(request.mock.calls.map(call => call[0])).toEqual([
+      '/network/interfaces',
+      '/capture-config',
+      '/metrics?range=live',
+    ]);
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
   });
   it('运行状态缺失展示空态，刷新后读取真实观测，不误显示采集表单', async () => {

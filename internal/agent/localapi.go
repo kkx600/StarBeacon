@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/hostmetrics"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/probepki"
@@ -175,6 +176,26 @@ func LocalHandler(wal *WAL, auth *httpapi.Auth, statePath string, managers ...*T
 			out = wal.responseConfigCheck()
 		}
 		httpapi.JSON(w, 200, out)
+	}))
+	m.HandleFunc("GET /api/local/v1/metrics", auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
+		items, step := []hostmetrics.Sample{}, 5*time.Second
+		if wal.hostMetrics != nil {
+			switch r.URL.RawQuery {
+			case "range=live":
+				items = wal.hostMetrics.Live()
+				items = items[max(0, len(items)-120):]
+			case "range=hour":
+				step = 15 * time.Second
+				items = hostmetrics.Reduce(wal.hostMetrics.Live(), step)
+			case "range=day":
+				step = 5 * time.Minute
+				items = hostmetrics.Reduce(wal.hostMetrics.Minutes(), step)
+			default:
+				httpapi.Fail(w, r, 400, "invalid_metrics_range", "时间范围须为 live、hour 或 day")
+				return
+			}
+		}
+		httpapi.JSON(w, 200, map[string]any{"items": items, "step_seconds": int(step / time.Second)})
 	}))
 	m.HandleFunc("GET /api/local/v1/network/interfaces", auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
 		v, e := Interfaces()

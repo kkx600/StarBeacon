@@ -19,6 +19,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/datasource"
 	"github.com/kkx600/StarBeacon/internal/enginehealth"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
+	"github.com/kkx600/StarBeacon/internal/hostmetrics"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/probepki"
@@ -55,6 +56,7 @@ type WAL struct {
 	engineSnapshot                            func(context.Context) *enginehealth.Report
 	certificateStatus                         func() probepki.LocalStatus
 	probeDrain                                func() *control.ProbeDrainStatus
+	hostMetrics                               *hostmetrics.Collector
 }
 type Source struct {
 	FileID       string `json:"file_id"`

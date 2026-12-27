@@ -1,34 +1,93 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
+import { interfaceTotal, type HostSample } from '@starbeacon/shared/hostMetrics.ts';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import type { NetworkInterface } from '@starbeacon/shared/types.ts';
-defineProps<{ items: NetworkInterface[] }>();
+import { formatBitRate, formatNumber } from '@starbeacon/shared/utils/format.ts';
+const props = withDefaults(
+  defineProps<{ items: NetworkInterface[]; samples?: readonly HostSample[]; mirrors?: readonly string[] }>(),
+  { samples: () => [], mirrors: () => [] },
+);
 const pagination = tablePagination();
-const scroll = { x: 880 };
+// 镜像口排在最前，其余按流量从高到低。
+const rows = computed(() =>
+  props.items
+    .map(item => ({
+      ...item,
+      mirror: props.mirrors.includes(item.name),
+      rate: interfaceTotal(props.samples.at(-1), [item.name]),
+      peak: Math.max(0, ...props.samples.map(sample => interfaceTotal(sample, [item.name])?.rx_peak_bps ?? 0)),
+    }))
+    .sort((a, b) => Number(b.mirror) - Number(a.mirror) || (b.rate?.rx_bps ?? -1) - (a.rate?.rx_bps ?? -1)),
+);
+const packets = (value: number) => formatNumber(Math.round(value));
+function state(row: NetworkInterface) {
+  if (!row.up) return '停用';
+  return row.carrier === false ? '未接线' : '启用';
+}
+function purpose(row: NetworkInterface & { mirror: boolean }) {
+  if (row.loopback) return '回环';
+  if (row.mirror) return '镜像采集';
+  return row.addresses.length ? '管理' : '未使用';
+}
+// 镜像主机多为 1200 宽度，MAC 与 MTU 并入名称单元格，全部列无需横向滚动。
 const columns = [
-  { title: '网卡名称', dataIndex: 'name', width: 140, className: 'technical', ellipsis: true },
-  { title: '状态', key: 'status', width: 100 },
-  { title: 'MAC 地址', key: 'mac', width: 180 },
-  { title: 'IP 地址', key: 'addresses', width: 260, ellipsis: true },
-  { title: 'MTU', dataIndex: 'mtu', width: 100 },
-  { title: '接口用途', key: 'purpose', width: 100 },
+  { title: '网卡', key: 'name', width: 170 },
+  { title: '用途', key: 'purpose', width: 78 },
+  { title: '状态', key: 'status', width: 82 },
+  { title: '接收流量', key: 'rx', width: 108, align: 'right' as const },
+  { title: '接收峰值', key: 'peak', width: 108, align: 'right' as const },
+  { title: '包/秒', key: 'packets', width: 78, align: 'right' as const },
+  { title: '丢弃/秒', key: 'dropped', width: 76, align: 'right' as const },
+  { title: '发送流量', key: 'tx', width: 104, align: 'right' as const },
+  { title: 'IP 地址', key: 'addresses', width: 140, ellipsis: true },
 ];
 </script>
 <template>
-  <ListTable :columns="columns" :data-source="items" row-key="name" :pagination="pagination" :scroll="scroll">
+  <ListTable :columns="columns" :data-source="rows" row-key="name" :pagination="pagination" :scroll="{ x: 944 }">
     <template #bodyCell="{ column, record }">
+      <div v-if="column.key === 'name'" class="interface-name">
+        <span class="technical">{{ record.name }}</span>
+        <small class="technical">{{ record.mac || '未提供 MAC' }} · MTU {{ record.mtu }}</small>
+      </div>
       <StatusTag
-        v-if="column.key === 'status'"
-        :value="record.up ? '启用' : '停用'"
-        :tone="record.up ? statusTerms.启用 : statusTerms.停用"
+        v-else-if="column.key === 'status'"
+        :value="state(record)"
+        :tone="state(record) === '启用' ? statusTerms.启用 : statusTerms.停用"
       />
-      <span v-else-if="column.key === 'mac'" class="technical">{{ record.mac || '未提供' }}</span>
+      <strong v-else-if="column.key === 'rx'" class="interface-rate">{{
+        record.rate ? formatBitRate(record.rate.rx_bps) : '—'
+      }}</strong>
+      <template v-else-if="column.key === 'peak'">{{ record.rate ? formatBitRate(record.peak) : '—' }}</template>
+      <template v-else-if="column.key === 'packets'">{{ record.rate ? packets(record.rate.rx_pps) : '—' }}</template>
+      <span v-else-if="column.key === 'dropped'" :class="{ 'interface-dropped': record.rate?.rx_drop_pps }">{{
+        record.rate ? packets(record.rate.rx_drop_pps) : '—'
+      }}</span>
+      <template v-else-if="column.key === 'tx'">{{ record.rate ? formatBitRate(record.rate.tx_bps) : '—' }}</template>
       <span v-else-if="column.key === 'addresses'" class="technical" :title="record.addresses.join('、')">{{
         record.addresses.join('、') || '未配置'
       }}</span>
-      <span v-else-if="column.key === 'purpose'">{{ record.loopback ? '回环' : '网络接口' }}</span>
+      <template v-else-if="column.key === 'purpose'">{{ purpose(record) }}</template>
     </template>
   </ListTable>
 </template>
+<style scoped>
+.interface-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.4;
+}
+.interface-name small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.interface-rate {
+  font-weight: 600;
+}
+.interface-dropped {
+  color: var(--warning);
+}
+</style>

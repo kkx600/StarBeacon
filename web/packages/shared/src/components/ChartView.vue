@@ -2,9 +2,9 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { init, use, type ECharts, type EChartsCoreOption } from 'echarts/core';
 import { BarChart, LineChart } from 'echarts/charts';
-import { GridComponent, TooltipComponent, AriaComponent } from 'echarts/components';
+import { AriaComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
-use([BarChart, LineChart, GridComponent, TooltipComponent, AriaComponent, SVGRenderer]);
+use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, AriaComponent, SVGRenderer]);
 const props = defineProps<{ option: EChartsCoreOption; label: string }>();
 const element = ref<HTMLElement>();
 let chart: ECharts | undefined, observer: ResizeObserver | undefined;
@@ -14,7 +14,7 @@ function render() {
       ...props.option,
       animation: false,
       aria: { enabled: true, label: { description: props.label } },
-      tooltip: { renderMode: 'richText', confine: true },
+      tooltip: { ...(props.option.tooltip as object | undefined), renderMode: 'richText', confine: true },
     },
     true,
   );
@@ -33,9 +33,9 @@ onBeforeUnmount(() => {
   chart?.dispose();
 });
 </script>
-<template><div ref="element" class="overview-chart" role="img" :aria-label="label" /></template>
+<template><div ref="element" class="chart-view" role="img" :aria-label="label" /></template>
 <style scoped>
-.overview-chart {
+.chart-view {
   height: 230px;
   width: 100%;
   min-width: 0;

@@ -53,9 +53,16 @@ func plannedRotation(err error) bool {
 	return ok && s.Code() == codes.Unavailable && strings.Contains(s.Message(), `debug data: "max_age"`)
 }
 
+// metricBatch 记录一次心跳携带的分钟样本，平台确认同一条心跳后才不再重发。
+type metricBatch struct {
+	message string
+	through time.Time
+}
+
 func controlSession(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, tasks *TaskManager, c config.Config) error {
 	group, run := errgroup.WithContext(ctx)
 	var lastACK atomic.Int64
+	var sentMetrics atomic.Pointer[metricBatch]
 	lastACK.Store(time.Now().UnixNano())
 	stream, e := client.Control(run)
 	if e != nil {
@@ -71,6 +78,9 @@ func controlSession(ctx context.Context, client sensorv1.SensorServiceClient, wa
 			case sensorv1.CommandKind_COMMAND_KIND_HEARTBEAT_ACK:
 				lastACK.Store(time.Now().UnixNano())
 				wal.setFailure("control_unavailable", false)
+				if batch := sentMetrics.Load(); batch != nil && batch.message == m.CommandId {
+					wal.hostMetrics.Acknowledge(batch.through)
+				}
 			case sensorv1.CommandKind_COMMAND_KIND_RECEIPT_ACK:
 				if e = tasks.Confirm(m.CommandId, m.PayloadSha256); e != nil {
 					return e
@@ -97,11 +107,19 @@ func controlSession(ctx context.Context, client sensorv1.SensorServiceClient, wa
 		defer receipts.Stop()
 		sendHealth := func() error {
 			h := wal.Health(run, c.StatePath)
+			if wal.hostMetrics != nil {
+				// 每次最多补传 30 分钟，避免中断恢复后单条心跳过大。
+				h.MetricHistory = wal.hostMetrics.Unsent(30)
+			}
 			raw, e := json.Marshal(h)
 			if e != nil {
 				return e
 			}
-			return stream.Send(&sensorv1.AgentMessage{SensorId: c.SensorID, SensorRegistrationId: c.RegistrationID, MessageId: store.RandomID("hb_"), Kind: sensorv1.AgentMessageKind_AGENT_MESSAGE_KIND_HEARTBEAT, PayloadSchema: "host.health.v1", PayloadJson: raw, ObservedAt: timestamppb.New(h.ObservedAt)})
+			id := store.RandomID("hb_")
+			if n := len(h.MetricHistory); n > 0 {
+				sentMetrics.Store(&metricBatch{id, h.MetricHistory[n-1].At})
+			}
+			return stream.Send(&sensorv1.AgentMessage{SensorId: c.SensorID, SensorRegistrationId: c.RegistrationID, MessageId: id, Kind: sensorv1.AgentMessageKind_AGENT_MESSAGE_KIND_HEARTBEAT, PayloadSchema: "host.health.v1", PayloadJson: raw, ObservedAt: timestamppb.New(h.ObservedAt)})
 		}
 		if e := sendHealth(); e != nil {
 			return e

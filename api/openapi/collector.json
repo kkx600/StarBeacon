@@ -283,6 +283,88 @@
         "x-required-role": "admin"
       }
     },
+    "/api/local/v1/metrics": {
+      "get": {
+        "summary": "读取本机运行数据",
+        "description": "处理器、内存、磁盘、关键进程和各网卡速率。live 为最近 10 分钟，hour 与 day 按 step_seconds 合并。程序重启后重新积累。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "step_seconds",
+                    "items"
+                  ],
+                  "properties": {
+                    "step_seconds": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "每个点覆盖的时长"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/HostSample"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "hour",
+                "day"
+              ]
+            }
+          }
+        ],
+        "x-required-role": "admin"
+      }
+    },
     "/api/local/v1/network/interfaces": {
       "get": {
         "summary": "列出实际网卡",
@@ -2307,9 +2389,146 @@
         ],
         "additionalProperties": false
       },
+      "HostProcess": {
+        "type": "object",
+        "required": [
+          "cpu_percent",
+          "memory_bytes"
+        ],
+        "properties": {
+          "cpu_percent": {
+            "type": "number",
+            "minimum": 0,
+            "description": "单个处理器核心为 100"
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "InterfaceRate": {
+        "type": "object",
+        "required": [
+          "name",
+          "rx_bps",
+          "tx_bps",
+          "rx_pps",
+          "tx_pps",
+          "rx_drop_pps",
+          "rx_peak_bps"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 15
+          },
+          "rx_bps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "tx_bps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rx_pps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "tx_pps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rx_drop_pps": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rx_peak_bps": {
+            "type": "number",
+            "minimum": 0,
+            "description": "区间内最高的接收速率"
+          }
+        },
+        "additionalProperties": false
+      },
+      "HostSample": {
+        "type": "object",
+        "description": "一个采样区间的平均值，at 为区间时刻。",
+        "required": [
+          "at",
+          "seconds",
+          "cpu_percent",
+          "cores",
+          "load1",
+          "memory_used",
+          "memory_total",
+          "disk_used",
+          "disk_total",
+          "interfaces"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          },
+          "cpu_percent": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100.5
+          },
+          "cores": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "load1": {
+            "type": "number",
+            "minimum": 0
+          },
+          "memory_used": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "memory_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "disk_used": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "disk_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "agent": {
+            "$ref": "#/components/schemas/HostProcess"
+          },
+          "engine": {
+            "$ref": "#/components/schemas/HostProcess"
+          },
+          "interfaces": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/components/schemas/InterfaceRate"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "HostHealth": {
         "type": "object",
         "properties": {
+          "metrics": {
+            "$ref": "#/components/schemas/HostSample"
+          },
           "version": {
             "type": "string"
           },

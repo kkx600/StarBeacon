@@ -28,6 +28,7 @@ export function hasPlatformCapability(user: Principal | null | undefined, permis
 }
 
 export interface HostHealth {
+  metrics?: import('./hostMetrics').HostSample;
   engine_health?: import('./engineHealth').EngineHealth;
   protocol_capabilities?: import('./protocols').ProtocolReport;
   application_rules?: import('./application').ApplicationState;
@@ -134,6 +135,7 @@ export interface NetworkInterface {
   mac: string;
   mtu: number;
   up: boolean;
+  carrier?: boolean;
   loopback: boolean;
   addresses: string[];
 }

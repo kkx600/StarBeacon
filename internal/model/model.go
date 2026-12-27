@@ -10,6 +10,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/enginehealth"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
+	"github.com/kkx600/StarBeacon/internal/hostmetrics"
 	"github.com/kkx600/StarBeacon/internal/protocolcap"
 	"github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/syslogdata"
@@ -84,6 +85,9 @@ type HostHealth struct {
 	PacketRetention          json.RawMessage           `json:"packet_retention,omitempty"`
 	NetworkInterfaces        []NetworkInterface        `json:"network_interfaces,omitempty"`
 	ProbeDrain               *control.ProbeDrainStatus `json:"probe_drain,omitempty"`
+	// Metrics 是最近一次区间样本。MetricHistory 只在传输中出现，平台单独入库。
+	Metrics       *hostmetrics.Sample  `json:"metrics,omitempty"`
+	MetricHistory []hostmetrics.Sample `json:"metric_history,omitempty"`
 }
 type NetworkInterface struct {
 	Name      string   `json:"name"`
@@ -202,10 +206,19 @@ type SearchResult struct {
 	Total    int64   `json:"total"`
 	Page     int     `json:"page"`
 	PageSize int     `json:"page_size"`
+	// Protocols 只供流量检索使用，由平台接口单独输出。
+	Protocols []ProtocolCount `json:"-"`
+}
+
+// ProtocolCount 的 Protocol 为空表示没有识别出应用协议。
+type ProtocolCount struct {
+	Protocol string `json:"protocol"`
+	Count    int64  `json:"count"`
 }
 
 type TrafficSearchRequest struct {
 	SearchRequest
+	WithProtocols  bool   `json:"with_protocols,omitempty"`
 	EventKind      string `json:"event_kind"`
 	SensorID       string `json:"sensor_id"`
 	RegistrationID string `json:"sensor_registration_id"`

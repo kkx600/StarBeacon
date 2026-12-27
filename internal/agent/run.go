@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"os"
 	"sync"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/datasource"
 	"github.com/kkx600/StarBeacon/internal/flowmeter"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
+	"github.com/kkx600/StarBeacon/internal/hostmetrics"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/probepki"
 	"github.com/kkx600/StarBeacon/internal/replay"
@@ -195,6 +197,12 @@ func Run(ctx context.Context, c config.Config) error {
 		return e
 	}
 	engine := &Engine{Config: c, WAL: wal}
+	wal.hostMetrics = &hostmetrics.Collector{Path: c.StatePath, Engine: func() int {
+		if engine.Capture == nil {
+			return 0
+		}
+		return engine.Capture.Snapshot().PID
+	}}
 	drain, e := openProbeDrain(wal, stopInputs, inputsDone)
 	if e != nil {
 		return e
@@ -435,6 +443,7 @@ func Run(ctx context.Context, c config.Config) error {
 		startInput(meter.run)
 		group.Go(func() error { return meter.upload(run, client) })
 	}
+	group.Go(func() error { wal.hostMetrics.Run(run, os.Getpid()); return nil })
 	go func() {
 		inputWorkers.Wait()
 		close(inputsDone)

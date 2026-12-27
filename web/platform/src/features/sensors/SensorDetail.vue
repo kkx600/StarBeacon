@@ -2,14 +2,17 @@
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, onScopeDispose, shallowRef, watch } from 'vue';
 import { session } from '../../session';
-import { Modal as AModal, Descriptions as ADescriptions } from 'ant-design-vue';
-const ADescriptionsItem = ADescriptions.Item;
+import { Descriptions as ADescriptions, Modal as AModal, Tabs as ATabs } from 'ant-design-vue';
+const ADescriptionsItem = ADescriptions.Item,
+  ATabPane = ATabs.TabPane;
 import type { Sensor } from '@starbeacon/shared/types.ts';
 import type { OfflineProtocolCatalog } from '@starbeacon/shared/protocols.ts';
 import ProtocolCapabilitiesDialog from '@starbeacon/shared/components/ProtocolCapabilitiesDialog.vue';
 import ProtocolQualificationPanel from './ProtocolQualificationPanel.vue';
 import DetectionQualityDialog from '@starbeacon/shared/components/DetectionQualityDialog.vue';
 import EngineHealthSummary from '@starbeacon/shared/components/EngineHealthSummary.vue';
+import SensorMetrics, { type MetricRange } from '@starbeacon/shared/components/SensorMetrics.vue';
+import { mirrorInterfaces } from '@starbeacon/shared/hostMetrics.ts';
 import SensorHealthTag from './SensorHealthTag.vue';
 import { basicApplicationState } from '@starbeacon/shared/application.ts';
 import { formatBytes } from '@starbeacon/shared/utils/format.ts';
@@ -40,6 +43,21 @@ const captureStatus = computed(() =>
       ? '外部 EVE 文件'
       : '无数据',
 );
+const metricRanges: MetricRange[] = [
+  { value: 'hour', label: '最近 1 小时', seconds: 3600, refresh: 30 },
+  { value: 'day', label: '最近 24 小时', seconds: 86400, refresh: 60 },
+  { value: 'week', label: '最近 7 天', seconds: 7 * 86400, refresh: 300 },
+];
+function loadMetrics(range: MetricRange, signal: AbortSignal) {
+  const end = Date.now();
+  const query = new URLSearchParams({
+    start: new Date(end - range.seconds * 1000).toISOString(),
+    end: new Date(end).toISOString(),
+  });
+  return session.api.request<unknown>(`/sensors/${encodeURIComponent(props.sensor!.id)}/metrics?${query}`, { signal });
+}
+// 旧版采集器不上报运行数据，直接打开详细信息。
+const tab = shallowRef('detail');
 let key: string | undefined;
 let keySensor = '';
 let controller: AbortController | undefined,
@@ -80,7 +98,9 @@ watch(
     qualityOpen.value = false;
     key = undefined;
     keySensor = '';
+    tab.value = props.sensor?.health.metrics ? 'metrics' : 'detail';
   },
+  { immediate: true },
 );
 watch(protocolsOpen, async (open, _, onCleanup) => {
   offlineProtocols.value = undefined;
@@ -106,19 +126,13 @@ onScopeDispose(() => {
     title="探针详情"
     :open="sensor !== null"
     :footer="null"
-    :width="760"
+    :width="1080"
     :closable="!pending"
     :mask-closable="!pending"
     :keyboard="!pending"
     @cancel="emit('close')"
   >
     <div v-if="sensor" class="detail-content">
-      <a-alert
-        type="info"
-        show-icon
-        message="健康数据为最后一次宿主机观测；网络接口计数不等同于镜像捕获吞吐。"
-        class="section-gap"
-      />
       <a-alert
         v-if="sensor.status !== 'online' || sensor.health_summary?.state === 'no_data'"
         type="warning"
@@ -138,17 +152,15 @@ onScopeDispose(() => {
           "
           @click="emit('lifecycle', sensor)"
           >迁移与退役</a-button
-        ><span class="page-description">按本探针最后观测的引擎与配置核对能力及限制。</span>
-      </div>
-      <div v-if="session.current.value?.role === 'admin'" class="filter-actions section-gap">
-        <a-button
+        ><a-button
+          v-if="session.current.value?.role === 'admin'"
           type="primary"
           :loading="pending"
           :disabled="!sensor.active || !sensor.health.task_capabilities?.includes('diagnostics')"
           @click="diagnostics"
           >运行诊断</a-button
         ><a-button
-          v-if="sensor.health.capture?.managed"
+          v-if="session.current.value?.role === 'admin' && sensor.health.capture?.managed"
           :disabled="
             pending ||
             !sensor.active ||
@@ -159,134 +171,151 @@ onScopeDispose(() => {
           @click="emit('configure', sensor)"
           >采集配置</a-button
         ><a-button
-          v-if="sensor.health.task_capabilities?.includes('response.block')"
+          v-if="session.current.value?.role === 'admin' && sensor.health.task_capabilities?.includes('response.block')"
           :disabled="pending || !sensor.active || sensor.status !== 'online'"
           @click="emit('respond', sensor)"
           >限时封禁</a-button
-        ><span class="page-description">任务通过独立控制连接下发，结果以设备回执为准。</span>
+        >
       </div>
-      <a-descriptions bordered :column="1" size="small">
-        <a-descriptions-item label="名称">{{ sensor.name }}</a-descriptions-item>
-        <a-descriptions-item label="探针分组">{{
-          sensor.group_name || (sensor.group_id ? '分组名称待核查' : '未分组')
-        }}</a-descriptions-item>
-        <a-descriptions-item label="部署站点">{{ sensor.site || '未填写' }}</a-descriptions-item>
-        <a-descriptions-item label="说明">{{ sensor.description || '未填写' }}</a-descriptions-item>
-        <a-descriptions-item label="管理信息修订"
-          >{{ sensor.metadata_revision ?? '无数据' }} ·
-          {{ formatTime(sensor.metadata_updated_at) }}</a-descriptions-item
-        >
-        <a-descriptions-item label="探针标识"
-          ><span class="technical">{{ sensor.id }}</span></a-descriptions-item
-        >
-        <a-descriptions-item label="注册身份"
-          ><span class="technical">{{ sensor.registration_id }}</span></a-descriptions-item
-        >
-        <a-descriptions-item label="主机名">{{ sensor.health.hostname ?? '无数据' }}</a-descriptions-item>
-        <a-descriptions-item label="版本">{{ sensor.health.version || '无数据' }}</a-descriptions-item>
-        <a-descriptions-item label="最后观测时间">{{ formatTime(sensor.last_seen) }}</a-descriptions-item>
-        <a-descriptions-item label="健康状态">
-          <SensorHealthTag :summary="sensor.health_summary" />
-        </a-descriptions-item>
-        <a-descriptions-item label="CPU / 内存 / 磁盘"
-          >{{ formatPercent(sensor.health.cpu_percent) }} / {{ formatPercent(sensor.health.memory_percent) }} /
-          {{ formatPercent(sensor.health.disk_percent) }}</a-descriptions-item
-        >
-        <a-descriptions-item v-if="capture?.managed" label="区间捕获丢包率">{{
-          sensor.health_summary?.drop_percent == null ? '无数据' : sensor.health_summary.drop_percent.toFixed(2) + '%'
-        }}</a-descriptions-item>
-        <a-descriptions-item label="待传队列">{{
-          sensor.health.wal_pending == null ? '无数据' : `${sensor.health.wal_pending} 条`
-        }}</a-descriptions-item>
-        <a-descriptions-item label="累计接收 / 发送"
-          ><span class="technical"
-            >{{ formatBytes(sensor.health.rx_bytes) }} / {{ formatBytes(sensor.health.tx_bytes) }}</span
-          ></a-descriptions-item
-        >
-        <a-descriptions-item label="检测状态">{{ captureStatus }}</a-descriptions-item>
-        <template v-if="sensor.health.packet_archive"
-          ><a-descriptions-item label="原包捕获"
-            >{{ packetStates[sensor.health.packet_archive.state] ?? '状态待核查' }} · 观测
-            {{ formatTime(sensor.health.packet_archive.observed_at) }}</a-descriptions-item
-          ><a-descriptions-item label="原包暂存额度"
-            >{{ formatBytes(sensor.health.packet_archive.reserved_bytes) }} /
-            {{ formatBytes(sensor.health.packet_archive.quota_bytes) }}</a-descriptions-item
-          ><a-descriptions-item label="最近归档确认">{{
-            formatTime(sensor.health.packet_archive.last_confirmed_at)
-          }}</a-descriptions-item></template
-        >
-        <a-descriptions-item v-if="sensor.health.network_interfaces" label="本机网卡"
-          ><div v-for="nic in sensor.health.network_interfaces" :key="nic.name">
-            <span class="technical">{{ nic.name }}</span> · {{ nic.up ? '启用' : '关闭'
-            }}{{ nic.loopback ? ' · 回环' : '' }} ·
-            <span class="capture-digest"
-              >{{ nic.mac || '未提供 MAC' }}{{ nic.addresses.length ? ' · ' + nic.addresses.join('、') : '' }}</span
+      <a-tabs v-model:active-key="tab" destroy-inactive-tab-pane>
+        <a-tab-pane key="metrics" tab="运行监控">
+          <SensorMetrics
+            :key="sensor.id"
+            :ranges="metricRanges"
+            :load="loadMetrics"
+            :mirrors="mirrorInterfaces(capture)"
+            embedded
+          />
+        </a-tab-pane>
+        <a-tab-pane key="detail" tab="详细信息">
+          <a-descriptions bordered :column="1" size="small">
+            <a-descriptions-item label="名称">{{ sensor.name }}</a-descriptions-item>
+            <a-descriptions-item label="探针分组">{{
+              sensor.group_name || (sensor.group_id ? '分组名称待核查' : '未分组')
+            }}</a-descriptions-item>
+            <a-descriptions-item label="部署站点">{{ sensor.site || '未填写' }}</a-descriptions-item>
+            <a-descriptions-item label="说明">{{ sensor.description || '未填写' }}</a-descriptions-item>
+            <a-descriptions-item label="管理信息修订"
+              >{{ sensor.metadata_revision ?? '无数据' }} ·
+              {{ formatTime(sensor.metadata_updated_at) }}</a-descriptions-item
             >
-          </div></a-descriptions-item
-        >
-        <template v-if="capture?.managed">
-          <a-descriptions-item label="生效采集网卡">{{
-            capture.applied_settings?.interfaces.join('、') || '未采集'
-          }}</a-descriptions-item>
-          <a-descriptions-item label="采集配置修订"
-            >期望 {{ capture.revision ?? '无数据' }} / 生效
-            {{ capture.applied_revision ?? '无数据' }}</a-descriptions-item
-          >
-          <a-descriptions-item label="检测观测时间">{{ formatTime(capture.observed_at) }}</a-descriptions-item>
-          <a-descriptions-item label="引擎累计流量">{{
-            formatBytes(capture.counters?.['decoder.bytes'])
-          }}</a-descriptions-item>
-          <a-descriptions-item label="捕获计数时间">{{ formatTime(capture.counters_observed_at) }}</a-descriptions-item>
-          <a-descriptions-item label="EVE 缓冲占用"
-            >{{ formatBytes(capture.spool_bytes) }} / {{ formatBytes(capture.spool_budget) }}</a-descriptions-item
-          >
-          <a-descriptions-item v-if="capture.rotation_pending" label="来源轮转"
-            >旧来源等待持久排空，缓冲文件继续保留</a-descriptions-item
-          >
-        </template>
-        <a-descriptions-item label="应用识别规则">{{
-          applicationState
-            ? applicationState.rule_count + ' 条 / ' + (applicationState.deployment_id || '尚未部署')
-            : '未提供可核对的状态'
-        }}</a-descriptions-item>
-        <a-descriptions-item v-if="applicationState" label="应用规则快照"
-          ><span class="capture-digest">{{ applicationState.rules_sha256 }}</span> ·
-          {{ formatTime(applicationState.installed_at) }}</a-descriptions-item
-        >
-        <a-descriptions-item label="登记规则文件摘要"
-          ><span class="capture-digest">{{
-            sensor.health.registered_rules_sha256 || '无数据'
-          }}</span></a-descriptions-item
-        >
-        <a-descriptions-item v-if="capture?.rule_policy" label="规则告警例外">
-          <div>
-            {{
-              capture.rule_policy.next_expiry && Date.parse(capture.rule_policy.next_expiry) <= Date.now()
-                ? '到期待同步'
-                : `已回读 ${capture.rule_policy.active} 条`
-            }}
-            · {{ formatTime(capture.rule_policy.applied_at) }}
-          </div>
-          <span class="capture-digest">{{ capture.rule_policy.threshold_sha256 }}</span>
-        </a-descriptions-item>
-        <a-descriptions-item v-if="capture?.rule_policy?.declarations" label="原生策略声明">
-          <div>
-            pass {{ capture.rule_policy.declarations.pass_rules }} · noalert
-            {{ capture.rule_policy.declarations.noalert_rules }} · 规则内阈值
-            {{ capture.rule_policy.declarations.frequency_rules }}
-          </div>
-          <div>
-            全局抑制 {{ capture.rule_policy.declarations.native_suppressions }} · 全局阈值
-            {{ capture.rule_policy.declarations.native_thresholds }} · 速率过滤
-            {{ capture.rule_policy.declarations.native_rate_filters }}
-          </div>
-        </a-descriptions-item>
-        <a-descriptions-item label="任务能力">{{
-          sensor.health.task_capabilities?.map(value => taskNames[value] ?? value).join('、') || '尚未上报'
-        }}</a-descriptions-item>
-        <a-descriptions-item label="观测异常">{{ formatHealthErrors(sensor.health.errors) }}</a-descriptions-item>
-      </a-descriptions>
-      <EngineHealthSummary :report="sensor.health.engine_health" />
+            <a-descriptions-item label="探针标识"
+              ><span class="technical">{{ sensor.id }}</span></a-descriptions-item
+            >
+            <a-descriptions-item label="注册身份"
+              ><span class="technical">{{ sensor.registration_id }}</span></a-descriptions-item
+            >
+            <a-descriptions-item label="主机名">{{ sensor.health.hostname ?? '无数据' }}</a-descriptions-item>
+            <a-descriptions-item label="版本">{{ sensor.health.version || '无数据' }}</a-descriptions-item>
+            <a-descriptions-item label="最后观测时间">{{ formatTime(sensor.last_seen) }}</a-descriptions-item>
+            <a-descriptions-item label="健康状态">
+              <SensorHealthTag :summary="sensor.health_summary" />
+            </a-descriptions-item>
+            <a-descriptions-item label="CPU / 内存 / 磁盘"
+              >{{ formatPercent(sensor.health.cpu_percent) }} / {{ formatPercent(sensor.health.memory_percent) }} /
+              {{ formatPercent(sensor.health.disk_percent) }}</a-descriptions-item
+            >
+            <a-descriptions-item v-if="capture?.managed" label="区间捕获丢包率">{{
+              sensor.health_summary?.drop_percent == null
+                ? '无数据'
+                : sensor.health_summary.drop_percent.toFixed(2) + '%'
+            }}</a-descriptions-item>
+            <a-descriptions-item label="待传队列">{{
+              sensor.health.wal_pending == null ? '无数据' : `${sensor.health.wal_pending} 条`
+            }}</a-descriptions-item>
+            <a-descriptions-item label="累计接收 / 发送"
+              ><span class="technical"
+                >{{ formatBytes(sensor.health.rx_bytes) }} / {{ formatBytes(sensor.health.tx_bytes) }}</span
+              ></a-descriptions-item
+            >
+            <a-descriptions-item label="检测状态">{{ captureStatus }}</a-descriptions-item>
+            <template v-if="sensor.health.packet_archive"
+              ><a-descriptions-item label="原包捕获"
+                >{{ packetStates[sensor.health.packet_archive.state] ?? '状态待核查' }} · 观测
+                {{ formatTime(sensor.health.packet_archive.observed_at) }}</a-descriptions-item
+              ><a-descriptions-item label="原包暂存额度"
+                >{{ formatBytes(sensor.health.packet_archive.reserved_bytes) }} /
+                {{ formatBytes(sensor.health.packet_archive.quota_bytes) }}</a-descriptions-item
+              ><a-descriptions-item label="最近归档确认">{{
+                formatTime(sensor.health.packet_archive.last_confirmed_at)
+              }}</a-descriptions-item></template
+            >
+            <a-descriptions-item v-if="sensor.health.network_interfaces" label="本机网卡"
+              ><div v-for="nic in sensor.health.network_interfaces" :key="nic.name">
+                <span class="technical">{{ nic.name }}</span> · {{ nic.up ? '启用' : '关闭'
+                }}{{ nic.loopback ? ' · 回环' : '' }} ·
+                <span class="capture-digest"
+                  >{{ nic.mac || '未提供 MAC' }}{{ nic.addresses.length ? ' · ' + nic.addresses.join('、') : '' }}</span
+                >
+              </div></a-descriptions-item
+            >
+            <template v-if="capture?.managed">
+              <a-descriptions-item label="生效采集网卡">{{
+                capture.applied_settings?.interfaces.join('、') || '未采集'
+              }}</a-descriptions-item>
+              <a-descriptions-item label="采集配置修订"
+                >期望 {{ capture.revision ?? '无数据' }} / 生效
+                {{ capture.applied_revision ?? '无数据' }}</a-descriptions-item
+              >
+              <a-descriptions-item label="检测观测时间">{{ formatTime(capture.observed_at) }}</a-descriptions-item>
+              <a-descriptions-item label="引擎累计流量">{{
+                formatBytes(capture.counters?.['decoder.bytes'])
+              }}</a-descriptions-item>
+              <a-descriptions-item label="捕获计数时间">{{
+                formatTime(capture.counters_observed_at)
+              }}</a-descriptions-item>
+              <a-descriptions-item label="EVE 缓冲占用"
+                >{{ formatBytes(capture.spool_bytes) }} / {{ formatBytes(capture.spool_budget) }}</a-descriptions-item
+              >
+              <a-descriptions-item v-if="capture.rotation_pending" label="来源轮转"
+                >旧来源等待持久排空，缓冲文件继续保留</a-descriptions-item
+              >
+            </template>
+            <a-descriptions-item label="应用识别规则">{{
+              applicationState
+                ? applicationState.rule_count + ' 条 / ' + (applicationState.deployment_id || '尚未部署')
+                : '未提供可核对的状态'
+            }}</a-descriptions-item>
+            <a-descriptions-item v-if="applicationState" label="应用规则快照"
+              ><span class="capture-digest">{{ applicationState.rules_sha256 }}</span> ·
+              {{ formatTime(applicationState.installed_at) }}</a-descriptions-item
+            >
+            <a-descriptions-item label="登记规则文件摘要"
+              ><span class="capture-digest">{{
+                sensor.health.registered_rules_sha256 || '无数据'
+              }}</span></a-descriptions-item
+            >
+            <a-descriptions-item v-if="capture?.rule_policy" label="规则告警例外">
+              <div>
+                {{
+                  capture.rule_policy.next_expiry && Date.parse(capture.rule_policy.next_expiry) <= Date.now()
+                    ? '到期待同步'
+                    : `已回读 ${capture.rule_policy.active} 条`
+                }}
+                · {{ formatTime(capture.rule_policy.applied_at) }}
+              </div>
+              <span class="capture-digest">{{ capture.rule_policy.threshold_sha256 }}</span>
+            </a-descriptions-item>
+            <a-descriptions-item v-if="capture?.rule_policy?.declarations" label="原生策略声明">
+              <div>
+                pass {{ capture.rule_policy.declarations.pass_rules }} · noalert
+                {{ capture.rule_policy.declarations.noalert_rules }} · 规则内阈值
+                {{ capture.rule_policy.declarations.frequency_rules }}
+              </div>
+              <div>
+                全局抑制 {{ capture.rule_policy.declarations.native_suppressions }} · 全局阈值
+                {{ capture.rule_policy.declarations.native_thresholds }} · 速率过滤
+                {{ capture.rule_policy.declarations.native_rate_filters }}
+              </div>
+            </a-descriptions-item>
+            <a-descriptions-item label="任务能力">{{
+              sensor.health.task_capabilities?.map(value => taskNames[value] ?? value).join('、') || '尚未上报'
+            }}</a-descriptions-item>
+            <a-descriptions-item label="观测异常">{{ formatHealthErrors(sensor.health.errors) }}</a-descriptions-item>
+          </a-descriptions>
+          <EngineHealthSummary :report="sensor.health.engine_health" />
+        </a-tab-pane>
+      </a-tabs>
     </div>
   </a-modal>
   <ProtocolCapabilitiesDialog

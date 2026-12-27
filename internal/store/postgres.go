@@ -260,6 +260,10 @@ func (p *Postgres) Heartbeat(ctx context.Context, id transport.SensorIdentity, h
 	if err != nil {
 		return err
 	}
+	metrics, err := takeSensorMetrics(&h, time.Now())
+	if err != nil {
+		return err
+	}
 	b, e := json.Marshal(h)
 	if e != nil {
 		return e
@@ -273,6 +277,9 @@ func (p *Postgres) Heartbeat(ctx context.Context, id transport.SensorIdentity, h
 		}
 		if e != nil {
 			return e
+		}
+		if err := recordSensorMetrics(ctx, tx, id, metrics); err != nil {
+			return err
 		}
 		period := p.IndexLayout.For("context").Period
 		if err := recordRuleQuality(ctx, tx, id, h, quality); err != nil {
