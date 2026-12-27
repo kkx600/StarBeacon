@@ -195,9 +195,20 @@ func TestLargeRulePackageReachesNativeEngine(t *testing.T) {
 			t.Fatal("大规则包原生任务失败", stage, receipt.Code, string(receipt.Result))
 		}
 		require(t, probe.stream.Send(&sensorv1.AgentMessage{SensorId: probe.id.SensorID, SensorRegistrationId: probe.id.RegistrationID, Kind: sensorv1.AgentMessageKind_AGENT_MESSAGE_KIND_TASK_RECEIPT, MessageId: store.RandomID("receipt_"), CommandId: delivery.CommandId, PayloadSchema: control.ReceiptSchema, PayloadJson: final}))
-		ack, err := probe.stream.Recv()
-		require(t, err)
-		require(t, probe.manager.Confirm(delivery.CommandId, ack.PayloadSha256))
+		// 执行超过 5 秒的任务会被平台重发，确认之前可能先收到重复的任务消息。
+		for {
+			message, err := probe.stream.Recv()
+			require(t, err)
+			if message.CommandId != delivery.CommandId {
+				t.Fatal("收到其他任务的消息", stage, message.Kind)
+			}
+			if message.Kind == sensorv1.CommandKind_COMMAND_KIND_RECEIPT_ACK {
+				require(t, probe.manager.Confirm(delivery.CommandId, message.PayloadSha256))
+				break
+			}
+			t.Log("平台重发了执行中的任务", stage)
+			require(t, probe.manager.Accept(message.PayloadJson, message.Signature))
+		}
 	}
 	heartbeat()
 	if run := advance(); run.State != "succeeded" || run.Code != "applied" {
