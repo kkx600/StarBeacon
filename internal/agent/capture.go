@@ -8,6 +8,7 @@ import (
 	"hash/fnv"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/detectionquality"
+	"github.com/kkx600/StarBeacon/internal/normalize"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"go.yaml.in/yaml/v3"
 )
@@ -511,10 +513,53 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 		interfaces = append(interfaces, value)
 	}
 	base["af-packet"] = interfaces
-	// HTTP 请求方法和 TLS 协商版本依赖扩展日志；不启用全量请求头或证书链。
-	base["outputs"] = []any{map[string]any{"eve-log": map[string]any{"enabled": true, "filetype": "regular", "filename": "eve.json", "append": true, "threaded": false, "ethernet": true, "community-id": true, "types": []any{map[string]any{"alert": map[string]any{"payload": true, "payload-buffer-size": "4kb", "packet": true}}, "flow", map[string]any{"http": map[string]any{"extended": true}}, "dns", map[string]any{"tls": map[string]any{"extended": true}}, "quic", "ssh", "smtp", "ftp", "smb", "nfs", "dhcp", map[string]any{"stats": map[string]any{"totals": true, "threads": false}}}}}}
+	// 官方模板的正文上限只有 100 KiB，更大的文件会被截断而没有摘要。正文跟随重组深度，需要覆盖更大文件时只调深度。
+	reassembly := configSection(base, "stream", "reassembly")
+	if reassembly["depth"] == nil {
+		reassembly["depth"] = "1 MiB"
+	}
+	http := configSection(base, "app-layer", "protocols", "http", "libhtp", "default-config")
+	http["request-body-limit"], http["response-body-limit"] = reassembly["depth"], reassembly["depth"]
+	base["outputs"] = []any{map[string]any{"eve-log": map[string]any{"enabled": true, "filetype": "regular", "filename": "eve.json", "append": true, "threaded": false, "ethernet": true, "community-id": true, "types": captureLogs()}}}
 	raw, err := yaml.Marshal(base)
 	return append([]byte("%YAML 1.1\n---\n"), raw...), err
+}
+
+// configSection 沿路径复制各级配置后返回末级，修改不影响原模板。
+func configSection(config map[string]any, path ...string) map[string]any {
+	for _, key := range path {
+		current, _ := config[key].(map[string]any)
+		section := maps.Clone(current)
+		if section == nil {
+			section = map[string]any{}
+		}
+		config[key], config = section, section
+	}
+	return config
+}
+
+// captureLogs 为全部受支持协议输出事务日志，引擎会忽略模板没有启用解析的协议。
+func captureLogs() []any {
+	types := []any{
+		map[string]any{"alert": map[string]any{"payload": true, "payload-buffer-size": "4kb", "packet": true}},
+		map[string]any{"stats": map[string]any{"totals": true, "threads": false}},
+		// 摘要用于匹配文件情报，只记录元数据，不落盘文件。
+		map[string]any{"files": map[string]any{"force-magic": false, "force-hash": []string{"md5", "sha1", "sha256"}}},
+		"flow", "doh2",
+	}
+	for _, name := range normalize.ProtocolEvents {
+		switch name {
+		case "ftp_data": // 由 FTP 日志一并输出。
+		case "http", "tls":
+			// 请求方法和协商版本依赖扩展日志，不启用全量请求头或证书链。
+			types = append(types, map[string]any{name: map[string]any{"extended": true}})
+		case "mqtt", "pgsql":
+			types = append(types, map[string]any{name: map[string]any{"passwords": false}})
+		default:
+			types = append(types, name)
+		}
+	}
+	return types
 }
 
 func (s *CaptureSupervisor) launch(ctx context.Context, raw []byte, revision uint64, settings CaptureSettings) error {

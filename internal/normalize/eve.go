@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,11 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/model"
 )
+
+// ProtocolEvents 是采集、规范化和流量检索共用的协议事务类型。
+// POP3 日志含口令和邮件正文，WebSocket 逐帧记录，mDNS、NTP 与 BT-DHT 数量大且会话摘要已能反映，均不采集。
+var ProtocolEvents = []string{"http", "http2", "dns", "tls", "quic", "ssh", "smtp", "ftp", "ftp_data", "smb", "nfs", "dhcp", "rdp",
+	"krb5", "ldap", "snmp", "sip", "ike", "mqtt", "rfb", "tftp", "dcerpc", "pgsql", "modbus", "dnp3", "enip"}
 
 type Eve struct {
 	Timestamp string      `json:"timestamp"`
@@ -125,9 +131,8 @@ func Normalize(tenant, sensor, registration string, r *sensorv1.EventRecord, rec
 	if out.Network.Protocol == "" {
 		// 协议事务日志可省略 app_proto；白名单事件类型本身来自对应协议解析器。
 		// flow、alert、文件与统计事件不具有这种语义，保持缺测。
-		switch v.EventType {
-		case "http", "http2", "dns", "tls", "quic", "ssh", "smtp", "ftp", "smb", "nfs", "dhcp", "rdp":
-			out.Network.Protocol = v.EventType
+		if slices.Contains(ProtocolEvents, v.EventType) {
+			out.Network.Protocol = strings.ReplaceAll(v.EventType, "_", "-")
 		}
 	}
 	out.Rule.ID = v.Alert.SignatureID.String()

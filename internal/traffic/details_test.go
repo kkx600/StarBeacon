@@ -78,3 +78,23 @@ func TestMalformedFlowMetadataDoesNotBecomeZeroTraffic(t *testing.T) {
 		t.Fatal("合法缺测对象被补造协议", view)
 	}
 }
+
+func TestFileMetadataMarksPartialContent(t *testing.T) {
+	const digests = `"md5":"33417c579cd6472a724d082602a81d0e","sha256":"81ef17f513f4959ba2a8243fa1412fa11b7d8f2c064da1f7ae98429188b6229c"`
+	view := Parse(`{"fileinfo":{"filename":"/setup.exe","gaps":false,"state":"CLOSED","size":17,` + digests + `}}`)
+	if view.File == nil || !view.File.Complete || view.File.Name != "/setup.exe" || view.File.Size != "17" || len(view.File.SHA256) != 64 || view.File.SHA1 != "" {
+		t.Fatal("完整文件的元数据不正确", view.File)
+	}
+	for name, raw := range map[string]string{
+		"截断":      `{"fileinfo":{"gaps":false,"state":"TRUNCATED","size":17}}`,
+		"缺口":      `{"fileinfo":{"gaps":true,"state":"CLOSED","size":17}}`,
+		"HTTP 分段": `{"fileinfo":{"gaps":false,"state":"CLOSED","size":17,"start":0,"end":16,` + digests + `}}`,
+	} {
+		if view := Parse(raw); view.File == nil || view.File.Complete {
+			t.Fatal("残片被标为完整文件", name, view.File)
+		}
+	}
+	if view := Parse(`{"fileinfo":{"size":-1}}`); view.State != "unavailable" || view.File != nil {
+		t.Fatal("无效长度仍展示文件元数据", view)
+	}
+}

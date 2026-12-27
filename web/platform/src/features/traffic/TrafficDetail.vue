@@ -7,6 +7,11 @@ import ApplicationAttribution from '@starbeacon/shared/components/ApplicationAtt
 const ADescriptionsItem = ADescriptions.Item;
 defineProps<{ record: TrafficRecord | null }>();
 const emit = defineEmits<{ close: [] }>();
+const digests = [
+  ['md5', 'MD5'],
+  ['sha1', 'SHA-1'],
+  ['sha256', 'SHA-256'],
+] as const;
 </script>
 <template>
   <a-modal title="流量记录详情" :open="record !== null" :width="880" :footer="null" @cancel="emit('close')"
@@ -130,6 +135,25 @@ const emit = defineEmits<{ close: [] }>();
           >
           <a-descriptions-item v-if="record.details.quic.ech_observed" label="ECH 扩展"
             >已观察到扩展，内层握手未核实</a-descriptions-item
+          >
+        </a-descriptions>
+      </template>
+      <template v-if="record.details.file">
+        <h2>文件元数据</h2>
+        <a-alert
+          v-if="!record.details.file.complete"
+          type="warning"
+          message="只观察到文件的一部分，摘要不代表原文件，不参与情报匹配。"
+          show-icon
+          class="section-gap"
+        />
+        <a-descriptions bordered :column="1" size="small">
+          <a-descriptions-item label="文件名 / 大小"
+            >{{ record.details.file.name || '未提供' }} /
+            {{ formatBytes(record.details.file.size) }}</a-descriptions-item
+          >
+          <a-descriptions-item v-for="[key, label] in digests" :key="key" :label="label"
+            ><span class="technical">{{ record.details.file[key] || '未提供' }}</span></a-descriptions-item
           >
         </a-descriptions>
       </template>

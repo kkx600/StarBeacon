@@ -11,10 +11,24 @@ export const trafficKinds: Record<string, string> = {
   ssh: 'SSH',
   smtp: 'SMTP',
   ftp: 'FTP',
+  ftp_data: 'FTP 数据通道',
   smb: 'SMB',
   nfs: 'NFS',
   dhcp: 'DHCP',
   rdp: 'RDP',
+  krb5: 'Kerberos',
+  ldap: 'LDAP',
+  snmp: 'SNMP',
+  sip: 'SIP',
+  ike: 'IKE',
+  mqtt: 'MQTT',
+  rfb: 'VNC (RFB)',
+  tftp: 'TFTP',
+  dcerpc: 'DCE/RPC',
+  pgsql: 'PostgreSQL',
+  modbus: 'Modbus',
+  dnp3: 'DNP3',
+  enip: 'EtherNet/IP',
   anomaly: '协议异常',
   fileinfo: '文件元数据',
 };
@@ -42,6 +56,15 @@ interface HandshakeDetails {
   ja4?: string;
   ech_observed?: boolean;
 }
+export interface TrafficFile {
+  name: string;
+  state: string;
+  size: string;
+  complete: boolean;
+  md5?: string;
+  sha1?: string;
+  sha256?: string;
+}
 export interface TrafficDetails {
   state: 'available' | 'unavailable';
   truncated: boolean;
@@ -57,6 +80,7 @@ export interface TrafficDetails {
     | null;
   quic?: HandshakeDetails & { visible_alpns?: string[] };
   dns: { version: string; type: string; rcode: string; queries: { name: string; type: string }[] } | null;
+  file?: TrafficFile;
   source_macs: string[];
   destination_macs: string[];
   community_id: string;
@@ -125,7 +149,13 @@ function validDetails(value: unknown): value is TrafficDetails {
     return false;
   // 不可用视图仍保留原事件身份，不要求伪造协议字段。
   if (value.state === 'unavailable')
-    return value.flow === null && value.tls === null && value.quic === undefined && value.dns === null;
+    return (
+      value.flow === null &&
+      value.tls === null &&
+      value.quic === undefined &&
+      value.dns === null &&
+      value.file === undefined
+    );
   if (!['community_id', 'packet_source', 'direction'].every(k => typeof value[k] === 'string')) return false;
   const flow = value.flow,
     tls = value.tls,
@@ -165,7 +195,15 @@ function validDetails(value: unknown): value is TrafficDetails {
       !dns.queries.every(q => isRecord(q) && typeof q.name === 'string' && typeof q.type === 'string'))
   )
     return false;
-  return true;
+  const file = value.file;
+  return (
+    file === undefined ||
+    (isRecord(file) &&
+      ['name', 'state'].every(k => typeof file[k] === 'string') &&
+      count(file.size) &&
+      typeof file.complete === 'boolean' &&
+      ['md5', 'sha1', 'sha256'].every(k => file[k] === undefined || typeof file[k] === 'string'))
+  );
 }
 export function validTrafficResult(value: unknown, query: TrafficQuery, tenant: string): value is TrafficResult {
   if (

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/elastic/go-elasticsearch/v9/esapi"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/normalize"
 	"github.com/kkx600/StarBeacon/internal/searchfilter"
 	"github.com/kkx600/StarBeacon/internal/traffic"
 	"golang.org/x/sync/singleflight"
@@ -371,7 +373,7 @@ func (s *Elasticsearch) SearchScoped(ctx context.Context, tenant string, q model
 	return s.searchEvents(ctx, tenant, q, "alerts", []string{"alert"}, []any{assetObservationFilter(scope)}, nil)
 }
 
-var trafficKinds = []string{"flow", "http", "http2", "dns", "tls", "quic", "ssh", "smtp", "ftp", "smb", "nfs", "dhcp", "rdp", "anomaly", "fileinfo"}
+var trafficKinds = slices.Concat([]string{"flow"}, normalize.ProtocolEvents, []string{"anomaly", "fileinfo"})
 
 func ValidateTrafficSearch(q *model.TrafficSearchRequest) error {
 	if err := ValidateSearch(&q.SearchRequest); err != nil {
@@ -383,14 +385,8 @@ func ValidateTrafficSearch(q *model.TrafficSearchRequest) error {
 	if q.Keyword != "" || q.Severity != "" || q.FiltersWorkflow() || q.IncludeWorkflow {
 		return fmt.Errorf("流量检索不支持告警名称或告警级别条件")
 	}
-	if q.EventKind != "" && q.EventKind != traffic.PacketSessionKind {
-		found := false
-		for _, kind := range trafficKinds {
-			found = found || kind == q.EventKind
-		}
-		if !found {
-			return fmt.Errorf("流量记录类型不受支持")
-		}
+	if q.EventKind != "" && q.EventKind != traffic.PacketSessionKind && !slices.Contains(trafficKinds, q.EventKind) {
+		return fmt.Errorf("流量记录类型不受支持")
 	}
 	for _, id := range []string{q.SensorID, q.RegistrationID, q.GenerationID} {
 		if id != "" && !contract.ValidID(id) {

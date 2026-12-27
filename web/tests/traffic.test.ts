@@ -223,6 +223,7 @@ describe('流量响应契约', () => {
       { flow: {} },
       { tls: {} },
       { dns: {} },
+      { file: { name: 'a', state: 'CLOSED', size: '-1', complete: true } },
       { state: 'unavailable', flow: record().details.flow },
     ];
     for (const details of shapes)
@@ -256,6 +257,26 @@ describe('流量响应契约', () => {
           principal.tenant_id,
         ),
       ).toBe(false);
+  });
+});
+
+describe('文件事件', () => {
+  it('详情显示文件名与摘要，残片提示不参与匹配', async () => {
+    const value = result();
+    const file = { name: '/setup.exe', state: 'CLOSED', size: '17', complete: true, sha256: 'b'.repeat(64) };
+    value.items[0]!.event.kind = 'fileinfo';
+    value.items[0]!.details.file = file;
+    expect(validTrafficResult(value, { ...query, event_kind: 'fileinfo' }, principal.tenant_id)).toBe(true);
+    const detail = mount(TrafficDetail, { props: { record: value.items[0]! }, global, attachTo: document.body });
+    await flushPromises();
+    expect(document.body.textContent).toContain('/setup.exe');
+    expect(document.body.textContent).toContain('b'.repeat(64));
+    expect(document.body.textContent).not.toContain('不参与情报匹配');
+    await detail.setProps({
+      record: { ...value.items[0]!, details: { ...value.items[0]!.details, file: { ...file, complete: false } } },
+    });
+    expect(document.body.textContent).toContain('不参与情报匹配');
+    detail.unmount();
   });
 });
 

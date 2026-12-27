@@ -266,3 +266,17 @@ func TestTAXIIIncrementalBatchResumesOriginalFilter(t *testing.T) {
 		})
 	}
 }
+
+func TestFileDigestsMatchOnlyCompleteFiles(t *testing.T) {
+	doc := model.Alert{}
+	doc.Event.Kind = "fileinfo"
+	const event = `{"fileinfo":{"state":"%s","gaps":false,"size":17,"md5":"33417c579cd6472a724d082602a81d0e"}}`
+	doc.Event.Original = fmt.Sprintf(event, "CLOSED")
+	if values := Observations(doc); len(values) != 1 || values[0].Field != "fileinfo.md5" {
+		t.Fatal("完整文件的摘要没有参与匹配", values)
+	}
+	doc.Event.Original = fmt.Sprintf(event, "TRUNCATED")
+	if values := Observations(doc); len(values) != 0 {
+		t.Fatal("残片摘要参与了匹配", values)
+	}
+}

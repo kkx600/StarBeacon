@@ -66,19 +66,11 @@ func Observations(a model.Alert) []Observed {
 			}
 		}
 	}
-	if a.Event.Kind == "fileinfo" {
-		var raw struct {
-			File struct {
-				MD5    string `json:"md5"`
-				SHA1   string `json:"sha1"`
-				SHA256 string `json:"sha256"`
-			} `json:"fileinfo"`
-		}
-		if json.Unmarshal([]byte(a.Event.Original), &raw) == nil {
-			add("md5", "fileinfo.md5", raw.File.MD5, "")
-			add("sha1", "fileinfo.sha1", raw.File.SHA1, "")
-			add("sha256", "fileinfo.sha256", raw.File.SHA256, "")
-		}
+	// 残片的摘要不代表原文件，不参与匹配。
+	if file := parsed.File; a.Event.Kind == "fileinfo" && file != nil && file.Complete {
+		add("md5", "fileinfo.md5", file.MD5, "")
+		add("sha1", "fileinfo.sha1", file.SHA1, "")
+		add("sha256", "fileinfo.sha256", file.SHA256, "")
 	}
 	return values
 }

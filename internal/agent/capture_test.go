@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,6 +16,10 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/config"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/intelligence"
+	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/normalize"
+	"github.com/kkx600/StarBeacon/internal/testpcap"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -104,7 +109,8 @@ func TestCaptureRestartDoesNotRestoreRuntimeObservations(t *testing.T) {
 func TestCaptureRenderOwnsProcessOutputsAndPassivelyCaptures(t *testing.T) {
 	e := captureFixture(t)
 	e.Config.SuricataRulesPath, e.Config.SuricataSocket = filepath.Join(t.TempDir(), "rules.rules"), filepath.Join(t.TempDir(), "engine.sock")
-	s := &CaptureSupervisor{Engine: e, WAL: e.WAL, root: filepath.Dir(e.Config.StatePath), base: map[string]any{"run-as": map[string]any{"user": "unknown"}, "pid-file": "/external/pid", "outputs": []any{"external-log"}}}
+	s := &CaptureSupervisor{Engine: e, WAL: e.WAL, root: filepath.Dir(e.Config.StatePath), base: map[string]any{"run-as": map[string]any{"user": "unknown"}, "pid-file": "/external/pid", "outputs": []any{"external-log"},
+		"stream": map[string]any{"memcap": "64 MiB", "reassembly": map[string]any{"depth": "4 MiB"}}, "app-layer": map[string]any{"protocols": map[string]any{"rdp": nil}}}}
 	promiscuous := false
 	raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0", "capture1"}, Threads: 2, BPFFilter: "tcp port 80", Promiscuous: &promiscuous})
 	if err != nil {
@@ -134,15 +140,39 @@ func TestCaptureRenderOwnsProcessOutputsAndPassivelyCaptures(t *testing.T) {
 			for name, fields := range options {
 				protocols[name] = fields.(map[string]any)
 			}
+			continue
 		}
+		protocols[entry.(string)] = map[string]any{}
+	}
+	for _, name := range append([]string{"alert", "flow", "stats", "files"}, normalize.ProtocolEvents...) {
+		if protocols[name] == nil && name != "ftp_data" {
+			t.Fatal("采集配置缺少事件类型", name)
+		}
+	}
+	// 这几类日志含口令、邮件正文或逐帧记录，不应进入持续采集。
+	for _, name := range []string{"pop3", "websocket", "mdns", "ntp", "bittorrent-dht", "ftp_data"} {
+		if protocols[name] != nil {
+			t.Fatal("采集配置启用了不应持续输出的日志", name)
+		}
+	}
+	if protocols["mqtt"]["passwords"] != false || protocols["pgsql"]["passwords"] != false || len(protocols["files"]["force-hash"].([]any)) != 3 {
+		t.Fatal("协议口令未屏蔽或文件摘要不完整", protocols["mqtt"], protocols["files"])
 	}
 	for _, name := range []string{"http", "tls"} {
 		if protocols[name]["extended"] != true || protocols[name]["custom"] != nil || protocols[name]["dump-all-headers"] != nil {
 			t.Fatal("协议元数据缺少扩展字段或启用了未要求的全量头信息", name)
 		}
 	}
-	if s.base["run-as"] == nil || s.base["pid-file"] == nil {
+	body := configSection(value, "app-layer", "protocols", "http", "libhtp", "default-config")
+	if body["request-body-limit"] != "4 MiB" || body["response-body-limit"] != "4 MiB" || value["stream"].(map[string]any)["memcap"] != "64 MiB" {
+		t.Fatal("HTTP 正文上限没有跟随重组深度，或丢失了模板设置", body)
+	}
+	if s.base["run-as"] == nil || s.base["pid-file"] == nil || len(s.base["app-layer"].(map[string]any)["protocols"].(map[string]any)) != 1 {
 		t.Fatal("生成配置污染了原模板")
+	}
+	s.base = map[string]any{"vars": nil}
+	if raw, err = s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous}); err != nil || strings.Count(string(raw), "1 MiB") != 3 {
+		t.Fatal("模板没有给出重组深度时未使用默认值", err)
 	}
 }
 
@@ -343,6 +373,60 @@ func TestNativeCaptureBPFCompilerRejectsFilterBeforeProcessRestart(t *testing.T)
 	if err := validateCaptureFilter(ctx, e.Config, "tcp port ???"); err == nil {
 		t.Fatal("非法捕获过滤器未在实际编译器中拒绝")
 	}
+}
+
+func TestNativeCaptureConfigurationRecordsFileDigests(t *testing.T) {
+	binary, template := os.Getenv("SB_TEST_SURICATA_BINARY"), os.Getenv("SB_TEST_SURICATA_CONFIG")
+	if binary == "" || template == "" {
+		t.Skip("需要真实 Suricata 8.0.7")
+	}
+	raw, err := os.ReadFile(template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, dir := captureFixture(t), t.TempDir()
+	e.Config.SuricataRulesPath, e.Config.SuricataSocket = filepath.Join(dir, "local.rules"), filepath.Join(dir, "engine.sock")
+	s := &CaptureSupervisor{Engine: e, WAL: e.WAL, root: dir}
+	if err = yaml.Unmarshal(raw, &s.base); err != nil {
+		t.Fatal(err)
+	}
+	promiscuous := false
+	rendered, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 超过官方模板 100 KiB 正文上限的文件也要得到完整摘要。
+	body := strings.Repeat("StarBeacon 文件摘要样本\n", 6000)
+	packets, err := testpcap.HTTPGzip(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"engine.yaml": rendered, "local.rules": nil, "sample.pcap": packets} {
+		if err = os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, binary, "-c", filepath.Join(dir, "engine.yaml"), "-r", filepath.Join(dir, "sample.pcap"), "-l", dir, "-k", "none", "--runmode=single", "--init-errors-fatal").CombinedOutput(); err != nil {
+		t.Fatalf("引擎未接受采集配置：%v %s", err, out)
+	}
+	events, err := os.ReadFile(filepath.Join(dir, "eve.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(events)) {
+		if !strings.Contains(line, `"event_type":"fileinfo"`) {
+			continue
+		}
+		event := model.Alert{}
+		event.Event.Kind, event.Event.Original = "fileinfo", strings.TrimSpace(line)
+		if !slices.Contains(intelligence.Observations(event), intelligence.Observed{Kind: "sha256", Field: "fileinfo.sha256", Value: control.Digest([]byte(body))}) {
+			t.Fatal("文件摘要与传输内容不一致，情报无法匹配", line)
+		}
+		return
+	}
+	t.Fatal("采集配置没有产生文件事件", string(events))
 }
 
 func TestBPFInstructionsRejectsTruncatedAndOversizedCompilation(t *testing.T) {

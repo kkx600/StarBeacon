@@ -54,6 +54,17 @@ type QUIC struct {
 	JA4         string   `json:"ja4,omitempty"`
 	ECHObserved bool     `json:"ech_observed,omitempty"`
 }
+
+// File 是引擎记录的文件元数据。只有完整传输的文件摘要才代表原文件。
+type File struct {
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Size     string `json:"size"`
+	Complete bool   `json:"complete"`
+	MD5      string `json:"md5,omitempty"`
+	SHA1     string `json:"sha1,omitempty"`
+	SHA256   string `json:"sha256,omitempty"`
+}
 type Details struct {
 	State           string                `json:"state"`
 	Truncated       bool                  `json:"truncated"`
@@ -61,6 +72,7 @@ type Details struct {
 	TLS             *TLS                  `json:"tls"`
 	QUIC            *QUIC                 `json:"quic,omitempty"`
 	DNS             *DNS                  `json:"dns"`
+	File            *File                 `json:"file,omitempty"`
 	SourceMACs      []string              `json:"source_macs"`
 	DestinationMACs []string              `json:"destination_macs"`
 	CommunityID     string                `json:"community_id"`
@@ -132,6 +144,17 @@ func Parse(original string) Details {
 				Type string `json:"rrtype"`
 			} `json:"queries"`
 		} `json:"dns"`
+		File *struct {
+			Name   string      `json:"filename"`
+			State  string      `json:"state"`
+			Size   json.Number `json:"size"`
+			Gaps   bool        `json:"gaps"`
+			Start  json.Number `json:"start"`
+			End    json.Number `json:"end"`
+			MD5    string      `json:"md5"`
+			SHA1   string      `json:"sha1"`
+			SHA256 string      `json:"sha256"`
+		} `json:"fileinfo"`
 		Ether struct {
 			Source      []string `json:"src_macs"`
 			Destination []string `json:"dest_macs"`
@@ -230,6 +253,15 @@ func Parse(original string) Details {
 			view.Queries = append(view.Queries, Query{Name: text(q.Name, 1024), Type: text(q.Type, 64)})
 		}
 		out.DNS = view
+	}
+	if v := raw.File; v != nil {
+		size, err := counter(v.Size)
+		if err != nil {
+			return Details{State: "unavailable", SourceMACs: []string{}, DestinationMACs: []string{}}
+		}
+		out.File = &File{Name: text(v.Name, 1024), State: text(v.State, 32), Size: size, MD5: text(v.MD5, 32), SHA1: text(v.SHA1, 40), SHA256: text(v.SHA256, 64),
+			// HTTP 分段请求只传输部分内容，带有起止位置。
+			Complete: v.State == "CLOSED" && !v.Gaps && v.Start == "" && v.End == ""}
 	}
 	for _, pair := range []struct {
 		raw    []string

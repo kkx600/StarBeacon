@@ -51,7 +51,7 @@ func TestEthernetAddressesUseTheSameContractAsSearchAndInventory(t *testing.T) {
 }
 
 func TestProtocolTransactionsKeepAnExplicitProtocolWithoutAppProto(t *testing.T) {
-	for _, kind := range []string{"http", "http2", "dns", "tls", "quic", "ssh", "smtp", "ftp", "smb", "nfs", "dhcp", "rdp", "alert", "flow", "anomaly", "fileinfo", "stats", "http_unknown"} {
+	for _, kind := range append([]string{"alert", "flow", "anomaly", "fileinfo", "stats", "http_unknown", "pop3", "websocket"}, ProtocolEvents...) {
 		t.Run(kind, func(t *testing.T) {
 			raw := `{"timestamp":"2026-10-02T00:00:00Z","event_type":"` + kind + `","proto":"TCP","http":{"http_method":"GET","url":"/starbeacon/validation"}}`
 			value, err := Normalize("tenant_test", "sensor_test", "sr_test", &sensorv1.EventRecord{Payload: []byte(raw), ObservedAt: timestamppb.Now()}, time.Now())
@@ -60,8 +60,10 @@ func TestProtocolTransactionsKeepAnExplicitProtocolWithoutAppProto(t *testing.T)
 			}
 			want := kind
 			switch kind {
-			case "alert", "flow", "anomaly", "fileinfo", "stats", "http_unknown":
+			case "alert", "flow", "anomaly", "fileinfo", "stats", "http_unknown", "pop3", "websocket":
 				want = ""
+			case "ftp_data":
+				want = "ftp-data"
 			}
 			if value.Network.Protocol != want || value.Network.Transport != "tcp" || value.Event.Original != raw || value.HTTP.Method != "GET" {
 				t.Fatal("协议事件未保持正确检索语义或改写了原文", kind, value.Network)
