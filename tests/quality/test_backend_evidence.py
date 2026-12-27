@@ -175,9 +175,13 @@ class BackendRunnerTests(unittest.TestCase):
                 return subprocess.CompletedProcess(args, 0, stdout=b"")
             raise subprocess.CalledProcessError(1, args)
 
-        with patch.object(remote_acceptance, "compose", side_effect=compose), patch.object(remote_acceptance, "ssh"), self.assertRaises(subprocess.CalledProcessError):
+        with patch.object(remote_acceptance, "compose", side_effect=compose), patch.object(remote_acceptance, "ssh") as ssh, self.assertRaises(subprocess.CalledProcessError):
             remote_acceptance.run_backend(self.state)
         self.assertEqual(len(calls), 2)
+        # 失败前已清空旧报告，取回的材料只属于本次运行。
+        cleanup = ssh.call_args_list[0].args[1]
+        self.assertEqual(cleanup[:2], ["find", self.state["directory"] + "/reports"])
+        self.assertIn("source.json", cleanup)
 
 
 if __name__ == "__main__":

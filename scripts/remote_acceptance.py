@@ -369,10 +369,9 @@ def run_backend(state, *, compose_phase=None, host_call=None):
     running = run("check-runners", ["ps", "--status", "running", "-q", *RUNNERS], stdout=subprocess.PIPE, timeout=15)
     if running.stdout.strip():
         raise ValueError("验收执行器仍在运行，不能并发重用测试数据")
-    stale = ("backend-job.json", "baseline.json", "backend.json", "go-live-merged.cover", "go-live-coverage.json", "go-capture-cli.cover", "capture/capture.json")
-    host(["rm", "-f", *(state["directory"] + "/reports/" + name for name in stale)], timeout=15)
+    # 开跑前清空上一次的报告，中途失败时取回的材料才不会混入旧结果。
+    host(["find", state["directory"] + "/reports", "-mindepth", "1", "-maxdepth", "1", "!", "-name", "source.json", "-exec", "rm", "-rf", "{}", "+"], timeout=60)
     shared = [state["directory"] + "/reports/" + name for name in ("bin", "lanes", "go-cli-counters")]
-    host(["rm", "-rf", *shared], timeout=60)
     host(["install", "-d", "-m", "755", "-o", "65532", "-g", "65532", *shared], timeout=15)
     cache = state["directory"] + "/go-build-cache"
     host(["mkdir", "-p", "-m", "700", cache], timeout=15)
