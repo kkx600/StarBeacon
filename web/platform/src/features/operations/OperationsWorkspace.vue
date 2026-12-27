@@ -20,12 +20,9 @@ const items = computed(() =>
 </script>
 <template>
   <WorkspaceTabs :active="view" :items="items" label="运行与审计功能" @change="change" />
-  <PageHeader
-    :title="pageTitle"
-    :description="
-      limited ? '核对当前租户的操作与登录记录。' : '核对平台运行资源、依赖可用性及当前租户的操作与登录记录。'
-    "
-  />
-  <PlatformHealth v-if="view === 'health'" />
-  <AuditWorkspace v-else :category="view === 'operations' ? 'operations' : 'logins'" />
+  <PlatformHealth v-if="view === 'health'" :title="pageTitle" />
+  <template v-else>
+    <PageHeader :title="pageTitle" description="核对当前租户的操作与登录记录。" />
+    <AuditWorkspace :category="view === 'operations' ? 'operations' : 'logins'" />
+  </template>
 </template>

@@ -102,7 +102,7 @@ describe('运行状态', () => {
     expect(wrapper.text()).toContain('正常 2 · 需关注 1');
     expect(wrapper.find('.ant-table').exists()).toBe(false);
     request.mockResolvedValue({ ...health, services: { custom: 'ready' }, runtime: { ...health.runtime, errors: [] } });
-    await wrapper.get('button').trigger('click');
+    await wrapper.get('.refresh-control button').trigger('click');
     await flushPromises();
     expect(wrapper.text()).toContain('custom');
     expect(wrapper.text()).not.toContain('部分平台依赖异常');
@@ -163,7 +163,7 @@ describe('运行状态', () => {
         oldest_created_at: null,
       },
     });
-    await wrapper.get('button').trigger('click');
+    await wrapper.get('.refresh-control button').trigger('click');
     await flushPromises();
     const object = wrapper.get('.packet-storage').text();
     for (const text of ['S3 兼容对象存储', '无法测量', '目录上限', '不限', '只按保留期删除', '暂无原包'])
@@ -176,11 +176,11 @@ describe('运行状态', () => {
       ...health,
       packet_storage: { ...storage, backend: 's3', measured: false, limit_bytes: '2199023255552' },
     });
-    await wrapper.get('button').trigger('click');
+    await wrapper.get('.refresh-control button').trigger('click');
     await flushPromises();
     expect(wrapper.get('.packet-storage').text()).toContain('2 TiB');
     request.mockResolvedValue(health);
-    await wrapper.get('button').trigger('click');
+    await wrapper.get('.refresh-control button').trigger('click');
     await flushPromises();
     expect(wrapper.find('.packet-storage').exists()).toBe(false);
   });
@@ -195,7 +195,7 @@ describe('运行状态', () => {
       .trigger('click');
     await flushPromises();
     expect(wrapper.text()).toContain('运行状态读取失败');
-    await wrapper.get('button').trigger('click');
+    await wrapper.get('.refresh-control button').trigger('click');
     await flushPromises();
     expect(wrapper.text()).toContain('test-commit');
     const signal = request.mock.lastCall?.[1].signal as AbortSignal;

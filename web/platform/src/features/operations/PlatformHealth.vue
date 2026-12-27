@@ -2,6 +2,7 @@
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onMounted, onScopeDispose, shallowRef } from 'vue';
 import { Descriptions as ADescriptions } from 'ant-design-vue';
+import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
@@ -19,6 +20,10 @@ import { session } from '../../session';
 import BusinessHealth from './BusinessHealth.vue';
 import OperationalTrace from './OperationalTrace.vue';
 const ADescriptionsItem = ADescriptions.Item;
+withDefaults(defineProps<{ title?: string; description?: string }>(), {
+  title: '平台运行状态',
+  description: '核对平台运行资源、依赖可用性和业务处理情况。',
+});
 const result = shallowRef<PlatformHealth | null>(null),
   pending = shallowRef(true),
   error = shallowRef('');
@@ -143,11 +148,10 @@ onMounted(refresh);
 onScopeDispose(() => controller?.abort());
 </script>
 <template>
-  <div class="filter-actions section-gap">
-    <RefreshControl :loading="pending" @refresh="refresh" /><span class="page-description">{{
-      result ? `观测时间 ${formatTime(result.observed_at)}` : '等待平台观测'
-    }}</span>
-  </div>
+  <PageHeader :title="title" :description="description">
+    <span class="page-description">{{ result ? `观测时间 ${formatTime(result.observed_at)}` : '等待平台观测' }}</span>
+    <RefreshControl :loading="pending" @refresh="refresh" />
+  </PageHeader>
   <StatePanel :loading="pending" :error="error" @retry="refresh"
     ><template v-if="result">
       <a-alert
