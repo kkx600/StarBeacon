@@ -16,7 +16,6 @@ import { useOverview } from '../platform/src/features/overview/useOverview';
 import { useAlerts } from '../platform/src/features/alerts/useAlerts';
 import OverviewWorkspace from '../platform/src/features/overview/OverviewWorkspace.vue';
 import ChartView from '../packages/shared/src/components/ChartView.vue';
-import { palette, screenChartPalette } from '../packages/shared/src/theme';
 import { formatTime } from '../packages/shared/src/types';
 const { request, setOption, resize, dispose, chartInit } = vi.hoisted(() => ({
   request: vi.fn(),
@@ -164,23 +163,6 @@ describe('态势数据范围与交互', () => {
     await pending;
     expect(state.data.value?.events.total).not.toBe('999');
   });
-  it('自动刷新只在可见页面执行，离开页面释放计时器', async () => {
-    vi.useFakeTimers();
-    const { state, wrapper } = harness();
-    await flushPromises();
-    await vi.advanceTimersByTimeAsync(30000);
-    expect(request).toHaveBeenCalledTimes(1);
-    state.automatic.value = true;
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    await vi.advanceTimersByTimeAsync(30000);
-    expect(request).toHaveBeenCalledTimes(1);
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    await vi.advanceTimersByTimeAsync(30000);
-    expect(request).toHaveBeenCalledTimes(2);
-    wrapper.unmount();
-    await vi.advanceTimersByTimeAsync(60000);
-    expect(request).toHaveBeenCalledTimes(2);
-  });
   it('总览展示真实范围和限制，分布详情保留尾部与整数，告警跳转继承窗口', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
@@ -202,7 +184,7 @@ describe('态势数据范围与交互', () => {
     });
     expect(charts[0]!.props('label')).toContain(formatTime(overview.window.start));
     expect(charts[1]!.props('option')).toMatchObject({ xAxis: { minInterval: 1 } });
-    expect(charts[1]!.props('label')).toContain('http：10 条');
+    expect(charts[1]!.props('label')).toContain('HTTP：10 条');
     const buttons = wrapper.findAll('button').filter(b => b.text().includes('查看分布'));
     await buttons[0]!.trigger('click');
     await flushPromises();
@@ -225,37 +207,7 @@ describe('态势数据范围与交互', () => {
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/inventory/list');
   });
-  it('仅大屏使用投屏配色，切回总览时统计与图表标签不变', async () => {
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/:pathMatch(.*)*', component: { render: () => h('div') } }],
-    });
-    const wrapper = mount(OverviewWorkspace, {
-      props: { screen: true },
-      global: { plugins: [registerAnt, router] },
-    });
-    try {
-      await vi.waitFor(() => expect(wrapper.findAllComponents(ChartView)).toHaveLength(3));
-      const charts = wrapper.findAllComponents(ChartView);
-      expect(wrapper.classes()).toContain('overview-screen');
-      const labels = charts.map(chart => chart.props('label'));
-      for (const [i, chart] of charts.entries())
-        expect(chart.props('option')).toMatchObject({
-          xAxis: { axisLabel: { color: palette.screenMuted } },
-          yAxis: { axisLabel: { color: palette.screenMuted } },
-          series: [{ itemStyle: { color: screenChartPalette[i] } }],
-        });
-      await wrapper.setProps({ screen: false });
-      expect(wrapper.classes()).not.toContain('overview-screen');
-      await vi.waitFor(() => expect(wrapper.findAllComponents(ChartView)).toHaveLength(3));
-      const dashboard = wrapper.findAllComponents(ChartView);
-      expect(dashboard.map(chart => chart.props('label'))).toEqual(labels);
-      expect(dashboard[0]!.props('option')).toMatchObject({ series: [{ lineStyle: { color: palette.primary } }] });
-    } finally {
-      wrapper.unmount();
-    }
-  });
-  it('空数据大屏不伪造流量，支持全屏的成功、退出与失败反馈', async () => {
+  it('没有数据时各面板说明原因，不绘制图表', async () => {
     const empty: Overview = structuredClone(overview);
     empty.events.total = '0';
     empty.events.interval = 'day';
@@ -267,12 +219,10 @@ describe('态势数据范围与交互', () => {
       routes: [{ path: '/:pathMatch(.*)*', component: { render: () => h('div') } }],
     });
     const wrapper = mount(OverviewWorkspace, {
-      props: { screen: true },
       global: { plugins: [registerAnt, router] },
       attachTo: document.body,
     });
     await flushPromises();
-    expect(wrapper.text()).toContain('态势大屏');
     expect(wrapper.text()).toContain('暂无已索引告警');
     expect(wrapper.text()).toContain('按天（UTC 日界）');
     expect(wrapper.text()).toContain('暂无告警趋势数据');
@@ -280,24 +230,6 @@ describe('态势数据范围与交互', () => {
     expect(wrapper.text()).toContain('暂无协议数据');
     expect(wrapper.text()).toContain('暂无规则命中数据');
     expect(wrapper.text()).toContain('暂无告警级别数据');
-    await click('全屏展示');
-    const enter = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(wrapper.element, 'requestFullscreen', { configurable: true, value: enter });
-    await click('全屏展示');
-    expect(enter).toHaveBeenCalledOnce();
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: wrapper.element });
-    const exit = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(document, 'exitFullscreen', { configurable: true, value: exit });
-    await click('全屏展示');
-    expect(exit).toHaveBeenCalledOnce();
-    expect(wrapper.text()).toContain('退出全屏');
-    exit.mockRejectedValueOnce(new Error('denied'));
-    await click('退出全屏');
-    expect(document.body.textContent).toContain('无法切换全屏');
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
-    document.dispatchEvent(new Event('fullscreenchange'));
-    await flushPromises();
-    expect(wrapper.text()).toContain('全屏展示');
   });
   it('图表在选项变化及容器变化时更新，销毁释放图表与观测器', async () => {
     let callback!: ResizeObserverCallback;

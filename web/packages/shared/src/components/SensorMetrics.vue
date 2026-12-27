@@ -140,7 +140,11 @@ function chart(lines: Line[], format: (value: number) => string, max?: number): 
       type: 'time',
       min: end - active.value.seconds * 1000,
       max: end,
-      axisLabel: { hideOverlap: true, color: palette.muted },
+      axisLabel: {
+        hideOverlap: true,
+        color: palette.muted,
+        formatter: active.value.seconds > 86400 ? '{MM}-{dd} {HH}:{mm}' : '{HH}:{mm}',
+      },
       axisLine: { lineStyle: { color: palette.chartGrid } },
       splitLine: { show: false },
     },

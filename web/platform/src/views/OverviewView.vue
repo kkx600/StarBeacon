@@ -7,7 +7,6 @@ import { overviewWindow } from '../features/overview/overview';
 import OverviewPriorities from '../features/overview/OverviewPriorities.vue';
 import OverviewWorkspace from '../features/overview/OverviewWorkspace.vue';
 const MonitoringCoverage = defineAsyncComponent(() => import('../features/overview/MonitoringCoverage.vue'));
-defineProps<{ screen?: boolean }>();
 const hours = ref(24),
   window = shallowRef(overviewWindow(24));
 function refresh() {
@@ -35,5 +34,5 @@ function refresh() {
     <OverviewPriorities :window="window" restricted />
     <MonitoringCoverage :window="window" />
   </section>
-  <OverviewWorkspace v-else :screen="screen" />
+  <OverviewWorkspace v-else />
 </template>

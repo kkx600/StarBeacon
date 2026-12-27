@@ -3,6 +3,7 @@ import { isDateText, isRecord } from '@starbeacon/shared/utils/validate.ts';
 export interface Bucket {
   key: string;
   count: string;
+  name?: string;
 }
 export interface Distribution {
   buckets: readonly Bucket[];
@@ -145,7 +146,14 @@ export function validOverview(value: unknown): value is Overview {
       count(d.error_upper_bound) &&
       Array.isArray(d.buckets) &&
       d.buckets.length <= 10 &&
-      d.buckets.every(b => isRecord(b) && typeof b.key === 'string' && b.key.length <= 512 && count(b.count))
+      d.buckets.every(
+        b =>
+          isRecord(b) &&
+          typeof b.key === 'string' &&
+          b.key.length <= 512 &&
+          count(b.count) &&
+          ['undefined', 'string'].includes(typeof b.name),
+      )
     );
   });
 }

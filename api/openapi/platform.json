@@ -14937,6 +14937,100 @@
         }
       }
     },
+    "/api/v1/overview/origins": {
+      "post": {
+        "summary": "统计告警来源、目标与涉及地区",
+        "description": "按告警数列出来源与目标地址，并把外部地址归并到国家或国内省份。归属地在本机查询。",
+        "x-required-role": "viewer",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "start": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "end": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertOrigins"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/addresses/resolve": {
       "post": {
         "summary": "查询地址归属",
@@ -33041,6 +33135,154 @@
         ],
         "additionalProperties": false
       },
+      "AlertAddressCount": {
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "public": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": "object",
+            "description": "IPv4 公网地址的归属地，未知字段省略",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "country": {
+                "type": "string"
+              },
+              "province": {
+                "type": "string"
+              },
+              "city": {
+                "type": "string"
+              },
+              "isp": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "owner": {
+            "type": "object",
+            "description": "登记的在用资产，没有资产时为范围最小的在用网段",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "assets",
+                  "networks"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "address",
+          "public",
+          "count"
+        ],
+        "additionalProperties": false
+      },
+      "AlertOrigins": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "end": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "complete": {
+            "type": "boolean",
+            "description": "为假时地址过多，排名靠后的没有计入地区"
+          },
+          "sources": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/AlertAddressCount"
+            }
+          },
+          "targets": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/AlertAddressCount"
+            }
+          },
+          "regions": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "country": {
+                  "type": "string"
+                },
+                "province": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "window",
+          "total",
+          "complete",
+          "sources",
+          "targets",
+          "regions"
+        ],
+        "additionalProperties": false
+      },
       "AddressInfo": {
         "type": "object",
         "properties": {
@@ -34845,6 +35087,10 @@
           "count"
         ],
         "properties": {
+          "name": {
+            "type": "string",
+            "description": "规则名称，只在规则分布中提供"
+          },
           "key": {
             "type": "string"
           },

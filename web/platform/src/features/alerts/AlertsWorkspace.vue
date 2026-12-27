@@ -16,16 +16,18 @@ import AlertTable from './AlertTable.vue';
 import AlertDetail from './AlertDetail.vue';
 import AlertGroups from './AlertGroups.vue';
 import AlertBatchAssign from './AlertBatchAssign.vue';
-import { useAlerts } from './useAlerts';
+import { useAlerts, type AlertEntry } from './useAlerts';
 import { session } from '../../session';
 import SavedSearchTools from '../search/SavedSearchTools.vue';
 import SearchExportButton from '../search/SearchExportButton.vue';
 import type { SavedDefinition, SavedResolution } from '../search/savedSearch';
-const props = defineProps<{ window?: { start?: string; end?: string }; advanced?: boolean }>();
+const props = defineProps<{ window?: AlertEntry; advanced?: boolean }>();
 const { result, pending, error, appliedQuery, inherited, range, definition, search, page, refresh, applyQuery } =
   useAlerts(props.window);
 const selected = shallowRef<Alert | null>();
-const applied = shallowRef<SavedDefinition>();
+const applied = shallowRef<SavedDefinition | undefined>(
+  appliedQuery.value.source_ip || appliedQuery.value.destination_ip ? definition.value : undefined,
+);
 const RadioGroup = Radio.Group,
   RadioButton = Radio.Button;
 const workflow = computed(() => canInvestigateIncidents(session.current.value));

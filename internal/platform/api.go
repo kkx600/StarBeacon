@@ -104,6 +104,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/overview/group-asset-impact/{source}", a.Auth.Require(false, a.overviewGroupAssetImpact))
 	m.HandleFunc("POST /api/v1/overview/coverage", a.Auth.Require(false, a.monitoringCoverage))
 	m.HandleFunc("POST /api/v1/overview", a.Auth.Require(false, a.overview))
+	m.HandleFunc("POST /api/v1/overview/origins", a.Auth.Require(false, a.overviewOrigins))
 	m.HandleFunc("GET /api/v1/search/fields", a.Auth.Require(false, a.searchFields))
 	m.HandleFunc("POST /api/v1/search/validate", a.Auth.Require(false, a.validateFilter))
 	m.HandleFunc("GET /api/v1/platform/health", a.Auth.Require(true, a.health))

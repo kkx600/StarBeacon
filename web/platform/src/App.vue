@@ -158,7 +158,7 @@ async function logout() {
   <a-config-provider :theme="appTheme" :locale="zhCN"
     ><AApp
       ><MessageContextHolder />
-      <RouterView v-if="route.path === '/login'" />
+      <RouterView v-if="route.path === '/login' || route.meta.standalone" />
       <AppShell
         v-else
         :key="shellKey"
@@ -178,7 +178,7 @@ async function logout() {
         ><RouterView :key="pageKey"
       /></AppShell>
       <CopilotDrawer
-        v-if="assistantOpen && user && route.path !== '/login'"
+        v-if="assistantOpen && user && route.path !== '/login' && !route.meta.standalone"
         :context="String(route.meta.title ?? '星烽 StarBeacon')"
         :workspace="String(route.meta.navWorkspace ?? '')"
         :alert="assistantAlert"

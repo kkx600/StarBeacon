@@ -7,11 +7,9 @@ export function useOverview() {
   const data = shallowRef<Overview | null>(null),
     pending = shallowRef(false),
     error = shallowRef(''),
-    hours = shallowRef(24),
-    automatic = shallowRef(false);
+    hours = shallowRef(24);
   let generation = 0,
-    controller: AbortController | undefined,
-    timer: ReturnType<typeof setInterval> | undefined;
+    controller: AbortController | undefined;
   async function refresh() {
     if (![24, 48, 168, 720].includes(hours.value)) hours.value = 24;
     const current = ++generation;
@@ -41,17 +39,11 @@ export function useOverview() {
       if (current === generation) pending.value = false;
     }
   }
-  onMounted(() => {
-    void refresh();
-    timer = setInterval(() => {
-      if (automatic.value && !pending.value && document.visibilityState === 'visible') void refresh();
-    }, 30000);
-  });
+  onMounted(refresh);
   onBeforeUnmount(() => {
     updateAssistant?.();
     generation++;
     controller?.abort();
-    if (timer) clearInterval(timer);
   });
-  return { data: readonly(data), pending: readonly(pending), error: readonly(error), hours, automatic, refresh };
+  return { data: readonly(data), pending: readonly(pending), error: readonly(error), hours, refresh };
 }

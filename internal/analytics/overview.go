@@ -28,6 +28,8 @@ func (w Window) Validate() error {
 type Bucket struct {
 	Key   string `json:"key"`
 	Count string `json:"count"`
+	// Name 是规则名称，只在规则分布中提供。
+	Name string `json:"name,omitempty"`
 }
 
 type Distribution struct {
@@ -116,6 +118,8 @@ func Query(tenant string, w Window) ([]byte, error) {
 	terms := func(field string, size int) any {
 		return map[string]any{"terms": map[string]any{"field": field, "size": size, "shard_size": 100, "missing": "unknown", "show_term_doc_count_error": true}}
 	}
+	rules := terms("rule.id", 10).(map[string]any)
+	rules["aggs"] = map[string]any{"names": map[string]any{"terms": map[string]any{"field": "rule.name.keyword", "size": 1}}}
 	// 查询条件已经限定时间范围，这里只补齐空的时段。不能再加 hard_bounds，它会排除结束时刻所在的整个时段。
 	bounds := map[string]any{"min": w.Start.UnixMilli(), "max": w.End.Add(-time.Nanosecond).UnixMilli()}
 	return json.Marshal(map[string]any{
@@ -126,7 +130,7 @@ func Query(tenant string, w Window) ([]byte, error) {
 		}}},
 		"aggs": map[string]any{
 			"trend":    map[string]any{"date_histogram": map[string]any{"field": "@timestamp", "calendar_interval": Interval(w), "time_zone": "UTC", "min_doc_count": 0, "extended_bounds": bounds}},
-			"severity": terms("severity", 10), "protocols": terms("network.protocol", 10), "rules": terms("rule.id", 10), "sensors": terms("sensor_id", 10),
+			"severity": terms("severity", 10), "protocols": terms("network.protocol", 10), "rules": rules, "sensors": terms("sensor_id", 10),
 		},
 	})
 }
@@ -135,6 +139,11 @@ type rawBucket struct {
 	Key         json.RawMessage `json:"key"`
 	KeyAsString string          `json:"key_as_string"`
 	Count       *int64          `json:"doc_count"`
+	Names       struct {
+		Buckets []struct {
+			Key string `json:"key"`
+		} `json:"buckets"`
+	} `json:"names"`
 }
 
 type rawDistribution struct {
@@ -190,7 +199,11 @@ func Decode(raw []byte, w Window) (Events, error) {
 			if b.Count == nil || *b.Count < 0 {
 				return Distribution{}, ErrIncomplete
 			}
-			result.Buckets = append(result.Buckets, Bucket{key, strconv.FormatInt(*b.Count, 10)})
+			bucket := Bucket{Key: key, Count: strconv.FormatInt(*b.Count, 10)}
+			if len(b.Names.Buckets) > 0 && len(b.Names.Buckets[0].Key) <= 2048 {
+				bucket.Name = b.Names.Buckets[0].Key
+			}
+			result.Buckets = append(result.Buckets, bucket)
 		}
 		return result, nil
 	}

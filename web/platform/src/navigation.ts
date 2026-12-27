@@ -20,7 +20,7 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   dataSources: () => import('./views/DataSourcesView.vue'),
   logs: () => import('./views/LogsView.vue'),
   overview: () => import('./views/OverviewView.vue'),
-  screen: () => import('./views/OverviewView.vue'),
+  screen: () => import('./views/ScreenView.vue'),
   sensors: () => import('./views/SensorsView.vue'),
   releases: () => import('./features/releases/ReleasesWorkspace.vue'),
   rules: () => import('./views/RulesView.vue'),
@@ -64,6 +64,8 @@ export function screenMeta(screen: PlatformScreen) {
   return {
     title: screen.title,
     screenID: screen.id,
+    // 大屏占满浏览器窗口，不显示导航。
+    standalone: screen.module === 'screen',
     navGroup: workspace.group,
     navWorkspace: workspace.id,
     admin: !!screen.admin,
@@ -106,15 +108,16 @@ export function platformRoutes(): RouteRecordRaw[] {
       path: screen.path,
       component: components[screen.module]!,
       meta: screenMeta(screen),
-      ...(screen.module === 'screen' ? { props: { screen: true } } : {}),
       ...(screen.module === 'alerts'
         ? {
             props: (route: RouteLocationNormalized) => ({
               advanced: screen.id === 'search',
-              window: {
-                start: typeof route.query.start === 'string' ? route.query.start : undefined,
-                end: typeof route.query.end === 'string' ? route.query.end : undefined,
-              },
+              window: Object.fromEntries(
+                ['start', 'end', 'source_ip', 'destination_ip'].map(key => {
+                  const value = route.query[key];
+                  return [key, typeof value === 'string' ? value : undefined];
+                }),
+              ),
             }),
           }
         : {}),

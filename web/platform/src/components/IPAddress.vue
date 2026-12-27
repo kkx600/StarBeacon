@@ -40,8 +40,12 @@ const title = computed(() => [text.value, note.value].filter(Boolean).join('\n')
   color: var(--muted);
   font-size: 11px;
 }
+.ip-address[data-inline] .technical {
+  flex: none;
+}
 .ip-address[data-inline] {
   display: inline-flex;
+  max-width: 100%;
   flex-direction: row;
   align-items: baseline;
   gap: 6px;

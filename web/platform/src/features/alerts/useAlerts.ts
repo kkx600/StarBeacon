@@ -9,7 +9,15 @@ import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import { session } from '../../session';
 import { definitionFromQuery } from '../search/savedSearch';
 
-export function useAlerts(initial?: { start?: string; end?: string }) {
+export interface AlertEntry {
+  start?: string;
+  end?: string;
+  source_ip?: string;
+  destination_ip?: string;
+}
+// 地址条件来自总览等页面的链接，只接受 IP 字符。
+const address = (value?: string) => (value && /^[0-9a-fA-F:.]{2,45}$/.test(value) ? value : '');
+export function useAlerts(initial?: AlertEntry) {
   const now = new Date();
   const firstStart = initial?.start ? Date.parse(initial.start) : NaN,
     firstEnd = initial?.end ? Date.parse(initial.end) : NaN;
@@ -28,8 +36,8 @@ export function useAlerts(initial?: { start?: string; end?: string }) {
     page: 1,
     page_size: defaultPageSize,
     keyword: '',
-    source_ip: '',
-    destination_ip: '',
+    source_ip: address(initial?.source_ip),
+    destination_ip: address(initial?.destination_ip),
     protocol: '',
     method: '',
     path: '',
