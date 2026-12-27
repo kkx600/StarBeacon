@@ -282,7 +282,12 @@ function submit() {
   padding: 10px;
   margin-bottom: 10px;
 }
-.application-condition-header,
+.application-condition-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .application-condition-header h3 {
   margin: 0;
   font-size: 14px;

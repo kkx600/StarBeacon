@@ -428,8 +428,6 @@ async function submit() {
   display: flex;
   align-items: center;
   gap: var(--related-gap);
-}
-.policy-message {
   margin-bottom: var(--section-gap);
 }
 .wide {

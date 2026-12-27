@@ -87,7 +87,8 @@ let controller: AbortController | undefined,
   checkController: AbortController | undefined,
   stopped = false;
 async function refresh() {
-  if (stopped) return;
+  // 规则正文只对管理员开放，其他角色在本工作区只查看应用识别规则和关联规则。
+  if (stopped || session.current.value?.role !== 'admin') return;
   controller?.abort();
   const current = new AbortController();
   controller = current;
@@ -348,11 +349,8 @@ onScopeDispose(() => {
   >
     <a-space v-if="view === 'packages'"
       ><a-button :loading="pending" @click="refresh">刷新</a-button
-      ><a-button v-if="canEdit" @click="sourcesOpen = true">规则来源</a-button
-      ><a-button v-if="canEdit" @click="publishing = true">发布记录</a-button
-      ><a-button v-if="session.current.value?.role === 'admin'" type="primary" :disabled="saving" @click="edit()"
-        >创建规则包</a-button
-      ></a-space
+      ><a-button @click="sourcesOpen = true">规则来源</a-button><a-button @click="publishing = true">发布记录</a-button
+      ><a-button type="primary" :disabled="saving" @click="edit()">创建规则包</a-button></a-space
     >
   </PageHeader>
   <template v-if="view === 'packages'">
@@ -389,16 +387,10 @@ onScopeDispose(() => {
             >
             <template v-else-if="column.key === 'time'">{{ formatTime(record.created_at) }}</template>
             <div v-else-if="column.key === 'action'" class="table-row-actions">
-              <a-button type="link" size="small" :disabled="saving" @click="edit(record.id)">{{
-                canEdit ? '编辑规则' : '查看规则'
-              }}</a-button><a-button v-if="canEdit" type="link" size="small" @click="inspect(record.id)"
-                >装载检查</a-button
-              ><a-button v-if="canEdit" type="link" size="small" @click="publishing = record as RulePackage"
-                >发布规则</a-button
-              >
-              <a-button v-if="canEdit" type="link" size="small" @click="exceptionPackage = record as RulePackage"
-                >告警例外</a-button
-              >
+              <a-button type="link" size="small" :disabled="saving" @click="edit(record.id)">编辑规则</a-button
+              ><a-button type="link" size="small" @click="inspect(record.id)">装载检查</a-button
+              ><a-button type="link" size="small" @click="publishing = record as RulePackage">发布规则</a-button>
+              <a-button type="link" size="small" @click="exceptionPackage = record as RulePackage">告警例外</a-button>
             </div>
           </template></ListTable
         >
@@ -427,11 +419,10 @@ onScopeDispose(() => {
   />
   <a-modal
     v-if="view === 'packages'"
-    :title="!canEdit ? '查看规则包' : editing ? '规则包修订' : '创建规则包'"
+    :title="editing ? '规则包修订' : '创建规则包'"
     :open="editor"
     :width="900"
     :confirm-loading="saving"
-    :footer="canEdit ? undefined : null"
     :ok-text="file ? '导入并保存' : '保存修订'"
     cancel-text="取消"
     :cancel-button-props="{ disabled: saving }"
@@ -447,11 +438,11 @@ onScopeDispose(() => {
         ><a-input
           v-model:value="form.name"
           :maxlength="128"
-          :disabled="saving || !canEdit"
+          :disabled="saving"
           placeholder="输入规则包名称" /></a-form-item
       ><a-form-item v-if="editing" label="当前修订"
         ><span>修订 {{ form.expected_revision }}，保存时生成下一修订并保留原内容。</span></a-form-item
-      ><a-form-item v-if="canEdit" label="规则文件" html-for="rule-package-file"
+      ><a-form-item label="规则文件" html-for="rule-package-file"
         ><input
           id="rule-package-file"
           ref="fileInput"
@@ -478,7 +469,7 @@ onScopeDispose(() => {
         </p>
         <RuleEditorField :model-value="large.preview ?? ''" readonly /></a-form-item
       ><a-form-item v-else-if="!file" label="规则文本" name="text" required
-        ><RuleEditorField v-model="form.text" :disabled="saving" :readonly="!canEdit" /></a-form-item
+        ><RuleEditorField v-model="form.text" :disabled="saving" /></a-form-item
     ></a-form>
   </a-modal>
   <a-modal

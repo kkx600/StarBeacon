@@ -322,7 +322,7 @@ describe('关联目录与窗口回测页面', () => {
         .get('nav[aria-label="检测规则功能"]')
         .findAll('[role=tab]')
         .map(tab => tab.text()),
-    ).toEqual(['规则包', '应用识别规则', '关联规则']);
+    ).toEqual(['应用识别规则', '关联规则']);
     user.value = principal;
     await flushPromises();
     expect(w.get('nav[aria-label="检测规则功能"]').text()).toContain('窗口回测');

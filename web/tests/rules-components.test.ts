@@ -206,18 +206,15 @@ describe('规则包编辑', () => {
     await flushPromises();
     expect(message.success).not.toHaveBeenCalled();
   });
-  it('只读账号可以查看高亮规则，编辑和重放入口不可用', async () => {
+  it('只读账号不读取规则正文，也没有规则包、编辑和重放入口', async () => {
     user.value = { ...principal, role: 'viewer' };
-    const { wrapper, router } = await workspace('/detection/rules/samples');
+    request.mockResolvedValue({ items: [], next_cursor: '' });
+    const { wrapper, router } = await workspace('/detection/rules/applications');
     expect(wrapper.findAll('button').some(value => value.text() === '创建规则包')).toBe(false);
-    expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).toEqual(['规则包', '应用识别规则', '关联规则']);
-    expect(router.currentRoute.value.path).toBe('/detection/rules/samples');
-    await click('查看规则');
-    expect(document.body.textContent).toContain('查看规则包');
-    await vi.waitFor(() =>
-      expect(document.body.querySelector('.cm-content')?.getAttribute('contenteditable')).toBe('false'),
-    );
-    expect(document.body.textContent).not.toContain('保存修订');
+    expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).toEqual(['应用识别规则', '关联规则']);
+    expect(router.currentRoute.value.path).toBe('/detection/rules/applications');
+    expect(request.mock.calls.some(([path]) => String(path).startsWith('/rule-packages'))).toBe(false);
+    expect(wrapper.text()).not.toContain('编辑规则');
   });
   it('编辑读取失败显示原因，旧响应在离开后不打开弹窗', async () => {
     const { wrapper } = await workspace();

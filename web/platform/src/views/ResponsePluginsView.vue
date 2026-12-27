@@ -15,7 +15,9 @@ import PluginGenerationDialog from '../features/plugins/PluginGenerationDialog.v
 import PluginOperationsPanel from '../features/plugins/PluginOperationsPanel.vue';
 import { usePluginCatalog } from '../features/plugins/usePluginCatalog';
 import type { GeneratedPlugin } from '../features/plugins/usePluginGeneration';
+import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 
+const message = useFeedback();
 const { page, cursors, pageSize, loading, error, scope, refresh, move, resize } = usePluginCatalog();
 const editor = shallowRef<{ version?: PluginVersion; generated?: GeneratedPlugin } | null>(null);
 const operations = shallowRef<PluginVersion | null>(null);
@@ -56,6 +58,7 @@ const summary = computed(() => {
 });
 function saved() {
   editor.value = null;
+  message.success('插件草稿已保存');
   void refresh();
 }
 function review(generated: GeneratedPlugin) {

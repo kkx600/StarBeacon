@@ -108,6 +108,7 @@ async function generate() {
   if (job) {
     open.value = false;
     allowed.value = false;
+    message.success('报告已开始生成');
   }
 }
 function publication(row: AnalysisSummary): ReportPublicationState {

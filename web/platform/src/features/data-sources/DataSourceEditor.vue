@@ -84,10 +84,10 @@ void loadSensors();
         <template #action><a-button size="small" @click="loadSensors">刷新探针目录</a-button></template>
       </a-alert>
       <div class="source-fields">
-        <a-form-item label="名称" html-for="source-name"
+        <a-form-item label="名称" html-for="source-name" required
           ><a-input id="source-name" v-model:value="form.name" :maxlength="128"
         /></a-form-item>
-        <a-form-item label="来源类型" html-for="source-kind">
+        <a-form-item label="来源类型" html-for="source-kind" required>
           <a-select
             id="source-kind"
             v-model:value="form.kind"
@@ -95,7 +95,7 @@ void loadSensors();
             @change="form.source_key = ''"
           />
         </a-form-item>
-        <a-form-item label="探针" html-for="source-sensor">
+        <a-form-item label="探针" html-for="source-sensor" required>
           <a-select
             id="source-sensor"
             :value="form.sensor_id || undefined"
@@ -106,13 +106,14 @@ void loadSensors();
             @change="chooseSensor(String($event))"
           />
         </a-form-item>
-        <a-form-item label="观测域" html-for="source-domain"
+        <a-form-item label="观测域" html-for="source-domain" required
           ><a-input id="source-domain" v-model:value="form.network_domain" :maxlength="128"
         /></a-form-item>
         <a-form-item
           v-if="form.kind !== 'eve'"
           :label="form.kind === 'syslog' ? '接收器来源编号' : '插件／设备编号'"
           html-for="source-key"
+          required
         >
           <a-input
             id="source-key"
@@ -121,10 +122,10 @@ void loadSensors();
             :placeholder="form.kind === 'device' ? '插件编号/设备编号' : '采集器已配置的来源编号'"
           />
         </a-form-item>
-        <a-form-item label="责任人编号" html-for="source-owner"
+        <a-form-item label="责任人编号" html-for="source-owner" required
           ><a-input id="source-owner" v-model:value="form.owner_id" :maxlength="64"
         /></a-form-item>
-        <a-form-item label="每秒记录配额（EPS）" html-for="source-eps"
+        <a-form-item label="每秒记录配额（EPS）" html-for="source-eps" required
           ><a-input-number
             id="source-eps"
             v-model:value="form.events_per_second"
@@ -132,7 +133,7 @@ void loadSensors();
             :max="1000000"
             :precision="0"
         /></a-form-item>
-        <a-form-item label="每秒字节配额" html-for="source-bytes"
+        <a-form-item label="每秒字节配额" html-for="source-bytes" required
           ><a-input-number
             id="source-bytes"
             v-model:value="form.bytes_per_second"

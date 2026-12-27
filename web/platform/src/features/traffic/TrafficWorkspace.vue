@@ -34,11 +34,13 @@ const { view, change } = useWorkspaceView(['events', 'full-traffic', 'archives',
 const router = useRouter();
 const views = computed(() => [
   { key: 'events', label: '协议记录' },
-  ...(session.current.value?.role === 'admin' ? [{ key: 'full-traffic', label: '全流量回溯' }] : []),
-  ...(!session.current.value?.access || session.current.value.role === 'admin'
-    ? [{ key: 'archives', label: '原包归档' }]
+  ...(session.current.value?.role === 'admin'
+    ? [
+        { key: 'full-traffic', label: '全流量回溯' },
+        { key: 'archives', label: '原包归档' },
+        { key: 'packet-analysis', label: 'PCAP 取证' },
+      ]
     : []),
-  ...(session.current.value?.role === 'admin' ? [{ key: 'packet-analysis', label: 'PCAP 取证' }] : []),
 ]);
 </script>
 <template>

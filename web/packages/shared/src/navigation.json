@@ -475,7 +475,8 @@
       "path": "/traffic/archives",
       "title": "原包归档",
       "module": "traffic",
-      "view": "archives"
+      "view": "archives",
+      "admin": true
     },
     {
       "id": "pcap-tasks",
@@ -508,7 +509,8 @@
       "path": "/detection/rules/packages",
       "title": "规则包",
       "module": "rules",
-      "view": "packages"
+      "view": "packages",
+      "admin": true
     },
     {
       "id": "application-rules",
