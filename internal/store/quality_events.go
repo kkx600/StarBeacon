@@ -30,8 +30,8 @@ func recordQuality(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, 
 	var eventRun, eventID, eventConfig string
 	var sampled, evaluated time.Time
 	var emittedAt *time.Time
-	var raw, observation []byte
-	if err := tx.QueryRow(ctx, `SELECT event_run_id,sampled_at,evaluated_at,signal,event_id,event_created_at,observation,event_config_sha256 FROM sensor_quality_cursors WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 FOR UPDATE`, id.TenantID, id.SensorID, id.RegistrationID).Scan(&eventRun, &sampled, &evaluated, &raw, &eventID, &emittedAt, &observation, &eventConfig); err != nil {
+	var raw, observation, storedEpisode []byte
+	if err := tx.QueryRow(ctx, `SELECT event_run_id,sampled_at,evaluated_at,signal,event_id,event_created_at,observation,event_config_sha256,episode FROM sensor_quality_cursors WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 FOR UPDATE`, id.TenantID, id.SensorID, id.RegistrationID).Scan(&eventRun, &sampled, &evaluated, &raw, &eventID, &emittedAt, &observation, &eventConfig, &storedEpisode); err != nil {
 		return err
 	}
 	if r.EvaluatedAt.Before(evaluated) || r.SampledAt.Before(sampled) {
@@ -61,11 +61,17 @@ func recordQuality(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, 
 			return qualityevent.ErrEvent
 		}
 	}
-	signal, emit := qualityevent.Transition(previous, interval)
-	if !comparable {
+	var episode qualityevent.Episode
+	if json.Unmarshal(storedEpisode, &episode) != nil {
+		return qualityevent.ErrEvent
+	}
+	signal, next, emit := qualityevent.Transition(previous, episode, interval)
+	if comparable {
+		episode = next
+	} else {
 		emit = false
 	}
-	if comparable && !emit && signal.Kind != "quiet" && emittedAt != nil && now.Sub(*emittedAt) >= 15*time.Minute {
+	if comparable && !emit && signal.Kind != "quiet" && emittedAt != nil && now.Sub(*emittedAt) >= qualityevent.RemindAfter {
 		emit = true
 		signal.Reminder = true
 	}
@@ -83,8 +89,12 @@ func recordQuality(ctx context.Context, tx pgx.Tx, id transport.SensorIdentity, 
 		eventConfig = r.ConfigSHA256
 		emittedAt = &now
 	}
+	encodedEpisode, err := json.Marshal(episode)
+	if err != nil {
+		return err
+	}
 	// 未报告增量但仍有缺测时保留最后事件，不伪造恢复。
-	_, err = tx.Exec(ctx, `UPDATE sensor_quality_cursors SET run_id=$4,sampled_at=$5,evaluated_at=$6,signal=$7,event_id=$8,expires_at=$9::timestamptz+make_interval(days=>$10),event_run_id=$11,event_created_at=$12,observation=$13,event_config_sha256=$14 WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3`, id.TenantID, id.SensorID, id.RegistrationID, r.EngineRunID, r.SampledAt, r.EvaluatedAt, raw, eventID, now, days, eventRun, emittedAt, current, eventConfig)
+	_, err = tx.Exec(ctx, `UPDATE sensor_quality_cursors SET run_id=$4,sampled_at=$5,evaluated_at=$6,signal=$7,event_id=$8,expires_at=$9::timestamptz+make_interval(days=>$10),event_run_id=$11,event_created_at=$12,observation=$13,event_config_sha256=$14,episode=$15 WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3`, id.TenantID, id.SensorID, id.RegistrationID, r.EngineRunID, r.SampledAt, r.EvaluatedAt, raw, eventID, now, days, eventRun, emittedAt, current, eventConfig, encodedEpisode)
 	return err
 }
 

@@ -29,13 +29,20 @@ watch(
   { immediate: true },
 );
 const columns = [
-  { title: '事件编号', dataIndex: 'id', width: 142, className: 'technical', ellipsis: true },
-  { title: '记录时间', key: 'created', width: 175, className: 'technical' },
-  { title: '探针编号', dataIndex: 'sensor_id', width: 130, className: 'technical', ellipsis: true },
-  { title: '注册代次', dataIndex: 'sensor_registration_id', width: 130, className: 'technical', ellipsis: true },
+  { title: '记录时间', key: 'created', width: 152 },
+  { title: '探针编号', dataIndex: 'sensor_id', width: 140, className: 'technical', ellipsis: true },
   { title: '事件类型', key: 'kind', width: 165 },
+  { title: '区间原因', key: 'reasons', width: 320, ellipsis: true },
   { title: '持续提醒', key: 'reminder', width: 110 },
-  { title: '区间原因', key: 'reasons', width: 225, ellipsis: true },
+  {
+    title: '注册代次',
+    dataIndex: 'sensor_registration_id',
+    width: 130,
+    className: 'technical',
+    ellipsis: true,
+    optional: 1,
+  },
+  { title: '事件编号', dataIndex: 'id', width: 142, className: 'technical', ellipsis: true, optional: 1 },
   { title: '操作', key: 'actions', width: 70, fixed: 'right' as const },
 ];
 const kindTones = {
@@ -67,7 +74,11 @@ const reason = (key: string) =>
       <div class="heading-with-help">
         <h2>质量事件</h2>
         <PageHelp title="质量事件"
-          ><p>记录托管引擎的区间质量变化和持续提醒。事件异步入库，最多检索前 10,000 条。</p>
+          ><p>
+            同一次持续限制合并记录：首次出现、出现新原因时各一条，持续存在时每小时提醒一条，连续 5
+            分钟没有增量后记录结束。
+          </p>
+          <p>事件异步入库，最多检索前 10,000 条。</p>
           <p>采样缺失、计数器复位和外部 EVE 的检测覆盖需要独立核对。</p></PageHelp
         >
       </div>
@@ -84,7 +95,7 @@ const reason = (key: string) =>
       "
       @retry="emit('retry')"
     >
-      <ListTable :columns="columns" :data-source="result?.items ?? []" :scroll="{ x: 1147 }"
+      <ListTable :columns="columns" :data-source="result?.items ?? []" :scroll="{ x: 1229 }"
         ><template #bodyCell="{ column, record }">
           <time v-if="column.key === 'created'" :datetime="record.created_at">{{ formatTime(record.created_at) }}</time>
           <StatusTag

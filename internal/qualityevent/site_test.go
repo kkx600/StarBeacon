@@ -2,6 +2,7 @@ package qualityevent
 
 import (
 	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -50,5 +51,36 @@ func TestSiteInputSeparatesMissingIdleAndDriverLoss(t *testing.T) {
 	_, observation, _, emit = ObserveSite("reg_owned", "办公出口", host, state, host.ObservedAt)
 	if emit || len(observation.Issues) != 0 {
 		t.Fatal("计数复位不能产生镜像断流判断")
+	}
+}
+
+func TestIntermittentDriverDropsFormOneEpisode(t *testing.T) {
+	now := time.Now().UTC()
+	var packets, dropped uint64 = 1000, 0
+	state := SiteState{}
+	observe := func(seconds int, drops uint64) bool {
+		now = now.Add(time.Duration(seconds) * time.Second)
+		packets, dropped = packets+100, dropped+drops
+		rx, lost := strconv.FormatUint(packets, 10), strconv.FormatUint(dropped, 10)
+		host := model.HostHealth{ObservedAt: now, Capture: json.RawMessage(`{"managed":true,"interfaces":["mirror0"]}`),
+			NetworkInterfaces: []model.NetworkInterface{{Name: "mirror0", Index: 2, Up: true, RXPackets: &rx, RXDropped: &lost}}}
+		next, _, _, emit := ObserveSite("reg_owned", "办公出口", host, state, now)
+		state = next
+		return emit
+	}
+	emitted := 0
+	for i := range 12 {
+		if observe(10, uint64(i%2)*5) {
+			emitted++
+		}
+	}
+	if emitted != 1 {
+		t.Fatal("间歇丢包没有合并", emitted)
+	}
+	for range 32 {
+		observe(10, 0)
+	}
+	if !observe(10, 5) {
+		t.Fatal("恢复正常后再次丢包没有记录")
 	}
 }

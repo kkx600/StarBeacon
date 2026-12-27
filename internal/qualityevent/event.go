@@ -88,39 +88,75 @@ func Classify(r detectionquality.Report) Signal {
 	return s
 }
 
-// Transition 仅记录原因或运行代次改变；相同问题的每次心跳不会产生重复事件。
-// 未再报告增量只针对原有限制指标，不声明完整恢复或补回缺失报文。
-func Transition(previous *Event, r detectionquality.Report) (Signal, bool) {
+// ClearAfter 是原限制持续无增量多久才算结束。真实流量下各项原因在相邻区间内时有时无，逐区间判断会不断产生事件。
+const ClearAfter = 5 * time.Minute
+
+// RemindAfter 是同一持续状态两次记录的最短间隔。
+const RemindAfter = time.Hour
+
+// Episode 记录一次持续限制中已经报告过的原因，以及最近一次开始无增量的时间。
+type Episode struct {
+	Reasons    []string  `json:"reasons,omitempty"`
+	Limited    bool      `json:"limited,omitempty"`
+	QuietSince time.Time `json:"quiet_since,omitzero"`
+}
+
+// Transition 将同一次持续限制合并：首次出现、出现新原因、由策略影响升级为检测限制时各记录一次，
+// 持续 ClearAfter 无增量后记录结束。结束只针对已报告的指标，不声明完整恢复或补回缺失报文。
+func Transition(previous *Event, episode Episode, r detectionquality.Report) (Signal, Episode, bool) {
 	s := Classify(r)
-	if s.Kind == "quiet" {
-		if previous == nil || previous.Signal.Kind == "quiet" || previous.Signal.Kind == "interval_clear" || previous.Signal.Kind == "observation_resumed" || r.State != "observed" {
-			return s, false
-		}
-		if previous.Report.EngineRunID != r.EngineRunID || previous.Report.ConfigSHA256 != r.ConfigSHA256 || previous.Signal.Kind == "uncertain" {
-			s.Kind = "observation_resumed"
-			s.Reasons = []string{"continuous_interval"}
-			s.PriorEventID = previous.ID
-			s.Fingerprint = hash(s.Fingerprint + "/resumed/" + previous.ID)
-			return s, true
-		}
-		for _, key := range previous.Signal.Reasons {
-			found := false
-			for _, c := range r.Counters {
-				if c.Key == key && c.Delta != nil && *c.Delta == "0" {
-					found = true
-				}
-			}
-			if !found {
-				return s, false
-			}
-		}
-		s.Kind = "interval_clear"
-		s.Reasons = slices.Clone(previous.Signal.Reasons)
-		s.PriorEventID = previous.ID
-		s.Fingerprint = hash(s.Fingerprint + "/clear/" + previous.ID + "/" + strings.Join(s.Reasons, ","))
-		return s, true
+	same := previous != nil && previous.Report.EngineRunID == r.EngineRunID && previous.Report.ConfigSHA256 == r.ConfigSHA256
+	ongoing := same && (previous.Signal.Kind == "limitation" || previous.Signal.Kind == "policy")
+	known := episode.Reasons
+	if ongoing {
+		known = union(known, previous.Signal.Reasons)
 	}
-	return s, previous == nil || s.Fingerprint != previous.Signal.Fingerprint
+	switch s.Kind {
+	case "uncertain":
+		return s, Episode{}, previous == nil || s.Fingerprint != previous.Signal.Fingerprint
+	case "limitation", "policy":
+		limited := s.Kind == "limitation"
+		if !ongoing {
+			return s, Episode{Reasons: s.Reasons, Limited: limited}, true
+		}
+		wasLimited := episode.Limited || previous.Signal.Kind == "limitation"
+		added := slices.ContainsFunc(s.Reasons, func(reason string) bool { return !slices.Contains(known, reason) })
+		return s, Episode{Reasons: union(known, s.Reasons), Limited: wasLimited || limited}, added || limited && !wasLimited
+	}
+	if previous == nil || previous.Signal.Kind == "quiet" || previous.Signal.Kind == "interval_clear" || previous.Signal.Kind == "observation_resumed" || r.State != "observed" {
+		return s, episode, false
+	}
+	if !ongoing {
+		s.Kind = "observation_resumed"
+		s.Reasons = []string{"continuous_interval"}
+		s.PriorEventID = previous.ID
+		s.Fingerprint = hash(s.Fingerprint + "/resumed/" + previous.ID)
+		return s, Episode{}, true
+	}
+	for _, key := range known {
+		if !slices.ContainsFunc(r.Counters, func(c detectionquality.Counter) bool {
+			return c.Key == key && c.Delta != nil && *c.Delta == "0"
+		}) {
+			return s, episode, false
+		}
+	}
+	if episode.QuietSince.IsZero() {
+		episode.QuietSince = r.EvaluatedAt
+	}
+	if r.EvaluatedAt.Sub(episode.QuietSince) < ClearAfter {
+		return s, episode, false
+	}
+	s.Kind = "interval_clear"
+	s.Reasons = known
+	s.PriorEventID = previous.ID
+	s.Fingerprint = hash(s.Fingerprint + "/clear/" + previous.ID + "/" + strings.Join(s.Reasons, ","))
+	return s, Episode{}, true
+}
+
+func union(a, b []string) []string {
+	merged := append(slices.Clone(a), b...)
+	slices.Sort(merged)
+	return slices.Compact(merged)
 }
 
 func New(tenant, sensor, registration string, r detectionquality.Report, signal Signal, now time.Time) (Event, error) {

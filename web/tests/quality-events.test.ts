@@ -14,6 +14,8 @@ import {
 import QualityEventsPanel from '../packages/shared/src/components/QualityEventsPanel.vue';
 import QualityEventsFilters from '../packages/shared/src/components/QualityEventsFilters.vue';
 import QualityEventsWorkspace from '../platform/src/features/sensors/QualityEventsWorkspace.vue';
+import CaptureStatusTable from '../platform/src/features/sensors/CaptureStatusTable.vue';
+import type { Sensor } from '../packages/shared/src/types';
 import DetectionQuality from '../packages/shared/src/components/DetectionQuality.vue';
 const { request, current } = vi.hoisted(() => ({
   request: vi.fn(),
@@ -374,6 +376,31 @@ describe('质量事件交互', () => {
     expect(wrapper.text()).toContain('请核对探针');
     wrapper.unmount();
   });
+  it('刷新时未改动的时间窗口随当前时刻前移，自选窗口保持不变，读取期间保留列表', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-18T01:00:00Z'));
+    request.mockImplementation(async (path: string) => {
+      const q = Object.fromEntries(new URLSearchParams(path.split('?')[1])) as unknown as QualityQuery;
+      return fixture(q);
+    });
+    const wrapper = mount(QualityEventsWorkspace, { global });
+    await flushPromises();
+    const window = () => new URLSearchParams(String(request.mock.lastCall![0]).split('?')[1]).get('end');
+    expect(window()).toBe('2026-10-18T01:00:00.000Z');
+    vi.setSystemTime(new Date('2026-10-18T01:05:00Z'));
+    const refreshed = (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh();
+    expect(wrapper.getComponent(QualityEventsPanel).props('result')).not.toBeNull();
+    await refreshed;
+    expect(window()).toBe('2026-10-18T01:05:00.000Z');
+    const filters = wrapper.getComponent(QualityEventsFilters);
+    const chosen = { ...filters.props('modelValue'), end: localQualityTime(new Date('2026-10-18T00:30:00Z')) };
+    filters.vm.$emit('update:modelValue', chosen);
+    vi.setSystemTime(new Date('2026-10-18T01:10:00Z'));
+    await (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh();
+    expect(window()).toBe('2026-10-18T00:30:00.000Z');
+    wrapper.unmount();
+    vi.useRealTimers();
+  });
   it('冻结历史组件不注册实时时钟，筛选和重置事件按用户操作发出', async () => {
     vi.useFakeTimers();
     const intervalSpy = vi.spyOn(globalThis, 'setInterval');
@@ -452,5 +479,57 @@ describe('质量事件交互', () => {
     expect(wrapper.findComponent(QualityEventsPanel).props('result')?.items).toHaveLength(1);
     wrapper.unmount();
     vi.useRealTimers();
+  });
+});
+describe('各探针采集状态', () => {
+  it('显示速率、丢包和本区间限制，离线探针不沿用旧数值', async () => {
+    const now = Date.now();
+    const at = (offset: number) => new Date(now + offset).toISOString();
+    const report = fixture().items[0]!.report;
+    Object.assign(report, {
+      evaluated_at: at(0),
+      sampled_at: at(0),
+      received_at: at(0),
+      interval_started_at: at(-5000),
+    });
+    const nic = { name: 'ens192', rx_bps: 90e6, tx_bps: 0, rx_pps: 12000, tx_pps: 0, rx_drop_pps: 3, rx_peak_bps: 1e8 };
+    const online = {
+      id: 'probe_a',
+      name: '办公出口',
+      status: 'online',
+      last_seen: at(0),
+      health_summary: { state: 'normal', drop_percent: 0.25 },
+      health: {
+        wal_pending: 7,
+        metrics: { interfaces: [nic, { ...nic, name: 'ens160', rx_bps: 5e6 }] },
+        capture: {
+          status: 'running',
+          managed: true,
+          interfaces: ['ens192'],
+          applied_settings: { interfaces: ['ens192'] },
+          config_sha256: report.config_sha256,
+          quality: report,
+        },
+      },
+    } as unknown as Sensor;
+    const external = {
+      ...online,
+      id: 'probe_c',
+      health: { capture: { status: 'running', managed: false } },
+      health_summary: undefined,
+    } as unknown as Sensor;
+    const wrapper = mount(CaptureStatusTable, {
+      props: { items: [online, { ...online, id: 'probe_b', status: 'offline' }, external] },
+      global,
+    });
+    const rows = wrapper.findAll('tbody tr.ant-table-row').map(row => row.text());
+    for (const text of ['采集中', 'ens192', '90 Mbit/s', '12,000', '0.25%', '有丢包', '内核丢包'])
+      expect(rows[0]).toContain(text);
+    expect(rows[1]).toContain('离线');
+    expect(rows[1]).not.toContain('Mbit/s');
+    expect(rows[1]).not.toContain('有丢包');
+    expect(rows[2]).toContain('外部引擎');
+    await wrapper.get('.record-link').trigger('click');
+    expect(wrapper.emitted('view')?.[0]?.[0]).toEqual(online);
   });
 });

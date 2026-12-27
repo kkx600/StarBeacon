@@ -403,6 +403,17 @@ func TestQualityEventsDurableHeartbeatIndexingNotificationsAndIsolation(t *testi
 	total := "2"
 	quiet.Counters[1].Total = &total
 	require(t, heartbeat(quiet))
+	if count("sensor_quality_outbox") != 1 {
+		t.Fatal("刚停止增长就记录结束")
+	}
+	require(t, owner.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE sensor_quality_cursors SET episode=jsonb_set(episode,'{quiet_since}',to_jsonb(now()-interval '6 minutes')) WHERE tenant_id=$1`, tenant)
+		return err
+	}))
+	// 重复的原生样本不构成新区间，须取得后续样本。
+	quiet = qualityFixture(t, "engine_owned", nil)
+	quiet.Counters[1].Total = &total
+	require(t, heartbeat(quiet))
 	if count("sensor_quality_outbox") != 2 {
 		t.Fatal("未记录原限制未再增量")
 	}
@@ -417,7 +428,7 @@ func TestQualityEventsDurableHeartbeatIndexingNotificationsAndIsolation(t *testi
 		t.Fatal("策略影响未单独记录")
 	}
 	require(t, owner.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE sensor_quality_cursors SET event_created_at=now()-interval '16 minutes' WHERE tenant_id=$1`, tenant)
+		_, err := tx.Exec(ctx, `UPDATE sensor_quality_cursors SET event_created_at=now()-interval '61 minutes' WHERE tenant_id=$1`, tenant)
 		return err
 	}))
 	restart = qualityFixture(t, "engine_other", map[string]uint64{"detect.alerts_suppressed": 2})

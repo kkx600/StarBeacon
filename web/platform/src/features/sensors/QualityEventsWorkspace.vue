@@ -5,9 +5,14 @@ import QualityEventsPanel from '@starbeacon/shared/components/QualityEventsPanel
 import { localQualityTime, qualityQuery, readQualityPage, type QualityPage } from '@starbeacon/shared/qualityEvents.ts';
 import { session } from '../../session';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
-const defaults = () => ({
+const recent = () => ({
   start: localQualityTime(new Date(Date.now() - 86400000)),
   end: localQualityTime(new Date()),
+});
+// 未改动时间时，刷新随当前时刻前移窗口；自选的历史窗口保持不变。
+let automatic = recent();
+const defaults = () => ({
+  ...(automatic = recent()),
   sensor: '',
   registration: '',
   kind: '',
@@ -19,6 +24,7 @@ const form = ref(defaults()),
   error = shallowRef(''),
   attempted = shallowRef(false);
 let controller: AbortController | undefined;
+let advancing = false;
 function invalidate() {
   controller?.abort();
   pending.value = false;
@@ -26,10 +32,10 @@ function invalidate() {
   error.value = '';
   attempted.value = false;
 }
-watch(form, invalidate, { deep: true, flush: 'sync' });
-async function load(page = 1, size = pageSize.value) {
+watch(form, () => advancing || invalidate(), { deep: true, flush: 'sync' });
+async function load(page = 1, size = pageSize.value, keep = false) {
   if (pending.value) return;
-  result.value = null;
+  if (!keep) result.value = null;
   error.value = '';
   attempted.value = true;
   let query;
@@ -56,13 +62,15 @@ async function load(page = 1, size = pageSize.value) {
     );
     if (!active.signal.aborted) result.value = readQualityPage(value, query, tenant);
   } catch (e) {
-    if (!active.signal.aborted || active.signal.reason === 'timeout')
+    if (!active.signal.aborted || active.signal.reason === 'timeout') {
+      result.value = null;
       error.value =
         active.signal.reason === 'timeout'
           ? '质量事件读取超时，本次未交付结果，请稍后重试。'
           : e instanceof Error
             ? e.message
             : '质量事件读取失败。';
+    }
   } finally {
     clearTimeout(timer);
     if (controller === active) pending.value = false;
@@ -77,6 +85,16 @@ function reset() {
   form.value = defaults();
   void load();
 }
+async function refresh() {
+  if (pending.value) return;
+  if (form.value.start === automatic.start && form.value.end === automatic.end) {
+    advancing = true;
+    form.value = { ...form.value, ...(automatic = recent()) };
+    advancing = false;
+  }
+  await load(result.value?.page, pageSize.value, true);
+}
+defineExpose({ refresh });
 watch(
   () =>
     [

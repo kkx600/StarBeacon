@@ -35,6 +35,7 @@ type SiteState struct {
 	Ports        map[string]SitePort       `json:"ports,omitempty"`
 	Fingerprint  string                    `json:"fingerprint,omitempty"`
 	EmittedAt    time.Time                 `json:"emitted_at,omitzero"`
+	QuietSince   time.Time                 `json:"quiet_since,omitzero"`
 	Checks       map[string]siteCheckState `json:"collection_checks,omitempty"`
 }
 
@@ -154,11 +155,18 @@ func ObserveSite(registration, site string, health model.HostHealth, previous Si
 		next.Ports[name] = current
 	}
 	if len(observation.Issues) == 0 {
+		// 间歇丢包合并为一次，持续无异常后才重新记录。
 		if known == len(capture.Interfaces) {
-			next.Fingerprint = ""
+			if next.QuietSince.IsZero() {
+				next.QuietSince = next.ObservedAt
+			}
+			if next.ObservedAt.Sub(next.QuietSince) >= ClearAfter {
+				next.Fingerprint = ""
+			}
 		}
 		return next, observation, Signal{}, false
 	}
+	next.QuietSince = time.Time{}
 	slices.SortFunc(observation.Issues, compareSiteIssue)
 	signal := observation.signal()
 	if next.Fingerprint == signal.Fingerprint && now.Sub(next.EmittedAt) < 15*time.Minute {

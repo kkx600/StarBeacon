@@ -50,18 +50,66 @@ func newEvent(t *testing.T, r detectionquality.Report, signal Signal) Event {
 	return e
 }
 
+// settled 表示原限制在 ClearAfter 之前已停止增长。
+func settled(episode Episode, r detectionquality.Report) Episode {
+	episode.QuietSince = r.EvaluatedAt.Add(-ClearAfter)
+	return episode
+}
+
+func TestIntermittentReasonsFormOneEpisode(t *testing.T) {
+	report := func(reasons ...string) detectionquality.Report {
+		changes := map[string]uint64{}
+		for _, reason := range reasons {
+			changes[reason] = 3
+		}
+		return nativeReport(t, "engine_owned", changes)
+	}
+	var previous *Event
+	var episode Episode
+	kinds := []string{}
+	observe := func(r detectionquality.Report) {
+		s, next, emit := Transition(previous, episode, r)
+		episode = next
+		if emit {
+			e := newEvent(t, r, s)
+			previous = &e
+			kinds = append(kinds, s.Kind)
+		}
+	}
+	// 策略影响、升级为限制、新原因各记录一次，其余增减属于同一次持续限制。
+	for _, reasons := range [][]string{
+		{"detect.alerts_suppressed"}, {}, {"detect.alerts_suppressed"},
+		{"tcp.ack_unseen_data"}, {}, {"detect.alerts_suppressed"}, {"tcp.ack_unseen_data"},
+		{"tcp.ack_unseen_data", "tcp.stream_depth_reached"}, {"tcp.stream_depth_reached"}, {"tcp.ack_unseen_data"}, {},
+	} {
+		observe(report(reasons...))
+	}
+	if strings.Join(kinds, ",") != "policy,limitation,limitation" {
+		t.Fatal("持续限制没有合并", kinds)
+	}
+	episode = settled(episode, report())
+	observe(report())
+	if len(kinds) != 4 || kinds[3] != "interval_clear" || strings.Join(previous.Signal.Reasons, ",") != "detect.alerts_suppressed,tcp.ack_unseen_data,tcp.stream_depth_reached" || len(episode.Reasons) != 0 {
+		t.Fatal("结束记录没有覆盖全部原因", kinds, previous.Signal, episode)
+	}
+	observe(report("tcp.ack_unseen_data"))
+	if len(kinds) != 5 || kinds[4] != "limitation" {
+		t.Fatal("结束后再次出现没有记录", kinds)
+	}
+}
+
 func TestQualityEventTransitionsDoNotInventRecovery(t *testing.T) {
 	quiet := nativeReport(t, "engine_owned", nil)
-	if _, emit := Transition(nil, quiet); emit {
+	if _, _, emit := Transition(nil, Episode{}, quiet); emit {
 		t.Fatal("无问题基线产生事件")
 	}
 	r := nativeReport(t, "engine_owned", map[string]uint64{"capture.kernel_drops": 2, "detect.alerts_suppressed": 1})
-	s, emit := Transition(nil, r)
+	s, episode, emit := Transition(nil, Episode{}, r)
 	if !emit || s.Kind != "limitation" || strings.Join(s.Reasons, ",") != "capture.kernel_drops,detect.alerts_suppressed" {
 		t.Fatal(s)
 	}
 	e := newEvent(t, r, s)
-	if _, emit := Transition(&e, r); emit {
+	if _, _, emit := Transition(&e, episode, r); emit {
 		t.Fatal("重复心跳形成重复事件")
 	}
 	if s := Classify(nativeReport(t, "engine_owned", map[string]uint64{"detect.alerts_suppressed": 1})); s.Kind != "policy" {
@@ -78,38 +126,41 @@ func TestQualityEventTransitionsDoNotInventRecovery(t *testing.T) {
 	for _, state := range []string{"baseline", "unavailable"} {
 		r := quiet
 		r.State = state
-		if _, emit := Transition(&e, r); emit {
+		if _, _, emit := Transition(&e, episode, r); emit {
 			t.Fatal("非连续样本清除限制", state)
 		}
 	}
 	missing := quiet
 	missing.Counters = append([]detectionquality.Counter{}, quiet.Counters...)
 	missing.Counters[1].Delta = nil
-	if _, emit := Transition(&e, missing); emit {
+	if _, _, emit := Transition(&e, settled(episode, missing), missing); emit {
 		t.Fatal("缺测替代原限制的零增量")
 	}
-	clear, emit := Transition(&e, quiet)
+	if _, next, emit := Transition(&e, episode, quiet); emit || !next.QuietSince.Equal(quiet.EvaluatedAt) {
+		t.Fatal("刚停止增长就记录结束", next)
+	}
+	clear, _, emit := Transition(&e, settled(episode, quiet), quiet)
 	if !emit || clear.Kind != "interval_clear" || clear.PriorEventID != e.ID {
 		t.Fatal(clear)
 	}
 	cleared := newEvent(t, quiet, clear)
-	if _, emit := Transition(&cleared, quiet); emit {
+	if _, _, emit := Transition(&cleared, Episode{}, quiet); emit {
 		t.Fatal("重复清除")
 	}
 	restarted := nativeReport(t, "engine_restarted", nil)
-	resumed, emit := Transition(&e, restarted)
+	resumed, _, emit := Transition(&e, episode, restarted)
 	if !emit || resumed.Kind != "observation_resumed" {
 		t.Fatal(resumed)
 	}
 	newEvent(t, restarted, resumed)
 	uncertain := e
 	uncertain.Signal.Kind = "uncertain"
-	resumed, emit = Transition(&uncertain, quiet)
+	resumed, _, emit = Transition(&uncertain, Episode{}, quiet)
 	if !emit || resumed.Kind != "observation_resumed" {
 		t.Fatal(resumed)
 	}
 	observed := newEvent(t, quiet, resumed)
-	if _, emit := Transition(&observed, quiet); emit {
+	if _, _, emit := Transition(&observed, Episode{}, quiet); emit {
 		t.Fatal("重复恢复可观测事件")
 	}
 	s = Classify(r)
@@ -149,7 +200,7 @@ func TestQualityEventCanonicalDocumentAndValidation(t *testing.T) {
 		t.Fatal("缺少样本身份")
 	}
 	quiet := nativeReport(t, "engine_owned", nil)
-	clear, _ := Transition(&e, quiet)
+	clear, _, _ := Transition(&e, settled(Episode{}, quiet), quiet)
 	c := newEvent(t, quiet, clear)
 	for _, change := range []func(*Event){func(e *Event) { e.Signal.PriorEventID = strings.Repeat("g", 64) }, func(e *Event) { e.Signal.Reminder = true }, func(e *Event) { e.Signal.Reasons = []string{"flow.active"} }, func(e *Event) { e.Signal.Reasons = []string{"tcp.reassembly_gap", "tcp.reassembly_gap"} }, func(e *Event) { e.Signal.Fingerprint = "bad" }} {
 		v := c
@@ -159,7 +210,7 @@ func TestQualityEventCanonicalDocumentAndValidation(t *testing.T) {
 			t.Fatal("接受伪造清除事件")
 		}
 	}
-	resumed, _ := Transition(&e, nativeReport(t, "engine_other", nil))
+	resumed, _, _ := Transition(&e, Episode{}, nativeReport(t, "engine_other", nil))
 	v := newEvent(t, nativeReport(t, "engine_other", nil), resumed)
 	v.Signal.Reasons = []string{"wrong"}
 	if v.Validate() == nil {

@@ -491,7 +491,7 @@
       "id": "capture-quality",
       "workspace": "capture-policy",
       "path": "/traffic/capture/quality",
-      "title": "质量事件",
+      "title": "采集状态",
       "module": "sensors",
       "view": "quality"
     },
