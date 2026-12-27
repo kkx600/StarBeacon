@@ -82,7 +82,7 @@ def validate_inventory(root, registry, inventory):
 
 
 def registered_operations(root, role):
-    paths = list((root / "internal/platform").glob("*.go")) if role == "platform" else [root / "internal/agent/localapi.go", root / "internal/agent/replay_samples.go", root / "internal/agent/packet_localapi.go"]
+    paths = sorted((root / "internal" / ("platform" if role == "platform" else "agent")).glob("*.go"))
     prefix = "/api/v1" if role == "platform" else "/api/local/v1"
     source = "\n".join(path.read_text() for path in paths if not path.name.endswith("_test.go"))
     result = set(re.findall(r'\.HandleFunc\("((?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /api/[^"\s]+)"', source))
