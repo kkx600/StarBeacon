@@ -174,13 +174,20 @@ func previousRulePackage(ctx context.Context, tx pgx.Tx, c control.Command, pkg 
 	if _, err := tx.Exec(ctx, `UPDATE sensor_tasks SET rule_version=$3 WHERE tenant_id=$1 AND id=$2 AND rule_version IS NULL`, c.TenantID, id, version); err != nil {
 		return nil, err
 	}
-	_, policy, err := rulepolicy.Split(old.Text)
+	text, err := ruleText(ctx, tx, c.TenantID, c.SensorID, c.RegistrationID, old)
+	if errors.Is(err, ErrRuleText) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	_, policy, err := rulepolicy.Split(text)
 	if err != nil || policy.Scoped() {
 		return nil, nil
 	}
 	return &control.RuleRollback{
 		ID: RandomID("rollback_"), Deployment: pkg.Authorization.Deployment + 1, SourceTaskID: id,
-		PackageID: old.PackageID, Revision: old.Revision, SHA256: old.SHA256, RuleCount: control.RuleCount(old.Text),
+		PackageID: old.PackageID, Revision: old.Revision, SHA256: old.SHA256, RuleCount: old.Count(),
 		ValidUntil: policy.ValidUntil(), ProfileSHA256: old.Authorization.ProfileSHA256,
 	}, nil
 }
@@ -207,7 +214,7 @@ func reconciledRuleVersion(raw []byte, r control.RuleReconcileResult, at time.Ti
 		return nil
 	}
 	version := RuleVersion{PackageID: pkg.PackageID, Revision: pkg.Revision, SHA256: r.ActiveSHA256, AppliedAt: at}
-	expected := control.RuleCount(pkg.Text)
+	expected := pkg.Count()
 	if r.ActiveSHA256 != pkg.SHA256 {
 		if a.Rollback == nil || a.Rollback.SHA256 != r.ActiveSHA256 {
 			return nil
@@ -248,7 +255,7 @@ func ruleVersionFromReceipt(command []byte, r control.Receipt) *RuleVersion {
 	}
 	if r.State == "succeeded" && r.Code == "" && v.PackageID == pkg.PackageID && v.Revision == pkg.Revision &&
 		v.ConfigSHA256 == pkg.Authorization.ConfigSHA256 && v.ProfileSHA256 == pkg.Authorization.ProfileSHA256 &&
-		v.SHA256 == pkg.SHA256 && v.Stats[0].Loaded == control.RuleCount(pkg.Text) {
+		v.SHA256 == pkg.SHA256 && v.Stats[0].Loaded == pkg.Count() {
 		return &v.RuleVersion
 	}
 	a := pkg.Authorization

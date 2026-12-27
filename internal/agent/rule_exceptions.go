@@ -123,7 +123,7 @@ func (s *CaptureSupervisor) expireRulePolicy(ctx context.Context) error {
 	if err := s.Engine.ensureManagedPath(ctx); err != nil {
 		return err
 	}
-	raw, err := readRegularBounded(s.Engine.Config.SuricataRulesPath, 900*1024, true)
+	raw, err := readRegularBounded(s.Engine.Config.SuricataRulesPath, control.MaxRuleText, true)
 	if err != nil {
 		return err
 	}

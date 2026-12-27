@@ -258,13 +258,14 @@ func Run(ctx context.Context, c config.Config) error {
 			packets.Start(inputRun)
 			defer packets.Close()
 		}
-		start, stop := context.WithTimeout(ctx, 20*time.Second)
+		// 启动依次执行装载检查和引擎装载，两次都随规则量增加。
+		start, stop := context.WithTimeout(ctx, 20*time.Second+2*ruleFileTime(engine.Config.SuricataRulesPath))
 		capture.Start(start)
 		stop()
 		c = engine.Config
 		wal.captureSnapshot = capture.Snapshot
 	}
-	recovery, recoveryStop := context.WithTimeout(ctx, 40*time.Second)
+	recovery, recoveryStop := context.WithTimeout(ctx, 40*time.Second+3*ruleFileTime(engine.Config.SuricataRulesPath))
 	e = engine.Recover(recovery)
 	recoveryStop()
 	// 保留待核实事务和写入互斥，允许平台继续取得心跳并下发签名核实任务。

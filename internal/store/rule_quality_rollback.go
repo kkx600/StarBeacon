@@ -46,7 +46,8 @@ func issueQualityRollback(ctx context.Context, tx pgx.Tx, u model.Principal, p r
 		return err
 	}
 	now := time.Now().UTC()
-	deadline := now.Add(2 * time.Minute)
+	// 旧包的装载时间随正文长度变化，取得旧包后再收紧为实际需要的期限。
+	deadline := now.Add(25 * time.Minute)
 	if p.ReleaseID == "" {
 		var end time.Time
 		err := tx.QueryRow(ctx, `SELECT b.deadline FROM rule_rollout_targets t JOIN rule_rollouts b ON b.tenant_id=t.tenant_id AND b.id=t.rollout_id
@@ -103,10 +104,20 @@ func issueQualityRollback(ctx context.Context, tx pgx.Tx, u model.Principal, p r
 	if err != nil {
 		return err
 	}
-	_, policy, err := rulepolicy.Split(old.Text)
+	if window := now.Add(2*time.Minute + 4*control.RuleLoadTime(old.Bytes)); window.Before(deadline) {
+		deadline = window
+	}
+	text, err := ruleText(ctx, tx, u.TenantID, p.Spec.SensorID, p.Spec.RegistrationID, old)
+	if errors.Is(err, ErrRuleText) {
+		return hold("rule_rollback_unavailable")
+	}
+	if err != nil {
+		return err
+	}
+	_, policy, err := rulepolicy.Split(text)
 	if err != nil || policy.Scoped() || old.SHA256 != b.SHA256 || old.PackageID != b.PackageID || old.Revision != b.Revision ||
 		old.Authorization.ConfigSHA256 != current.Authorization.ConfigSHA256 || old.Authorization.ProfileSHA256 != b.ProfileSHA256 ||
-		control.RuleCount(old.Text) != b.RuleCount {
+		old.Count() != b.RuleCount {
 		return hold("rule_rollback_unavailable")
 	}
 	if until := policy.ValidUntil(); until != nil && (!now.Before(*until) || deadline.After(*until)) {

@@ -143,6 +143,44 @@ describe('规则包编辑', () => {
     });
     expect(message.success).toHaveBeenCalled();
   });
+  it('从文件导入规则包并列出略过原因，格式不符的文件不提交', async () => {
+    await workspace();
+    await click('创建规则包');
+    const input = document.body.querySelector<HTMLInputElement>('#rule-package-file')!;
+    const choose = async (file: File) => {
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      input.dispatchEvent(new Event('change'));
+      await flushPromises();
+    };
+    await choose(new File(['PK'], 'rules.zip'));
+    expect(document.body.textContent).toContain('请选择不超过 64 MiB 的 .rules 或 .tar.gz 规则文件');
+    const file = new File(['alert'], 'emerging.rules.tar.gz');
+    await choose(file);
+    expect(document.body.querySelector<HTMLInputElement>('#rule-package_name')?.value).toBe('emerging.rules');
+    request.mockResolvedValueOnce({
+      package: rulePackage,
+      rules: 53274,
+      disabled: 19527,
+      skipped: { capability: 17, duplicate: 0 },
+    });
+    await click('导入并保存');
+    const call = request.mock.calls.find(([path]) => String(path).startsWith('/rule-package-imports?'))!;
+    expect(call[0]).toContain('expected_revision=0');
+    expect(call[1]).toMatchObject({ method: 'POST', file });
+    expect(message.success).toHaveBeenCalledWith(
+      '已导入 53274 条规则，19527 条停用规则未导入，略过 17 条（需要独立授权的关键词）',
+    );
+  });
+  it('超过在线编辑上限的规则包只展示开头，不能以空文本覆盖原内容', async () => {
+    await workspace();
+    request.mockResolvedValueOnce({ ...rulePackage, text: '', bytes: 36_242_131, rules: 53274, preview: rules });
+    await click('编辑规则');
+    expect(document.body.textContent).toContain('共 53274 条');
+    expect(document.body.textContent).toContain('下载全文');
+    await click('保存修订');
+    expect(document.body.textContent).toContain('请选择规则文件导入新修订');
+    expect(request.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
+  });
   it('创建使用稳定标识，重复提交被阻止且离开页面不显示迟到成功', async () => {
     const { wrapper } = await workspace();
     await click('创建规则包');

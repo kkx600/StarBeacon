@@ -26,8 +26,15 @@ const Schema = "sensor.command.v1"
 const ReceiptSchema = "sensor.receipt.v1"
 const MaxPayload = 1024 * 1024
 
-// ErrPayloadSize 表示规则包编码后超过任务上限。相同输入重试结果不变，调度方据此停止计划。
-var ErrPayloadSize = errors.New("规则包编码超过 1 MiB 设备任务上限，请拆分规则包")
+// 小规则包随任务下发。更大的规则包在任务中只保留摘要、长度和规则数，采集器凭已签名任务另行下载正文。
+const (
+	MaxInlineRules         = 900 << 10
+	MaxRuleText            = 64 << 20
+	RuleTransferCapability = "rules.transfer.v1"
+)
+
+// ErrPayloadSize 表示规则正文超过平台上限。相同输入重试结果不变，调度方据此停止计划。
+var ErrPayloadSize = errors.New("规则包超过 64 MiB 上限，请拆分规则包")
 
 var ErrExpired = errors.New("任务过期或时间不可信")
 
@@ -58,7 +65,58 @@ type RulePackage struct {
 	EngineVersion string             `json:"engine_version"`
 	Text          string             `json:"text"`
 	SHA256        string             `json:"sha256"`
+	Bytes         int64              `json:"bytes,omitempty"`
+	Rules         int                `json:"rules,omitempty"`
 	Authorization *RuleAuthorization `json:"authorization,omitempty"`
+}
+
+// RuleLoadTime 估算引擎装载规则的等待上限。实测每 MiB 约需 1.5 秒，按 4 秒预留较慢的设备。
+func RuleLoadTime(size int64) time.Duration {
+	return time.Duration(size) * time.Second / (256 << 10)
+}
+
+// Detached 表示正文不在任务内，须按摘要取得。
+func (p RulePackage) Detached() bool { return p.Text == "" && p.Bytes > 0 }
+
+// Count 返回实际生效的规则数，正文分离时使用签名任务固定的数量。
+func (p RulePackage) Count() int {
+	if p.Detached() {
+		return p.Rules
+	}
+	return RuleCount(p.Text)
+}
+
+func (p RulePackage) validate() error {
+	ok := contract.ValidID(p.PackageID) && p.Revision >= 1 && p.EngineVersion == "8.0.7"
+	if p.Detached() {
+		raw, err := hex.DecodeString(p.SHA256)
+		ok = ok && p.Bytes <= MaxRuleText && p.Rules > 0 && err == nil && len(raw) == sha256.Size && hex.EncodeToString(raw) == p.SHA256
+	} else {
+		ok = ok && p.Bytes == 0 && p.Rules == 0 && len(p.Text) > 0 && len(p.Text) <= MaxInlineRules && p.SHA256 == Digest([]byte(p.Text))
+	}
+	if !ok {
+		return errors.New("规则包身份、版本或摘要无效")
+	}
+	return nil
+}
+
+// 正文过大或转义后放不进任务时改为按摘要引用。已经分离的规则包保持原样。
+func (p RulePackage) forTask(encode func(RulePackage) ([]byte, error)) (json.RawMessage, error) {
+	if len(p.Text) > MaxRuleText || p.Bytes > MaxRuleText {
+		return nil, ErrPayloadSize
+	}
+	if len(p.Text) <= MaxInlineRules {
+		raw, err := encode(p)
+		if err != nil || len(raw) <= MaxPayload {
+			return raw, err
+		}
+	}
+	p.Bytes, p.Rules, p.Text = int64(len(p.Text)), RuleCount(p.Text), ""
+	raw, err := encode(p)
+	if err == nil && len(raw) > MaxPayload {
+		err = ErrPayloadSize
+	}
+	return raw, err
 }
 
 // 发布授权绑定不可变回执、检测配置和写入前的规则状态；装载检查本身不能授权部署。
@@ -154,6 +212,12 @@ func (r RuleReconcileResult) Validate(p RuleReconcile) error {
 }
 
 func ReplayPayload(p Replay) (json.RawMessage, error) {
+	if p.Package != nil {
+		return p.Package.forTask(func(rules RulePackage) ([]byte, error) {
+			p.Package = &rules
+			return encodeJSON(p)
+		})
+	}
 	raw, e := encodeJSON(p)
 	if e != nil {
 		return nil, e
@@ -193,14 +257,24 @@ func encodeJSON(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buffer.Bytes(), []byte{'\n'}), nil
 }
 func RulePayload(p RulePackage) (json.RawMessage, error) {
-	raw, e := encodeJSON(p)
-	if e != nil {
-		return nil, e
+	return p.forTask(func(rules RulePackage) ([]byte, error) { return encodeJSON(rules) })
+}
+
+// TaskRules 返回规则任务绑定的规则包，其他任务及使用登记规则的重放返回空值。
+func TaskRules(kind string, payload []byte) *RulePackage {
+	switch kind {
+	case "rules.validate", "rules.apply":
+		var p RulePackage
+		if json.Unmarshal(payload, &p) == nil {
+			return &p
+		}
+	case "rules.replay":
+		var p Replay
+		if json.Unmarshal(payload, &p) == nil {
+			return p.Package
+		}
 	}
-	if len(raw) > MaxPayload {
-		return nil, ErrPayloadSize
-	}
-	return raw, nil
+	return nil
 }
 func Decode(raw, signature []byte, key ed25519.PublicKey, tenant, sensor, registration string, now time.Time) (Command, error) {
 	var c Command
@@ -314,14 +388,10 @@ func Validate(c Command) error {
 		if p.RuleMode != "package" || p.Package == nil {
 			return errors.New("重放规则来源无效")
 		}
-		payload, e := RulePayload(*p.Package)
-		if e != nil {
-			return e
+		if p.Package.Authorization != nil {
+			return errors.New("装载检查不接受发布授权")
 		}
-		copy := c
-		copy.Kind = "rules.validate"
-		copy.Payload = payload
-		return Validate(copy)
+		return p.Package.validate()
 	case "diagnostics":
 		if string(bytes.TrimSpace(c.Payload)) != "{}" {
 			return errors.New("诊断任务不接受额外参数")
@@ -333,8 +403,8 @@ func Validate(c Command) error {
 		if e := d.Decode(&p); e != nil {
 			return e
 		}
-		if !contract.ValidID(p.PackageID) || p.Revision < 1 || p.EngineVersion != "8.0.7" || len(p.Text) == 0 || len(p.Text) > 900*1024 || p.SHA256 != Digest([]byte(p.Text)) {
-			return errors.New("规则包身份、版本或摘要无效")
+		if e := p.validate(); e != nil {
+			return e
 		}
 		if c.Kind == "rules.apply" {
 			return p.Authorization.Validate()

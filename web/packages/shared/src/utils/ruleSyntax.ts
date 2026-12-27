@@ -14,7 +14,7 @@ export function inspectRules(text: string): RuleDiagnostic[] {
     if (diagnostics.length < 50) diagnostics.push({ from, to: Math.max(from, to), line, severity: 'error', message });
   };
   if (new TextEncoder().encode(text).length > RULE_LIMIT) {
-    add(0, 0, 1, '规则文本超过 900 KiB，请拆分规则包。');
+    add(0, 0, 1, '在线编辑最多 900 KiB，更大的规则包请从文件导入。');
     return diagnostics;
   }
   if (!text.trim()) return [{ from: 0, to: 0, line: 1, severity: 'error', message: '请输入至少一条 alert 检测规则。' }];

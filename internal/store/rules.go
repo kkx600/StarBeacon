@@ -33,8 +33,8 @@ type RulePackage struct {
 var ErrRuleSIDConflict = errors.New("保留区 SID 已占用或生成候选不允许保存")
 
 func ValidateRules(text string) error {
-	if len(text) == 0 || len(text) > 900*1024 || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
-		return errors.New("规则文本必须是有效 UTF-8，最大 900 KiB")
+	if len(text) == 0 || len(text) > control.MaxRuleText || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
+		return errors.New("规则文本必须是有效 UTF-8，最大 64 MiB")
 	}
 	if _, _, err := rulepolicy.Split(text); err != nil {
 		return err

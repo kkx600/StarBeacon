@@ -20,6 +20,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/replay"
 	"github.com/kkx600/StarBeacon/internal/rulesync"
 	"github.com/kkx600/StarBeacon/internal/store"
+	"github.com/kkx600/StarBeacon/internal/transport"
 )
 
 // 此用例验证真实 PG 的权限、恢复和原子性；设备实际效果由原生 mTLS 用例独立验证。
@@ -115,7 +116,7 @@ func TestRuleSyncPersistenceAuthorizationRecoveryAndFaults(t *testing.T) {
 			}
 		})
 	}
-	// 规则包本身刚好放得下，回放和发布附带的样本或授权信息会使任务超出上限。
+	// 规则包本身刚好放得下，回放附带的样本信息会使任务超出载荷上限，正文改为按摘要下载。
 	limit := control.RulePackage{PackageID: "rules_limit", Revision: 1, EngineVersion: "8.0.7", SHA256: strings.Repeat("0", 64),
 		Text: `alert tcp any any -> any any (msg:"limit"; content:"example"; sid:1008124; rev:1;)` + strings.Repeat("\n", 300*1024) + "#"}
 	encoded, err := control.RulePayload(limit)
@@ -123,7 +124,7 @@ func TestRuleSyncPersistenceAuthorizationRecoveryAndFaults(t *testing.T) {
 	limit.Text += strings.Repeat("a", control.MaxPayload-len(encoded)-32)
 	_, err = f.Runtime.SaveRulePackage(ctx, u, limit.PackageID, "临界规则", limit.Text, 0, "limit")
 	require(t, err)
-	for i, scenario := range []string{"offline", "trust", "capability", "digest", "disabled", "registration", "owner", "sample_expired", "task_failed", "task_unknown", "missing_task", "apply_unverified", "package_replay", "package_apply"} {
+	for i, scenario := range []string{"offline", "trust", "capability", "digest", "disabled", "registration", "owner", "sample_expired", "task_failed", "task_unknown", "missing_task", "apply_unverified", "package_replay", "package_transfer"} {
 		t.Run(scenario, func(t *testing.T) {
 			c := base
 			c.ID = "sync_case_" + strconv.Itoa(i)
@@ -134,6 +135,8 @@ func TestRuleSyncPersistenceAuthorizationRecoveryAndFaults(t *testing.T) {
 			}
 			h := health
 			switch scenario {
+			case "package_transfer":
+				h.TaskCapabilities = append(append([]string{}, h.TaskCapabilities...), control.RuleTransferCapability)
 			case "trust":
 				h.CommandSignerSHA256 = strings.Repeat("f", 64)
 			case "capability":
@@ -192,11 +195,8 @@ func TestRuleSyncPersistenceAuthorizationRecoveryAndFaults(t *testing.T) {
 				modify(`UPDATE sensor_tasks SET state='unknown' WHERE tenant_id=$1 AND id=$2`, tenant, task)
 			case "missing_task":
 				modify(`UPDATE rule_sync_runs SET tasks='["task_missing","","",""]' WHERE tenant_id=$1 AND plan_id=$2`, tenant, c.ID)
-			case "package_replay":
+			case "package_replay", "package_transfer":
 				modify(`UPDATE sensor_tasks SET state='succeeded',receipt='{}' WHERE tenant_id=$1 AND id=$2`, tenant, task)
-			case "package_apply":
-				modify(`UPDATE sensor_tasks SET state='succeeded',receipt='{}' WHERE tenant_id=$1 AND id=$2`, tenant, task)
-				modify(`UPDATE rule_sync_runs SET stage=2,tasks=jsonb_build_array($3::text,$3::text,$3::text,'') WHERE tenant_id=$1 AND plan_id=$2`, tenant, c.ID, task)
 			case "apply_unverified":
 				modify(`UPDATE sensor_tasks SET state='succeeded',receipt='{}' WHERE tenant_id=$1 AND id=$2`, tenant, task)
 				modify(`UPDATE rule_sync_runs SET stage=3,tasks=jsonb_build_array('','','',$3::text) WHERE tenant_id=$1 AND plan_id=$2`, tenant, c.ID, task)
@@ -205,11 +205,39 @@ func TestRuleSyncPersistenceAuthorizationRecoveryAndFaults(t *testing.T) {
 			_, err = f.Runtime.SweepRuleSync(ctx, tenant, signer)
 			require(t, err)
 			read()
+			if scenario == "package_transfer" {
+				if state != rulesync.State(1) {
+					t.Fatal("支持正文下载的采集器没有继续回放", state, code)
+				}
+				require(t, f.Owner.Pool.QueryRow(ctx, `SELECT tasks->>1 FROM rule_sync_runs WHERE tenant_id=$1 AND plan_id=$2`, tenant, c.ID).Scan(&task))
+				id := transport.SensorIdentity{TenantID: tenant, SensorID: c.Spec.SensorID, RegistrationID: c.Spec.RegistrationID}
+				sha := control.Digest([]byte(limit.Text))
+				if _, err := f.Runtime.RuleTextForTask(ctx, id, task, sha); !errors.Is(err, pgx.ErrNoRows) {
+					t.Fatal("尚未投递的任务可以取得正文", err)
+				}
+				modify(`UPDATE sensor_tasks SET state='delivered' WHERE tenant_id=$1 AND id=$2`, tenant, task)
+				text, err := f.Runtime.RuleTextForTask(ctx, id, task, sha)
+				require(t, err)
+				if text != limit.Text {
+					t.Fatal("取得的正文与规则修订不同")
+				}
+				other := id
+				other.SensorID = base.Spec.SensorID
+				for _, denied := range []func() error{
+					func() error { _, err := f.Runtime.RuleTextForTask(ctx, other, task, sha); return err },
+					func() error { _, err := f.Runtime.RuleTextForTask(ctx, id, task, strings.Repeat("0", 64)); return err },
+				} {
+					if err := denied(); !errors.Is(err, pgx.ErrNoRows) {
+						t.Fatal("正文没有绑定采集器与任务摘要", err)
+					}
+				}
+				return
+			}
 			if state != "blocked" {
 				t.Fatal("异常继续推进", scenario, state, code)
 			}
-			if strings.HasPrefix(scenario, "package_") && code != "package_too_large" {
-				t.Fatal("超限原因没有留档", scenario, code)
+			if scenario == "package_replay" && code != "rule_transfer_unsupported" {
+				t.Fatal("旧采集器没有得到升级提示", code)
 			}
 			if scenario == "sample_expired" {
 				modify(`UPDATE replay_samples SET expires_at=now()+interval '180 days' WHERE tenant_id=$1 AND id=$2`, tenant, c.Spec.PositiveSampleID)

@@ -13,8 +13,6 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/model"
-	"github.com/kkx600/StarBeacon/internal/rulegen"
-	"github.com/kkx600/StarBeacon/internal/rulepolicy"
 	"github.com/kkx600/StarBeacon/internal/rulerelease"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
@@ -29,6 +27,8 @@ func (a *API) registerTasks(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/tasks/{id}/cancel", a.Auth.Require(true, a.cancelTask))
 	m.HandleFunc("GET /api/v1/rule-packages", a.Auth.Require(true, a.rulePackages))
 	m.HandleFunc("POST /api/v1/rule-packages", a.Auth.Require(true, a.saveRulePackage))
+	m.HandleFunc("POST /api/v1/rule-package-imports", a.Auth.Require(true, a.importRulePackage))
+	m.HandleFunc("GET /api/v1/rule-packages/{id}/{revision}/text", a.Auth.Require(true, a.rulePackageText))
 	m.HandleFunc("GET /api/v1/rule-packages/{id}/exceptions", a.Auth.Require(true, a.ruleExceptions))
 	m.HandleFunc("POST /api/v1/rule-packages/{id}/exceptions", a.Auth.Require(true, a.ruleExceptions))
 	m.HandleFunc("GET /api/v1/rule-packages/{id}/{revision}", a.Auth.Require(true, a.rulePackage))
@@ -37,6 +37,10 @@ func operationError(w http.ResponseWriter, r *http.Request, e error) {
 	switch {
 	case errors.Is(e, store.ErrCaptureState):
 		httpapi.Fail(w, r, 409, "capture_state_unavailable", "探针不在线或采集配置已变化，请刷新并核对实际网卡与配置修订")
+	case errors.Is(e, store.ErrRuleTransfer):
+		httpapi.Fail(w, r, 409, "rule_transfer_unsupported", e.Error())
+	case errors.Is(e, store.ErrRuleText):
+		httpapi.Fail(w, r, 409, "rule_text_unavailable", e.Error())
 	case errors.Is(e, rulerelease.ErrReconciliation):
 		httpapi.Fail(w, r, 409, "rule_reconciliation_unavailable", e.Error())
 	case errors.Is(e, rulerelease.ErrQualification):
@@ -247,8 +251,9 @@ func (a *API) rulePackage(w http.ResponseWriter, r *http.Request) {
 		operationError(w, r, e)
 		return
 	}
-	httpapi.JSON(w, 200, v)
+	httpapi.JSON(w, 200, viewRulePackage(v))
 }
+
 func (a *API) saveRulePackage(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		ID               string `json:"id"`
@@ -272,21 +277,9 @@ func (a *API) saveRulePackage(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 400, "invalid_rules", e.Error())
 		return
 	}
-	if _, e := control.RulePayload(control.RulePackage{PackageID: input.ID, Revision: input.ExpectedRevision + 1, EngineVersion: "8.0.7", Text: input.Text, SHA256: control.Digest([]byte(input.Text))}); e != nil {
-		httpapi.Fail(w, r, 400, "package_too_large", e.Error())
-		return
-	}
 	v, e := a.DB.SaveRulePackage(r.Context(), httpapi.Principal(r), input.ID, input.Name, input.Text, input.ExpectedRevision, httpapi.RequestID(r))
 	if e != nil {
-		if errors.Is(e, rulepolicy.ErrPolicy) {
-			httpapi.Fail(w, r, 400, "invalid_rule_exception", "现有规则例外需通过告警例外入口修改")
-			return
-		}
-		if errors.Is(e, store.ErrRuleSIDConflict) || errors.Is(e, rulegen.ErrOutput) {
-			generationFailure(w, r, e)
-			return
-		}
-		operationError(w, r, e)
+		rulePackageFailure(w, r, e)
 		return
 	}
 	httpapi.JSON(w, 201, v)

@@ -857,6 +857,8 @@ func testLiveRolesCaptureToSearchNotificationAndReplay(t *testing.T, managed boo
 	})
 	var localImported replay.Sample
 	collectorHTTP.request("POST", "/replay/samples", "", pcap, &localImported, 201)
+	// 本地规则没有平台副本，超过任务可直接携带的大小时在提交前拒绝。
+	collectorHTTP.request("POST", "/replay/tasks", "local-replay-oversized", map[string]any{"sample_id": localImported.ID, "rule_mode": "package", "rules": rules + strings.Repeat("\n", control.MaxInlineRules)}, nil, 400)
 	collectorHTTP.request("POST", "/replay/tasks", "local-replay-idempotency", map[string]any{"sample_id": localImported.ID, "rule_mode": "package", "rules": rules}, &task, 202)
 	var localTask agent.LocalTaskSummary
 	eventually(t, ctx, "采集器本地重放执行完成", func() bool {

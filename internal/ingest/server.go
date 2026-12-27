@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/bus"
 	"github.com/kkx600/StarBeacon/internal/contract"
@@ -98,6 +99,58 @@ func (s *Server) DownloadReplaySample(request *sensorv1.ReplaySampleRequest, str
 		return status.Error(codes.DeadlineExceeded, "样本传输超时或已取消")
 	}
 }
+
+// 每份正文最多 64 MiB，限制并发以约束内存。排队的采集器会自行重试。
+var ruleTransfers = make(chan struct{}, 4)
+
+func (s *Server) DownloadRulePackage(request *sensorv1.RulePackageRequest, stream grpc.ServerStreamingServer[sensorv1.RulePackageChunk]) error {
+	if !s.ControlOnly || s.DB == nil {
+		return status.Error(codes.Unimplemented, "规则正文传输未配置")
+	}
+	ctx, cancel := context.WithTimeout(stream.Context(), 5*time.Minute)
+	defer cancel()
+	select {
+	case ruleTransfers <- struct{}{}:
+	default:
+		return status.Error(codes.ResourceExhausted, "规则正文传输额度已满，请稍后重试")
+	}
+	id, err := s.identity(ctx)
+	if err != nil {
+		<-ruleTransfers
+		return err
+	}
+	text, err := s.DB.RuleTextForTask(ctx, id, request.CommandId, request.Sha256)
+	if err != nil {
+		<-ruleTransfers
+		if errors.Is(err, pgx.ErrNoRows) {
+			return status.Error(codes.PermissionDenied, "规则正文不属于当前设备执行的任务")
+		}
+		if errors.Is(err, store.ErrRuleText) {
+			return status.Error(codes.NotFound, err.Error())
+		}
+		return status.Error(codes.Unavailable, "规则正文读取失败")
+	}
+	done := make(chan error, 1)
+	// 超时后处理器返回并关闭流，阻塞的 Send 随之退出，额度由发送协程释放。
+	go func() {
+		defer func() { <-ruleTransfers }()
+		for offset := 0; offset < len(text); offset += 128 << 10 {
+			end := min(offset+128<<10, len(text))
+			if err := stream.Send(&sensorv1.RulePackageChunk{Offset: uint64(offset), Data: []byte(text[offset:end])}); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	select {
+	case err = <-done:
+		return err
+	case <-ctx.Done():
+		return status.Error(codes.DeadlineExceeded, "规则正文传输超时或已取消")
+	}
+}
+
 func (s *Server) sendReplaySample(ctx context.Context, stream grpc.ServerStreamingServer[sensorv1.ReplaySampleChunk], source io.Reader, size int64) error {
 	buffer := make([]byte, 128*1024)
 	var offset uint64

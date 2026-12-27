@@ -104,7 +104,7 @@ func sandboxCommand(ctx context.Context, binary, job, input, output string, args
 	}
 	command = append(command, args...)
 	// 固定 shell 仅设置子进程资源限制；所有路径通过 argv 传递，不能成为 shell 代码。
-	limits := `ulimit -c 0 && ulimit -t 90 && ulimit -f 32768`
+	limits := fmt.Sprintf("ulimit -c 0 && ulimit -t %d && ulimit -f 32768", 90+int(inputRuleTime(input).Seconds()))
 	if runtime.GOOS == "linux" {
 		limits += ` && ulimit -v 1572864`
 	}
@@ -210,6 +210,11 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 	if err := json.Unmarshal(c.Payload, &p); err != nil {
 		return nil, "invalid_package", err
 	}
+	if p.RuleMode == "package" {
+		if err := e.loadRuleText(ctx, c, p.Package); err != nil {
+			return nil, "rule_package_unavailable", err
+		}
+	}
 	build, err := exec.CommandContext(ctx, e.Config.SuricataBinary, "-V").Output()
 	if err != nil || !engineVersion.Match(build) {
 		return nil, "engine_version_mismatch", errors.New("检测引擎版本不匹配")
@@ -272,7 +277,7 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 		if e.Config.SuricataRulesPath == "" {
 			return nil, "registered_rules_unavailable", errors.New("未登记规则文件")
 		}
-		ruleSHA, err = copyBounded(e.Config.SuricataRulesPath, rulesPath, 64*1024*1024)
+		ruleSHA, err = copyBounded(e.Config.SuricataRulesPath, rulesPath, control.MaxRuleText)
 	}
 	if err != nil {
 		return nil, "registered_rules_unavailable", err

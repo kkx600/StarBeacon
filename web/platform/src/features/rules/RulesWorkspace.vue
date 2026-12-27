@@ -15,7 +15,7 @@ import ReplayWorkspace from '@starbeacon/shared/components/ReplayWorkspace.vue';
 import RuleEditorField from '@starbeacon/shared/components/RuleEditorField.vue';
 import WorkspaceTabs from '@starbeacon/shared/components/WorkspaceTabs.vue';
 import { useWorkspaceView } from '@starbeacon/shared/utils/useWorkspaceView.ts';
-import { inspectRules } from '@starbeacon/shared/utils/ruleSyntax.ts';
+import { inspectRules, RULE_LIMIT } from '@starbeacon/shared/utils/ruleSyntax.ts';
 import { session } from '../../session';
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import RuleReleaseDialog from './RuleReleaseDialog.vue';
@@ -28,6 +28,8 @@ import RuleWorkspaceNavigation from './RuleWorkspaceNavigation.vue';
 import RuleSourcesDialog from './RuleSourcesDialog.vue';
 import RuleExceptionsDialog from './RuleExceptionsDialog.vue';
 import RulePublicationsDialog from './RulePublicationsDialog.vue';
+import { importSummary, maxRuleFileBytes, type RuleImportResult } from './ruleImport';
+import { formatQuantity } from '@starbeacon/shared/utils/format.ts';
 import { useRoute, useRouter } from 'vue-router';
 const message = useFeedback();
 const release = useRuleRelease();
@@ -63,6 +65,23 @@ const items = shallowRef<RulePackage[]>([]),
   editing = shallowRef(false),
   formError = shallowRef('');
 const form = reactive({ id: '', name: '', text: '', expected_revision: 0 });
+// 超过在线编辑上限的规则包只展示开头部分，新修订通过规则文件导入。
+const large = shallowRef<RulePackage>(),
+  file = shallowRef<File>(),
+  fileInput = shallowRef<HTMLInputElement>();
+function chooseFile(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const chosen = input.files?.[0];
+  input.value = '';
+  if (!chosen) return;
+  formError.value = '';
+  if (!/\.(rules|tar\.gz|tgz)$/i.test(chosen.name) || !chosen.size || chosen.size > maxRuleFileBytes) {
+    formError.value = '请选择不超过 64 MiB 的 .rules 或 .tar.gz 规则文件';
+    return;
+  }
+  file.value = chosen;
+  if (!form.name.trim()) form.name = chosen.name.replace(/\.(rules|tar\.gz|tgz)$/i, '').slice(0, 128);
+}
 let controller: AbortController | undefined,
   actionController: AbortController | undefined,
   checkController: AbortController | undefined,
@@ -91,6 +110,8 @@ function publish(id: string) {
 async function edit(id?: string) {
   if (saving.value || stopped) return;
   formError.value = '';
+  large.value = undefined;
+  file.value = undefined;
   editing.value = !!id;
   if (!id) {
     Object.assign(form, {
@@ -119,6 +140,7 @@ async function edit(id?: string) {
       text: result.text ?? '',
       expected_revision: result.revision,
     });
+    if (!result.text && result.preview) large.value = result;
     editor.value = true;
   } catch (e) {
     if (!current.signal.aborted) message.error(e instanceof Error ? e.message : '读取失败');
@@ -128,12 +150,17 @@ async function edit(id?: string) {
 }
 async function save() {
   if (!canEdit.value || saving.value || stopped) return;
+  if (file.value) return importFile(file.value);
+  if (large.value) {
+    formError.value = '该规则包超过在线编辑上限，请选择规则文件导入新修订';
+    return;
+  }
   if (!form.name.trim() || !form.text.trim()) {
     formError.value = '请填写规则包名称和规则文本';
     return;
   }
-  if (new TextEncoder().encode(form.text).length > 900 * 1024) {
-    formError.value = '规则文本超过 900 KiB，请拆分受控规则包';
+  if (new TextEncoder().encode(form.text).length > RULE_LIMIT) {
+    formError.value = '在线编辑最多 900 KiB，更大的规则包请从文件导入';
     return;
   }
   const problems = inspectRules(form.text);
@@ -157,6 +184,60 @@ async function save() {
     await refresh();
   } catch (e) {
     if (!current.signal.aborted) formError.value = e instanceof Error ? e.message : '保存失败';
+  } finally {
+    if (!stopped) saving.value = false;
+  }
+}
+async function importFile(source: File) {
+  if (!form.name.trim()) {
+    formError.value = '请填写规则包名称';
+    return;
+  }
+  saving.value = true;
+  formError.value = '';
+  const current = new AbortController();
+  actionController = current;
+  const query = new URLSearchParams({
+    id: form.id,
+    name: form.name.trim(),
+    expected_revision: String(form.expected_revision),
+  });
+  try {
+    const result = await session.api.request<RuleImportResult>('/rule-package-imports?' + query, {
+      method: 'POST',
+      file: source,
+      signal: current.signal,
+    });
+    if (current.signal.aborted) return;
+    editor.value = false;
+    message.success(importSummary(result));
+    await refresh();
+  } catch (e) {
+    if (!current.signal.aborted) formError.value = e instanceof Error ? e.message : '导入失败';
+  } finally {
+    if (!stopped) saving.value = false;
+  }
+}
+async function downloadText() {
+  const target = large.value;
+  if (!target || saving.value || stopped) return;
+  saving.value = true;
+  const current = new AbortController();
+  actionController = current;
+  try {
+    const blob = await session.api.download(
+      `/rule-packages/${encodeURIComponent(target.id)}/${target.revision}/text`,
+      current.signal,
+    );
+    if (current.signal.aborted) return;
+    const url = URL.createObjectURL(blob),
+      link = document.createElement('a');
+    link.href = url;
+    link.download = `${target.id}-r${target.revision}.rules`;
+    link.click();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    if (!current.signal.aborted) formError.value = e instanceof Error ? e.message : '下载失败';
   } finally {
     if (!stopped) saving.value = false;
   }
@@ -351,7 +432,7 @@ onScopeDispose(() => {
     :width="900"
     :confirm-loading="saving"
     :footer="canEdit ? undefined : null"
-    ok-text="保存修订"
+    :ok-text="file ? '导入并保存' : '保存修订'"
     cancel-text="取消"
     :cancel-button-props="{ disabled: saving }"
     :mask-closable="!saving"
@@ -370,7 +451,33 @@ onScopeDispose(() => {
           placeholder="输入规则包名称" /></a-form-item
       ><a-form-item v-if="editing" label="当前修订"
         ><span>修订 {{ form.expected_revision }}，保存时生成下一修订并保留原内容。</span></a-form-item
-      ><a-form-item label="规则文本" name="text" required
+      ><a-form-item v-if="canEdit" label="规则文件" html-for="rule-package-file"
+        ><input
+          id="rule-package-file"
+          ref="fileInput"
+          type="file"
+          accept=".rules,.gz,.tgz"
+          hidden
+          :disabled="saving"
+          @change="chooseFile"
+        />
+        <div class="filter-actions">
+          <a-button :disabled="saving" @click="fileInput?.click()">选择规则文件</a-button>
+          <template v-if="file"
+            ><span>{{ file.name }}（{{ formatQuantity(`${file.size} B`) }}）</span
+            ><a-button type="link" size="small" :disabled="saving" @click="file = undefined">移除</a-button></template
+          >
+        </div>
+        <template #extra
+          >支持 .rules 和 .tar.gz，最大 64 MiB。只导入启用的规则，不适用的规则会略过并列出数量。</template
+        ></a-form-item
+      ><a-form-item v-if="large && !file" label="规则文本"
+        ><p class="muted">
+          共 {{ large.rules }} 条、{{ formatQuantity(`${large.bytes} B`) }}，超过在线编辑上限，以下为开头部分。
+          <a-button type="link" size="small" :disabled="saving" @click="downloadText">下载全文</a-button>
+        </p>
+        <RuleEditorField :model-value="large.preview ?? ''" readonly /></a-form-item
+      ><a-form-item v-else-if="!file" label="规则文本" name="text" required
         ><RuleEditorField v-model="form.text" :disabled="saving" :readonly="!canEdit" /></a-form-item
     ></a-form>
   </a-modal>

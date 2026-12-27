@@ -146,15 +146,52 @@ func TestCommandValidationRejectsUnsafeSignedInputs(t *testing.T) {
 			t.Fatal("无效 JSON 摘要被接受")
 		}
 	}
+	// 转义后放不进任务的正文改为按摘要引用，签名任务固定摘要、长度和规则数。
 	large := pkg
-	large.Text = strings.Repeat("\n", 600*1024)
-	if _, err = RulePayload(large); !errors.Is(err, ErrPayloadSize) {
-		t.Fatal("JSON 转义后的规则包超限未拒绝")
+	large.Text = pkg.Text + strings.Repeat("\n", 600*1024)
+	large.SHA256 = Digest([]byte(large.Text))
+	replayed := rp
+	replayed.RuleMode, replayed.Package = "package", &large
+	for kind, build := range map[string]func() (json.RawMessage, error){
+		"rules.validate": func() (json.RawMessage, error) { return RulePayload(large) },
+		"rules.replay":   func() (json.RawMessage, error) { return ReplayPayload(replayed) },
+	} {
+		payload, err := build()
+		if err != nil || len(payload) > 8192 {
+			t.Fatal("过大的正文没有从任务中分离", kind, len(payload), err)
+		}
+		p := TaskRules(kind, payload)
+		if p == nil || !p.Detached() || p.Bytes != int64(len(large.Text)) || p.Count() != RuleCount(large.Text) || p.SHA256 != large.SHA256 {
+			t.Fatal("分离后的规则包身份不完整", kind, p)
+		}
+		task := valid
+		task.Kind, task.Payload = kind, payload
+		if err := Validate(task); err != nil {
+			t.Fatal("分离正文的任务未通过校验", kind, err)
+		}
+		if again, err := RulePayload(*p); err != nil || !TaskRules("rules.validate", again).Detached() {
+			t.Fatal("已分离的规则包不能再次下发", err)
+		}
 	}
-	p := rp
-	p.Package = &large
-	if _, err = ReplayPayload(p); !errors.Is(err, ErrPayloadSize) {
-		t.Fatal("JSON 转义后的重放参数超限未拒绝")
+	if large.Text == "" || replayed.Package.Text == "" {
+		t.Fatal("分离正文改动了调用方的规则包")
+	}
+	for name, change := range map[string]func(*RulePackage){
+		"长度超限": func(p *RulePackage) { p.Bytes = MaxRuleText + 1 }, "缺少规则数": func(p *RulePackage) { p.Rules = 0 },
+		"摘要无效": func(p *RulePackage) { p.SHA256 = strings.Repeat("Z", 64) }, "正文与引用并存": func(p *RulePackage) { p.Text = "alert" },
+	} {
+		p := RulePackage{PackageID: "rules", Revision: 1, EngineVersion: "8.0.7", SHA256: large.SHA256, Bytes: 1 << 20, Rules: 10}
+		change(&p)
+		if p.validate() == nil {
+			t.Fatal("无效的正文引用被接受", name)
+		}
+	}
+	large.Text = strings.Repeat("a", MaxRuleText+1)
+	if _, err = RulePayload(large); !errors.Is(err, ErrPayloadSize) {
+		t.Fatal("超过平台上限的正文未拒绝")
+	}
+	if TaskRules("diagnostics", []byte(`{}`)) != nil || TaskRules("rules.validate", []byte(`{`)) != nil {
+		t.Fatal("其他任务或损坏载荷返回了规则包")
 	}
 }
 

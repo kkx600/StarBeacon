@@ -231,7 +231,32 @@ func OrderedRuleOptions(rule string) ([]RuleOption, error) {
 			items = append(items, RuleOption{key, strings.TrimSpace(value)})
 		}
 	}
-	if quoted || escaped || strings.TrimSpace(body[begin:]) != "" {
+	if quoted {
+		return unpairedRuleOptions(body)
+	}
+	if escaped || strings.TrimSpace(body[begin:]) != "" {
+		return nil, ErrOutput
+	}
+	return items, nil
+}
+
+// 检测引擎只按未转义的分号切分，正则中可以出现未配对的引号。引号无法配对时改用同一边界，带引号的值仍须首尾完整。
+func unpairedRuleOptions(body string) ([]RuleOption, error) {
+	var items []RuleOption
+	begin := 0
+	for i := range len(body) {
+		if body[i] != ';' || i > 0 && body[i-1] == '\\' {
+			continue
+		}
+		key, value, _ := strings.Cut(body[begin:i], ":")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if text := strings.TrimSpace(strings.TrimPrefix(value, "!")); strings.HasPrefix(text, `"`) && (len(text) < 2 || !strings.HasSuffix(text, `"`)) {
+			return nil, ErrOutput
+		}
+		items = append(items, RuleOption{key, value})
+		begin = i + 1
+	}
+	if strings.TrimSpace(body[begin:]) != "" {
 		return nil, ErrOutput
 	}
 	return items, nil

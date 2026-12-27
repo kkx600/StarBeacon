@@ -42,7 +42,7 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 	}
 	// 有恢复材料时先执行同一事务的恢复；摘要变化需要平台重新观察后发起核实。
 	pending := false
-	journal, err := readRegularBounded(e.ruleJournalPath(), 900*1024*4/3+8192, true)
+	journal, err := readRegularBounded(e.ruleJournalPath(), maxRuleJournal, true)
 	if err == nil {
 		var transaction ruleTransaction
 		if json.Unmarshal(journal, &transaction) != nil || transaction.TaskID != p.UnknownTaskID {
@@ -67,11 +67,11 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 	if err = e.ensureManagedPath(ctx); err != nil {
 		return nil, "managed_rules_mismatch", err
 	}
-	current, err := readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
+	current, err := readRegularBounded(e.Config.SuricataRulesPath, control.MaxRuleText, false)
 	if err != nil || control.Digest(current) != p.ExpectedSHA256 || store.ValidateRules(string(current)) != nil {
 		return nil, "active_rules_changed", errors.New("当前规则不属于平台观察到的事务状态")
 	}
-	payload, err := control.RulePayload(control.RulePackage{PackageID: "reconcile", Revision: 1, EngineVersion: "8.0.7", Text: string(current), SHA256: p.ExpectedSHA256})
+	payload, err := json.Marshal(control.RulePackage{PackageID: "reconcile", Revision: 1, EngineVersion: "8.0.7", Text: string(current), SHA256: p.ExpectedSHA256})
 	if err != nil {
 		return nil, "invalid_package", err
 	}
@@ -86,7 +86,7 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 	if json.Unmarshal(validation, &checked) != nil || checked.ConfigSHA256 != p.ConfigSHA256 || checked.ProfileSHA256 != p.ProfileSHA256 {
 		return nil, "release_configuration_changed", errors.New("核实配置与中断前的检测配置不一致")
 	}
-	verified, err := readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
+	verified, err := readRegularBounded(e.Config.SuricataRulesPath, control.MaxRuleText, false)
 	if err != nil || control.Digest(verified) != p.ExpectedSHA256 {
 		return nil, "active_rules_changed", errors.New("装载检查期间规则文件发生变化")
 	}
@@ -104,7 +104,7 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 	if err != nil {
 		return nil, "result_unknown", err
 	}
-	verified, err = readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
+	verified, err = readRegularBounded(e.Config.SuricataRulesPath, control.MaxRuleText, false)
 	if err != nil || control.Digest(verified) != p.ExpectedSHA256 {
 		return nil, "result_unknown", errors.New("核实回读发现规则文件发生变化")
 	}
@@ -115,7 +115,7 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 		e.Capture.confirmRulePolicy(p.ExpectedSHA256, activePolicy)
 	}
 	if pending {
-		retained, err := readRegularBounded(e.ruleJournalPath(), 900*1024*4/3+8192, true)
+		retained, err := readRegularBounded(e.ruleJournalPath(), maxRuleJournal, true)
 		if err != nil || !bytes.Equal(retained, journal) || removeDurable(e.ruleJournalPath()) != nil {
 			return nil, "result_unknown", errors.New("核实期间恢复材料发生变化或未能清理")
 		}

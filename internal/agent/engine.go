@@ -93,7 +93,7 @@ func (e *Engine) Capabilities() []string {
 		out = append(out, control.PacketRetentionConfigure)
 	}
 	if e.ReplayAvailable() {
-		out = append(out, "rules.validate")
+		out = append(out, "rules.validate", control.RuleTransferCapability)
 		if e.ReplayAvailable() {
 			out = append(out, "rules.replay")
 		}
@@ -216,7 +216,13 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 	var p control.RulePackage
 	decoder := json.NewDecoder(bytes.NewReader(c.Payload))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&p) != nil || decoder.Decode(new(any)) != io.EOF || !contract.ValidID(p.PackageID) || p.Revision < 1 || p.EngineVersion != "8.0.7" || p.SHA256 != control.Digest([]byte(p.Text)) {
+	if decoder.Decode(&p) != nil || decoder.Decode(new(any)) != io.EOF || !contract.ValidID(p.PackageID) || p.Revision < 1 || p.EngineVersion != "8.0.7" {
+		return nil, "invalid_package", errors.New("规则包身份、版本或摘要无效")
+	}
+	if err := e.loadRuleText(ctx, c, &p); err != nil {
+		return nil, "rule_package_unavailable", err
+	}
+	if p.SHA256 != control.Digest([]byte(p.Text)) {
 		return nil, "invalid_package", errors.New("规则包身份、版本或摘要无效")
 	}
 	if err := store.ValidateRules(p.Text); err != nil {
@@ -287,7 +293,7 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 	if err = e.ensureManagedPath(ctx); err != nil {
 		return nil, "managed_rules_mismatch", err
 	}
-	previous, err := readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
+	previous, err := readRegularBounded(e.Config.SuricataRulesPath, control.MaxRuleText, false)
 	if err != nil || store.ValidateRules(string(previous)) != nil {
 		return nil, "managed_rules_unavailable", errors.New("现有规则包超出回滚边界")
 	}
@@ -320,7 +326,7 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 	if err != nil {
 		return e.failedRuleLoad(c, p, transaction, err)
 	}
-	installed, err := readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
+	installed, err := readRegularBounded(e.Config.SuricataRulesPath, control.MaxRuleText, false)
 	if err != nil || control.Digest(installed) != p.SHA256 {
 		return nil, "result_unknown", errors.New("规则安装回读不一致")
 	}
@@ -390,6 +396,10 @@ func removeDurable(path string) error {
 	return d.Sync()
 }
 func socketCommand(ctx context.Context, path, command string, args map[string]any) (json.RawMessage, error) {
+	return socketCommandWithin(ctx, 30*time.Second, path, command, args)
+}
+
+func socketCommandWithin(ctx context.Context, limit time.Duration, path, command string, args map[string]any) (json.RawMessage, error) {
 	conn, e := (&net.Dialer{}).DialContext(ctx, "unix", path)
 	if e != nil {
 		return nil, e
@@ -397,7 +407,7 @@ func socketCommand(ctx context.Context, path, command string, args map[string]an
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(limit)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
@@ -537,7 +547,9 @@ func (e *Engine) ensureManagedProcess(ctx context.Context) error {
 	return nil
 }
 func (e *Engine) reloadAndRead(ctx context.Context, expected ...int) (json.RawMessage, error) {
-	if _, err := socketCommand(ctx, e.Config.SuricataSocket, "ruleset-reload-rules", nil); err != nil {
+	// 引擎编译完全部规则才应答，等待时间随正文长度增加。
+	limit := 30*time.Second + ruleFileTime(e.Config.SuricataRulesPath)
+	if _, err := socketCommandWithin(ctx, limit, e.Config.SuricataSocket, "ruleset-reload-rules", nil); err != nil {
 		return nil, err
 	}
 	stats, err := socketCommand(ctx, e.Config.SuricataSocket, "ruleset-stats", nil)
@@ -574,7 +586,7 @@ func (e *Engine) Recover(ctx context.Context) error {
 	defer e.ruleApplyMu.Unlock()
 	path := e.ruleJournalPath()
 	// 恢复材料不能是链接、无限输入或其他本地账号可写的文件。
-	raw, err := readRegularBounded(path, 900*1024*4/3+8192, true)
+	raw, err := readRegularBounded(path, maxRuleJournal, true)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -590,7 +602,7 @@ func (e *Engine) Recover(ctx context.Context) error {
 	if v.Path != e.Config.SuricataRulesPath || !e.Config.AllowRuleApply || e.Config.SuricataRulesPath == "" || e.Config.SuricataSocket == "" || e.Config.SuricataPIDFile == "" {
 		return errors.New("恢复规则任务需要原设备授权与路径")
 	}
-	current, err := readRegularBounded(v.Path, 900*1024, false)
+	current, err := readRegularBounded(v.Path, control.MaxRuleText, false)
 	if err != nil {
 		return err
 	}
@@ -640,7 +652,7 @@ func (e *Engine) restoreRules(ctx context.Context, v ruleTransaction, currentSHA
 		}
 	}
 	// 原生校验期间文件可能被外部运维改写，恢复不能覆盖这一变化。
-	checked, err := readRegularBounded(v.Path, 900*1024, false)
+	checked, err := readRegularBounded(v.Path, control.MaxRuleText, false)
 	if err != nil || control.Digest(checked) != currentSHA {
 		return nil, errors.New("恢复期间规则文件发生变化，需要人工核对")
 	}
@@ -672,7 +684,7 @@ func (e *Engine) restoreRules(ctx context.Context, v ruleTransaction, currentSHA
 	if err != nil {
 		return nil, err
 	}
-	installed, err := readRegularBounded(v.Path, 900*1024, false)
+	installed, err := readRegularBounded(v.Path, control.MaxRuleText, false)
 	if err != nil || control.Digest(installed) != previousSHA {
 		return nil, errors.New("规则恢复回读不一致，恢复记录仍保留")
 	}

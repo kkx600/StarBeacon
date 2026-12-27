@@ -481,7 +481,6 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			}
 			payload, err = control.RulePayload(rules)
 		}
-		// 回放和发布比装载检查多带样本或授权信息，接近上限的规则包到这里才会超出。
 		if errors.Is(err, control.ErrPayloadSize) {
 			return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "package_too_large")
 		}
@@ -503,6 +502,9 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			}
 			if errors.Is(taskErr, control.ErrPayloadSize) {
 				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "package_too_large")
+			}
+			if errors.Is(taskErr, ErrRuleTransfer) {
+				return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "rule_transfer_unsupported")
 			}
 			return taskErr
 		}

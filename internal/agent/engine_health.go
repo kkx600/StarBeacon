@@ -84,7 +84,7 @@ func (m *EngineMonitor) Observe(ctx context.Context) (result *enginehealth.Repor
 	if err != nil {
 		return engineReport("unavailable", "engine_process_unverified")
 	}
-	rules, err := readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
+	rules, err := readRegularBounded(e.Config.SuricataRulesPath, control.MaxRuleText, false)
 	if err != nil {
 		return engineReport("unavailable", "registered_rules_unavailable")
 	}
@@ -97,7 +97,7 @@ func (m *EngineMonitor) Observe(ctx context.Context) (result *enginehealth.Repor
 		return engineReport("unavailable", "engine_ruleset_mismatch")
 	}
 	after, err := e.engineIdentity(call)
-	actual, readErr := readRegularBounded(e.Config.SuricataRulesPath, 900*1024, false)
+	actual, readErr := readRegularBounded(e.Config.SuricataRulesPath, control.MaxRuleText, false)
 	if err != nil || readErr != nil || before != after || control.Digest(actual) != control.Digest(rules) || call.Err() != nil {
 		return engineReport("unavailable", "engine_observation_changed")
 	}

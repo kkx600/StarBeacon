@@ -78,11 +78,11 @@ func TestRuleRecoveryRejectsDamagedMaterialAndForeignState(t *testing.T) {
 			*raw, _ = json.Marshal(v)
 		}},
 		{"历史内容超限", func(t *testing.T, e *Engine, v *ruleTransaction, raw *[]byte) {
-			v.Previous = []byte(strings.Repeat("#", 900*1024+1))
+			v.Previous = []byte(strings.Repeat("#", control.MaxRuleText+1))
 			*raw, _ = json.Marshal(v)
 		}},
 		{"恢复输入超限", func(t *testing.T, e *Engine, v *ruleTransaction, raw *[]byte) {
-			*raw = []byte(strings.Repeat(" ", 900*1024*4/3+8193))
+			*raw = []byte(strings.Repeat(" ", maxRuleJournal+1))
 		}},
 		{"取消授权", func(t *testing.T, e *Engine, v *ruleTransaction, raw *[]byte) { e.Config.AllowRuleApply = false }},
 		{"路径不匹配", func(t *testing.T, e *Engine, v *ruleTransaction, raw *[]byte) {
@@ -179,7 +179,7 @@ func TestRuleRecoveryDoesNotFollowSpecialFilesOrOverwritePendingJournal(t *testi
 				if err := os.Mkdir(target, 0700); err != nil {
 					t.Fatal(err)
 				}
-			} else if err := os.WriteFile(target, []byte(strings.Repeat("#", 900*1024+1)), 0600); err != nil {
+			} else if err := os.WriteFile(target, []byte(strings.Repeat("#", control.MaxRuleText+1)), 0600); err != nil {
 				t.Fatal(err)
 			}
 			if err := e.Recover(context.Background()); err == nil {

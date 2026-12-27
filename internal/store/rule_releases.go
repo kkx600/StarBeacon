@@ -263,7 +263,7 @@ func writeRuleRelease(ctx context.Context, tx pgx.Tx, actor model.Principal, inp
 		}
 		artifact := control.RulePackage{PackageID: input.PackageID, Revision: input.PackageRevision, EngineVersion: engine,
 			Text: text, SHA256: control.Digest([]byte(text))}
-		if len(text) > 900*1024 {
+		if len(text) > control.MaxRuleText {
 			return out, rulepolicy.ErrPolicy
 		}
 		if _, err := control.RulePayload(artifact); err != nil {

@@ -187,6 +187,9 @@ func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, s
 				return e
 			}
 		}
+		if err := requireRuleTransfer(ctx, tx, u.TenantID, sensor, kind, payload); err != nil {
+			return err
+		}
 		// 未曾投递的到期任务可安全终止；已投递任务需等待设备回读，不能猜测未执行。
 		if _, e = tx.Exec(ctx, `UPDATE sensor_tasks SET state='expired',updated_at=now() WHERE tenant_id=$1 AND sensor_id=$2 AND state='queued' AND delivery_count=0 AND expires_at<=now()`, u.TenantID, sensor); e != nil {
 			return e

@@ -199,6 +199,11 @@ alert udp any any -> any any (msg:"第二条"; sid:1999999; rev:1;)`
 	if err != nil || len(sids) != 2 || sids[0] != MinSID || sids[1] != MaxSID {
 		t.Fatal("引号内 SID 被识别成真实选项", sids, err)
 	}
+	// 社区规则的正则可以带未配对的引号，引擎按未转义的分号切分。
+	sids, err = RuleSIDs(`alert http any any -> any any (msg:"form"; content:"a\;b"; pcre:"/^["']?post/Ri"; sid:2029732; rev:2;)`)
+	if err != nil || len(sids) != 1 || sids[0] != 2029732 {
+		t.Fatal("引擎接受的正则引号被拒绝", sids, err)
+	}
 	for _, text := range []string{`alert tcp any any -> any any`, `alert tcp any any -> any any (sid:1;`, `alert tcp any any -> any any (sid:1)`, `alert tcp any any -> any any (sid:1;sid:2;)`, `alert tcp any any -> any any (msg:"x";)`, `alert tcp any any -> any any (sid:01;)`, `alert tcp any any -> any any (sid:0;)`, `alert tcp any any -> any any (sid:4294967296;)`, `alert tcp any any -> any any (sid:-1;)`, `alert tcp any any -> any any (msg:"unfinished; sid:1;)`} {
 		if _, err := RuleSIDs(text); err == nil {
 			t.Fatal("缺失或歧义 SID 被接受", text)

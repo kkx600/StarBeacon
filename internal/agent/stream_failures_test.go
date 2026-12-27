@@ -29,6 +29,11 @@ type streamFixture struct {
 	control  func(grpc.BidiStreamingServer[sensorv1.AgentMessage, sensorv1.PlatformCommand]) error
 	download func(*sensorv1.ReplaySampleRequest, grpc.ServerStreamingServer[sensorv1.ReplaySampleChunk]) error
 	upload   func(grpc.BidiStreamingServer[sensorv1.EventBatch, sensorv1.IngestAck]) error
+	rules    func(*sensorv1.RulePackageRequest, grpc.ServerStreamingServer[sensorv1.RulePackageChunk]) error
+}
+
+func (s streamFixture) DownloadRulePackage(r *sensorv1.RulePackageRequest, stream grpc.ServerStreamingServer[sensorv1.RulePackageChunk]) error {
+	return s.rules(r, stream)
 }
 
 func (s streamFixture) Control(stream grpc.BidiStreamingServer[sensorv1.AgentMessage, sensorv1.PlatformCommand]) error {

@@ -111,7 +111,7 @@ func qualifyRuleTask(ctx context.Context, tx pgx.Tx, tenant, sensor, registratio
 		}
 		return nil, err
 	}
-	if rules.Text != p.Text || rules.SHA256 != p.SHA256 || rules.EngineVersion != p.EngineVersion {
+	if !p.Detached() && rules.Text != p.Text || rules.SHA256 != p.SHA256 || rules.EngineVersion != p.EngineVersion {
 		return nil, rulerelease.ErrQualification
 	}
 	ids := [3]string{p.Authorization.ValidationTaskID, p.Authorization.PositiveReplayTaskID, p.Authorization.NegativeReplayTaskID}

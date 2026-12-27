@@ -185,7 +185,7 @@ func (m *TaskManager) Run(ctx context.Context) error {
 			return nil
 		case c := <-m.queue:
 			started := time.Now()
-			call, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			call, cancel := context.WithTimeout(ctx, taskTime(c))
 			result, code, e := m.Runner.Execute(call, c)
 			cancel()
 			state := "succeeded"

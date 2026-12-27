@@ -16,7 +16,7 @@ import (
 // 装载检查和重放使用相同的隔离与预算，不向原生引擎暴露采集器状态目录。
 func executeBounded(ctx context.Context, binary, job, input, output string, args []string) (boundedLog, int64, string, error) {
 	var log boundedLog
-	call, cancel := context.WithTimeout(ctx, 120*time.Second)
+	call, cancel := context.WithTimeout(ctx, 120*time.Second+inputRuleTime(input))
 	defer cancel()
 	cmd, err := sandboxCommand(call, binary, job, input, output, args)
 	if err != nil {

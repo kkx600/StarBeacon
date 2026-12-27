@@ -9,6 +9,7 @@ service SensorService {
   rpc Control(stream AgentMessage) returns (stream PlatformCommand);
   rpc GetRoute(RouteRequest) returns (Route);
   rpc DownloadReplaySample(ReplaySampleRequest) returns (stream ReplaySampleChunk);
+  rpc DownloadRulePackage(RulePackageRequest) returns (stream RulePackageChunk);
   rpc UploadPacketArchive(stream PacketArchiveChunk) returns (PacketArchiveAck);
   rpc UploadFlowMetrics(FlowMetricWindow) returns (FlowMetricAck);
   rpc RenewCertificate(CertificateRenewalRequest) returns (CertificateIdentity);
@@ -42,6 +43,10 @@ message PacketArchiveAck {
 
 message ReplaySampleRequest { string command_id = 1; string sample_id = 2; }
 message ReplaySampleChunk { uint64 offset = 1; bytes data = 2; }
+
+// 正文摘要取自已签名任务，平台只向执行该任务的采集器返回对应正文。
+message RulePackageRequest { string command_id = 1; string sha256 = 2; }
+message RulePackageChunk { uint64 offset = 1; bytes data = 2; }
 
 message EventRecord {
   string event_id = 1;

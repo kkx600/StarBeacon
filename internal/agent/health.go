@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/buildinfo"
+	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/telemetry"
 	"github.com/shirou/gopsutil/v4/cpu"
@@ -125,7 +126,7 @@ func (w *WAL) Health(ctx context.Context, path string) model.HostHealth {
 		h.ProbeDrain = w.probeDrain()
 	}
 	if rulesPath != "" {
-		if hash, err := ruleFileDigest(rulesPath, 64*1024*1024); err == nil {
+		if hash, err := ruleFileDigest(rulesPath, control.MaxRuleText); err == nil {
 			h.RegisteredRulesSHA256 = hash
 		} else {
 			h.RegisteredRulesAvailable = false

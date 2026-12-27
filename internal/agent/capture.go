@@ -411,7 +411,7 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 		return
 	}
 	defer os.Remove(candidate)
-	rules, err := readRegularBounded(s.Engine.Config.SuricataRulesPath, 900*1024, false)
+	rules, err := readRegularBounded(s.Engine.Config.SuricataRulesPath, control.MaxRuleText, false)
 	if err != nil || store.ValidateRules(string(rules)) != nil {
 		s.failure("registered_rules_unavailable")
 		return
@@ -419,8 +419,8 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 	cfg := s.Engine.Config
 	cfg.SuricataConfig = candidate
 	validation := &Engine{Config: cfg, WAL: s.WAL}
-	payload, _ := control.RulePayload(control.RulePackage{PackageID: "capture", Revision: 1, EngineVersion: "8.0.7", Text: string(rules), SHA256: control.Digest(rules)})
-	call, cancel := context.WithTimeout(ctx, 15*time.Second)
+	payload, _ := json.Marshal(control.RulePackage{PackageID: "capture", Revision: 1, EngineVersion: "8.0.7", Text: string(rules), SHA256: control.Digest(rules)})
+	call, cancel := context.WithTimeout(ctx, 15*time.Second+control.RuleLoadTime(int64(len(rules))))
 	_, code, err := validation.Execute(call, control.Command{Kind: "rules.validate", Payload: payload})
 	cancel()
 	if err != nil {
@@ -469,7 +469,7 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 	s.stop(context.Background())
 	// 仅恢复本管理器刚刚运行过的配置，不启动未知的磁盘文件。
 	if hadProcess && old.AppliedSettings != nil && len(previous) > 0 && durableFile(thresholdPath, previousThreshold) == nil && durableFile(s.Engine.Config.SuricataConfig, previous) == nil {
-		restore, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		restore, stop := context.WithTimeout(context.Background(), 10*time.Second+control.RuleLoadTime(int64(len(rules))))
 		if s.launch(restore, previous, old.AppliedRevision, *old.AppliedSettings) == nil {
 			s.confirmRulePolicy(control.Digest(rules), old.RulePolicy)
 		}
@@ -551,7 +551,7 @@ func (s *CaptureSupervisor) launch(ctx context.Context, raw []byte, revision uin
 	if err := durableFile(c.SuricataPIDFile, []byte(strconv.Itoa(command.Process.Pid))); err != nil {
 		return err
 	}
-	ready, cancel := context.WithTimeout(ctx, 8*time.Second)
+	ready, cancel := context.WithTimeout(ctx, 8*time.Second+ruleFileTime(c.SuricataRulesPath))
 	defer cancel()
 	for ready.Err() == nil {
 		select {

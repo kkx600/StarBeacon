@@ -338,6 +338,9 @@ export interface RulePackage {
   revision: number;
   engine_version: string;
   text?: string;
+  bytes?: number;
+  rules?: number;
+  preview?: string;
   sha256: string;
   created_at: string;
   generation_id?: string;

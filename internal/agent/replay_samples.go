@@ -246,6 +246,11 @@ func (s *ReplayService) Register(m *http.ServeMux, auth *httpapi.Auth) {
 			httpapi.Fail(w, r, 400, "invalid_rules", e.Error())
 			return
 		}
+		// 本地规则只随任务保存，没有平台副本可供按摘要取回。
+		if rules := control.TaskRules("rules.replay", payload); rules != nil && rules.Detached() {
+			httpapi.Fail(w, r, 400, "invalid_rules", "本地重放的规则不能超过 900 KiB，更大的规则包请从平台下发")
+			return
+		}
 		id, e := s.Tasks.SubmitLocal(payload, key)
 		if e != nil {
 			httpapi.Fail(w, r, 409, "task_conflict", "重放任务参数冲突或设备执行队列已满")
