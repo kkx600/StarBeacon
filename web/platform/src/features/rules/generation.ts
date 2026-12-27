@@ -1,3 +1,4 @@
+import { engineSupported } from '@starbeacon/shared/engine.ts';
 import { modelJobStates, type ReplaySample } from '@starbeacon/shared/types.ts';
 import type { ModelResult } from '../models/models';
 import { sampleOrigin } from '@starbeacon/shared/utils/sample.ts';
@@ -26,7 +27,7 @@ interface PacketSnippet {
 }
 export interface RuleCandidate {
   sid: number;
-  engine_version: '8.0.7';
+  engine_version: string;
   title: string;
   rule: string;
   explanation: string;
@@ -257,7 +258,7 @@ export function validGenerationJob(value: unknown): value is GenerationJob {
       isRecord(row) &&
       sid(row.sid) &&
       sids.includes(row.sid) &&
-      row.engine_version === '8.0.7' &&
+      engineSupported(row.engine_version) &&
       text(row.title, 128) &&
       text(row.rule, 16384) &&
       text(row.explanation, 1000) &&

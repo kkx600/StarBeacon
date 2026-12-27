@@ -60,8 +60,9 @@ type Receipt struct {
 }
 
 type RulePackage struct {
-	PackageID     string             `json:"package_id"`
-	Revision      int64              `json:"revision"`
+	PackageID string `json:"package_id"`
+	Revision  int64  `json:"revision"`
+	// EngineVersion 是规则包要求的最低引擎版本。
 	EngineVersion string             `json:"engine_version"`
 	Text          string             `json:"text"`
 	SHA256        string             `json:"sha256"`
@@ -87,7 +88,7 @@ func (p RulePackage) Count() int {
 }
 
 func (p RulePackage) validate() error {
-	ok := contract.ValidID(p.PackageID) && p.Revision >= 1 && p.EngineVersion == "8.0.7"
+	ok := contract.ValidID(p.PackageID) && p.Revision >= 1 && contract.EngineSupported(p.EngineVersion)
 	if p.Detached() {
 		raw, err := hex.DecodeString(p.SHA256)
 		ok = ok && p.Bytes <= MaxRuleText && p.Rules > 0 && err == nil && len(raw) == sha256.Size && hex.EncodeToString(raw) == p.SHA256

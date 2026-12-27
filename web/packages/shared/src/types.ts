@@ -204,7 +204,7 @@ export const captureErrors: Record<string, string> = {
   engine_validation_failed: '检测配置或规则未通过原生装载检查',
   engine_isolation_unavailable: '原生引擎隔离环境异常',
   engine_resource_limit: '检测配置检查达到资源上限',
-  engine_version_mismatch: '检测引擎版本不匹配',
+  engine_version_mismatch: '检测引擎版本低于要求，或无法识别',
   engine_not_configured: '检测引擎配置不完整',
 };
 captureErrors.capture_rotation_unavailable =
@@ -391,7 +391,7 @@ export const taskCodes: Record<string, string> = {
   execution_interrupted: '执行被中断，需核实实际状态',
   command_expired: '任务已过期或设备时钟异常',
   engine_not_configured: '检测引擎未配置',
-  engine_version_mismatch: '检测引擎版本不匹配',
+  engine_version_mismatch: '检测引擎版本低于要求，或无法识别',
   engine_validation_failed: '规则装载检查未通过',
   local_storage_unavailable: '本地存储异常',
   result_unknown: '执行结果未知',

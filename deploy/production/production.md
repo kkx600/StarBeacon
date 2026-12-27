@@ -6,7 +6,7 @@
 
 - 使用与 ZIP 一致的 Linux 架构。主机启用时间同步，安装 Nginx、OpenSSL 及支持 `LoadCredential=` 与 `%d` 的 systemd。部署验证基线为 Ubuntu 24.04 的 systemd 255。替换所有 `example.invalid` 域名、主机地址和探针标识后再启用服务。
 - 平台、接入和 Worker 可放在同一平台主机，各以独立系统用户运行。拓展到多个实例时，各角色须使用一致的 PostgreSQL 数据库、Elasticsearch 布局、NATS 命名空间和流预算。平台签名密钥与配置加密密钥通过受控渠道按角色分发。
-- 发行依赖起点为 PostgreSQL 18.6、Elasticsearch 9.5.4、NATS 2.15.0、Redis 8.10.2、Suricata 8.0.7、bubblewrap 0.13.0 以及 step-ca 0.30.2。对象存储使用部署方维护的 MinIO AIStor 或已验收的 S3 兼容服务。准备各发行物、许可证、受信证书和自有数据卷。
+- 发行依赖起点为 PostgreSQL 18.6、Elasticsearch 9.5.4、NATS 2.15.0、Redis 8.10.2、Suricata 8.0.7 及以上、bubblewrap 0.13.0 以及 step-ca 0.30.2。对象存储使用部署方维护的 MinIO AIStor 或已验收的 S3 兼容服务。准备各发行物、许可证、受信证书和自有数据卷。
 
 | 连接 | 授权来源 | 配置 |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ runuser -u starbeacon-collector -- /opt/starbeacon/enroll/starbeaconctl enroll-a
 
 ## 采集与网关前置条件
 
-在实际探针主机安装 Suricata、tcpdump、bubblewrap 和受信任的检测规则。`SB_SURICATA_BINARY` 指向实际的 Suricata 可执行文件，动态库安装到隔离环境可读的系统目录，例如 `/usr/lib`。用 `command -v tcpdump` 核对 `SB_BPF_COMPILER` 路径。将 Suricata 配置模板放在 `SB_SURICATA_CONFIG` 指定的位置，规则、日志和数据目录使用实际路径。确认服务账号可读模板、可写本机状态及原包盘，按配置使用 `suricata -T -c /etc/starbeacon/suricata.yaml` 核对语法。托管模式从采集器管理端选定实际 Ethernet 网卡和待采集方向。按网络速率预留原包盘和 64 MiB／接口的归档抓包环。较高并发的规则回放需另配 CPU 和暂存。
+在实际探针主机安装 Suricata、tcpdump、bubblewrap 和受信任的检测规则。Suricata 须为 8.0.7 及以上，Ubuntu 可使用 OISF 的 `ppa:oisf/suricata-8.0`。升级引擎后先在采集器管理端核对协议能力，再重新检查并重放当前规则包。`SB_SURICATA_BINARY` 指向实际的 Suricata 可执行文件，动态库安装到隔离环境可读的系统目录，例如 `/usr/lib`。用 `command -v tcpdump` 核对 `SB_BPF_COMPILER` 路径。将 Suricata 配置模板放在 `SB_SURICATA_CONFIG` 指定的位置，规则、日志和数据目录使用实际路径。确认服务账号可读模板、可写本机状态及原包盘，按配置使用 `suricata -T -c /etc/starbeacon/suricata.yaml` 核对语法。托管模式从采集器管理端选定实际 Ethernet 网卡和待采集方向。按网络速率预留原包盘和 64 MiB／接口的归档抓包环。较高并发的规则回放需另配 CPU 和暂存。
 
 在 Ubuntu 24.04 使用发行版的 `tcpdump` AppArmor 配置时，将下面的读取规则加到 `/etc/apparmor.d/local/usr.bin.tcpdump`。如果调整了 `SB_STATE_PATH`，规则路径使用对应的状态目录。运行 `apparmor_parser -r /etc/apparmor.d/usr.bin.tcpdump` 重载配置，再通过采集器管理端保存并回读实际过滤器。
 

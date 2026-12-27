@@ -213,7 +213,7 @@ func TestProtocolReportRejectsUnboundedOrSelfQualifiedFacts(t *testing.T) {
 		func(r *Report) { r.SchemaVersion = 2 }, func(r *Report) { r.ObservedAt = time.Time{} },
 		func(r *Report) { r.Protocols = append(r.Protocols, r.Protocols[0]) },
 		func(r *Report) { r.Protocols = make([]Entry, 161) }, func(r *Report) { r.Limits = make([]Limit, 8) },
-		func(r *Report) { r.State = "accepted" }, func(r *Report) { r.EngineVersion = "8.0.70" },
+		func(r *Report) { r.State = "accepted" }, func(r *Report) { r.EngineVersion = "8.0.6" },
 		func(r *Report) { r.EngineSHA256 = "bad" }, func(r *Report) { r.ConfigSHA256 = "bad" },
 		func(r *Report) { r.Source = "external_claim" }, func(r *Report) { r.Source = "offline_template" },
 		func(r *Report) { r.ErrorCode = "secret" }, func(r *Report) { r.Protocols = nil },

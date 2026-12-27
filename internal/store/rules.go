@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/rulegen"
@@ -62,7 +63,7 @@ func ValidateRules(text string) error {
 var forbiddenRuleOptions = regexp.MustCompile(`(?i)\b(?:lua|luajit|dataset|bypass|filestore)\s*[:;]`)
 
 func (p *Postgres) SaveRulePackage(ctx context.Context, u model.Principal, id, name, text string, expected int64, requestID string) (RulePackage, error) {
-	v := RulePackage{ID: id, Name: name, Text: text, EngineVersion: "8.0.7", SHA256: control.Digest([]byte(text))}
+	v := RulePackage{ID: id, Name: name, Text: text, EngineVersion: contract.MinimumEngineVersion, SHA256: control.Digest([]byte(text))}
 	sids, err := rulegen.RuleSIDs(text)
 	if err != nil {
 		return v, err

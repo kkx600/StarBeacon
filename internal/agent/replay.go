@@ -18,6 +18,7 @@ import (
 	"time"
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/protocolcap"
 	"github.com/kkx600/StarBeacon/internal/replay"
@@ -216,8 +217,9 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 		}
 	}
 	build, err := exec.CommandContext(ctx, e.Config.SuricataBinary, "-V").Output()
-	if err != nil || !engineVersion.Match(build) {
-		return nil, "engine_version_mismatch", errors.New("检测引擎版本不匹配")
+	version := engineVersion(build)
+	if err != nil || !contract.EngineSupported(version) || p.Package != nil && !contract.EngineAtLeast(version, p.Package.EngineVersion) {
+		return nil, "engine_version_mismatch", errors.New("检测引擎版本低于要求，或无法识别")
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(e.Config.StatePath), "replay-job-")
 	if err != nil {
@@ -294,7 +296,7 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 		}
 	}
 	log, duration, limit, err := executeBounded(ctx, e.Config.SuricataBinary, dir, input, output, args)
-	result := map[string]any{"engine_version": "8.0.7", "sample_id": p.SampleID, "sample_sha256": p.SampleSHA256, "sample_bytes": p.SampleSize, "rule_mode": p.RuleMode, "rules_sha256": ruleSHA, "config_sha256": configSHA, "profile": "offline-bounded-v1", "profile_sha256": control.Digest([]byte(profile)), "duration_ms": duration, "log": boundedReplayText(string(log.data), 8192), "log_truncated": log.truncated || len(log.data) > 8192, "replay": "failed", "handshake_status": "not_verified", "checksum_validation": true, "reassembly_depth_bytes": 1048576, "isolation": runtime.GOOS}
+	result := map[string]any{"engine_version": version, "sample_id": p.SampleID, "sample_sha256": p.SampleSHA256, "sample_bytes": p.SampleSize, "rule_mode": p.RuleMode, "rules_sha256": ruleSHA, "config_sha256": configSHA, "profile": "offline-bounded-v1", "profile_sha256": control.Digest([]byte(profile)), "duration_ms": duration, "log": boundedReplayText(string(log.data), 8192), "log_truncated": log.truncated || len(log.data) > 8192, "replay": "failed", "handshake_status": "not_verified", "checksum_validation": true, "reassembly_depth_bytes": 1048576, "isolation": runtime.GOOS}
 	if after, err := ruleFileDigest(nativePath, 256*1024*1024); err == nil && after == nativeSHA && nativeSHA != "" {
 		result["engine_sha256"] = nativeSHA
 	}

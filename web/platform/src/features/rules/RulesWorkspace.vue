@@ -309,7 +309,7 @@ const columns = [
   { title: '规则包编号', dataIndex: 'id', width: 150, className: 'technical', ellipsis: true },
   { title: '规则包名称', key: 'name', width: 180, ellipsis: true },
   { title: '修订', dataIndex: 'revision', width: 90 },
-  { title: '检测引擎', dataIndex: 'engine_version', width: 110 },
+  { title: '最低引擎版本', dataIndex: 'engine_version', width: 120 },
   { title: '包摘要', key: 'hash', width: 210 },
   { title: '保存时间', key: 'time', width: 190 },
   { title: '操作', key: 'action', width: 325, fixed: 'right' as const },
@@ -485,7 +485,7 @@ onScopeDispose(() => {
   >
     <template v-if="selected"
       ><p class="page-description section-gap">
-        {{ selected.name }} · 修订 {{ selected.revision }} · Suricata {{ selected.engine_version }}
+        {{ selected.name }} · 修订 {{ selected.revision }} · Suricata {{ selected.engine_version }} 及以上
       </p>
       <a-alert v-if="checkError" type="error" show-icon :message="checkError" class="section-gap" /><a-alert
         v-if="checkResult"
@@ -508,7 +508,7 @@ onScopeDispose(() => {
             :loading="checking"
             :disabled="checking"
             style="width: 100%"
-            placeholder="选择已配置 Suricata 8.0.7 的探针"
+            placeholder="选择已配置检测引擎的探针"
             @change="
               taskKey = undefined;
               checkResult = '';

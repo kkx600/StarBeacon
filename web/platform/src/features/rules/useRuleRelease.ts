@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, reactive, shallowRef } from 'vue';
+import { engineSupported } from '@starbeacon/shared/engine.ts';
 import type { RulePackage, Sensor, SensorTask } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
@@ -50,7 +51,7 @@ export function useRuleRelease() {
         !item.receipt.code &&
         result?.package_id === value.id &&
         result.revision === form.revision &&
-        result.engine_version === '8.0.7' &&
+        engineSupported(result.engine_version) &&
         Number.isFinite(finished) &&
         finished >= Date.now() - 86400000 &&
         finished <= Date.now() + 60000

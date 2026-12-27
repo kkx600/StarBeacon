@@ -47,7 +47,11 @@ func compileCaptureFilter(ctx context.Context, cfg config.Config, filter string,
 	}
 	binary := cfg.BPFCompilerBinary
 	if binary == "" {
+		// 红帽系安装在 /usr/sbin，Debian 与 Ubuntu 安装在 /usr/bin。
 		binary = "/usr/sbin/tcpdump"
+		if _, err := os.Stat(binary); err != nil {
+			binary = "/usr/bin/tcpdump"
+		}
 	}
 	// -ddd 与指定链路类型使用 pcap_open_dead；过滤器文件通过 argv 传入，没有 shell 展开。
 	args := []string{"-ddd", "-y", "EN10MB", "-s", strconv.Itoa(snap), "-F", file}

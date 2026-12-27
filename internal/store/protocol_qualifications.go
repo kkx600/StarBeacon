@@ -235,7 +235,7 @@ func readProtocolQualification(tenant, sensor, registration string, check protoc
 		stored.State != "succeeded" || stored.Code != "" || stored.FinishedAt == nil ||
 		stored.StartedAt.Before(command.IssuedAt.Add(-time.Minute)) || stored.FinishedAt.Before(stored.StartedAt) ||
 		stored.FinishedAt.After(command.ExpiresAt.Add(time.Minute)) ||
-		json.Unmarshal(stored.Result, &result) != nil || !result.Revision.Valid() || result.EngineVersion != "8.0.7" ||
+		json.Unmarshal(stored.Result, &result) != nil || !result.Revision.Valid() || !contract.EngineSupported(result.EngineVersion) ||
 		result.Replay != "completed" || result.Observations == nil || len(result.Observations) > 64 ||
 		result.SampleID != replay.SampleID || result.SampleSHA256 != replay.SampleSHA256 || result.SampleBytes != replay.SampleSize ||
 		result.RuleMode != replay.RuleMode || !application.ValidSHA256(result.RulesSHA256) ||

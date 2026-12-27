@@ -216,7 +216,7 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 	var p control.RulePackage
 	decoder := json.NewDecoder(bytes.NewReader(c.Payload))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&p) != nil || decoder.Decode(new(any)) != io.EOF || !contract.ValidID(p.PackageID) || p.Revision < 1 || p.EngineVersion != "8.0.7" {
+	if decoder.Decode(&p) != nil || decoder.Decode(new(any)) != io.EOF || !contract.ValidID(p.PackageID) || p.Revision < 1 || !contract.EngineSupported(p.EngineVersion) {
 		return nil, "invalid_package", errors.New("规则包身份、版本或摘要无效")
 	}
 	if err := e.loadRuleText(ctx, c, &p); err != nil {
@@ -243,8 +243,9 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 		return nil, "engine_isolation_unavailable", errors.New("检测引擎隔离环境不可用")
 	}
 	build, err := exec.CommandContext(ctx, e.Config.SuricataBinary, "-V").Output()
-	if err != nil || !engineVersion.Match(build) {
-		return nil, "engine_version_mismatch", errors.New("检测引擎版本与规则包不匹配")
+	version := engineVersion(build)
+	if err != nil || !contract.EngineAtLeast(version, p.EngineVersion) {
+		return nil, "engine_version_mismatch", errors.New("检测引擎版本低于规则包要求，或无法识别")
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(e.Config.StatePath), "rule-test-")
 	if err != nil {
@@ -282,7 +283,7 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 		}
 		return raw, code, err
 	}
-	validation := map[string]any{"engine_version": "8.0.7", "package_id": p.PackageID, "revision": p.Revision, "sha256": p.SHA256, "syntax": "passed", "replay": "not_run", "config_sha256": configSHA, "profile_sha256": control.Digest([]byte(profile)), "duration_ms": duration, "log": string(log.data), "log_truncated": log.truncated}
+	validation := map[string]any{"engine_version": version, "package_id": p.PackageID, "revision": p.Revision, "sha256": p.SHA256, "syntax": "passed", "replay": "not_run", "config_sha256": configSHA, "profile_sha256": control.Digest([]byte(profile)), "duration_ms": duration, "log": string(log.data), "log_truncated": log.truncated}
 	if c.Kind == "rules.validate" {
 		raw, _ := json.Marshal(validation)
 		return raw, "", nil
@@ -633,7 +634,7 @@ func (e *Engine) restoreRules(ctx context.Context, v ruleTransaction, currentSHA
 		return nil, err
 	}
 	previousSHA := control.Digest(v.Previous)
-	previous := control.RulePackage{PackageID: "recovery", Revision: 1, EngineVersion: "8.0.7", Text: string(v.Previous), SHA256: previousSHA}
+	previous := control.RulePackage{PackageID: "recovery", Revision: 1, EngineVersion: contract.MinimumEngineVersion, Text: string(v.Previous), SHA256: previousSHA}
 	payload, err := json.Marshal(previous)
 	if err != nil {
 		return nil, err
@@ -763,7 +764,16 @@ func readRegularBounded(path string, limit int64, private bool) ([]byte, error) 
 	return raw, nil
 }
 
-var engineVersion = regexp.MustCompile(`(?:^|[ \t])8\.0\.7(?:[ \t\r\n]|$)`)
+var engineBanner = regexp.MustCompile(`(?m)^This is Suricata version ([0-9]+\.[0-9]+\.[0-9]+)`)
+
+// engineVersion 从 suricata -V 的输出读取三段版本号，无法识别时返回空值。
+func engineVersion(output []byte) string {
+	if match := engineBanner.FindSubmatch(output); match != nil {
+		return string(match[1])
+	}
+	return ""
+}
+
 var ruleDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 type socketRejection struct {

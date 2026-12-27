@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/detectionquality"
 	"github.com/kkx600/StarBeacon/internal/normalize"
@@ -425,7 +426,7 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 	cfg := s.Engine.Config
 	cfg.SuricataConfig = candidate
 	validation := &Engine{Config: cfg, WAL: s.WAL}
-	payload, _ := json.Marshal(control.RulePackage{PackageID: "capture", Revision: 1, EngineVersion: "8.0.7", Text: string(rules), SHA256: control.Digest(rules)})
+	payload, _ := json.Marshal(control.RulePackage{PackageID: "capture", Revision: 1, EngineVersion: contract.MinimumEngineVersion, Text: string(rules), SHA256: control.Digest(rules)})
 	call, cancel := context.WithTimeout(ctx, 15*time.Second+control.RuleLoadTime(int64(len(rules))))
 	_, code, err := validation.Execute(call, control.Command{Kind: "rules.validate", Payload: payload})
 	cancel()

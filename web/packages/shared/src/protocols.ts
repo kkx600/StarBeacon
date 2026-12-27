@@ -1,3 +1,4 @@
+import { engineSupported, minimumEngineVersion } from './engine.ts';
 import { isRecord } from './utils/validate.ts';
 
 export type ProtocolStatus =
@@ -78,7 +79,7 @@ export const protocolErrors: Record<string, string> = {
   inspection_pending: '协议能力正在核对，请稍后刷新。',
   engine_not_configured: '采集器未配置可核验的检测引擎。',
   engine_isolation_unavailable: '原生检查的隔离环境异常，协议能力证据不足。',
-  engine_version_mismatch: '检测引擎文件未通过固定版本核验。',
+  engine_version_mismatch: `检测引擎版本低于 ${minimumEngineVersion}，或无法识别。`,
   native_protocol_inventory_unavailable: '未取得完整的原生协议目录，请检查检测引擎及隔离权限。',
   protocol_configuration_unavailable: '无法读取检测配置，不能推断协议启用状态。',
   protocol_configuration_unsupported: '配置包含未核验引用、插件或无效内容，有效配置待验证。',
@@ -187,7 +188,7 @@ export function isProtocolReport(value: unknown): value is ProtocolReport {
     );
   if (
     value.state !== 'observed' ||
-    value.engine_version !== '8.0.7' ||
+    !engineSupported(value.engine_version) ||
     typeof value.engine_sha256 !== 'string' ||
     !digest.test(value.engine_sha256) ||
     typeof value.config_sha256 !== 'string' ||

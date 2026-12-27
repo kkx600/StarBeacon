@@ -16,7 +16,7 @@ defineProps<{ release: ReturnType<typeof useRuleRelease> }>();
   >
     <template v-if="release.selected.value">
       <p class="page-description section-gap">
-        {{ release.selected.value.name }} · 固定修订 · Suricata {{ release.selected.value.engine_version }}
+        {{ release.selected.value.name }} · 固定修订 · Suricata {{ release.selected.value.engine_version }} 及以上
       </p>
       <a-alert type="info" show-icon message="先选择单个探针验证生效，再对其他探针逐台推进。" class="section-gap"
         ><template #description

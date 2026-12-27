@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/config"
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 )
@@ -134,13 +135,13 @@ func TestSocketDecoderHandlesFragmentedReply(t *testing.T) {
 	}
 }
 
-func TestEngineVersionCannotMatchAnotherPatch(t *testing.T) {
-	for _, v := range []string{"Suricata 8.0.70 RELEASE", "Suricata 18.0.7 RELEASE", "Suricata 8.0.7-dev"} {
-		if engineVersion.MatchString(v) {
-			t.Fatal("版本匹配误接受", v)
+func TestEngineVersionOnlyHasAMinimum(t *testing.T) {
+	for _, v := range []string{"This is Suricata version 8.0.6 RELEASE", "This is Suricata version 7.0.12 RELEASE", "Suricata 8.0.9"} {
+		if contract.EngineSupported(engineVersion([]byte(v))) {
+			t.Fatal("误接受低版本或无法识别的输出", v)
 		}
 	}
-	if !engineVersion.MatchString("This is Suricata version 8.0.7 RELEASE\n") {
-		t.Fatal("正式引擎版本未识别")
+	if engineVersion([]byte("This is Suricata version 8.0.7 RELEASE\n")) != "8.0.7" || engineVersion([]byte("This is Suricata version 8.0.9 RELEASE\n")) != "8.0.9" || !contract.EngineSupported(engineVersion([]byte("This is Suricata version 9.0.0-dev (rev 1a2b3c4d)\n"))) {
+		t.Fatal("达到最低版本的引擎未被接受")
 	}
 }

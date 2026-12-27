@@ -79,7 +79,7 @@ sequenceDiagram
 
 ### 4.1 采集器
 
-必须提供可信的原生 **Suricata 8.0.7** 和配置文件。Linux 重放另需 **bubblewrap 0.13.0**、内核 user／PID／mount／network namespace 能力及允许运行的受限服务配置。bubblewrap 隔离网络，移除 capabilities，只读绑定运行库与任务输入，仅任务输出可写；不绑定采集器状态、管理凭据或证书目录。隔离条件不可用时拒绝执行，不退化为普通子进程。[bubblewrap 发行](https://github.com/containers/bubblewrap/releases/tag/v0.13.0)
+必须提供可信的原生 **Suricata 8.0.7 或更高版本**和配置文件。Linux 重放另需 **bubblewrap 0.13.0**、内核 user／PID／mount／network namespace 能力及允许运行的受限服务配置。bubblewrap 隔离网络，移除 capabilities，只读绑定运行库与任务输入，仅任务输出可写；不绑定采集器状态、管理凭据或证书目录。隔离条件不可用时拒绝执行，不退化为普通子进程。[bubblewrap 发行](https://github.com/containers/bubblewrap/releases/tag/v0.13.0)
 
 ```text
 SB_SURICATA_BINARY=/usr/bin/suricata

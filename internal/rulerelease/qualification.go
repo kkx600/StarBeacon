@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 )
 
@@ -81,7 +82,7 @@ func Qualify(p control.RulePackage, evidence [3]Evidence, expected string, now t
 			return nil, ErrQualification
 		}
 		v := values[i]
-		if v.PackageID != p.PackageID || v.Revision != p.Revision || v.EngineVersion != p.EngineVersion || !digest(v.ConfigSHA256) || !digest(v.ProfileSHA256) || v.ResourceLimit != "" {
+		if v.PackageID != p.PackageID || v.Revision != p.Revision || !contract.EngineAtLeast(v.EngineVersion, p.EngineVersion) || !digest(v.ConfigSHA256) || !digest(v.ProfileSHA256) || v.ResourceLimit != "" {
 			return nil, ErrQualification
 		}
 		if i == 0 {

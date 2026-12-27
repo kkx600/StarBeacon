@@ -10,6 +10,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/model"
@@ -236,7 +237,7 @@ func (s *ReplayService) Register(m *http.ServeMux, auth *httpapi.Auth) {
 				httpapi.Fail(w, r, 400, "invalid_rules", e.Error())
 				return
 			}
-			p.Package = &control.RulePackage{PackageID: "local_rules", Revision: 1, EngineVersion: "8.0.7", Text: input.Rules, SHA256: control.Digest([]byte(input.Rules))}
+			p.Package = &control.RulePackage{PackageID: "local_rules", Revision: 1, EngineVersion: contract.MinimumEngineVersion, Text: input.Rules, SHA256: control.Digest([]byte(input.Rules))}
 		} else if input.RuleMode != "registered" || input.Rules != "" || s.Engine.Config.SuricataRulesPath == "" {
 			httpapi.Fail(w, r, 400, "invalid_rules", "请选择登记规则快照或输入指定规则")
 			return

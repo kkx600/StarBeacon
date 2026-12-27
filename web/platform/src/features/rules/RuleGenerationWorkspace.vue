@@ -544,7 +544,7 @@ onScopeDispose(() => {
             class="section-gap"
           />
           <p class="section-gap">
-            {{ candidate.title }} · SID {{ candidate.sid }} · Suricata {{ candidate.engine_version }}
+            {{ candidate.title }} · SID {{ candidate.sid }} · Suricata {{ candidate.engine_version }} 及以上
           </p>
           <RuleEditorField :model-value="candidate.rule" readonly />
           <p class="section-gap">{{ candidate.explanation }}</p>

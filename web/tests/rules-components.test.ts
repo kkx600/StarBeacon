@@ -254,9 +254,7 @@ describe('平台重放任务', () => {
 
 describe('原生规则装载检查', () => {
   const probeSelect = (wrapper: Awaited<ReturnType<typeof workspace>>['wrapper']) =>
-    wrapper
-      .findAllComponents(Select)
-      .find(select => select.props('placeholder') === '选择已配置 Suricata 8.0.7 的探针')!;
+    wrapper.findAllComponents(Select).find(select => select.props('placeholder') === '选择已配置检测引擎的探针')!;
 
   it('选定探针修订后提交，失败重试不更换幂等标识', async () => {
     const { wrapper } = await workspace();

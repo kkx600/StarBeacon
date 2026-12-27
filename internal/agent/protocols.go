@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/protocolcap"
 )
@@ -148,15 +149,16 @@ func (p *ProtocolInspector) inspect(ctx context.Context, binary, binarySHA strin
 	}
 	call, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	version, _, _, err := executeBounded(call, frozenBinary, job, input, output, []string{"-V"})
-	if err != nil || version.truncated {
+	banner, _, _, err := executeBounded(call, frozenBinary, job, input, output, []string{"-V"})
+	if err != nil || banner.truncated {
 		if call.Err() != nil {
 			return protocolFailure("protocol_inspection_cancelled")
 		}
 		// 执行失败或输出不完整不能证明检测引擎的版本不兼容。
 		return protocolFailure("native_protocol_inventory_unavailable")
 	}
-	if !engineVersion.Match(version.data) {
+	version := engineVersion(banner.data)
+	if !contract.EngineSupported(version) {
 		return protocolFailure("engine_version_mismatch")
 	}
 	list, _, _, err := executeBounded(call, frozenBinary, job, input, output, []string{"-c", snapshot, "-l", output, "--list-app-layer-protos"})
@@ -177,7 +179,7 @@ func (p *ProtocolInspector) inspect(ctx context.Context, binary, binarySHA strin
 		return protocolFailure("protocol_observation_changed")
 	}
 	// 文件、取证与规则效果分别标记；列出解析器绝不授予文件外送、设备动作或效果资格。
-	base := protocolcap.Report{ObservedAt: time.Now().UTC(), Source: source, CaptureActive: active, EngineVersion: "8.0.7", EngineSHA256: binarySHA, ConfigSHA256: configSHA}
+	base := protocolcap.Report{ObservedAt: time.Now().UTC(), Source: source, CaptureActive: active, EngineVersion: version, EngineSHA256: binarySHA, ConfigSHA256: configSHA}
 	report := protocolcap.Build(base, names, configuration, e.WAL != nil && e.WAL.packetArchives != nil)
 	if err = report.Validate(); err != nil {
 		return protocolFailure("native_protocol_inventory_unavailable")

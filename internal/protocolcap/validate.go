@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/kkx600/StarBeacon/internal/contract"
 )
 
 var digest = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -26,7 +28,7 @@ func (r Report) Validate() error {
 		}
 		return bad
 	}
-	if r.State != "observed" || r.EngineVersion != "8.0.7" || !digest.MatchString(r.EngineSHA256) || !digest.MatchString(r.ConfigSHA256) || r.ErrorCode != "" || len(r.Protocols) == 0 || len(r.Limits) != legacyLimitCount && len(r.Limits) != len(limitKeys) {
+	if r.State != "observed" || !contract.EngineSupported(r.EngineVersion) || !digest.MatchString(r.EngineSHA256) || !digest.MatchString(r.ConfigSHA256) || r.ErrorCode != "" || len(r.Protocols) == 0 || len(r.Limits) != legacyLimitCount && len(r.Limits) != len(limitKeys) {
 		return bad
 	}
 	if r.Source != "managed_configuration" && r.Source != "offline_template" || r.CaptureActive && r.Source != "managed_configuration" {

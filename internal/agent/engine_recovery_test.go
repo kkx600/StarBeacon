@@ -235,7 +235,7 @@ func TestEngineRefusesUnknownTaskAndUntrustedPackageBeforeNativeExecution(t *tes
 	p := control.RulePackage{PackageID: "rules", Revision: 1, EngineVersion: "8.0.7", Text: recoveryPrevious, SHA256: control.Digest([]byte(recoveryPrevious))}
 	for _, mutate := range []func(*control.RulePackage){
 		func(p *control.RulePackage) { p.PackageID = "../rules" }, func(p *control.RulePackage) { p.Revision = 0 },
-		func(p *control.RulePackage) { p.EngineVersion = "8.0.70" }, func(p *control.RulePackage) { p.SHA256 = strings.Repeat("0", 64) },
+		func(p *control.RulePackage) { p.EngineVersion = "8.0.6" }, func(p *control.RulePackage) { p.SHA256 = strings.Repeat("0", 64) },
 		func(p *control.RulePackage) {
 			p.Text = strings.Replace(p.Text, "alert", "drop", 1)
 			p.SHA256 = control.Digest([]byte(p.Text))

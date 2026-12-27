@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/store"
 	bolt "go.etcd.io/bbolt"
@@ -71,7 +72,7 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 	if err != nil || control.Digest(current) != p.ExpectedSHA256 || store.ValidateRules(string(current)) != nil {
 		return nil, "active_rules_changed", errors.New("当前规则不属于平台观察到的事务状态")
 	}
-	payload, err := json.Marshal(control.RulePackage{PackageID: "reconcile", Revision: 1, EngineVersion: "8.0.7", Text: string(current), SHA256: p.ExpectedSHA256})
+	payload, err := json.Marshal(control.RulePackage{PackageID: "reconcile", Revision: 1, EngineVersion: contract.MinimumEngineVersion, Text: string(current), SHA256: p.ExpectedSHA256})
 	if err != nil {
 		return nil, "invalid_package", err
 	}

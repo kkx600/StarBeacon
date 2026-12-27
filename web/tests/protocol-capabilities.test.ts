@@ -225,7 +225,7 @@ describe('协议能力响应完整性', () => {
         r.state = 'accepted';
       },
       r => {
-        r.engine_version = '8.0.70';
+        r.engine_version = '8.0.6';
       },
       r => {
         r.engine_sha256 = 'bad';
