@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,8 +53,12 @@ func TestRoleStartupRejectsUnavailableDependenciesAndOwnerCredentials(t *testing
 			}
 			work, stop := context.WithTimeout(ctx, 4*time.Second)
 			defer stop()
-			if e := app.Run(work, role, c); e == nil || work.Err() != nil {
+			e := app.Run(work, role, c)
+			if e == nil || work.Err() != nil {
 				t.Fatal("启动依赖错误没有被及时识别", e)
+			}
+			if name := map[string]string{"database_owner": "数据库运行账号未就绪", "es_unavailable": "检索服务未就绪", "redis_unavailable": "缓存服务未就绪"}[mode]; !strings.Contains(e.Error(), name) {
+				t.Fatal("启动错误没有说明是哪个依赖", e)
 			}
 		})
 	}

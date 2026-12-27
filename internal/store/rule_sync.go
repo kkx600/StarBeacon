@@ -392,7 +392,12 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			if run.Stage != 0 {
 				return restartRuleRelease(ctx, tx, tenant, plan, run)
 			}
-			_, err := tx.Exec(ctx, `UPDATE rule_sync_runs SET state='pending',code='upgrade_required' WHERE tenant_id=$1 AND id=$2`, tenant, run.ID)
+			// 新版采集器在采集未启动或本机未开放规则发布时同样不上报发布能力，不能提示为需要升级。
+			code := "upgrade_required"
+			if slices.Contains(health.TaskCapabilities, control.RuleTransferCapability) && !slices.Contains(health.TaskCapabilities, "rules.apply") {
+				code = "rule_apply_unavailable"
+			}
+			_, err := tx.Exec(ctx, `UPDATE rule_sync_runs SET state='pending',code=$3 WHERE tenant_id=$1 AND id=$2`, tenant, run.ID, code)
 			return err
 		}
 		if plan.ReleaseID != "" && run.Stage == 0 {

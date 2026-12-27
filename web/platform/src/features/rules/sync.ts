@@ -74,6 +74,7 @@ export const syncCodes: Record<string, string> = {
   quality_warning: '质量异常，请核实后再发布',
   quality_passed: '装载回读及质量观察已通过',
   upgrade_required: '等待采集器升级，升级后自动核对当前发布',
+  rule_apply_unavailable: '采集未启动，或采集器未开放平台发布规则。恢复后自动继续',
   rule_rollback_confirmed: '新包装载失败，已重新装载并核实原包',
   rule_rollback_expired: '原包例外已到期，请管理员决定下一次发布',
   rule_rollback_unavailable: '没有可回退的已验证原包，请核对后重新发布',

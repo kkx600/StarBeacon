@@ -182,6 +182,8 @@ func Run(ctx context.Context, role string, c config.Config) error {
 	}
 	startup, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	// 启动失败时说明是哪个依赖，便于部署时定位。
+	unready := func(dependency string, err error) error { return fmt.Errorf("%s未就绪：%w", dependency, err) }
 	var db *store.Postgres
 	var queue *bus.Bus
 	var es *store.Elasticsearch
@@ -189,22 +191,26 @@ func Run(ctx context.Context, role string, c config.Config) error {
 	if role == "platform" || role == "ingest" || role == "worker" {
 		db, e = store.OpenPool(startup, c.DatabaseURL, int32(c.DatabaseConnections))
 		if e != nil {
-			return e
+			return unready("数据库", e)
 		}
 		defer db.Close()
 		db.IndexLayout = c.ESIndex
 		if e = db.VerifyRuntimeRole(startup); e != nil {
-			return e
+			return unready("数据库运行账号", e)
 		}
 	}
 	if role == "ingest" || role == "worker" {
 		queue, e = bus.OpenNamespace(startup, c.NATSURL, c.NATSNamespace)
 		if e != nil {
-			return e
+			return unready("消息队列", e)
 		}
 		defer queue.Close()
-		if e = queue.Ensure(startup, c.Replicas, c.StreamBytes); e != nil {
-			return e
+		// 首次部署要在多个节点上创建带副本的消息流，机械盘上可能超过普通启动时限。
+		creating, stop := context.WithTimeout(ctx, 90*time.Second)
+		e = queue.Ensure(creating, c.Replicas, c.StreamBytes)
+		stop()
+		if e != nil {
+			return unready("消息流", e)
 		}
 	}
 	if role == "platform" || role == "worker" {
@@ -213,8 +219,11 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			return e
 		}
 		es.Layout = c.ESIndex
-		if e = es.Ping(startup); e != nil {
-			return e
+		ping, stop := context.WithTimeout(ctx, 15*time.Second)
+		e = es.Ping(ping)
+		stop()
+		if e != nil {
+			return unready("检索服务", e)
 		}
 	}
 	group, run := errgroup.WithContext(ctx)
@@ -225,7 +234,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 		redisClient = redis.NewClient(redisOptions)
 		defer redisClient.Close()
 		if e = redisClient.Ping(startup).Err(); e != nil {
-			return e
+			return unready("缓存服务", e)
 		}
 		auth := httpapi.NewAuth(db, redisClient, c.AllowedOrigin, c.CookieName, c.Mode == "production")
 		wakeup := &control.Wakeup{}
@@ -541,8 +550,11 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			return es.Ping(ctx)
 		})
 		if vault != nil {
-			if _, e := queue.NotificationConsumer(startup); e != nil {
-				return e
+			preparing, stop := context.WithTimeout(ctx, 30*time.Second)
+			_, e := queue.NotificationConsumer(preparing)
+			stop()
+			if e != nil {
+				return unready("消息流", e)
 			}
 		}
 		indexer := &worker.Indexer{Bus: queue, ES: es, DB: db, Concurrency: c.IndexConcurrency}

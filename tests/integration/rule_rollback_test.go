@@ -74,6 +74,12 @@ func TestRuleReleasePerSensorRollbackAndUpgrade(t *testing.T) {
 	if rows[0].Code != "upgrade_required" || rows[0].Tasks[0] != "" || rows[1].State != "validating" {
 		t.Fatal("旧版等待阻挡了其他设备或提前发出了命令", rows[0], rows[1])
 	}
+	// 新版采集器未开放发布或采集未启动时，不能提示为需要升级。
+	_, err := f.f.Owner.Pool.Exec(ctx, `UPDATE sensors SET health=jsonb_set(health,'{task_capabilities}',$3::jsonb) WHERE tenant_id=$1 AND id=$2`, tenant, first, `["rules.validate","rules.replay","`+control.RuleTransferCapability+`"]`)
+	require(t, err)
+	if closed := pulse(start)[0]; closed.Code != "rule_apply_unavailable" || closed.Tasks[0] != "" {
+		t.Fatal("没有说明采集器未开放规则发布", closed)
+	}
 	heartbeat(first, previous, true)
 	oldTasks := map[string]string{}
 	execute := func(d store.RuleReleaseDeployment, stage int, outcome string) {
