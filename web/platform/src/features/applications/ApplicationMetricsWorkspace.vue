@@ -153,7 +153,7 @@ watch(session.current, (current, previous) => {
     :loading="pending && !data"
     :error="data ? '' : error"
     :empty="!!data && data.windows === 0"
-    description="所选时段未收到计量窗口。"
+    description="所选时段未收到计量窗口。首次使用需由管理员在“系统设置 → 计量域”指定主观测接口。"
     class="panel"
     @retry="refresh"
   >
