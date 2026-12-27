@@ -49,11 +49,11 @@ const rows = computed(() => [...props.items]),
           { title: '接入探针', dataIndex: 'sensor_name', width: 146, ellipsis: true },
         ]
       : []),
-    { title: '网络域', dataIndex: 'network_domain', width: 122, ellipsis: true },
-    { title: '协议', key: 'transport', width: 122 },
-    { title: '接收状态', key: 'state', width: 132 },
-    { title: '持久保存 / 接收', key: 'count', width: 180, ellipsis: true },
-    { title: '最近保存', key: 'time', width: 170 },
+    { title: '网络域', dataIndex: 'network_domain', width: 122, ellipsis: true, optional: 3 },
+    { title: '协议', key: 'transport', width: 84 },
+    { title: '接收状态', key: 'state', width: 100 },
+    { title: '持久保存 / 接收', key: 'count', width: 150, ellipsis: true },
+    { title: '最近保存', key: 'time', width: 152 },
     { title: '操作', key: 'action', width: 68, fixed: 'right' as const },
   ]);
 function close() {

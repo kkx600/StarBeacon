@@ -45,7 +45,7 @@ const columns = [
   { title: '用户角色', key: 'role', width: 130 },
   { title: '账号状态', key: 'active', width: 110 },
   { title: '创建时间', key: 'created', width: 190 },
-  { title: '变更时间', key: 'updated', width: 190 },
+  { optional: 3, title: '变更时间', key: 'updated', width: 190 },
   { title: '操作', key: 'actions', width: 68, fixed: 'right' as const },
 ];
 function restoreAttempt() {

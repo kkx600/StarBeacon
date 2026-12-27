@@ -381,14 +381,13 @@ onScopeDispose(() => {
           </p>
         </PageHelp>
       </div>
-      <a-button
+      <RefreshControl
         :loading="pending"
-        @click="
+        @refresh="
           refresh();
           refreshDetail();
         "
-        >刷新任务</a-button
-      >
+      />
     </div>
     <div v-if="taskError && tasks.length > 0" class="panel-body">
       <a-alert

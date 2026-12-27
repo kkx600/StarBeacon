@@ -133,14 +133,14 @@ onScopeDispose(() => {
 });
 const columns = [
   { title: '归档编号', dataIndex: 'id', width: 145, className: 'technical', ellipsis: true },
-  { title: '归档状态', key: 'state', width: 127 },
+  { title: '归档状态', key: 'state', width: 100 },
   { title: '探针编号', key: 'sensor', width: 140, className: 'technical', ellipsis: true },
   { title: '网卡', key: 'interface', width: 125, ellipsis: true },
-  { title: '捕获开始', key: 'time', width: 170 },
+  { title: '捕获开始', key: 'time', width: 156 },
   { title: '包数', key: 'packets', width: 103, ellipsis: true },
-  { title: '截断包数', key: 'truncated', width: 108, ellipsis: true },
+  { title: '截断包数', key: 'truncated', width: 90, ellipsis: true, optional: 3 },
   { title: props.local ? '暂存预留' : '原始大小', key: 'size', width: 106 },
-  ...(!props.local ? [{ title: '存储大小', key: 'stored', width: 140, ellipsis: true }] : []),
+  ...(!props.local ? [{ title: '存储大小', key: 'stored', width: 130, ellipsis: true }] : []),
   { title: '操作', key: 'actions', width: 200, fixed: 'right' as const },
 ];
 function inspect(row: PacketRecord) {

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { Checkbox as ACheckbox, Popover as APopover, Table as ATable, type TableProps } from 'ant-design-vue';
 import { SettingOutlined } from '@ant-design/icons-vue';
-import { collapsedColumns, columnID, columnTitle, totalWidth, type ListColumn } from '../tableColumns';
+import { collapsedColumns, columnID, columnTitle, totalWidth, widthOf, type ListColumn } from '../tableColumns';
 
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
@@ -59,10 +59,17 @@ const customized = computed(() => Object.keys(choices.value).length > 0);
 
 // 略微超宽时按比例压缩列宽，仍放不下才横向滚动。
 const layout = computed(() => {
-  if (!available.value || !props.scroll?.x) return { scroll: props.scroll, fixed: false };
-  const needed = totalWidth(visible.value) + selectionWidth.value;
-  if (needed <= available.value * 1.12) return { scroll: { ...props.scroll, x: '100%' }, fixed: true };
-  return { scroll: { ...props.scroll, x: needed }, fixed: false };
+  const columns = visible.value;
+  if (!available.value || !props.scroll?.x) return { columns, scroll: props.scroll, fixed: false };
+  const needed = totalWidth(columns),
+    room = available.value - selectionWidth.value;
+  if (needed > room * 1.12) return { columns, scroll: { ...props.scroll, x: needed + selectionWidth.value }, fixed: false };
+  const ratio = Math.min(1, room / needed);
+  return {
+    columns: ratio < 1 ? columns.map(column => ({ ...column, width: Math.floor(widthOf(column) * ratio) })) : columns,
+    scroll: { ...props.scroll, x: '100%' },
+    fixed: true,
+  };
 });
 </script>
 
@@ -70,7 +77,7 @@ const layout = computed(() => {
   <div ref="shell" class="list-table-shell">
     <ATable
       v-bind="{ ...props, ...$attrs }"
-      :columns="visible"
+      :columns="layout.columns"
       :scroll="layout.scroll"
       :table-layout="layout.fixed ? 'fixed' : undefined"
       size="small"

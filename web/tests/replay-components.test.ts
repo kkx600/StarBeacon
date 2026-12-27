@@ -233,7 +233,7 @@ describe('执行回执与自动更新', () => {
     expect(wrapper.text()).toContain('运行诊断');
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
     request.mockRejectedValue(new Error('回执连接受阻'));
-    await click('刷新任务');
+    await click('刷新');
     expect(wrapper.text()).toContain('上次成功读取的状态');
     wrapper.unmount();
   });

@@ -11,9 +11,9 @@ const defaultWidth = 120;
 export const columnTitle = (column: { title?: unknown }) => (typeof column.title === 'string' ? column.title : '');
 export const columnID = (column: { key?: unknown; dataIndex?: unknown; title?: unknown }) =>
   String(column.key ?? column.dataIndex ?? columnTitle(column));
-const width = (column: { width?: unknown }) => (typeof column.width === 'number' ? column.width : defaultWidth);
+export const widthOf = (column: { width?: unknown }) => (typeof column.width === 'number' ? column.width : defaultWidth);
 export const totalWidth = (columns: readonly { width?: unknown }[]) =>
-  columns.reduce((sum, column) => sum + width(column), 0);
+  columns.reduce((sum, column) => sum + widthOf(column), 0);
 
 // 版本摘要类最先收起，其次是内部编号；没有其他可辨认内容时保留第一个编号列。
 function priority<Row>(column: ListColumn<Row>, index: number, columns: readonly ListColumn<Row>[]): number {
@@ -38,7 +38,7 @@ export function collapsedColumns<Row>(columns: readonly ListColumn<Row>[], avail
   for (const { column } of candidates) {
     if (used <= available) break;
     hidden.add(columnID(column));
-    used -= width(column);
+    used -= widthOf(column);
   }
   return hidden;
 }
