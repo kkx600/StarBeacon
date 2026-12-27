@@ -11,6 +11,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -108,7 +109,24 @@ func TestOverviewRealAggregationTenantIsolationCacheAndWindow(t *testing.T) {
 		response, err := es.API.Indices.Refresh(es.API.Indices.Refresh.WithIndex(index), es.API.Indices.Refresh.WithContext(ctx))
 		require(t, err)
 		require(t, response.Body.Close())
+	} // 结束时刻通常不在整点或零点，所在时段的告警必须计入趋势，各时段之和等于总数。
+	for _, ending := range []analytics.Window{
+		{Start: start.Add(10 * time.Minute), End: start.Add(90 * time.Minute)},
+		{Start: start.Add(-72 * time.Hour), End: start.Add(90 * time.Minute)},
+	} {
+		events, err := es.OverviewEvents(ctx, tenants[0], ending)
+		require(t, err)
+		sum := int64(0)
+		for _, bucket := range events.Trend {
+			count, err := strconv.ParseInt(bucket.Count, 10, 64)
+			require(t, err)
+			sum += count
+		}
+		if events.Total != "6" || sum != 6 {
+			t.Fatal("趋势漏掉了结束时刻所在的时段", events.Interval, events.Total, sum)
+		}
 	}
+
 	auth := httpapi.NewAuth(db, cache, "", "it_overview", false)
 	api := &platform.API{DB: db, ES: es, Redis: cache, Auth: auth}
 	server := httptest.NewServer(httpapi.Middleware(api.Handler(), clientip.Policy{}))

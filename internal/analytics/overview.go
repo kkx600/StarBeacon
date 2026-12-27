@@ -116,6 +116,7 @@ func Query(tenant string, w Window) ([]byte, error) {
 	terms := func(field string, size int) any {
 		return map[string]any{"terms": map[string]any{"field": field, "size": size, "shard_size": 100, "missing": "unknown", "show_term_doc_count_error": true}}
 	}
+	// 查询条件已经限定时间范围，这里只补齐空的时段。不能再加 hard_bounds，它会排除结束时刻所在的整个时段。
 	bounds := map[string]any{"min": w.Start.UnixMilli(), "max": w.End.Add(-time.Nanosecond).UnixMilli()}
 	return json.Marshal(map[string]any{
 		"size": 0, "track_total_hits": true, "timeout": "8s",
@@ -124,7 +125,7 @@ func Query(tenant string, w Window) ([]byte, error) {
 			map[string]any{"range": map[string]any{"@timestamp": map[string]any{"gte": w.Start, "lt": w.End}}},
 		}}},
 		"aggs": map[string]any{
-			"trend":    map[string]any{"date_histogram": map[string]any{"field": "@timestamp", "calendar_interval": Interval(w), "time_zone": "UTC", "min_doc_count": 0, "extended_bounds": bounds, "hard_bounds": bounds}},
+			"trend":    map[string]any{"date_histogram": map[string]any{"field": "@timestamp", "calendar_interval": Interval(w), "time_zone": "UTC", "min_doc_count": 0, "extended_bounds": bounds}},
 			"severity": terms("severity", 10), "protocols": terms("network.protocol", 10), "rules": terms("rule.id", 10), "sensors": terms("sensor_id", 10),
 		},
 	})
