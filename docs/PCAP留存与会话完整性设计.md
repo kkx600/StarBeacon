@@ -34,7 +34,7 @@
 
 锁定的 Suricata 8.0.7 官方手册在 PCAP 章节描述 depth／加密流排除，而同版本模板显式设置 `use-stream-depth: no`、`honor-pass-rules: no`，源码默认也关闭这两项。不能只凭手册一句话或 `conditional: all` 推断生产完整性。交付保存真实渲染配置、引擎构建和黄金 PCAP 结果，逐项验证 TLS 握手后、超检测深度、pass 规则、捕获侧 bypass、BPF、线程轮转和引擎重启后的原始包覆盖。[PCAP 手册](https://docs.suricata.io/en/suricata-8.0.7/configuration/suricata-yaml.html#packet-log-pcap-log)、[锁版模板](https://github.com/OISF/suricata/blob/suricata-8.0.7/suricata.yaml.in#L427)、[日志实现](https://github.com/OISF/suricata/blob/suricata-8.0.7/src/log-pcap.c#L581)
 
-使用 Suricata 自身作为归档写入器时，显式审查 `conditional: all`、`use-stream-depth: no`、`honor-pass-rules: no` 与全量范围内的 BPF／捕获 bypass；这些配置不能弥补引擎停机或抓包丢失。独立归档写入器则需验证它与 Suricata 收到同一授权流量：不同 fanout group 是复制、同组分发是拆包，不能配置成双方各收一半。不能未经压测同时启动第三个全量抓包器。
+使用 Suricata 自身作为归档写入器时，显式审查 `conditional: all`、`use-stream-depth: no`、`honor-pass-rules: no` 与全量范围内的 BPF／捕获 bypass；这些配置不能弥补引擎停机或抓包丢失。独立归档写入器则需验证它与 Suricata 收到同一授权流量：不同 fanout group 是复制、同组分发是拆包，不能配置成双方各收一半。不能未经压测同时启动第三个全量抓包器。检测、计量和原包三路同时运行的压测见[实施与容量规划](实施与容量规划.md)第 7.4 节。
 
 Suricata 的 `conditional: alerts` 可以利用流引擎尚存的数据，但不保证取得任意早于告警的握手和正文。因此其产物可作补充证据，不能单独作为 180 天完整告警会话归档的来源。[条件 PCAP](https://docs.suricata.io/en/suricata-8.0.7/configuration/suricata-yaml.html#packet-log-pcap-log)
 

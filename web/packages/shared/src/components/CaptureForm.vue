@@ -22,7 +22,7 @@ const props = withDefaults(
 const emit = defineEmits<{ save: [settings: CaptureSettings] }>();
 const form = reactive({
   interfaces: [] as string[],
-  threads: 1,
+  threads: 4,
   bpf_filter: '',
   promiscuous: true,
   confirmStop: false,
@@ -39,7 +39,7 @@ watch(
   () => {
     const value = props.capture;
     form.interfaces = [...value.interfaces];
-    form.threads = value.threads ?? 1;
+    form.threads = value.threads ?? 4;
     form.bpf_filter = value.bpf_filter ?? '';
     form.promiscuous = value.promiscuous ?? true;
     form.confirmStop = false;

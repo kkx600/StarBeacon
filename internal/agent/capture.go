@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"io"
 	"log/slog"
@@ -28,6 +29,9 @@ import (
 )
 
 var ErrCaptureBusy = errors.New("采集配置或规则事务正在执行")
+
+// 标准档 500 Mbit/s 以大文件为主时，两个线程会因分配不均丢包，四个线程不丢。
+const defaultCaptureThreads = 4
 
 type CaptureSettings control.CaptureSettings
 
@@ -59,7 +63,7 @@ func (s *CaptureSettings) normalize() error {
 		return errors.New("采集参数格式无效")
 	}
 	if s.Threads == 0 {
-		s.Threads = 1
+		s.Threads = defaultCaptureThreads
 	}
 	if s.Promiscuous == nil {
 		value := true
@@ -191,7 +195,7 @@ func NewCaptureSupervisor(engine *Engine) (*CaptureSupervisor, error) {
 		return nil, err
 	}
 	s := &CaptureSupervisor{Engine: engine, WAL: engine.WAL, root: root, base: base, thresholdBase: thresholdBase}
-	s.state = CaptureState{CaptureSettings: CaptureSettings{Interfaces: []string{}, Threads: 1}, Managed: true, Status: "stopped"}
+	s.state = CaptureState{CaptureSettings: CaptureSettings{Interfaces: []string{}, Threads: defaultCaptureThreads}, Managed: true, Status: "stopped"}
 	saved, err := s.WAL.LocalConfig()
 	if err != nil || json.Unmarshal(saved, &s.state) != nil {
 		return nil, errors.New("持久采集配置不可读取")
@@ -504,9 +508,11 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	base["capture"] = map[string]any{"checksum-validation": "all", "disable-offloading": false}
 	hash := fnv.New32a()
 	_, _ = hash.Write([]byte(s.WAL.SensorID))
+	// 引擎默认的抓包环在 500 Mbit/s 下会因短时积压丢包。每线程最多 5 万包，约占 110 MiB，多线程多网卡时按总量分摊。
+	ring := min(50_000, 400_000/max(1, len(settings.Interfaces)*settings.Threads))
 	var interfaces []any
 	for i, name := range settings.Interfaces {
-		value := map[string]any{"interface": name, "threads": settings.Threads, "cluster-id": int((hash.Sum32()+uint32(i))%65000) + 1, "cluster-type": "cluster_flow", "defrag": true, "use-mmap": true, "tpacket-v3": true, "disable-promisc": !*settings.Promiscuous, "checksum-checks": "kernel"}
+		value := map[string]any{"interface": name, "threads": settings.Threads, "cluster-id": int((hash.Sum32()+uint32(i))%65000) + 1, "cluster-type": "cluster_flow", "defrag": true, "use-mmap": true, "tpacket-v3": true, "ring-size": ring, "block-size": 1 << 20, "disable-promisc": !*settings.Promiscuous, "checksum-checks": "kernel"}
 		if settings.BPFFilter != "" {
 			value["bpf-filter"] = settings.BPFFilter
 		}
@@ -518,11 +524,29 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	if reassembly["depth"] == nil {
 		reassembly["depth"] = "1 MiB"
 	}
+	// 已关闭的会话保留 60 秒，500 Mbit/s 稳态约占 400 MiB。模板的 256 MiB 用完后引擎不再识别新会话，且不计为丢包。
+	if value := reassembly["memcap"]; value == nil || engineSize(value) > 0 && engineSize(value) < 1<<30 {
+		reassembly["memcap"] = "1 GiB"
+	}
 	http := configSection(base, "app-layer", "protocols", "http", "libhtp", "default-config")
 	http["request-body-limit"], http["response-body-limit"] = reassembly["depth"], reassembly["depth"]
 	base["outputs"] = []any{map[string]any{"eve-log": map[string]any{"enabled": true, "filetype": "regular", "filename": "eve.json", "append": true, "threaded": false, "ethernet": true, "community-id": true, "types": captureLogs()}}}
 	raw, err := yaml.Marshal(base)
 	return append([]byte("%YAML 1.1\n---\n"), raw...), err
+}
+
+// engineSize 按检测引擎的写法读取容量，kb、mb、gb 均按 1024 进位。0 表示不限，无法识别时同样返回 0，由引擎检查配置时报错。
+func engineSize(value any) float64 {
+	text := strings.ToLower(strings.ReplaceAll(fmt.Sprint(value), " ", ""))
+	text = strings.TrimSuffix(strings.TrimSuffix(text, "b"), "i")
+	unit := 1.0
+	for i, suffix := range []string{"k", "m", "g"} {
+		if number, ok := strings.CutSuffix(text, suffix); ok {
+			text, unit = number, float64(int64(1)<<(10*(i+1)))
+		}
+	}
+	size, _ := strconv.ParseFloat(text, 64)
+	return size * unit
 }
 
 // configSection 沿路径复制各级配置后返回末级，修改不影响原模板。

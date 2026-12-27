@@ -45,7 +45,7 @@ func TestCaptureSettingsRejectsUnavailableAndExcessiveTargets(t *testing.T) {
 		}
 	}
 	settings := CaptureSettings{Interfaces: []string{}, BPFFilter: "  tcp port 80  "}
-	if err := settings.normalize(); err != nil || settings.Threads != 1 || settings.Promiscuous == nil || !*settings.Promiscuous || settings.BPFFilter != "tcp port 80" {
+	if err := settings.normalize(); err != nil || settings.Threads != 4 || settings.Promiscuous == nil || !*settings.Promiscuous || settings.BPFFilter != "tcp port 80" {
 		t.Fatal("默认采集参数无效", settings, err)
 	}
 	interfaces, err := Interfaces()
@@ -128,6 +128,10 @@ func TestCaptureRenderOwnsProcessOutputsAndPassivelyCaptures(t *testing.T) {
 	if len(interfaces) != 2 || a["cluster-id"] == b["cluster-id"] || a["bpf-filter"] != "tcp port 80" || a["disable-promisc"] != true || a["threads"] != 2 || a["checksum-checks"] != "kernel" {
 		t.Fatal("采集目标或线程配置不一致")
 	}
+	// 两个网卡各两个线程时每个环取单线程上限，线程更多时按总量分摊。
+	if a["ring-size"] != 50000 || a["block-size"] != 1<<20 {
+		t.Fatal("抓包环没有按线程数设置", a["ring-size"], a["block-size"])
+	}
 	capture := value["capture"].(map[string]any)
 	if capture["checksum-validation"] != "all" || capture["disable-offloading"] != false {
 		t.Fatal("旁路采集不能停用校验和验证或修改网卡卸载设置")
@@ -171,8 +175,8 @@ func TestCaptureRenderOwnsProcessOutputsAndPassivelyCaptures(t *testing.T) {
 		t.Fatal("生成配置污染了原模板")
 	}
 	s.base = map[string]any{"vars": nil}
-	if raw, err = s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous}); err != nil || strings.Count(string(raw), "1 MiB") != 3 {
-		t.Fatal("模板没有给出重组深度时未使用默认值", err)
+	if raw, err = s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 64, Promiscuous: &promiscuous}); err != nil || strings.Count(string(raw), ": 1 MiB") != 3 || !strings.Contains(string(raw), "ring-size: 6250\n") {
+		t.Fatal("模板没有给出重组深度时未使用默认值，或抓包环超出总量", err)
 	}
 }
 
@@ -372,6 +376,26 @@ func TestNativeCaptureBPFCompilerRejectsFilterBeforeProcessRestart(t *testing.T)
 	}
 	if err := validateCaptureFilter(ctx, e.Config, "tcp port ???"); err == nil {
 		t.Fatal("非法捕获过滤器未在实际编译器中拒绝")
+	}
+}
+
+func TestCaptureRaisesOnlyInsufficientReassemblyMemory(t *testing.T) {
+	e := captureFixture(t)
+	s := &CaptureSupervisor{Engine: e, WAL: e.WAL, root: t.TempDir()}
+	promiscuous := false
+	for value, want := range map[any]any{nil: "1 GiB", "256 MiB": "1 GiB", "256mb": "1 GiB", 67108864: "1 GiB", "4 GiB": "4 GiB", "2gb": "2gb", 0: 0, "无效": "无效"} {
+		s.base = map[string]any{"stream": map[string]any{"reassembly": map[string]any{"memcap": value}}}
+		raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var config map[string]any
+		if err := yaml.Unmarshal(raw, &config); err != nil {
+			t.Fatal(err)
+		}
+		if got := configSection(config, "stream", "reassembly")["memcap"]; got != want {
+			t.Fatal("重组内存上限不符合预期", value, got)
+		}
 	}
 }
 

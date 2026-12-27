@@ -505,7 +505,7 @@ describe('采集器管理', () => {
     await wrapper.get('form').trigger('submit');
     await flushPromises();
     expect(wrapper.emitted('save')).toEqual([
-      [{ interfaces: ['eth0'], threads: 1, bpf_filter: '', promiscuous: true }],
+      [{ interfaces: ['eth0'], threads: 4, bpf_filter: '', promiscuous: true }],
     ]);
     await wrapper.setProps({ capture: { interfaces: [], status: 'not_applied' }, saving: true });
     expect(select.props('value')).toEqual([]);
