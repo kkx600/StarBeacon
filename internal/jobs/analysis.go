@@ -77,9 +77,10 @@ func NewAnalysis(db *store.Postgres, vault *secrets.Vault, policy outbound.Polic
 	river.AddWorker(workers, &AlertTriageWorker{DB: db, Vault: vault, Client: llm.Client{Policy: policy}, Source: source})
 	intelSource, _ := source.(IntelligenceSource)
 	river.AddWorker(workers, &IntelligenceWorker{DB: db, Source: intelSource})
+	// 自动研判影响自动处置时延，模型调用以等待为主，同时执行多条。费用与次数由策略和模型预算限制。
 	queues := map[string]river.QueueConfig{
 		"assistant": {MaxWorkers: 3}, "reports": {MaxWorkers: 1}, "report_plans": {MaxWorkers: 1},
-		"rule_generation": {MaxWorkers: 1}, "alert_triage": {MaxWorkers: 1}, plugingen.Queue: {MaxWorkers: 1},
+		"rule_generation": {MaxWorkers: 1}, "alert_triage": {MaxWorkers: 4}, plugingen.Queue: {MaxWorkers: 1},
 		intelligence.Queue: {MaxWorkers: 1},
 	}
 	if packets == nil {

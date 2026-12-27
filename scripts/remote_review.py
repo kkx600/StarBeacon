@@ -87,7 +87,7 @@ http {
     for app, port, target in [('platform', 8080, 28080), ('collector', 8081, 28081)]:
         template = (ROOT / 'deploy/nginx' / (app + '.conf')).read_text()
         template = template.replace('listen 80;', f'listen {port};').replace('/srv/starbeacon/' + app, '/ui/' + app)
-        if f'proxy_pass http://127.0.0.1:{target};' not in template:
+        if f'server 127.0.0.1:{target};' not in template:
             raise ValueError('同源代理模板与角色入口不一致')
         prefix += template + '\n'
     return prefix + '}\n'
