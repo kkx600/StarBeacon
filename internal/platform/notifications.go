@@ -51,8 +51,10 @@ func notificationFailure(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.Fail(w, r, 409, "conflict", "通知配置或投递状态已变化，请刷新后重试")
 	case errors.Is(err, store.ErrNotificationQuery):
 		httpapi.Fail(w, r, 400, "invalid_query", "推送日志查询参数无效")
-	case errors.Is(err, notify.ErrConfig), errors.Is(err, outbound.ErrTarget):
-		httpapi.Fail(w, r, 400, "invalid_notification_config", "通知配置无效或目标不在允许范围内")
+	case errors.Is(err, outbound.ErrTarget):
+		httpapi.Fail(w, r, 400, "invalid_notification_config", "目标地址无效，或不在部署管理员允许的范围内")
+	case errors.Is(err, notify.ErrConfig):
+		httpapi.Fail(w, r, 400, "invalid_notification_config", httpapi.InputReason(err, notify.ErrConfig, "通知渠道配置无效"))
 	case errors.Is(err, secrets.ErrUnavailable):
 		httpapi.Fail(w, r, 503, "credentials_unavailable", "通知凭据密钥未配置或凭据无法校验")
 	default:

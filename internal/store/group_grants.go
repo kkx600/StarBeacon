@@ -91,7 +91,13 @@ func (p *Postgres) ChangeGroupGrant(ctx context.Context, actor model.Principal, 
 	if err != nil {
 		return grant, err
 	}
-	if !contract.ValidID(change.RecipientID) || change.RecipientID == actor.TenantID || change.ExpectedRevision < 0 ||
+	if !contract.ValidID(change.RecipientID) {
+		return grant, governance.Invalid("集团租户编号格式无效")
+	}
+	if change.RecipientID == actor.TenantID {
+		return grant, governance.Invalid("不能授权给本租户")
+	}
+	if change.ExpectedRevision < 0 ||
 		(change.Action != "grant" && change.Action != "revoke") || (change.Action == "grant") != (change.ExpiresAt != nil) {
 		return grant, governance.ErrInput
 	}
@@ -125,8 +131,11 @@ func (p *Postgres) ChangeGroupGrant(ctx context.Context, actor model.Principal, 
 		switch change.Action {
 		case "grant":
 			until := change.ExpiresAt.UTC().Truncate(time.Microsecond)
-			if !active || !until.After(now) {
-				return governance.ErrInput
+			if !active {
+				return governance.Invalid("集团租户已停用")
+			}
+			if !until.After(now) {
+				return governance.Invalid("授权截止时间须晚于当前时间")
 			}
 			grant.State = "active"
 			if revoked == nil && grant.ExpiresAt.Equal(until) && change.ExpectedRevision == grant.Revision-1 {

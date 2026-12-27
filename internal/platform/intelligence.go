@@ -33,7 +33,7 @@ func (a *API) registerIntelligence(m *http.ServeMux) {
 func intelError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, intelligence.ErrInput):
-		httpapi.Fail(w, r, 400, "invalid_intelligence", "请核对来源、文档、当前指标和回溯条件")
+		httpapi.Fail(w, r, 400, "invalid_intelligence", httpapi.InputReason(err, intelligence.ErrInput, "请核对来源、文档、当前指标和回溯条件"))
 	case errors.Is(err, model.ErrUnauthenticated):
 		httpapi.Fail(w, r, 401, "session_expired", "会话或权限已变化")
 	case errors.Is(err, pgx.ErrNoRows):

@@ -68,7 +68,7 @@ func (p *Postgres) CreateIntelHistory(ctx context.Context, user model.Principal,
 			return err
 		}
 		if string(snapshot) == "{}" {
-			return intelligence.ErrInput
+			return intelligence.Invalid("没有可用的情报源，请先启用情报源并导入指标")
 		}
 		job, err := queue.InsertTx(ctx, tx, intelligence.Args{TenantID: tenant, ID: id}, &river.InsertOpts{Queue: intelligence.Queue, MaxAttempts: 3})
 		if err != nil {

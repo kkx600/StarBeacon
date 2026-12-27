@@ -4,6 +4,7 @@ package notify
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/mail"
 	"strconv"
@@ -61,12 +62,22 @@ func plain(value string, maximum int) bool {
 	return utf8.ValidString(value) && len([]rune(value)) <= maximum && strings.IndexFunc(value, unicode.IsControl) < 0
 }
 
+func invalid(reason string) error { return fmt.Errorf("%w：%s", ErrConfig, reason) }
+
 func (c Config) Validate(policy outbound.Policy) error {
-	if c.EscalationSeconds != 0 && (c.EscalationSeconds < 60 || c.EscalationSeconds > 86400) ||
-		(c.EscalationSeconds != 0 || c.NotifyRecurrence) && !c.Accepts("alerts") {
-		return ErrConfig
+	switch {
+	case strings.TrimSpace(c.Name) != c.Name || c.Name == "" || !plain(c.Name, 128):
+		return invalid("渠道名称须为 1–128 个字符，首尾不能有空格")
+	case !ValidStreams(c.Kind, c.LogStreams()):
+		return invalid("所选订阅内容不适用于此渠道类型")
+	case c.EscalationSeconds != 0 && (c.EscalationSeconds < 60 || c.EscalationSeconds > 86400):
+		return invalid("升级时限须为 0 或 60–86400 秒")
+	case (c.EscalationSeconds != 0 || c.NotifyRecurrence) && !c.Accepts("alerts"):
+		return invalid("升级时限和复发通知须订阅安全告警")
+	case c.Accepts("alerts") && len(c.Severities) == 0:
+		return invalid("请至少选择一个告警级别")
 	}
-	if !ValidStreams(c.Kind, c.LogStreams()) || strings.TrimSpace(c.Name) != c.Name || c.Name == "" || !plain(c.Name, 128) || c.Accepts("alerts") && len(c.Severities) == 0 || len(c.Severities) > 5 || !plain(c.Secret, 1024) || !plain(c.Token, 4096) || !plain(c.SMTPUser, 320) || !plain(c.SMTPPass, 1024) {
+	if len(c.Severities) > 5 || !plain(c.Secret, 1024) || !plain(c.Token, 4096) || !plain(c.SMTPUser, 320) || !plain(c.SMTPPass, 1024) {
 		return ErrConfig
 	}
 	seen := map[string]bool{}
@@ -77,25 +88,28 @@ func (c Config) Validate(policy outbound.Policy) error {
 		seen[severity] = true
 	}
 	if c.MutedUntil != nil && (c.MutedUntil.IsZero() || c.MutedUntil.After(time.Now().Add(365*24*time.Hour))) {
-		return ErrConfig
+		return invalid("静默截止时间最长为一年")
 	}
 	switch c.Kind {
 	case "email":
-		if c.SMTPHost == "" || !plain(c.SMTPHost, 253) || strings.ContainsAny(c.SMTPHost, "/@ ") || c.SMTPPort < 1 || c.SMTPPort > 65535 || c.Endpoint != "" || len(c.Recipients) == 0 || len(c.Recipients) > 100 {
-			return ErrConfig
+		if c.SMTPHost == "" || !plain(c.SMTPHost, 253) || strings.ContainsAny(c.SMTPHost, "/@ ") || c.SMTPPort < 1 || c.SMTPPort > 65535 || c.Endpoint != "" {
+			return invalid("SMTP 服务器或端口无效")
+		}
+		if len(c.Recipients) == 0 || len(c.Recipients) > 100 {
+			return invalid("收件人须为 1–100 个")
 		}
 		if strings.Contains(c.SMTPHost, ":") && net.ParseIP(c.SMTPHost) == nil {
-			return ErrConfig
+			return invalid("SMTP 服务器无效，端口请单独填写")
 		}
 		from, err := mail.ParseAddress(c.From)
 		if err != nil || from.Address != c.From || !plain(c.From, 320) {
-			return ErrConfig
+			return invalid("发件人须为完整的邮箱地址")
 		}
 		seen := map[string]bool{}
 		for _, recipient := range c.Recipients {
 			address, err := mail.ParseAddress(recipient)
 			if err != nil || address.Address != recipient || !plain(recipient, 320) || seen[recipient] {
-				return ErrConfig
+				return invalid("收件人须为不重复的完整邮箱地址")
 			}
 			seen[recipient] = true
 		}
@@ -109,8 +123,11 @@ func (c Config) Validate(policy outbound.Policy) error {
 	case "syslog_tls", "syslog_tcp":
 		host, port, err := net.SplitHostPort(c.Endpoint)
 		number, portError := strconv.Atoi(port)
-		if err != nil || portError != nil || number < 1 || number > 65535 || host == "" || !plain(c.Endpoint, 320) || strings.ContainsAny(host, "/@ ") || (c.Kind == "syslog_tcp" && !policy.Development) {
-			return ErrConfig
+		if err != nil || portError != nil || number < 1 || number > 65535 || host == "" || !plain(c.Endpoint, 320) || strings.ContainsAny(host, "/@ ") {
+			return invalid("Syslog 地址须为“主机:端口”")
+		}
+		if c.Kind == "syslog_tcp" && !policy.Development {
+			return invalid("正式环境只支持 TLS 加密的 Syslog")
 		}
 		if c.Token != "" || c.Secret != "" || c.SMTPHost != "" || len(c.Recipients) != 0 {
 			return ErrConfig

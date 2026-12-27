@@ -68,7 +68,7 @@ func (a *API) changeGroupGrant(metric store.GroupGrantMetric) http.HandlerFunc {
 func governanceError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, governance.ErrInput), errors.Is(err, accounts.ErrInput):
-		httpapi.Fail(w, r, 400, "invalid_governance", "请核对身份、角色和权限配置")
+		httpapi.Fail(w, r, 400, "invalid_governance", httpapi.InputReason(err, governance.ErrInput, "请核对身份、角色和权限配置"))
 	case errors.Is(err, governance.ErrMissing), errors.Is(err, pgx.ErrNoRows):
 		httpapi.Fail(w, r, 404, "governance_not_found", "身份或授权记录不存在")
 	case errors.Is(err, governance.ErrDenied), errors.Is(err, accounts.ErrUnavailable):

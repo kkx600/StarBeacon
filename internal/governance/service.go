@@ -32,8 +32,11 @@ type ServiceCreate struct {
 }
 
 func (v ServiceCreate) Validate() error {
-	if !ValidText(v.Name, 128) || !ValidServiceDays(v.Days) {
-		return ErrInput
+	if !ValidText(v.Name, 128) {
+		return Invalid("服务名称须为 1–128 字节，首尾不能有空格")
+	}
+	if !ValidServiceDays(v.Days) {
+		return Invalid("有效期须为 1–90 天")
 	}
 	switch v.Kind {
 	case "api":
@@ -42,6 +45,7 @@ func (v ServiceCreate) Validate() error {
 			!slices.ContainsFunc(v.Scopes, func(s string) bool { return s != ServiceAlerts && s != ServiceTraffic }) {
 			return nil
 		}
+		return Invalid("请至少选择一项授权")
 	case "connector":
 		if v.Connector != nil && v.Connector.Valid() && slices.Equal(v.Scopes, []string{ServiceConnector}) {
 			return nil

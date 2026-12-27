@@ -77,6 +77,15 @@ func JSON(w http.ResponseWriter, status int, v any) {
 func Fail(w http.ResponseWriter, r *http.Request, status int, code, message string) {
 	JSON(w, status, map[string]any{"code": code, "message": message, "request_id": RequestID(r)})
 }
+
+// InputReason 返回输入错误附带的字段说明。说明以“基础错误：说明”的形式包装，没有时返回通用提示。
+func InputReason(err, base error, fallback string) string {
+	if reason, found := strings.CutPrefix(err.Error(), base.Error()+"："); found {
+		return reason
+	}
+	return fallback
+}
+
 func Decode(w http.ResponseWriter, r *http.Request, target any) error {
 	media, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if e != nil || media != "application/json" {

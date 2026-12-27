@@ -3,6 +3,7 @@ package governance
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -66,10 +67,19 @@ func ValidText(value string, size int) bool {
 		strings.IndexFunc(value, unicode.IsControl) < 0
 }
 
+// Invalid 说明哪一项输入不符合要求，供接口直接展示。
+func Invalid(reason string) error { return fmt.Errorf("%w：%s", ErrInput, reason) }
+
 func (c RoleChange) Validate() error {
-	if !contract.ValidID(c.ID) || !strings.HasPrefix(c.ID, "role_") || !ValidText(c.Name, 128) || c.ExpectedRevision < 0 ||
-		len(c.Permissions) == 0 || len(c.Permissions) > len(permissions) || c.AssetGroup != "" && !contract.ValidID(c.AssetGroup) {
+	switch {
+	case !contract.ValidID(c.ID) || !strings.HasPrefix(c.ID, "role_") || c.ExpectedRevision < 0 || len(c.Permissions) > len(permissions):
 		return ErrInput
+	case !ValidText(c.Name, 128):
+		return Invalid("角色名称须为 1–128 字节，首尾不能有空格")
+	case c.AssetGroup != "" && !contract.ValidID(c.AssetGroup):
+		return Invalid("静态资产组编号格式无效")
+	case len(c.Permissions) == 0:
+		return Invalid("请至少选择一项权限")
 	}
 	seen := make(map[string]bool, len(c.Permissions))
 	for _, permission := range c.Permissions {
@@ -78,13 +88,13 @@ func (c RoleChange) Validate() error {
 		}
 		// 资产组限定用于观察、证据和已发布报告读取。审批、导出与自动策略采用租户范围。
 		if c.AssetGroup != "" && permission != model.ObserveAccess && permission != model.EvidenceAccess && permission != model.ReportReadAccess {
-			return ErrInput
+			return Invalid("限定资产组的角色只能选择查看资产、告警与流量，查看原始事件字段和查看已发布报告")
 		}
 		seen[permission] = true
 	}
 	if seen[model.EvidenceAccess] && !seen[model.ObserveAccess] || seen[model.ExportAccess] && !seen[model.ObserveAccess] ||
 		c.AssetGroup != "" && !seen[model.ObserveAccess] {
-		return ErrInput
+		return Invalid("所选权限须同时包含查看资产、告警与流量")
 	}
 	return nil
 }

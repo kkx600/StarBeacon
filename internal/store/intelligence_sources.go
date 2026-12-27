@@ -59,8 +59,11 @@ func (p *Postgres) intelWrite(ctx context.Context, user model.Principal, fn func
 }
 
 func (p *Postgres) CreateIntelSource(ctx context.Context, user model.Principal, key string, input intelligence.NewSource, policy outbound.Policy, vault *secrets.Vault) (out intelligence.Source, err error) {
-	if !contract.ValidID(key) || input.SourceSpec.Validate(policy, input.Secret) != nil {
+	if !contract.ValidID(key) {
 		return out, intelligence.ErrInput
+	}
+	if err := input.SourceSpec.Validate(policy, input.Secret); err != nil {
+		return out, err
 	}
 	tenant := user.TenantID
 	id := intelligence.ID("feed_", tenant, user.ID, key)

@@ -123,7 +123,7 @@ func (p *Postgres) SaveGovernanceRole(ctx context.Context, actor model.Principal
 				return err
 			}
 			if !active {
-				return governance.ErrInput
+				return governance.Invalid("所选资产组已停用，或不是静态资产组")
 			}
 		}
 		var err error

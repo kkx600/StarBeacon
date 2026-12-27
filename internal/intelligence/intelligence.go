@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -53,24 +54,40 @@ type SourceSpec struct {
 	Username  string `json:"username,omitempty"`
 }
 
+// Invalid 说明哪一项输入不符合要求，供接口直接展示。
+func Invalid(reason string) error { return fmt.Errorf("%w：%s", ErrInput, reason) }
+
 func (s *SourceSpec) Validate(policy outbound.Policy, secret string) error {
 	s.Name, s.Owner, s.License, s.Residency = strings.TrimSpace(s.Name), strings.TrimSpace(s.Owner), strings.TrimSpace(s.License), strings.TrimSpace(s.Residency)
-	if !textValid(s.Name, 120) || !textValid(s.Owner, 120) || !textValid(s.License, 512) || !textValid(s.Residency, 120) ||
-		(s.Format != STIX && s.Format != MISP) || (s.Sharing != "tenant" && s.Sharing != "restricted") ||
+	for _, field := range []struct {
+		label, value string
+		limit        int
+	}{{"名称", s.Name, 120}, {"维护人", s.Owner, 120}, {"使用授权", s.License, 512}, {"数据驻留位置", s.Residency, 120}} {
+		if !textValid(field.value, field.limit) {
+			return Invalid(fmt.Sprintf("%s须为 1–%d 字节，不能包含控制字符", field.label, field.limit))
+		}
+	}
+	if (s.Format != STIX && s.Format != MISP) || (s.Sharing != "tenant" && s.Sharing != "restricted") ||
 		!slices.Contains([]string{"unverified", "trusted"}, s.Trust) {
 		return ErrInput
 	}
 	if s.Endpoint == "" {
 		if s.Method != "" || s.Auth != "" || s.Username != "" || secret != "" {
-			return ErrInput
+			return Invalid("离线导入的情报源不能填写认证信息")
 		}
 		return nil
 	}
 	u, err := policy.URL(s.Endpoint)
-	if err != nil || u.RawQuery != "" || u.ForceQuery || u.String() != s.Endpoint ||
-		(s.Format == STIX && (!strings.HasSuffix(u.Path, "/objects/") || s.Method != "get")) ||
-		(s.Format == MISP && !slices.Contains([]string{"get", "search"}, s.Method)) ||
-		(s.Method == "search" && !strings.HasSuffix(strings.TrimSuffix(u.Path, "/"), "/attributes/restSearch")) {
+	switch {
+	case err != nil:
+		return Invalid("同步地址无效，或不在部署管理员允许的范围内")
+	case u.RawQuery != "" || u.ForceQuery || u.String() != s.Endpoint:
+		return Invalid("同步地址不能包含查询参数")
+	case s.Format == STIX && !strings.HasSuffix(u.Path, "/objects/"):
+		return Invalid("TAXII 2.1 同步地址须以 /objects/ 结尾")
+	case s.Method == "search" && !strings.HasSuffix(strings.TrimSuffix(u.Path, "/"), "/attributes/restSearch"):
+		return Invalid("MISP 检索接口地址须以 /attributes/restSearch 结尾")
+	case s.Format == STIX && s.Method != "get", s.Format == MISP && !slices.Contains([]string{"get", "search"}, s.Method):
 		return ErrInput
 	}
 	switch s.Auth {
@@ -87,7 +104,7 @@ func (s *SourceSpec) Validate(policy outbound.Policy, secret string) error {
 			return nil
 		}
 	}
-	return ErrInput
+	return Invalid("认证方式与填写的账号或凭据不一致")
 }
 
 func textValid(s string, limit int) bool {
