@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -53,6 +54,9 @@ func freshHealthTime(t, now time.Time, maxAge time.Duration) bool {
 	return !t.IsZero() && !t.After(now.Add(5*time.Second)) && now.Sub(t) <= maxAge
 }
 
+// blockingErrors 是会造成流量、告警或原包缺失的采集器故障，优先于资源占用显示。
+var blockingErrors = []string{"packet_capture_unavailable", "eve_source_unavailable", "wal_unavailable", "upload_alerts_unavailable", "upload_context_unavailable"}
+
 func hostPercent(v *float64) bool { return v != nil && *v >= 0 && *v <= 100 }
 
 // HealthFor 仅按新鲜观测判定健康，连接状态仍由探针目录统一计算。
@@ -67,8 +71,10 @@ func HealthFor(status string, lastSeen *time.Time, raw json.RawMessage, threshol
 		CPU        *float64  `json:"cpu_percent"`
 		Memory     *float64  `json:"memory_percent"`
 		Disk       *float64  `json:"disk_percent"`
+		Errors     []string  `json:"errors"`
 		Capture    struct {
 			Managed bool                     `json:"managed"`
+			Status  string                   `json:"status"`
 			Quality *detectionquality.Report `json:"quality"`
 		} `json:"capture"`
 	}
@@ -80,6 +86,8 @@ func HealthFor(status string, lastSeen *time.Time, raw json.RawMessage, threshol
 	}
 	cpu, memory, disk := hostPercent(host.CPU), hostPercent(host.Memory), hostPercent(host.Disk)
 	switch {
+	case host.Capture.Status == "failed" || host.Capture.Status == "degraded" || slices.ContainsFunc(host.Errors, func(code string) bool { return slices.Contains(blockingErrors, code) }):
+		out.State = "capture_blocked"
 	case disk && *host.Disk >= float64(thresholds.Disk):
 		out.State = "disk_high"
 	case cpu && *host.CPU >= float64(thresholds.CPU):

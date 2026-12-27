@@ -15,6 +15,7 @@ export const statusTerms = {
   正常: 'success',
   需关注: 'warning',
   异常: 'danger',
+  采集受阻: 'danger',
   磁盘空间不足: 'warning',
   'CPU 占用高': 'warning',
   内存占用高: 'warning',

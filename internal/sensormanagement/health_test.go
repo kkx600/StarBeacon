@@ -82,6 +82,16 @@ func TestHealthSummaryFreshnessAndPriority(t *testing.T) {
 			}
 		})
 	}
+	for detail, state := range map[string]string{
+		`"errors":["packet_upload_unavailable","packet_capture_unavailable"]`: "capture_blocked",
+		`"capture":{"status":"failed"}`:                                       "capture_blocked",
+		`"errors":["packet_upload_unavailable"]`:                              "disk_high",
+	} {
+		raw := json.RawMessage(fmt.Sprintf(`{"observed_at":%q,"cpu_percent":10,"memory_percent":10,"disk_percent":90,%s}`, now.Format(time.RFC3339), detail))
+		if got := HealthFor("online", &now, raw, thresholds, now); got.State != state {
+			t.Fatalf("采集故障 %s 应为 %s，实得 %+v", detail, state, got)
+		}
+	}
 	if got := HealthFor("online", &now, json.RawMessage(`{"observed_at":4}`), thresholds, now); got.State != "no_data" {
 		t.Fatalf("无效观测不能形成健康结论：%+v", got)
 	}

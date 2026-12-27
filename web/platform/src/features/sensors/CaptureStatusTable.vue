@@ -9,7 +9,7 @@ import {
   readQuality,
   type QualityCounterKey,
 } from '@starbeacon/shared/detectionQuality.ts';
-import { formatBitRate, formatNumber } from '@starbeacon/shared/utils/format.ts';
+import { formatBitRate, formatBytes, formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { statusTerms, type StatusTone } from '@starbeacon/shared/terms.ts';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
@@ -55,6 +55,18 @@ function qualityMark(sensor: Sensor): Mark {
   if (report.policy.state === 'policy_applied') return { label: '策略影响', tone: 'info', note };
   return { label: '正常', tone: statusTerms.正常 };
 }
+// 原包独立于检测引擎采集，暂存写满后会单独停止。
+function packetMark(sensor: Sensor): Mark {
+  const packets = sensor.health.packet_archive;
+  if (sensor.status !== 'online') return { label: '无数据', tone: statusTerms.无数据 };
+  if (!packets?.enabled) return { label: '未启用', tone: 'neutral' };
+  const note = `暂存 ${formatBytes(packets.reserved_bytes)} / ${formatBytes(packets.quota_bytes)}`;
+  if (packets.code === 'packet_spool_full') return { label: '暂存已满', tone: 'danger', note };
+  if (packets.code) return { label: '采集失败', tone: 'danger', note };
+  return packets.state === 'capturing'
+    ? { label: '采集中', tone: 'success', note }
+    : { label: '等待采集', tone: 'info', note };
+}
 const rows = computed(() =>
   props.items.map(sensor => {
     const interfaces = mirrorInterfaces(sensor.health.capture);
@@ -68,6 +80,7 @@ const rows = computed(() =>
       pending: online ? sensor.health.wal_pending : undefined,
       capture: captureMark(sensor),
       quality: qualityMark(sensor),
+      packets: packetMark(sensor),
     };
   }),
 );
@@ -80,13 +93,14 @@ const columns = [
   { title: '包/秒', key: 'packets', width: 78, align: 'right' as const },
   { title: '网卡丢弃/秒', key: 'dropped', width: 96, align: 'right' as const },
   { title: '引擎丢包率', key: 'drop', width: 92, align: 'right' as const },
+  { title: '原包采集', key: 'archive', width: 96 },
   { title: '本区间质量', key: 'quality', width: 250, ellipsis: true },
   { title: '待上报', key: 'pending', width: 74, align: 'right' as const, optional: 1 },
   { title: '观测时间', key: 'seen', width: 150, optional: 2 },
 ];
 </script>
 <template>
-  <ListTable :columns="columns" :data-source="rows" :scroll="{ x: 1172 }">
+  <ListTable :columns="columns" :data-source="rows" :scroll="{ x: 1268 }">
     <template #bodyCell="{ column, record }">
       <button
         v-if="column.key === 'name'"
@@ -98,6 +112,12 @@ const columns = [
         {{ record.sensor.name }}
       </button>
       <StatusTag v-else-if="column.key === 'capture'" :tone="record.capture.tone" :value="record.capture.label" />
+      <StatusTag
+        v-else-if="column.key === 'archive'"
+        :tone="record.packets.tone"
+        :value="record.packets.label"
+        :title="record.packets.note"
+      />
       <span v-else-if="column.key === 'interfaces'" class="technical" :title="record.interfaces">{{
         record.interfaces || '—'
       }}</span>

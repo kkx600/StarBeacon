@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"strconv"
 	"sync"
@@ -44,6 +45,8 @@ type PacketArchiveController struct {
 	progress map[string]packetarchive.CaptureProgress
 	cancel   context.CancelFunc
 	done     chan struct{}
+	// transferIdle 是发送没有任何进展时的放弃时限，verifyWait 是全部发出后等待平台确认的时限。
+	transferIdle, verifyWait time.Duration
 }
 
 func NewPacketArchiveController(c config.Config, w *WAL, capture *CaptureSupervisor) (*PacketArchiveController, error) {
@@ -55,7 +58,7 @@ func NewPacketArchiveController(c config.Config, w *WAL, capture *CaptureSupervi
 		return nil, err
 	}
 	spool.RetentionFile = c.PacketRetentionFile
-	return &PacketArchiveController{Config: c, Spool: spool, Capture: capture, WAL: w, progress: map[string]packetarchive.CaptureProgress{}, state: PacketArchiveState{Enabled: true, State: "waiting", Codec: c.PacketCodec, QuotaBytes: strconv.FormatInt(c.PacketSpoolBytes, 10), Interfaces: []packetarchive.CaptureProgress{}}}, nil
+	return &PacketArchiveController{Config: c, Spool: spool, Capture: capture, WAL: w, transferIdle: packetarchive.TransferIdleTimeout, verifyWait: packetarchive.VerifyTimeout + time.Minute, progress: map[string]packetarchive.CaptureProgress{}, state: PacketArchiveState{Enabled: true, State: "waiting", Codec: c.PacketCodec, QuotaBytes: strconv.FormatInt(c.PacketSpoolBytes, 10), Interfaces: []packetarchive.CaptureProgress{}}}, nil
 }
 func (p *PacketArchiveController) Snapshot() PacketArchiveState {
 	p.mu.Lock()
@@ -194,6 +197,7 @@ const packetUploads = 4
 func (p *PacketArchiveController) Upload(ctx context.Context, client sensorv1.SensorServiceClient) error {
 	active := map[string]bool{}
 	finished := make(chan string)
+	slots := newUploadSlots(packetUploads)
 	var running sync.WaitGroup
 	defer running.Wait()
 	for ctx.Err() == nil {
@@ -207,7 +211,7 @@ func (p *PacketArchiveController) Upload(ctx context.Context, client sensorv1.Se
 			}
 			active[row.ID] = true
 			running.Go(func() {
-				p.uploadUntilConfirmed(ctx, client, row)
+				p.uploadUntilConfirmed(ctx, client, row, slots)
 				select {
 				case finished <- row.ID:
 				case <-ctx.Done():
@@ -226,11 +230,18 @@ func (p *PacketArchiveController) Upload(ctx context.Context, client sensorv1.Se
 	return nil
 }
 
-func (p *PacketArchiveController) uploadUntilConfirmed(ctx context.Context, client sensorv1.SensorServiceClient, row packetarchive.LocalRecord) {
+func (p *PacketArchiveController) uploadUntilConfirmed(ctx context.Context, client sensorv1.SensorServiceClient, row packetarchive.LocalRecord, slots *uploadSlots) {
 	for backoff := time.Second; ; backoff = min(backoff*2, transport.RetryLimit) {
+		if !slots.acquire(ctx) {
+			return
+		}
 		err := p.uploadSegment(ctx, client, row)
+		slots.release(!interrupted(err))
 		if ctx.Err() != nil {
 			return
+		}
+		if err != nil {
+			slog.Warn("原包上传待重试", "archive_id", row.ID, "error", err)
 		}
 		p.WAL.setFailure("packet_upload_unavailable", err != nil)
 		if err == nil {
@@ -268,12 +279,64 @@ func (p *PacketArchiveController) uploadSegment(ctx context.Context, client sens
 		p.state.LastSeal = last
 		p.mu.Unlock()
 	}
-	call, cancel := context.WithTimeout(ctx, packetarchive.TransferTimeout(row.Manifest.Encoding))
-	defer cancel()
-	return p.uploadOne(call, client, row)
+	return p.uploadOne(ctx, client, row)
 }
 
-func (p *PacketArchiveController) uploadOne(ctx context.Context, client sensorv1.SensorServiceClient, row packetarchive.LocalRecord) error {
+var errTransferStalled = errors.New("原包上传长时间没有进展")
+
+// interrupted 判断失败是否由链路或平台处理不过来造成，此时应减少同时上传的段数。
+func interrupted(err error) bool {
+	switch status.Code(err) {
+	case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled, codes.ResourceExhausted:
+		return true
+	}
+	return errors.Is(err, errTransferStalled)
+}
+
+// uploadSlots 按结果调整同时上传的段数：中断后减一，成功后加一，始终保留一路。
+// 慢链路上多路平分带宽会让每一份都传得更久，减少并行能尽快完成最早的一份。
+type uploadSlots struct {
+	mu                  sync.Mutex
+	limit, running, max int
+	changed             chan struct{}
+}
+
+func newUploadSlots(limit int) *uploadSlots {
+	return &uploadSlots{limit: limit, max: limit, changed: make(chan struct{})}
+}
+
+func (s *uploadSlots) acquire(ctx context.Context) bool {
+	for {
+		s.mu.Lock()
+		if s.running < s.limit {
+			s.running++
+			s.mu.Unlock()
+			return ctx.Err() == nil
+		}
+		changed := s.changed
+		s.mu.Unlock()
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+func (s *uploadSlots) release(completed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running--
+	if completed {
+		s.limit = min(s.max, s.limit+1)
+	} else {
+		s.limit = max(1, s.limit-1)
+	}
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
+func (p *PacketArchiveController) uploadOne(ctx context.Context, client sensorv1.SensorServiceClient, row packetarchive.LocalRecord) (err error) {
 	file, row, err := p.Spool.OpenStored(row.ID)
 	if err != nil {
 		return err
@@ -283,6 +346,15 @@ func (p *PacketArchiveController) uploadOne(ctx context.Context, client sensorv1
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	watchdog := time.AfterFunc(p.transferIdle, func() { cancel(errTransferStalled) })
+	defer watchdog.Stop()
+	defer func() {
+		if errors.Is(context.Cause(ctx), errTransferStalled) {
+			err = errTransferStalled
+		}
+	}()
 	stream, err := client.UploadPacketArchive(ctx)
 	if err != nil {
 		return err
@@ -297,9 +369,14 @@ func (p *PacketArchiveController) uploadOne(ctx context.Context, client sensorv1
 		n, e := file.Read(buffer)
 		if n > 0 {
 			if err = stream.Send(&sensorv1.PacketArchiveChunk{Offset: offset, Data: buffer[:n]}); err != nil {
+				// 平台提前结束时发送只返回 EOF，真实原因须从接收侧取得。
+				if _, final := stream.CloseAndRecv(); final != nil {
+					return final
+				}
 				return err
 			}
 			offset += uint64(n)
+			watchdog.Reset(p.transferIdle)
 		}
 		if e == io.EOF {
 			break
@@ -308,6 +385,8 @@ func (p *PacketArchiveController) uploadOne(ctx context.Context, client sensorv1
 			return e
 		}
 	}
+	// 平台收齐后还要解码、核验并写入对象存储，这段时间没有字节往来。
+	watchdog.Reset(p.verifyWait)
 	ack, err := stream.CloseAndRecv()
 	if err != nil {
 		return err

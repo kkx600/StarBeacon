@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, type Component, type ShallowRef } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -445,6 +445,13 @@ describe('日志工作区', () => {
 });
 
 describe('采集器管理', () => {
+  // 按需加载的页面先行载入，避免主机繁忙时首次转换超过等待时间。
+  beforeAll(() =>
+    Promise.all([
+      import('../packages/shared/src/components/ReplayWorkspace.vue'),
+      import('../packages/shared/src/components/DetectionQualityDialog.vue'),
+    ]),
+  );
   it('独立运行概况保留资源、缺测与引擎观测', async () => {
     const { wrapper } = await collector('/overview/status');
     expect(wrapper.get('h1').text()).toBe('运行状态');

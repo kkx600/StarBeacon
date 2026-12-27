@@ -501,6 +501,13 @@ describe('各探针采集状态', () => {
       health_summary: { state: 'normal', drop_percent: 0.25 },
       health: {
         wal_pending: 7,
+        packet_archive: {
+          enabled: true,
+          state: 'failed',
+          code: 'packet_spool_full',
+          reserved_bytes: '19330498560',
+          quota_bytes: '21474836480',
+        },
         metrics: { interfaces: [nic, { ...nic, name: 'ens160', rx_bps: 5e6 }] },
         capture: {
           status: 'running',
@@ -523,12 +530,14 @@ describe('各探针采集状态', () => {
       global,
     });
     const rows = wrapper.findAll('tbody tr.ant-table-row').map(row => row.text());
-    for (const text of ['采集中', 'ens192', '90 Mbit/s', '12,000', '0.25%', '有丢包', '内核丢包'])
+    for (const text of ['采集中', 'ens192', '90 Mbit/s', '12,000', '0.25%', '有丢包', '内核丢包', '暂存已满'])
       expect(rows[0]).toContain(text);
     expect(rows[1]).toContain('离线');
     expect(rows[1]).not.toContain('Mbit/s');
     expect(rows[1]).not.toContain('有丢包');
+    expect(rows[1]).not.toContain('暂存已满');
     expect(rows[2]).toContain('外部引擎');
+    expect(rows[2]).toContain('未启用');
     await wrapper.get('.record-link').trigger('click');
     expect(wrapper.emitted('view')?.[0]?.[0]).toEqual(online);
   });

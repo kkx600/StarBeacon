@@ -81,7 +81,7 @@ func (p *Postgres) BeginPacketArchive(ctx context.Context, id transport.SensorId
 	if err != nil || m.Capture.TenantID != id.TenantID || m.Capture.SensorID != id.SensorID || m.Capture.RegistrationID != id.RegistrationID || m.Capture.EndedAt.After(time.Now().Add(5*time.Minute)) {
 		return v, false, packetarchive.ErrIntegrity
 	}
-	leaseSeconds := max(3*time.Minute, packetarchive.TransferTimeout(m.Encoding)+time.Minute).Seconds()
+	leaseSeconds := packetarchive.TransferLease.Seconds()
 	err = p.TenantTx(ctx, id.TenantID, func(tx pgx.Tx) error {
 		if e := packetSensor(ctx, tx, id); e != nil {
 			return e
@@ -183,6 +183,18 @@ func (p *Postgres) CompletePacketArchive(ctx context.Context, id transport.Senso
 	})
 	return v, err
 }
+
+// RenewPacketLease 延长在途上传的租约。租约已被其他上传取得或已过期时返回 ErrConflict。
+func (p *Postgres) RenewPacketLease(ctx context.Context, id transport.SensorIdentity, row PacketArchive) error {
+	return p.TenantTx(ctx, id.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE packet_archives SET lease_until=now()+make_interval(secs=>$6) WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 AND lease_token=$5 AND lease_until>now() AND state IN('uploading','stored')`, id.TenantID, row.ID, id.SensorID, id.RegistrationID, row.LeaseToken, packetarchive.TransferLease.Seconds())
+		if err == nil && tag.RowsAffected() != 1 {
+			return ErrConflict
+		}
+		return err
+	})
+}
+
 func (p *Postgres) ReleasePacketLease(ctx context.Context, id transport.SensorIdentity, row PacketArchive) error {
 	return p.TenantTx(ctx, id.TenantID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE packet_archives SET lease_until=now() WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 AND lease_token=$5 AND state IN('uploading','stored')`, id.TenantID, row.ID, id.SensorID, id.RegistrationID, row.LeaseToken)

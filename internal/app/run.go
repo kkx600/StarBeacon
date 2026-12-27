@@ -79,7 +79,7 @@ func serveGRPC(ctx context.Context, c config.Config, service *ingest.Server) err
 	}
 	connectionGrace := 30 * time.Second
 	if service.ControlOnly && service.Packets != nil {
-		connectionGrace = packetarchive.MaxTransferTimeout
+		connectionGrace = packetarchive.TransferConnectionGrace
 	}
 	s := grpc.NewServer(grpc.Creds(credentials.NewTLS(t)), grpc.MaxRecvMsgSize(4*1024*1024), grpc.MaxConcurrentStreams(16), grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: 5 * time.Minute, MaxConnectionAgeGrace: connectionGrace}))
 	sensorv1.RegisterSensorServiceServer(s, service)

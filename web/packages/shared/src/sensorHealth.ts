@@ -29,6 +29,7 @@ export const sensorHealthLabels = {
   no_data: '无数据',
   partial: '指标不全',
   normal: '正常',
+  capture_blocked: '采集受阻',
   disk_high: '磁盘空间不足',
   cpu_high: 'CPU 占用高',
   memory_high: '内存占用高',

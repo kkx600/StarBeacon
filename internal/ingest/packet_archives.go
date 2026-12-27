@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"runtime"
 	"time"
@@ -13,6 +14,7 @@ import (
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/store"
+	"github.com/kkx600/StarBeacon/internal/transport"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -34,10 +36,15 @@ func (s *Server) UploadPacketArchive(stream grpc.ClientStreamingServer[sensorv1.
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	budget := make(chan time.Duration, 1)
+	budget := make(chan time.Duration)
 	go func() {
 		defer func() { <-packetTransfers }()
-		done <- s.receivePacketArchive(ctx, stream, budget)
+		done <- s.receivePacketArchive(ctx, stream, func(limit time.Duration) {
+			select {
+			case budget <- limit:
+			case <-ctx.Done():
+			}
+		})
 	}()
 	timer := time.NewTimer(packetarchive.TransferStartTimeout)
 	defer timer.Stop()
@@ -54,7 +61,7 @@ func (s *Server) UploadPacketArchive(stream grpc.ClientStreamingServer[sensorv1.
 		}
 	}
 }
-func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStreamingServer[sensorv1.PacketArchiveChunk, sensorv1.PacketArchiveAck], budget chan<- time.Duration) error {
+func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStreamingServer[sensorv1.PacketArchiveChunk, sensorv1.PacketArchiveAck], extend func(time.Duration)) error {
 	id, err := s.identity(ctx)
 	if err != nil {
 		return err
@@ -70,7 +77,7 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 	if err != nil || manifest.Encoding.Level == packetarchive.ColdLevel {
 		return status.Error(codes.InvalidArgument, "原包目录格式无效")
 	}
-	budget <- packetarchive.TransferTimeout(manifest.Encoding)
+	extend(packetarchive.TransferIdleTimeout)
 	// 共享存储低于准入保留空间时先拒绝新数据并触发回收，避免在回收前写满磁盘。
 	if measurer, ok := s.Packets.(packetarchive.Measurer); ok {
 		usage, err := measurer.Usage()
@@ -92,7 +99,9 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 		return status.Error(codes.FailedPrecondition, "原包身份、目录或持久状态未能核对")
 	}
 	if acquired {
+		renewing := s.renewPacketLease(ctx, id, row)
 		defer func() {
+			renewing()
 			release, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = s.DB.ReleasePacketLease(release, id, row)
@@ -112,6 +121,7 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 	defer os.Remove(file.Name())
 	hash := sha256.New()
 	var offset, checked int64
+	extended := time.Now()
 	for {
 		if ctx.Err() != nil {
 			return status.Error(codes.DeadlineExceeded, "原包传输已取消")
@@ -132,6 +142,10 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 			}
 			checked = offset
 		}
+		if time.Since(extended) >= time.Second {
+			extend(packetarchive.TransferIdleTimeout)
+			extended = time.Now()
+		}
 		n, e := file.Write(chunk.Data)
 		if e != nil || n != len(chunk.Data) {
 			return status.Error(codes.Unavailable, "原包验证暂存写入中断")
@@ -142,6 +156,7 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 	if offset != manifest.Encoding.StoredBytes || hex.EncodeToString(hash.Sum(nil)) != manifest.Encoding.StoredSHA256 {
 		return status.Error(codes.DataLoss, "原包存储字节与冻结摘要不一致")
 	}
+	extend(packetarchive.VerifyTimeout)
 	// 暂存文件只供本次核验，结束即删除，持久化由对象存储写入保证，不单独刷盘。
 	decoded, err := os.CreateTemp(s.PacketStaging, ".packet-validation-")
 	if err != nil {
@@ -192,4 +207,32 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 	}
 	ack := row.Acknowledgement()
 	return stream.SendAndClose(&sensorv1.PacketArchiveAck{Id: ack.ID, ManifestSha256: ack.ManifestSHA256, RawSha256: ack.RawSHA256, StoredSha256: ack.StoredSHA256, StoredBytes: uint64(ack.StoredBytes), ObjectVersion: ack.ObjectVersion, ExpiresAt: timestamppb.New(ack.ExpiresAt)})
+}
+
+// renewPacketLease 在传输和核验期间续租，返回的函数停止续租并等待在途更新结束，避免释放后又被延长。
+func (s *Server) renewPacketLease(ctx context.Context, id transport.SensorIdentity, row store.PacketArchive) func() {
+	run, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(packetarchive.TransferLeaseRenewal)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-run.Done():
+				return
+			case <-ticker.C:
+			}
+			call, cancel := context.WithTimeout(run, 10*time.Second)
+			err := s.DB.RenewPacketLease(call, id, row)
+			cancel()
+			if err != nil && run.Err() == nil {
+				slog.Warn("原包上传租约续期失败", "archive_id", row.ID, "error", err)
+			}
+		}
+	}()
+	return func() {
+		stop()
+		<-done
+	}
 }

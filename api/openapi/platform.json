@@ -32618,7 +32618,7 @@
           "health_summary": {
             "type": "object",
             "properties": {
-              "state": {"type": "string", "enum": ["no_data", "partial", "normal", "disk_high", "cpu_high", "memory_high", "drop_high"]},
+              "state": {"type": "string", "enum": ["no_data", "partial", "normal", "capture_blocked", "disk_high", "cpu_high", "memory_high", "drop_high"]},
               "drop_percent": {
                 "type": ["number", "null"],
                 "minimum": 0,

@@ -510,7 +510,21 @@ func TestPacketArchiveDirectoryLeaseQuotaCASAndCustomRetention(t *testing.T) {
 	if err = f.Runtime.RegisterPacketObject(ctx, id, stale, "version_one"); !errors.Is(err, store.ErrConflict) {
 		t.Fatal("过期租约可提交版本", err)
 	}
+	_, err = f.Owner.Pool.Exec(ctx, `UPDATE packet_archives SET lease_until=now()+interval '5 seconds' WHERE tenant_id=$1 AND id=$2`, id.TenantID, row.ID)
+	require(t, err)
+	require(t, f.Runtime.RenewPacketLease(ctx, id, row))
+	var remaining float64
+	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT extract(epoch FROM lease_until-now()) FROM packet_archives WHERE tenant_id=$1 AND id=$2`, id.TenantID, row.ID).Scan(&remaining))
+	if remaining < packetarchive.TransferLease.Seconds()-5 {
+		t.Fatal("在途上传未续租", remaining)
+	}
+	if err = f.Runtime.RenewPacketLease(ctx, id, stale); !errors.Is(err, store.ErrConflict) {
+		t.Fatal("其他上传可延长租约", err)
+	}
 	require(t, f.Runtime.ReleasePacketLease(ctx, id, row))
+	if err = f.Runtime.RenewPacketLease(ctx, id, row); !errors.Is(err, store.ErrConflict) {
+		t.Fatal("释放后仍可续租", err)
+	}
 	retry, acquired, err := f.Runtime.BeginPacketArchive(ctx, id, m)
 	require(t, err)
 	if !acquired || retry.LeaseToken == row.LeaseToken || !retry.ExpiresAt.Equal(row.ExpiresAt) {

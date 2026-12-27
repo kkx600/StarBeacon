@@ -379,6 +379,67 @@ func TestPacketUploadRunsSegmentsInParallelAndIsolatesFailure(t *testing.T) {
 	}
 }
 
+// 平台没有响应时按进展超时放弃，原件保留；持续有进展的慢上传不受总时长限制。
+func TestPacketUploadStopsOnlyWithoutProgress(t *testing.T) {
+	p, _ := packetControllerFixture(t)
+	p.transferIdle, p.verifyWait = 200*time.Millisecond, 200*time.Millisecond
+	row, _ := localPacketFixture(t, p, "packet_stalled", true)
+	release := make(chan struct{})
+	defer close(release)
+	client := packetProtocolClient(t, &packetProtocolServer{gate: func() { <-release }})
+	started := time.Now()
+	err := p.uploadOne(context.Background(), client, row)
+	if !errors.Is(err, errTransferStalled) || !interrupted(err) || time.Since(started) > 5*time.Second {
+		t.Fatal("没有进展的上传未按时放弃", err, time.Since(started))
+	}
+	if current, err := p.Spool.Record(row.ID); err != nil || current.State != "ready" {
+		t.Fatal("放弃上传后原件状态改变", current.State, err)
+	}
+	p.verifyWait = 5 * time.Second
+	slow := packetProtocolClient(t, &packetProtocolServer{gate: func() { time.Sleep(600 * time.Millisecond) }})
+	if err := p.uploadOne(context.Background(), slow, row); err != nil {
+		t.Fatal("平台核验较慢时放弃了已传完的原包", err)
+	}
+}
+
+func TestUploadSlotsShrinkOnInterruptionAndRecover(t *testing.T) {
+	ctx := context.Background()
+	slots := newUploadSlots(4)
+	for range 4 {
+		if !slots.acquire(ctx) {
+			t.Fatal("初始并行数不足")
+		}
+	}
+	blocked := func() bool {
+		short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
+		defer cancel()
+		return !slots.acquire(short)
+	}
+	for range 4 {
+		slots.release(false)
+	}
+	if !slots.acquire(ctx) || !blocked() {
+		t.Fatal("连续中断后没有降到一路")
+	}
+	waiting := make(chan bool, 1)
+	go func() { waiting <- slots.acquire(ctx) }()
+	slots.release(true)
+	if !<-waiting || !slots.acquire(ctx) || !blocked() {
+		t.Fatal("上传成功后没有逐步恢复并行")
+	}
+	for err, want := range map[error]bool{
+		status.Error(codes.Unavailable, ""): true, status.Error(codes.DeadlineExceeded, ""): true, errTransferStalled: true,
+		status.Error(codes.DataLoss, ""): false, packetarchive.ErrIntegrity: false,
+	} {
+		if interrupted(err) != want {
+			t.Fatal("上传失败原因判断错误", err)
+		}
+	}
+	if interrupted(nil) {
+		t.Fatal("成功被视为中断")
+	}
+}
+
 func TestLocalPacketDirectoryAuthenticationDownloadAuditAndUnavailableStates(t *testing.T) {
 	p, w := packetControllerFixture(t)
 	identity, err := NewLocalIdentity(w, "packet-local-test-password")
