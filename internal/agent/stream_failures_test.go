@@ -335,7 +335,7 @@ func TestReplayResultRejectsIncompleteOutputAndBoundsSummaries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for i := 0; i < 12; i++ {
+	for i := 0; i < 42; i++ {
 		if err = encoder.Encode(map[string]any{"event_type": "flow", "flow": map[string]any{"bytes_toserver": i}}); err != nil {
 			f.Close()
 			t.Fatal(err)
@@ -352,7 +352,7 @@ func TestReplayResultRejectsIncompleteOutputAndBoundsSummaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result["alert_count"] != 201 || result["anomaly_count"] != 2 || result["alerts_truncated"] != true || result["rule_hits_truncated"] != true || len(result["alerts"].([]map[string]any)) != 30 || len(result["flow_samples"].([]map[string]any)) != 10 || result["packets_processed"] != "18446744073709551614" {
+	if result["alert_count"] != 201 || result["anomaly_count"] != 2 || result["alerts_truncated"] != true || result["rule_hits_truncated"] != true || len(result["alerts"].([]map[string]any)) != 30 || len(result["flow_samples"].([]map[string]any)) != 30 || result["flow_count"] != 42 || result["packets_processed"] != "18446744073709551614" {
 		t.Fatal("结果截断或大数精度不正确")
 	}
 	if text := result["alerts"].([]map[string]any)[0]["signature"].(string); len(text) > 1024+len("…") || !strings.HasSuffix(text, "…") {

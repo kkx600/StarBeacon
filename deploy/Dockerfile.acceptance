@@ -29,6 +29,7 @@ COPY internal ./internal
 COPY migrations ./migrations
 COPY api/sensor ./api/sensor
 COPY tests ./tests
+COPY deploy/production/geoip ./deploy/production/geoip
 COPY scripts/check_go_coverage.py ./scripts/check_go_coverage.py
 RUN CGO_ENABLED=0 go build -trimpath -cover -covermode=atomic -coverpkg=./cmd/...,./internal/... -o /usr/local/bin/ ./cmd/...
 USER 65532:65532
