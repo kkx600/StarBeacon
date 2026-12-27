@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { Modal as AModal, Select as ASelect, type TableColumnType } from 'ant-design-vue';
@@ -330,7 +331,7 @@ const fieldCoverage = {
 <template>
   <WorkspaceTabs :active="view" :items="[...views]" label="威胁情报视图" @change="changeView" />
   <PageHeader title="威胁情报" :description="descriptions[view]">
-    <a-button :loading="busy" @click="reload">刷新</a-button>
+    <RefreshControl :loading="busy" @refresh="reload" />
     <a-button v-if="view === 'sources'" type="primary" @click="sourceDialog = { action: 'create' }"
       >接入情报源</a-button
     >

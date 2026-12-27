@@ -26,11 +26,11 @@ const columns = computed(() => [
     : props.kind === 'networks'
       ? [
           { title: '网段', key: 'prefix', width: 160, className: 'technical', ellipsis: true },
-          { title: '用途', key: 'purpose', width: 130 },
+          { title: '用途', key: 'purpose', width: 130, optional: 3 },
         ]
-      : [{ title: '责任人', key: 'owner', width: 160, ellipsis: true }]),
+      : [{ title: '责任人', key: 'owner', width: 160, ellipsis: true, optional: 3 }]),
   { title: '状态', key: 'active', width: 90 },
-  { title: '更新时间', key: 'updated_at', width: 180 },
+  { title: '更新时间', key: 'updated_at', width: 180, optional: 3 },
   { title: '操作', key: 'actions', width: 110, fixed: 'right' as const },
 ]);
 function interfaces(record: InventoryRecord) {

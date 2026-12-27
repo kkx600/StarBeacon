@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('评估记录');
 import { onScopeDispose, reactive, ref, shallowRef, watch } from 'vue';
@@ -104,7 +105,7 @@ onScopeDispose(() => read?.abort());
     description="按持久提交倒序查看本账号的评估档案。判断与持续决策授权独立留档，详情可核对自动任务或未授权原因。模型自报分数未经校准。"
     notice="记录默认保留 180 天。刷新首屏可读取新记录，游标到期时请重新检索。"
   >
-    <a-button :loading="model.pending.value" @click="refresh">刷新</a-button>
+    <RefreshControl :loading="model.pending.value" @refresh="refresh" />
   </PageHeader>
   <form @submit.prevent="search">
     <ListFilters label="评估记录筛选" :columns="4">

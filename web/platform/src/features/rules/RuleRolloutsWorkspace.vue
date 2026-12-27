@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { shallowRef } from 'vue';
 import { Modal as AModal } from 'ant-design-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -57,8 +58,10 @@ function openStop() {
           >停止后续发布</a-button
         ></template
       ><template v-else
-        ><a-button :loading="state.pending.value" @click="state.refresh">刷新</a-button
-        ><a-button type="primary" :disabled="state.saving.value || !!state.unconfirmed.value" @click="state.open"
+        ><RefreshControl :loading="state.pending.value" @refresh="state.refresh" /><a-button
+          type="primary"
+          :disabled="state.saving.value || !!state.unconfirmed.value"
+          @click="state.open"
           >创建分批发布</a-button
         ></template
       >

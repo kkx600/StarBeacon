@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { refreshing } from '@starbeacon/shared/refresh.ts';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, defineAsyncComponent, onMounted, onScopeDispose, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -27,7 +29,7 @@ const GroupOperations = defineAsyncComponent(() => import('./GroupOperations.vue
 const GroupRiskSummary = defineAsyncComponent(() => import('./GroupRiskSummary.vue'));
 const GroupAssetSummary = defineAsyncComponent(() => import('./GroupAssetSummary.vue'));
 const MonitoringCoverage = defineAsyncComponent(() => import('./MonitoringCoverage.vue'));
-const OverviewChart = defineAsyncComponent(() => import('./OverviewChart.vue'));
+const ChartView = defineAsyncComponent(() => import('@starbeacon/shared/components/ChartView.vue'));
 const message = useFeedback();
 const props = withDefaults(defineProps<{ screen?: boolean }>(), { screen: false });
 const ACollapsePanel = ACollapse.Panel;
@@ -194,10 +196,11 @@ function alerts() {
             ]"
             @change="state.refresh"
           /><a-checkbox v-model:checked="automatic">自动刷新</a-checkbox
-          ><a-button :loading="pending" @click="state.refresh">刷新</a-button
-          ><a-button v-if="props.screen" :aria-pressed="isFullscreen" @click="fullscreen">{{
-            isFullscreen ? '退出全屏' : '全屏展示'
-          }}</a-button
+          ><RefreshControl :loading="pending" @refresh="state.refresh" /><a-button
+            v-if="props.screen"
+            :aria-pressed="isFullscreen"
+            @click="fullscreen"
+            >{{ isFullscreen ? '退出全屏' : '全屏展示' }}</a-button
           ><a-button v-else @click="router.push('/overview/screen')">态势大屏</a-button>
         </div>
       </PageHeader>
@@ -246,7 +249,7 @@ function alerts() {
                 <h2>告警趋势</h2>
                 <span>{{ trendInterval }}</span>
               </div>
-              <OverviewChart
+              <ChartView
                 v-if="data.events.total !== '0' && data.events.trend.length"
                 :option="trend"
                 :label="trendLabel"
@@ -279,7 +282,7 @@ function alerts() {
                 <h2>协议分布</h2>
                 <a-button type="link" size="small" @click="show('协议分布', data.events.protocols)">查看分布</a-button>
               </div>
-              <OverviewChart
+              <ChartView
                 v-if="data.events.total !== '0' && data.events.protocols.buckets.length"
                 :option="protocolOption"
                 :label="distributionLabel('协议 Top 10 分布', data.events.protocols)"
@@ -291,7 +294,7 @@ function alerts() {
                 <h2>规则命中分布</h2>
                 <a-button type="link" size="small" @click="show('规则命中分布', data.events.rules)">查看分布</a-button>
               </div>
-              <OverviewChart
+              <ChartView
                 v-if="data.events.total !== '0' && data.events.rules.buckets.length"
                 :option="ruleOption"
                 :label="distributionLabel('规则 Top 10 分布', data.events.rules)"
@@ -325,10 +328,14 @@ function alerts() {
               </dl>
             </section>
           </div>
-          <GroupAssetSummary v-if="data.group_assets && !error" v-show="!pending" :summary="data.group_assets" />
-          <GroupRiskSummary v-if="!error && !pending" :as-of="data.window.end" />
-          <GroupAssetImpact v-if="!error && !pending" :window="data.window" />
-          <GroupOperations v-if="!error && !pending" :window="data.window" />
+          <GroupAssetSummary
+            v-if="data.group_assets && !error"
+            v-show="!pending || refreshing"
+            :summary="data.group_assets"
+          />
+          <GroupRiskSummary v-if="!error && (!pending || refreshing)" :as-of="data.window.end" />
+          <GroupAssetImpact v-if="!error && (!pending || refreshing)" :window="data.window" />
+          <GroupOperations v-if="!error && (!pending || refreshing)" :window="data.window" />
           <MonitoringCoverage :window="data.window" />
           <a-collapse class="section-gap"
             ><a-collapse-panel key="limits" header="统计口径与观测限制"
@@ -498,11 +505,11 @@ function alerts() {
   border-radius: 0;
   overflow: auto;
 }
-.overview-screen .overview-chart {
+.overview-screen .chart-view {
   height: 280px;
 }
 @media (min-width: 1650px) {
-  .overview-screen .overview-chart {
+  .overview-screen .chart-view {
     height: 340px;
   }
 }

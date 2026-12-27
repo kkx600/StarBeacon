@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from './RefreshControl.vue';
 import { useFeedback } from '../composables/useFeedback';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import type { TableRowSelection } from 'ant-design-vue/es/table/interface';
@@ -210,7 +211,7 @@ function inspect(row: PacketRecord) {
         <a-button v-if="!local" :disabled="pending || !!error || !exportArchives.length" @click="exportOpen = true"
           >会话导出{{ exportArchives.length ? `（${exportArchives.length}）` : '' }}</a-button
         >
-        <a-button :loading="pending" @click="refresh">刷新原包</a-button>
+        <RefreshControl :loading="pending" @refresh="refresh" />
       </div>
     </div>
     <MetricBar

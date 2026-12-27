@@ -216,7 +216,7 @@ describe('Syslog 来源与检索', () => {
     await vi.waitFor(() => expect(w.text()).toContain('边界设备日志'));
     expect(w.get('h1').text()).toBe('Syslog 接收');
     request.mockRejectedValueOnce(new Error('目录连接中断'));
-    await click('刷新来源');
+    await click('刷新');
     await vi.waitFor(() => expect(w.text()).toContain('目录连接中断'));
     expect(w.text()).toContain('边界设备日志');
     await w.get('[aria-label="Syslog 来源标识"]').setValue('UPPER');
@@ -229,7 +229,7 @@ describe('Syslog 来源与检索', () => {
     await vi.waitFor(() => expect(w.text()).toContain('当前条件下没有 Syslog 来源'));
     const blocked = deferred<unknown>();
     request.mockReturnValueOnce(blocked.promise);
-    await click('刷新来源');
+    await click('刷新');
     const signal = request.mock.lastCall?.[1].signal;
     w.unmount();
     expect(signal.aborted).toBe(true);
@@ -284,7 +284,7 @@ describe('Syslog 来源与检索', () => {
     await click('重置');
     await vi.waitFor(() => expect(w.text()).toContain('当前条件下没有日志记录'));
     request.mockRejectedValueOnce(new Error('检索连接中断'));
-    await click('刷新结果');
+    await click('刷新');
     await vi.waitFor(() => expect(w.text()).toContain('检索连接中断'));
   });
   it('合成原型空、加载、错误、详情和字节展示与工程组件一致', async () => {

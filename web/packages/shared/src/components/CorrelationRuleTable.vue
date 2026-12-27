@@ -26,7 +26,7 @@ const columns = [
   { title: '窗口 / 阈值', key: 'window', width: 150 },
   { title: '状态', key: 'active', width: 120 },
   { title: '修订', dataIndex: 'revision', width: 80 },
-  { title: '保存时间', key: 'created', width: 180 },
+  { title: '保存时间', key: 'created', width: 180, optional: 3 },
   { title: '操作', key: 'actions', width: 220, fixed: 'right' as const },
 ];
 </script>

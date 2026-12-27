@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { refreshing } from '@starbeacon/shared/refresh.ts';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('报告计划');
@@ -46,7 +48,7 @@ const columns = [
   { title: '计划名称', dataIndex: ['spec', 'name'], width: 160, ellipsis: true },
   { title: '修订', dataIndex: 'revision', width: 65 },
   { title: '报告周期', key: 'kind', width: 106 },
-  { title: '时区', dataIndex: ['spec', 'timezone'], width: 150, ellipsis: true },
+  { title: '时区', dataIndex: ['spec', 'timezone'], width: 150, ellipsis: true, optional: 3 },
   { title: '执行时间', dataIndex: ['spec', 'at'], width: 85 },
   { title: '智能总结', key: 'provider', width: 134, ellipsis: true },
   { title: '模型修订', key: 'providerRevision', width: 82 },
@@ -59,10 +61,10 @@ const runColumns = [
   { title: '报告周期', key: 'period', width: 156, ellipsis: true },
   { title: '计划修订', dataIndex: 'plan_revision', width: 76 },
   { title: '状态', key: 'state', width: 140 },
-  { title: '计划槽位', key: 'due', width: 172 },
+  { title: '计划槽位', key: 'due', width: 172, optional: 3 },
   { title: '实际槽位', key: 'effective', width: 172 },
   { title: '处理说明', key: 'reason', width: 235, ellipsis: true },
-  { title: '错过槽位范围', key: 'skipped', width: 346, ellipsis: true },
+  { title: '错过槽位范围', key: 'skipped', width: 346, ellipsis: true, optional: 3 },
   { title: '操作', key: 'action', width: 100, fixed: 'right' as const },
 ];
 function edit(record: ReportPlan | null) {
@@ -111,7 +113,7 @@ function closeRuns() {
       <a-button :loading="runsPending" @click="state.loadRuns()">刷新记录</a-button>
     </template>
     <template v-else>
-      <a-button :loading="pending" @click="state.refresh">刷新</a-button>
+      <RefreshControl :loading="pending" @refresh="state.refresh" />
       <a-button
         type="primary"
         :disabled="pending || busy || unconfirmed || !!error || items.length >= 32"
@@ -147,7 +149,7 @@ function closeRuns() {
     <div class="table-toolbar">
       <h2>报告计划</h2>
       <MetricBar
-        v-if="!pending && !error"
+        v-if="(!pending || refreshing) && !error"
         embedded
         :items="[{ label: '当前账号计划', value: items.length, suffix: '个' }]"
       />

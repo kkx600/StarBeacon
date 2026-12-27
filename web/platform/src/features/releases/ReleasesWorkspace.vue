@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
@@ -69,7 +70,7 @@ watch(
   <PageHeader :title="title" description="查看探针最近上报的版本与生效修订。离线探针展示最近一次历史观测。">
     <RouterLink class="record-link" to="/detection/rules/rollouts">分批发布</RouterLink>
     <a-button @click="showPublications = true">规则发布记录</a-button>
-    <a-button :loading="pending" @click="refresh">刷新</a-button>
+    <RefreshControl :loading="pending" @refresh="refresh" />
   </PageHeader>
   <a-form :model="{ keyword }" layout="horizontal" @finish="search(keyword, '', '')">
     <ListFilters label="版本筛选" :columns="3">

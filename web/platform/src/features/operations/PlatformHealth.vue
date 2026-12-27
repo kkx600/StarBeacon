@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onMounted, onScopeDispose, shallowRef } from 'vue';
 import { Descriptions as ADescriptions } from 'ant-design-vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -143,8 +144,9 @@ onScopeDispose(() => controller?.abort());
 </script>
 <template>
   <div class="filter-actions section-gap">
-    <a-button :loading="pending" @click="refresh">刷新运行状态</a-button
-    ><span class="page-description">{{ result ? `观测时间 ${formatTime(result.observed_at)}` : '等待平台观测' }}</span>
+    <RefreshControl :loading="pending" @refresh="refresh" /><span class="page-description">{{
+      result ? `观测时间 ${formatTime(result.observed_at)}` : '等待平台观测'
+    }}</span>
   </div>
   <StatePanel :loading="pending" :error="error" @retry="refresh"
     ><template v-if="result">

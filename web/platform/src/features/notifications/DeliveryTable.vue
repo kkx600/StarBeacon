@@ -26,7 +26,7 @@ const columns = [
   { title: '状态', key: 'state', width: 116 },
   { title: '内容类别', key: 'stream', width: 115 },
   { title: '记录数', key: 'count', width: 75 },
-  { title: '尝试次数', dataIndex: 'attempts', width: 84 },
+  { title: '尝试次数', dataIndex: 'attempts', width: 84, optional: 3 },
   { title: '操作', key: 'actions', width: 68, fixed: 'right' as const },
 ];
 </script>

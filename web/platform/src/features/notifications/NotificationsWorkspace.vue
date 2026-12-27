@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { refreshing } from '@starbeacon/shared/refresh.ts';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('通知中心');
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
@@ -94,7 +96,7 @@ function reset() {
     @change="change"
   />
   <PageHeader :title="pageTitle" description="配置通知与日志转发的订阅，核对投递状态和渠道回执。">
-    <a-button v-if="view !== 'archives'" :loading="pending" @click="state.refresh">刷新</a-button>
+    <RefreshControl v-if="view !== 'archives'" :loading="pending" @refresh="state.refresh" />
     <a-button
       v-if="view === 'channels'"
       type="primary"
@@ -136,7 +138,7 @@ function reset() {
     <div class="table-toolbar">
       <h2>{{ view === 'channels' ? '通知渠道' : '推送日志' }}</h2>
       <MetricBar
-        v-if="view === 'channels' && !pending && !error"
+        v-if="view === 'channels' && (!pending || refreshing) && !error"
         embedded
         :items="[{ label: '已配置渠道', value: channels.length, suffix: '/ 50' }]"
       />

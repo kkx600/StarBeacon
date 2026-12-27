@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('探针管理');
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
@@ -10,7 +11,6 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import SensorTable from './SensorTable.vue';
 import SensorDetail from './SensorDetail.vue';
 import ProbeLifecycleDialog from './ProbeLifecycleDialog.vue';
@@ -177,12 +177,11 @@ watch(admin, value => {
       :to="{ path: '/system/settings', query: { section: 'sensor-health' } }"
       >探针健康设置</RouterLink
     >
-    <a-button
+    <RefreshControl
       v-if="!['identity', 'quality'].includes(view)"
       :loading="view === 'groups' ? groupPending : pending"
-      @click="refresh"
-      >刷新</a-button
-    ><a-button v-if="unconfirmed" type="primary" @click="restoreAttempt">核对原提交</a-button
+      @refresh="refresh"
+    /><a-button v-if="unconfirmed" type="primary" @click="restoreAttempt">核对原提交</a-button
     ><a-button
       v-else-if="view === 'groups' && admin"
       type="primary"
@@ -243,11 +242,6 @@ watch(admin, value => {
     <section class="panel table-panel">
       <div class="table-toolbar">
         <h2>探针列表</h2>
-        <MetricBar
-          v-if="!pending && !error"
-          embedded
-          :items="[{ label: '本页探针', value: items.length, suffix: '台' }]"
-        />
       </div>
       <StatePanel
         :loading="pending"
@@ -318,11 +312,6 @@ watch(admin, value => {
     <section class="panel table-panel">
       <div class="table-toolbar">
         <h2>探针分组</h2>
-        <MetricBar
-          v-if="!groupPending && !groupError"
-          embedded
-          :items="[{ label: '本页分组', value: groupPage.items.length, suffix: '个' }]"
-        />
       </div>
       <StatePanel
         :loading="groupPending"

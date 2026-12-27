@@ -1,11 +1,11 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { Select as ASelect } from 'ant-design-vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import WatchlistTable from '@starbeacon/shared/components/WatchlistTable.vue';
 import WatchlistForm from '@starbeacon/shared/components/WatchlistForm.vue';
@@ -211,7 +211,7 @@ onScopeDispose(() => {
     description="按指定探针、匹配值和有效期维护保护或观察范围，保留每次配置依据。设备动作须核对当前授权、注册身份和有效期。"
     notice="最多 256 项名单。业务状态按当前时间和所读修订计算，历史默认保留 180 天。原始告警仍可独立检索。"
   >
-    <a-button :loading="model.pending.value" :disabled="model.busy.value" @click="refresh">刷新目录</a-button>
+    <RefreshControl :loading="model.pending.value" :disabled="model.busy.value" @refresh="refresh" />
     <a-button v-if="canEdit" type="primary" :disabled="model.busy.value" @click="edit(null)">{{
       model.unconfirmed.value ? '核对原提交' : '创建名单'
     }}</a-button>
@@ -268,11 +268,6 @@ onScopeDispose(() => {
   <section class="panel table-panel">
     <div class="table-toolbar">
       <h2>名单目录</h2>
-      <MetricBar
-        v-if="!model.pending.value && !model.error.value"
-        embedded
-        :items="[{ label: '本页名单', value: model.page.value.items.length }]"
-      />
     </div>
     <div v-if="model.error.value && model.page.value.items.length" class="panel-body">
       <a-alert type="warning" show-icon message="名单更新失败，当前保留上次读取结果" :description="model.error.value" />

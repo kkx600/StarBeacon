@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { ref, shallowRef } from 'vue';
 import { Select as ASelect } from 'ant-design-vue';
@@ -96,7 +97,7 @@ async function confirm() {
         </PageHelp>
       </div>
       <div class="table-row-actions">
-        <a-button :loading="pending" @click="state.refresh">刷新</a-button>
+        <RefreshControl :loading="pending" @refresh="state.refresh" />
         <a-button v-if="unconfirmed" type="primary" @click="restoreAttempt">核对原提交</a-button>
         <a-button v-else type="primary" @click="openEditor(null)">创建用户</a-button>
       </div>

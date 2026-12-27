@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue';
 import { Alert, Button, Segmented, type TableColumnType } from 'ant-design-vue';
 import { PauseCircleOutlined } from '@ant-design/icons-vue';
@@ -219,7 +220,7 @@ onScopeDispose(() => {
       >
         <PauseCircleOutlined aria-hidden="true" />暂停自动处置
       </Button>
-      <Button :disabled="pausing" @click="refresh">刷新</Button>
+      <RefreshControl :loading="pending" :disabled="pausing" @refresh="refresh" />
     </div>
   </PageHeader>
   <Alert

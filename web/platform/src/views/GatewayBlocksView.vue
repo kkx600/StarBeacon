@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onScopeDispose, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { Button as AButton, Descriptions as ADescriptions, Modal as AModal, Table as ATable } from 'ant-design-vue';
@@ -100,7 +101,7 @@ onScopeDispose(() => detailRequest?.abort());
   <PageHeader title="连接阻断" description="核对采集器观测、执行网关回读、出侧流量观察和后续设备任务。">
     <RouterLink to="/response/actions">响应动作</RouterLink>
     <RouterLink :to="{ path: '/system/settings', query: { section: 'gateway-block' } }">连接阻断设置</RouterLink>
-    <AButton :loading="loading" @click="reload">刷新记录</AButton>
+    <RefreshControl :loading="loading" @refresh="reload" />
   </PageHeader>
   <MetricBar :items="metrics" />
   <section class="panel table-panel gateway-records">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { Button } from 'ant-design-vue';
@@ -128,13 +129,13 @@ onScopeDispose(() => {
     description="核对自动触发、人工启动、确认和设备回执。"
   >
     <RouterLink to="/response/playbooks">编排工作台</RouterLink>
-    <Button
-      @click="
+    <RefreshControl
+      :loading="pending"
+      @refresh="
         load();
         loadDetail();
       "
-      >刷新</Button
-    >
+    />
   </PageHeader>
   <StatePanel v-if="detailError" :error="detailError" @retry="loadDetail" />
   <AutomaticPlaybookRun

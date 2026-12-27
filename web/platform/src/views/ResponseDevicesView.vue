@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { onMounted, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import {
@@ -13,7 +14,6 @@ import type { Sensor } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import { useCursorPageSize } from '@starbeacon/shared/composables/useCursorPageSize.ts';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import ResponseDeviceFilters from '@starbeacon/shared/components/ResponseDeviceFilters.vue';
@@ -161,18 +161,13 @@ onScopeDispose(() => {
     description="按执行探针检索 HTTP 连接器，核对设备身份、配置绑定、观测时效和响应动作。"
     notice="设备核验状态来自最近一次探针上报，过期、离线与停用状态分别核对。"
   >
-    <a-button :loading="pending" @click="refresh">刷新设备</a-button>
+    <RefreshControl :loading="pending" @refresh="refresh" />
   </PageHeader>
   <ResponseDeviceFilters :model="filters" :pending="pending" @search="search" @reset="reset" />
   <a-alert v-if="filterError" type="error" show-icon :message="filterError" class="section-gap" />
   <section class="panel table-panel">
     <div class="table-toolbar">
       <h2>设备目录</h2>
-      <MetricBar
-        v-if="!pending && !error"
-        embedded
-        :items="[{ label: '本页连接器', value: items.length, suffix: '条' }]"
-      />
     </div>
     <div v-if="error && items.length" class="panel-body">
       <a-alert

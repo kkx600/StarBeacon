@@ -456,7 +456,7 @@ describe('名单表单与单表目录交互', () => {
     await vi.waitFor(() => expect(w.findAll('.ant-table-wrapper')).toHaveLength(1));
     expect(request.mock.calls.some(c => String(c[0]).includes('keyword='))).toBe(true);
     await click('重置');
-    await click('刷新目录');
+    await click('刷新');
     await vi.waitFor(() => expect(w.findAll('.ant-table-wrapper')).toHaveLength(1));
     await click('查看');
     await vi.waitFor(() => expect(body().text()).toContain('定义 SHA-256'));
@@ -483,7 +483,7 @@ describe('名单表单与单表目录交互', () => {
     expect(row.active).toBe(false);
     await settledDirectory(w, row);
     request.mockRejectedValueOnce(new Error('服务暂不可用'));
-    await click('刷新目录');
+    await click('刷新');
     await vi.waitFor(() => expect(w.text()).toContain('更新失败'));
     expect(w.text()).toContain('服务暂不可用');
     expect(w.findAll('.ant-table-wrapper')).toHaveLength(1);
@@ -505,7 +505,7 @@ describe('名单表单与单表目录交互', () => {
     expect(w.getComponent(WatchlistTable).props('items')).toEqual([previous]);
     expect(w.get('.page-header-actions button').classes()).toContain('ant-btn-loading');
     const reads = request.mock.calls.filter(c => String(c[0]).startsWith('/watchlists?')).length;
-    await click('刷新目录');
+    await click('刷新');
     expect(request.mock.calls.filter(c => String(c[0]).startsWith('/watchlists?'))).toHaveLength(reads);
     directoryRead.resolve({ items: [row], next_cursor: '' });
     await settledDirectory(w, row);
@@ -591,7 +591,7 @@ describe('名单表单与单表目录交互', () => {
     const w = await screen();
     expect(w.text()).toContain('当前条件下没有名单');
     request.mockRejectedValueOnce(new Error('读取失败'));
-    await click('刷新目录');
+    await click('刷新');
     expect(w.text()).toContain('读取失败');
     expect(w.text()).not.toContain('当前条件下没有名单');
     good();

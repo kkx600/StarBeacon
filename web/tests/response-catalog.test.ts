@@ -285,7 +285,7 @@ describe('响应动作检索与来源核对', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('task_99'));
     expect(fromPath(request.mock.lastCall![0]).cursor).toBe('');
     request.mockRejectedValueOnce(new Error('目录读取失败'));
-    await click('刷新任务');
+    await click('刷新');
     await vi.waitFor(() => expect(wrapper.text()).toContain('当前显示上次成功读取的状态'));
     expect(
       wrapper
@@ -314,7 +314,7 @@ describe('响应动作检索与来源核对', () => {
     expect(document.body.textContent).toContain('任务详情未能完整返回');
     const late = deferred<unknown>();
     request.mockImplementation(() => late.promise);
-    await click('刷新任务');
+    await click('刷新');
     wrappers.pop();
     wrapper.unmount();
     late.resolve(responsePage(query()));

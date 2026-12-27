@@ -65,6 +65,7 @@ const columns = computed<TableColumnType<SensorTask>[]>(() =>
           width: 154,
           className: 'technical',
           ellipsis: true,
+          optional: 3,
         },
         {
           title: '设备编号',
@@ -75,7 +76,7 @@ const columns = computed<TableColumnType<SensorTask>[]>(() =>
         },
         { title: '执行状态', key: 'state', width: 110 },
         { title: '提交时间', key: 'time', width: 190 },
-        { title: '租约到期', key: 'leaseExpiry', width: 190 },
+        { title: '租约到期', key: 'leaseExpiry', width: 190, optional: 3 },
         { title: '操作', key: 'action', width: 220, fixed: 'right' },
       ]
     : [
@@ -85,8 +86,8 @@ const columns = computed<TableColumnType<SensorTask>[]>(() =>
         { title: '状态', key: 'state', width: 110 },
         { title: '提交时间', key: 'time', width: 190 },
         props.local
-          ? { title: '平台确认', key: 'ack', width: 100 }
-          : { title: '投递次数', dataIndex: 'delivery_count', width: 100 },
+          ? { title: '平台确认', key: 'ack', width: 100, optional: 3 }
+          : { title: '投递次数', dataIndex: 'delivery_count', width: 100, optional: 3 },
         { title: '操作', key: 'action', width: 180, fixed: 'right' },
       ],
 );

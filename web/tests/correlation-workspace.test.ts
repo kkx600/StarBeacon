@@ -309,7 +309,7 @@ describe('关联目录与窗口回测页面', () => {
     expect(request.mock.calls.some(c => String(c[0]).includes('keyword='))).toBe(true);
     await vi.waitFor(() => expect(w.findAll('.ant-table-wrapper')).toHaveLength(1));
     await click('重置');
-    await click('刷新目录');
+    await click('刷新');
     await vi.waitFor(() => expect(w.findAll('.ant-table-wrapper')).toHaveLength(1));
   });
   it('只读角色可读目录，无创建或编辑入口；管理员页签按规范路径切换', async () => {

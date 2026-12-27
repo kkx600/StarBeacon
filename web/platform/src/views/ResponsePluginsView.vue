@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, shallowRef, watch } from 'vue';
 import { EditOutlined, PlayCircleOutlined, PlusOutlined, RobotOutlined } from '@ant-design/icons-vue';
 import type { TableColumnType } from 'ant-design-vue';
@@ -75,7 +76,7 @@ watch(scope, () => {
 <template>
   <PluginWorkspaceTabs active="plugins" />
   <PageHeader title="联动插件" description="插件通过模拟、真实设备只读和能力验收后，可签名下发到指定采集器。">
-    <a-button :loading="loading" @click="refresh">刷新</a-button>
+    <RefreshControl :loading="loading" @refresh="refresh" />
     <a-button @click="generationOpen = true"><RobotOutlined /> AI 生成插件</a-button>
     <a-button type="primary" @click="editor = {}"><PlusOutlined /> 新建插件</a-button>
   </PageHeader>

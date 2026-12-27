@@ -32,7 +32,7 @@ const columns = computed(() =>
         { title: '探针标识', dataIndex: 'sensor_id', width: 150, className: 'technical', ellipsis: true },
         { title: '注册身份', dataIndex: 'registration_id', width: 150, className: 'technical', ellipsis: true },
         { title: '注册状态', key: 'state', width: 140 },
-        { title: '注册截止时间', dataIndex: 'expires_at', width: 180 },
+        { title: '注册截止时间', dataIndex: 'expires_at', width: 180, optional: 3 },
         { title: '操作', key: 'action', width: 220, fixed: 'right' as const },
       ]
     : [
@@ -40,7 +40,7 @@ const columns = computed(() =>
         { title: '证书指纹', dataIndex: 'fingerprint_sha256', width: 190, className: 'technical', ellipsis: true },
         { title: '注册身份', dataIndex: 'registration_id', width: 145, className: 'technical', ellipsis: true },
         { title: '签发状态', key: 'state', width: 140 },
-        { title: '证书到期时间', dataIndex: 'not_after', width: 180 },
+        { title: '证书到期时间', dataIndex: 'not_after', width: 180, optional: 3 },
         { title: 'CA 吊销确认', dataIndex: 'ca_revocation', width: 140 },
         { title: '操作', key: 'action', width: 160, fixed: 'right' as const },
       ],

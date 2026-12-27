@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { ref, shallowRef, watch } from 'vue';
 import { session } from '../../session';
@@ -9,7 +10,6 @@ import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { alertSeverityTones } from '@starbeacon/shared/statusTones.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -210,8 +210,8 @@ watch(
 <template>
   <PageHeader title="事件调查" description="关联检测事实与人工线索，记录责任分派、调查笔记、协作任务和结案依据。">
     <a-button @click="knowledgeOpen = true">脱敏知识</a-button>
-    <a-button :loading="pending" @click="state.refresh">刷新</a-button
-    ><a-button v-if="noteUnconfirmed" @click="openNotes">核对笔记提交</a-button
+    <RefreshControl :loading="pending" @refresh="state.refresh" /><a-button v-if="noteUnconfirmed" @click="openNotes"
+      >核对笔记提交</a-button
     ><a-button v-if="taskUnconfirmed" @click="openTasks">核对任务提交</a-button
     ><a-button v-if="unconfirmed" type="primary" @click="restoreAttempt">核对原提交</a-button
     ><a-button
@@ -266,7 +266,6 @@ watch(
   <section class="panel table-panel incident-workspace">
     <div class="table-toolbar">
       <h2>安全事件</h2>
-      <MetricBar v-if="!pending && !error" embedded :items="[{ label: '本页事件', value: page.items.length }]" />
     </div>
     <StatePanel
       :loading="pending"

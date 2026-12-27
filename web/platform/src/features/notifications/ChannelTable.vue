@@ -17,7 +17,7 @@ const columns = [
   { title: '目标', dataIndex: 'target', width: 184, className: 'technical', ellipsis: true },
   { title: '订阅内容', key: 'streams', width: 150, ellipsis: true },
   { title: '告警级别', key: 'severities', width: 140, ellipsis: true },
-  { title: '静默截止', key: 'muted', width: 172 },
+  { title: '静默截止', key: 'muted', width: 172, optional: 3 },
   { title: '操作', key: 'actions', width: 116, fixed: 'right' as const },
 ];
 function subscribed(record: Channel) {

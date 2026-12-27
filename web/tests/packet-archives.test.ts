@@ -550,7 +550,7 @@ describe('原包目录工作区', () => {
     expect(wrapper.text()).toContain('暂无原包归档');
     expect(wrapper.findAll('.ant-table')).toHaveLength(0);
     read.mockRejectedValueOnce(new Error('原包目录受阻'));
-    await click('刷新原包', host);
+    await click('刷新', host);
     expect(wrapper.text()).toContain('原包目录受阻');
     expect(wrapper.text()).not.toContain('暂无原包归档');
     expect(wrapper.find('.ant-table').exists()).toBe(false);
@@ -558,7 +558,7 @@ describe('原包目录工作区', () => {
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
     expect(wrapper.text()).toContain(record.id);
     read.mockResolvedValueOnce({ items: [], available: true });
-    await click('刷新原包', host);
+    await click('刷新', host);
     expect(wrapper.text()).not.toContain('原包归档未配置');
     expect(wrapper.text()).toContain('暂无原包归档');
     expect(wrapper.find('.ant-table').exists()).toBe(false);
@@ -933,7 +933,7 @@ describe('会话导出交互', () => {
     expect(document.body.querySelectorAll('.ant-modal .ant-table')).toHaveLength(0);
     wrapper.getComponent(SessionExportDialog).vm.$emit('close');
     await flushPromises();
-    await click('刷新原包');
+    await click('刷新');
     expect(button('会话导出').disabled).toBe(true);
   });
   it('条件、端口、MAC 与 VLAN 不足时无法导出', async () => {

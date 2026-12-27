@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { defineAsyncComponent, ref, shallowRef } from 'vue';
 import { Select as ASelect } from 'ant-design-vue';
 import { session } from '../session';
@@ -28,7 +29,7 @@ function refresh() {
             { label: '最近 30 天', value: 720 },
           ]"
           @change="refresh"
-        /><a-button @click="refresh">刷新</a-button>
+        /><RefreshControl @refresh="refresh" />
       </div>
     </header>
     <OverviewPriorities :window="window" restricted />

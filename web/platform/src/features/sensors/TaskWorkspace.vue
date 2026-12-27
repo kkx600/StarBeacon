@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, inject, onMounted, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { routeLocationKey, routerKey } from 'vue-router';
@@ -386,14 +387,13 @@ defineExpose({
           </p></PageHelp
         >
       </div>
-      <a-button
+      <RefreshControl
         :loading="pending"
-        @click="
+        @refresh="
           refresh();
           refreshDetail();
         "
-        >刷新任务</a-button
-      >
+      />
     </div>
     <div v-if="unconfirmedResponse" class="panel-body">
       <a-alert

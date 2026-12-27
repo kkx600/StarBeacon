@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { shallowRef } from 'vue';
 import { Modal as AModal, Descriptions as ADescriptions, DescriptionsItem as ADescriptionsItem } from 'ant-design-vue';
@@ -44,8 +45,10 @@ function configure(id: string) {
       >
     </div>
     <a-space
-      ><a-button :loading="state.pending.value" @click="state.refresh">刷新</a-button
-      ><a-button type="primary" :disabled="state.saving.value || !!state.unconfirmed.value" @click="state.open(null)"
+      ><RefreshControl :loading="state.pending.value" @refresh="state.refresh" /><a-button
+        type="primary"
+        :disabled="state.saving.value || !!state.unconfirmed.value"
+        @click="state.open(null)"
         >创建同步计划</a-button
       ></a-space
     >

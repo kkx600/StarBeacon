@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onScopeDispose, ref, shallowRef } from 'vue';
 import { useRouter } from 'vue-router';
 import { Select as ASelect } from 'ant-design-vue';
@@ -6,7 +7,6 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import CorrelationRuleTable from '@starbeacon/shared/components/CorrelationRuleTable.vue';
 import CorrelationRuleForm from '@starbeacon/shared/components/CorrelationRuleForm.vue';
 import CorrelationRuleDetail from '@starbeacon/shared/components/CorrelationRuleDetail.vue';
@@ -103,7 +103,7 @@ onScopeDispose(() => {
     description="按唯一告警、实体字段和固定时间窗口核对活动模式。"
     notice="按需回测使用固定修订。最多 128 条规则，历史修订默认保留 180 天，当前配置受引用保护。"
   >
-    <a-button :loading="model.pending.value" @click="model.refresh">刷新目录</a-button>
+    <RefreshControl :loading="model.pending.value" @refresh="model.refresh" />
     <a-button v-if="canEdit" type="primary" :disabled="model.busy.value" @click="create">{{
       model.unconfirmed.value ? '核对原提交' : '创建关联规则'
     }}</a-button>
@@ -149,11 +149,6 @@ onScopeDispose(() => {
   <section class="panel table-panel">
     <div class="table-toolbar">
       <h2>规则目录</h2>
-      <MetricBar
-        v-if="!model.pending.value && !model.error.value"
-        embedded
-        :items="[{ label: '本页规则', value: model.page.value.items.length }]"
-      />
     </div>
     <StatePanel
       :loading="model.pending.value"

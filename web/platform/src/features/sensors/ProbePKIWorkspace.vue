@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, shallowRef, watch } from 'vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
@@ -148,11 +149,10 @@ function showCertificates(sensor: string) {
           directory.sensor.value
         }}</span>
       </div>
-      <a-button
-        :disabled="pending || locked || (mode === 'certificates' && !directory.sensor.value)"
-        @click="directory.load()"
-        >刷新</a-button
-      >
+      <RefreshControl
+        :loading="pending || locked || (mode === 'certificates' && !directory.sensor.value)"
+        @refresh="directory.load()"
+      />
     </div>
     <StatePanel
       :loading="pending"

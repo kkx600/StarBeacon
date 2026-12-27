@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Button as AButton, Pagination as APagination, Select as ASelect } from 'ant-design-vue';
 import { defaultPageSize, pageSizeOptions, totalText } from '../pagination';
+import { refreshing } from '../refresh';
 
 // 列表统一分页条。页码分页和游标分页（只能前后翻页）共用同一位置、同一组每页条数。
 const props = withDefaults(
@@ -35,10 +36,18 @@ const emit = defineEmits<{
   next: [];
 }>();
 
+// 刷新期间沿用上一次条数，避免分页文字闪动。
+const count = ref(props.count);
+watch(
+  () => props.count,
+  value => {
+    if (value !== undefined || !refreshing.value) count.value = value;
+  },
+);
 const sizeOptions = pageSizeOptions.map(value => ({ value, label: `${value} 条/页` }));
 const summary = computed(() => {
   const parts = [`第 ${props.page} 页`];
-  if (props.count !== undefined) parts.push(`本页 ${props.count} 条`);
+  if (count.value !== undefined) parts.push(`本页 ${count.value} 条`);
   if (props.total !== undefined) parts.push(totalText(props.total));
   return parts.join(' · ');
 });

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from './RefreshControl.vue';
 import { onMounted, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { Select as ASelect, SelectOption as ASelectOption } from 'ant-design-vue';
 import type { ApiClient } from '../api';
@@ -188,7 +189,7 @@ onScopeDispose(() => {
     description="检索 Syslog 消息与解析字段。按平台接收时间筛选，原文查看单独登记审计。"
     notice="检索时间按浏览器本地时区输入。按接收时间和事件标识续页，重新查询可核对最新记录。"
   >
-    <a-button :loading="pending" @click="refresh">刷新结果</a-button>
+    <RefreshControl :loading="pending" @refresh="refresh" />
   </PageHeader>
   <a-form :model="window" layout="horizontal" @finish="search">
     <ListFilters label="日志检索条件" :columns="4">

@@ -112,6 +112,10 @@ label.required::before {
   align-items: center;
   gap: var(--related-gap);
 }
+/* 等宽字体只用于地址和标识内容，表头保持界面字体。 */
+.ant-table-wrapper .ant-table-thead > tr > th.technical {
+  font-family: inherit;
+}
 .ant-table-wrapper .ant-table-thead > tr > th {
   font-weight: 600;
 }
@@ -154,6 +158,22 @@ label.required::before {
   grid-column: -2 / -1;
   justify-content: flex-end;
   flex-wrap: wrap;
+}
+.filter-grid[data-collapsed] > [data-filter-extra] {
+  display: none;
+}
+.filter-grid[data-collapsed][data-columns='4'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+}
+.filter-grid[data-collapsed][data-columns='3'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
+.filter-more {
+  padding-inline: 4px;
+}
+.filter-more .anticon {
+  margin-inline-start: 4px;
+  font-size: 10px;
 }
 .filter-grid > label,
 .filter-field {

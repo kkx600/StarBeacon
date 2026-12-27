@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { Modal as AModal, Descriptions as ADescriptions, InputNumber as AInputNumber } from 'ant-design-vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
@@ -160,7 +161,7 @@ const quality = computed(() => selected.value?.quality);
         : '登记并核验探针、Syslog 和设备事件来源，维护责任人与接入配额。'
     "
   >
-    <a-button :loading="pending" @click="refresh">刷新</a-button>
+    <RefreshControl :loading="pending" @refresh="refresh" />
     <a-button
       v-if="!qualityView"
       type="primary"

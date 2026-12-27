@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { onMounted, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
@@ -94,7 +95,7 @@ onScopeDispose(() => {
     description="核对采集器的固定日志来源、接收状态与持久缓冲。设备及租户身份以接入绑定为准。"
     notice="TLS 来源校验客户端证书与指纹。TCP、UDP 来源使用授权网段。配置和监听地址由采集器私有文件管理。"
   >
-    <a-button :loading="pending" @click="refresh">刷新来源</a-button>
+    <RefreshControl :loading="pending" @refresh="refresh" />
   </PageHeader>
   <SyslogSourceFilters :model="filters" :pending="pending" @search="search" @reset="reset" /><a-alert
     v-if="filterError"

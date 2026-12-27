@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from './RefreshControl.vue';
 import { useFeedback } from '../composables/useFeedback';
 import { readSensorDirectory } from '../sensors';
 import { computed, inject, onMounted, onScopeDispose, reactive, shallowRef } from 'vue';
@@ -303,8 +304,7 @@ onScopeDispose(() => {
         </PageHelp>
       </div>
       <a-space
-        ><a-button :loading="pending" @click="refresh()">刷新</a-button
-        ><a-button
+        ><RefreshControl :loading="pending" @refresh="refresh()" /><a-button
           type="primary"
           :disabled="!available"
           @click="

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('报告中心');
 import { computed, inject, ref, watch } from 'vue';
@@ -76,8 +77,8 @@ const columns = [
   { title: '修订', dataIndex: 'revision', width: 62 },
   { title: '状态', key: 'state', width: 122 },
   { title: '发布状态', key: 'publication', width: 100 },
-  { title: '统计开始时间', key: 'start', width: 172 },
-  { title: '统计结束时间', key: 'end', width: 172 },
+  { title: '统计开始时间', key: 'start', width: 172, optional: 3 },
+  { title: '统计结束时间', key: 'end', width: 172, optional: 3 },
   { title: '生成时间', key: 'time', width: 172 },
   { title: '操作', key: 'action', width: 198, fixed: 'right' as const },
 ];
@@ -140,7 +141,7 @@ async function changePublication(row: AnalysisSummary, action: ReportPublication
     :description="readOnly ? '查看已发布的安全报告。' : '生成、审批和发布安全报告。下载的 PDF 保留本次统计与引用来源。'"
   >
     <ReportDownload v-if="linkedReport" :key="linkedReport" :id="linkedReport" auto-start />
-    <a-button :loading="pending" @click="state.refresh">刷新</a-button>
+    <RefreshControl :loading="pending" @refresh="state.refresh" />
     <a-button v-if="!readOnly" type="primary" :disabled="busy" @click="open = true">生成报告</a-button>
   </PageHeader>
   <a-alert

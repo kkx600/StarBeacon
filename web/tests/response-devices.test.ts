@@ -260,7 +260,7 @@ describe('联动设备目录和配置核对', () => {
     expect(wrapper.getComponent(ResponseDeviceDetail).props('device')!.device_id).toBe('device_hq');
     wrapper.getComponent(ResponseDeviceDetail).vm.$emit('close');
     request.mockRejectedValueOnce(new Error('连接中断'));
-    await click('刷新设备');
+    await click('刷新');
     await vi.waitFor(() => expect(wrapper.text()).toContain('当前显示上次成功读取的目录'));
     expect(wrapper.text()).toContain('device_hq');
     expect(
@@ -401,7 +401,7 @@ describe('联动设备目录和配置核对', () => {
     wrappers.push(wrapper);
     await flushPromises();
     expect(request).not.toHaveBeenCalled();
-    await click('刷新任务');
+    await click('刷新');
     expect(request).not.toHaveBeenCalled();
     await router.push('/response/actions?sensor_id=sensor_hq&device_id=device_hq');
     await flushPromises();

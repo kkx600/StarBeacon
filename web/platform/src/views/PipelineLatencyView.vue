@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { Select as ASelect } from 'ant-design-vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
@@ -102,7 +103,7 @@ function seconds(value: number | null) {
     description="采集链路每租户每接收分钟记录一条告警样本。常规索引刷新后查询确认可检索时间，样本探测等待计入时延。离线重放使用采集器独立回执。"
   >
     <a-select v-model:value="hours" :options="windows" aria-label="观测窗口" />
-    <a-button :loading="loading" @click="refresh++">刷新</a-button>
+    <RefreshControl :loading="loading" @refresh="refresh++" />
     <a-button :disabled="!result?.recent_samples.length" @click="traceOpen = true">样本追踪</a-button>
   </PageHeader>
   <StatePanel :loading="loading" :error="error" @retry="refresh++">

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { refreshing } from '@starbeacon/shared/refresh.ts';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('MCP 服务');
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
@@ -29,11 +31,18 @@ const columns = [
   { title: '服务身份', dataIndex: 'name', width: 142, ellipsis: true },
   { title: '修订', dataIndex: 'revision', width: 62 },
   { title: '授权主体', dataIndex: 'subject', width: 155, className: 'technical', ellipsis: true },
-  { title: 'OAuth 客户端', dataIndex: 'oauth_client_id', width: 158, className: 'technical', ellipsis: true },
+  {
+    title: 'OAuth 客户端',
+    dataIndex: 'oauth_client_id',
+    width: 158,
+    className: 'technical',
+    ellipsis: true,
+    optional: 3,
+  },
   { title: '权限范围', key: 'scopes', width: 160, ellipsis: true },
   { title: '状态', key: 'state', width: 90 },
   { title: '到期时间', key: 'expiry', width: 172 },
-  { title: '调用上限', key: 'budget', width: 110 },
+  { title: '调用上限', key: 'budget', width: 110, optional: 3 },
   { title: '操作', key: 'actions', fixed: 'right' as const, width: 115 },
 ];
 function scopes(record: Binding) {
@@ -68,7 +77,7 @@ function openDirectory() {
         : undefined
     "
   >
-    <a-button :loading="pending" @click="state.refresh">刷新</a-button>
+    <RefreshControl :loading="pending" @refresh="state.refresh" />
     <a-button @click="openDirectory">工具与资源</a-button>
     <a-button type="primary" :disabled="pending || busy || !info?.enabled || items.length >= 100" @click="edit(null)"
       >登记服务身份</a-button
@@ -97,7 +106,7 @@ function openDirectory() {
     <div class="table-toolbar">
       <h2>MCP 服务身份</h2>
       <MetricBar
-        v-if="!pending && !error"
+        v-if="(!pending || refreshing) && !error"
         embedded
         :items="[{ label: '已登记身份', value: items.length, suffix: '/ 100' }]"
       />

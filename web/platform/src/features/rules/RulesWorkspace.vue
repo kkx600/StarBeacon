@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { refreshing } from '@starbeacon/shared/refresh.ts';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('规则管理');
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
@@ -348,8 +350,8 @@ onScopeDispose(() => {
     "
   >
     <a-space v-if="view === 'packages'"
-      ><a-button :loading="pending" @click="refresh">刷新</a-button
-      ><a-button @click="sourcesOpen = true">规则来源</a-button><a-button @click="publishing = true">发布记录</a-button
+      ><RefreshControl :loading="pending" @refresh="refresh" /><a-button @click="sourcesOpen = true">规则来源</a-button
+      ><a-button @click="publishing = true">发布记录</a-button
       ><a-button type="primary" :disabled="saving" @click="edit()">创建规则包</a-button></a-space
     >
   </PageHeader>
@@ -357,7 +359,11 @@ onScopeDispose(() => {
     <section class="panel table-panel">
       <div class="table-toolbar">
         <h2>规则包</h2>
-        <MetricBar v-if="!pending && !error" embedded :items="[{ label: '规则包', value: items.length }]" />
+        <MetricBar
+          v-if="(!pending || refreshing) && !error"
+          embedded
+          :items="[{ label: '规则包', value: items.length }]"
+        />
       </div>
       <StatePanel
         :loading="pending"

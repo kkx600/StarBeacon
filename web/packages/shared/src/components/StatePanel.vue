@@ -1,5 +1,8 @@
 <script setup lang="ts">
-defineProps<{
+import { computed, ref, watch } from 'vue';
+import { refreshing } from '../refresh';
+
+const props = defineProps<{
   loading?: boolean;
   error?: string | boolean;
   empty?: boolean;
@@ -10,9 +13,19 @@ defineProps<{
 // 外层样式只用于加载、错误和空状态，正文由调用方自行布局。
 defineOptions({ inheritAttrs: false });
 const emit = defineEmits<{ retry: []; action: [] }>();
+// 刷新已有内容时不闪回加载占位；首次加载、翻页和改变条件仍显示加载状态。
+const settled = ref(false);
+watch(
+  () => [props.loading, props.error] as const,
+  ([loading, error]) => {
+    if (!loading) settled.value = !error;
+  },
+  { immediate: true },
+);
+const waiting = computed(() => props.loading && !(refreshing.value && settled.value));
 </script>
 <template>
-  <div v-if="loading" v-bind="$attrs" class="state-panel" role="status">
+  <div v-if="waiting" v-bind="$attrs" class="state-panel" role="status">
     <a-spin />
     <p>正在读取数据</p>
   </div>

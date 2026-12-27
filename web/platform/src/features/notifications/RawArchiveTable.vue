@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { onScopeDispose, shallowRef, watch } from 'vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
@@ -83,7 +84,7 @@ onScopeDispose(() => controller?.abort());
           </p></PageHelp
         >
       </div>
-      <a-button :loading="pending" @click="load">刷新</a-button>
+      <RefreshControl :loading="pending" @refresh="load" />
     </div>
     <StatePanel
       :loading="pending"

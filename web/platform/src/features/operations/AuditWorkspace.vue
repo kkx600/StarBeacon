@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { reactive, shallowRef, toRef, watch } from 'vue';
 import { Select as ASelect } from 'ant-design-vue';
 import type { AuditRecord } from '@starbeacon/shared/types.ts';
@@ -70,7 +71,7 @@ const timeOptions = [
             search({ ...form });
           "
           >重置</a-button
-        ><a-button :disabled="pending" @click="refresh">刷新</a-button>
+        ><RefreshControl :loading="pending" @refresh="refresh" />
       </template>
     </ListFilters>
   </a-form>

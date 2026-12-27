@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { refreshing } from '@starbeacon/shared/refresh.ts';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('模型配置');
@@ -69,7 +71,7 @@ async function test(record: ModelProvider, purpose: ModelProbe = 'connection', e
 </script>
 <template>
   <PageHeader :title="pageTitle" description="管理模型连接、任务路由和调用预算，查看实际能力与费用。">
-    <a-button :loading="pending" @click="state.refresh">刷新</a-button>
+    <RefreshControl :loading="pending" @refresh="state.refresh" />
     <a-button
       :disabled="pending || busy"
       @click="
@@ -100,7 +102,7 @@ async function test(record: ModelProvider, purpose: ModelProbe = 'connection', e
     <div class="table-toolbar">
       <h2>模型提供方</h2>
       <MetricBar
-        v-if="!pending && !error"
+        v-if="(!pending || refreshing) && !error"
         embedded
         :items="[{ label: '已配置提供方', value: items.length, suffix: '/ 50' }]"
       />

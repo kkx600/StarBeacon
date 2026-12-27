@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, beforeAll } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { h, nextTick, type App as VueApp, type ShallowRef } from 'vue';
 import { Menu } from 'ant-design-vue';
@@ -224,6 +224,20 @@ describe('导航壳层', () => {
 });
 
 describe('应用入口、路由和登录', () => {
+  // 页面按需加载。首次编译全部页面的耗时取决于主机负载，放在准备阶段，不计入各用例的时限。
+  beforeAll(async () => {
+    const { router } = await import('../platform/src/router');
+    await import('../platform/src/App.vue');
+    await Promise.all(
+      router
+        .getRoutes()
+        .flatMap(route =>
+          Object.values(route.components ?? {}).map(component =>
+            typeof component === 'function' ? (component as () => Promise<unknown>)() : undefined,
+          ),
+        ),
+    );
+  });
   it('平台实际路由拒绝未登录和越权访问，并保留站内回跳地址', async () => {
     const { session } = await import('../platform/src/session'),
       user = session.current as ShallowRef<Principal | null>,

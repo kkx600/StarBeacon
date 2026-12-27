@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { Select as ASelect } from 'ant-design-vue';
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
@@ -176,7 +177,7 @@ function exportMetrics() {
       description="告警按发生时间入组，事件和设备任务分别按创建时间入组。SLA 按连续自然时间计时。"
     >
       <a-select v-model:value="days" :options="windows" aria-label="观测窗口" />
-      <a-button :loading="loading" @click="revision++">刷新</a-button>
+      <RefreshControl :loading="loading" @refresh="revision++" />
       <a-button :disabled="!result || loading || !!error" @click="exportMetrics">导出统计</a-button>
     </PageHeader>
     <StatePanel :loading="loading" :error="error" @retry="revision++">

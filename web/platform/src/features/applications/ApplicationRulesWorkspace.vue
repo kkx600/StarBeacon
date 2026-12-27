@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
@@ -214,7 +215,7 @@ onScopeDispose(() => {
       </div>
       <template #actions>
         <a-button type="primary" html-type="submit" :disabled="model.pending.value">检索</a-button>
-        <a-button :loading="model.pending.value" @click="refresh">刷新</a-button>
+        <RefreshControl :loading="model.pending.value" @refresh="refresh" />
       </template>
     </ListFilters>
   </form>

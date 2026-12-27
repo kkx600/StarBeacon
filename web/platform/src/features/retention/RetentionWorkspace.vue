@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, ref, watch } from 'vue';
@@ -86,7 +87,7 @@ async function publish() {
     notice="策略只适用于未来对象。已删除的数据无法恢复，现有对象维持原期限。活动配置和传输缓存使用独立生命周期。"
   >
     <a-button v-if="unconfirmed && !open" @click="open = true">确认原提交</a-button
-    ><a-button :loading="pending" @click="state.refresh">刷新</a-button>
+    ><RefreshControl :loading="pending" @refresh="state.refresh" />
   </PageHeader>
   <a-alert v-if="actionError && !open" type="warning" :message="actionError" class="section-gap" />
   <section class="panel section-gap">

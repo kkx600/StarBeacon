@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('决策策略');
@@ -49,10 +50,10 @@ const columns = [
   { title: '运行模式', key: 'mode', width: 180 },
   { title: '候选处置', key: 'action', width: 185 },
   { title: '自报分数阈值', key: 'threshold', width: 110 },
-  { title: '材料时限', key: 'age', width: 100 },
+  { title: '材料时限', key: 'age', width: 100, optional: 3 },
   { title: '修订', dataIndex: 'revision', width: 75 },
   { title: '状态', key: 'active', width: 80 },
-  { title: '保存时间', key: 'created', width: 175 },
+  { title: '保存时间', key: 'created', width: 175, optional: 3 },
   { title: '操作', key: 'actions', width: 184, fixed: 'right' as const },
 ];
 function closeDetail() {
@@ -202,7 +203,7 @@ onScopeDispose(() => {
     description="维护决策条件与材料时限，核对当前策略及历史修订。最多 64 个策略，历史修订默认保留 180 天。"
     notice="持续模式处理指定模型的新研判。取得自动研判许可后，指定探针的新告警进入队列，后续限时任务按策略授权。模型分数、设备配置回读与实际流量效果分别核对。"
   >
-    <a-button :loading="model.pending.value" @click="refresh">刷新</a-button>
+    <RefreshControl :loading="model.pending.value" @refresh="refresh" />
     <a-button v-if="canEdit" type="primary" :disabled="model.busy.value" @click="edit(null)">{{
       model.unconfirmed.value ? '核对原提交' : '创建策略'
     }}</a-button>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('资产管理');
 import { computed, shallowRef, watch } from 'vue';
@@ -65,7 +66,7 @@ async function saveRecord(data: InventoryData, id: string) {
 </script>
 <template>
   <PageHeader :title="pageTitle" description="维护资产通信地址、责任范围与网络域，按历史修订核对调查时的配置。">
-    <a-button :loading="pending" @click="refresh">刷新</a-button>
+    <RefreshControl :loading="pending" @refresh="refresh" />
     <a-button v-if="editable" type="primary" :disabled="saving" @click="openEditor(null)"
       >创建{{ inventoryObjectNames[kind] }}</a-button
     >

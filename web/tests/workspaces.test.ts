@@ -167,10 +167,16 @@ describe('探针列表和诊断', () => {
     expect(wrapper.findAll('th').map(cell => cell.text())).toEqual([
       '探针编号',
       '探针名称',
-      '分组',
-      '站点',
       '连接状态',
       '健康状态',
+      '镜像流量',
+      '丢包率',
+      'CPU',
+      '内存',
+      '磁盘',
+      '分组',
+      '站点',
+      '版本',
       '最后观测时间',
       '操作',
     ]);
@@ -302,7 +308,7 @@ describe('任务记录', () => {
     await flushPromises();
     expect(request.mock.lastCall?.[0]).toContain('sensor_id=probe_1');
     request.mockRejectedValueOnce(new Error('读取受阻'));
-    await click('刷新任务');
+    await click('刷新');
     expect(wrapper.text()).toContain('当前显示上次成功读取的状态');
     const pending = deferred<unknown>();
     request.mockImplementationOnce(() => pending.promise);
