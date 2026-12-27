@@ -179,8 +179,8 @@ describe('采集器实际层级路由', () => {
     expect(collectorNavigation(true).map(item => item.title)).toEqual([
       '运行状态',
       '网络与采集',
+      'PCAP 重放',
       '平台接入',
-      '规则与任务',
       '联动设备',
     ]);
     expect(collectorMeta('capture').allowedViews).toEqual(['interfaces', 'capture', 'archives', 'syslog']);
@@ -291,11 +291,11 @@ describe('采集器管理页面的实际导航', () => {
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/network/interfaces?source=pcap&mode=inspect#trace');
     expect(wrapper.getComponent(Menu).props('selectedKeys')).toEqual(['workspace:network']);
-    expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).not.toContain('重放样本');
+    expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).not.toContain('样本与重放');
   });
   it('任务页切到样本清除任务选择，原始空态与入口可操作', async () => {
     const { wrapper, router } = await app('/rules/tasks?task=task_old&source=pcap&mode=inspect#trace');
-    await click('重放样本');
+    await click('样本与重放');
     expect(router.currentRoute.value.fullPath).toBe('/rules/samples?source=pcap&mode=inspect#trace');
     await vi.waitFor(() => expect(wrapper.text()).toContain('PCAP 重放'));
     await click('任务记录');
@@ -336,6 +336,8 @@ describe('采集器管理页面的实际导航', () => {
     );
     const { wrapper, router } = await app('/rules/samples?task=task_old&source=pcap&mode=inspect#trace');
     await click('重放测试');
+    document.body.querySelector<HTMLInputElement>('input[value=package]')!.click();
+    await flushPromises();
     await writeRule(await vi.waitFor(() => wrapper.getComponent(RuleEditor)), rules);
     await click('执行重放');
     await click('查看任务记录');
@@ -572,7 +574,7 @@ describe('采集器诊断与采集草稿隔离', () => {
       expect(document.body.textContent).toContain('HTTP/1');
       expect(dialog.props('report')).toBe(previous);
       expect(dialog.props('capture')).toBe(observedCapture);
-      expect(wrapper.get('h1').text()).toBe('重放样本');
+      expect(wrapper.get('h1').text()).toBe('样本与重放');
       expect(request.mock.calls.some(call => call[1]?.method === 'PUT')).toBe(false);
     },
   );

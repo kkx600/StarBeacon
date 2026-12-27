@@ -4,7 +4,8 @@ import { useFeedback } from '../composables/useFeedback';
 import { readSensorDirectory } from '../sensors';
 import { computed, inject, onMounted, onScopeDispose, reactive, shallowRef } from 'vue';
 import { routeLocationKey, routerKey } from 'vue-router';
-import { Modal as AModal, Select as ASelect, Radio as ARadio } from 'ant-design-vue';
+import { Checkbox as ACheckbox, Modal as AModal, Select as ASelect, Radio as ARadio } from 'ant-design-vue';
+import ReplayArchiveDialog from './ReplayArchiveDialog.vue';
 import type { ApiClient } from '../api';
 import type { ReplaySample, RulePackage, Sensor, SensorTask, Principal } from '../types';
 import { formatTime } from '../types';
@@ -20,6 +21,8 @@ import { importError, type ImportKind } from '../utils/sample';
 import { useTaskDetail } from '../useTaskDetail';
 const message = useFeedback();
 const ARadioGroup = ARadio.Group;
+// 设备逐个执行重放任务，批量过大会占满任务队列。
+const maxBatch = 10;
 const emit = defineEmits<{ tasks: [id?: string] }>();
 const props = withDefaults(
   defineProps<{ api: ApiClient; principal?: Principal | null; local?: boolean; view?: 'samples' | 'tasks' }>(),
@@ -64,10 +67,14 @@ const pending = shallowRef(true),
   registered = shallowRef(true);
 const importing = shallowRef<boolean>(),
   uploading = shallowRef(false),
-  file = shallowRef<File>(),
+  uploaded = shallowRef(0),
+  files = shallowRef<File[]>([]),
   uploadError = shallowRef('');
 const importKind = shallowRef<ImportKind>('pcap');
 const selected = shallowRef<ReplaySample | null>(),
+  batch = shallowRef<ReplaySample[]>([]),
+  checked = shallowRef<string[]>([]),
+  archiveOpen = shallowRef(false),
   saving = shallowRef(false),
   formError = shallowRef(''),
   accepted = shallowRef('');
@@ -76,11 +83,18 @@ const form = reactive({
   rule_mode: 'package',
   package_id: undefined as string | undefined,
   rules: '',
+  any_network: false,
 });
+// 单个样本和批量重放共用同一表单。
+const targets = computed(() => (batch.value.length ? batch.value : selected.value ? [selected.value] : []));
+const selection = computed(() => ({
+  selectedRowKeys: checked.value,
+  onChange: (keys: (string | number)[]) => (checked.value = keys.map(String).slice(0, maxBatch)),
+}));
 let controller: AbortController | undefined,
   actionController: AbortController | undefined,
   uploadController: AbortController | undefined,
-  taskKey: string | undefined,
+  taskKeys = new Map<string, string>(),
   timer: ReturnType<typeof setTimeout> | undefined,
   stopped = false,
   refreshFailures = 0;
@@ -141,6 +155,7 @@ async function refresh(showLoading = true) {
   if (current.signal.aborted) return;
   if (samples.status === 'fulfilled') {
     items.value = samples.value.items;
+    checked.value = checked.value.filter(id => samples.value.items.some(item => item.id === id));
     available.value = samples.value.available;
     registered.value = samples.value.registered_rules_available ?? true;
     error.value = '';
@@ -156,34 +171,53 @@ async function refresh(showLoading = true) {
   schedule(failed);
 }
 function chooseFile(event: Event) {
-  file.value = (event.target as HTMLInputElement).files?.[0];
-  uploadError.value = '';
+  files.value = [...((event.target as HTMLInputElement).files ?? [])];
+  uploadError.value = files.value.length > 20 ? '一次最多选择 20 个文件' : '';
 }
 function changeImportKind() {
-  file.value = undefined;
+  files.value = [];
   uploadError.value = '';
 }
 async function upload() {
   if (uploading.value || stopped) return;
-  const current = file.value;
-  uploadError.value = importError(current, importKind.value);
-  if (uploadError.value || !current) return;
+  const chosen = files.value;
+  if (!chosen.length || chosen.length > 20) {
+    uploadError.value = chosen.length ? '一次最多选择 20 个文件' : importError(undefined, importKind.value);
+    return;
+  }
+  for (const file of chosen) {
+    const problem = importError(file, importKind.value);
+    if (problem) {
+      uploadError.value = chosen.length > 1 ? `${file.name}：${problem}` : problem;
+      return;
+    }
+  }
   const operation = new AbortController();
   uploadController = operation;
   uploading.value = true;
+  uploaded.value = 0;
   uploadError.value = '';
   try {
-    await props.api.request<ReplaySample>(
-      importKind.value === 'http_raw' ? '/replay/samples/http' : '/replay/samples',
-      { method: 'POST', file: current, signal: operation.signal },
-    );
-    if (operation.signal.aborted) return;
+    // 逐个上传；中途失败时已导入的保留，剩余文件可直接重试。
+    for (const file of chosen) {
+      await props.api.request<ReplaySample>(
+        importKind.value === 'http_raw' ? '/replay/samples/http' : '/replay/samples',
+        { method: 'POST', file, signal: operation.signal },
+      );
+      if (operation.signal.aborted) return;
+      uploaded.value++;
+      files.value = files.value.filter(item => item !== file);
+    }
     importing.value = false;
-    file.value = undefined;
-    message.success('样本导入成功，可选择规则执行重放');
+    message.success(
+      chosen.length > 1 ? `已导入 ${chosen.length} 个样本，勾选后可批量重放` : '样本导入成功，可选择规则执行重放',
+    );
     await refresh();
   } catch (e) {
-    if (!operation.signal.aborted) uploadError.value = e instanceof Error ? e.message : '样本导入失败';
+    if (operation.signal.aborted) return;
+    const reason = e instanceof Error ? e.message : '样本导入失败';
+    uploadError.value = uploaded.value ? `已导入 ${uploaded.value} 个，其余未完成：${reason}` : reason;
+    if (uploaded.value) await refresh();
   } finally {
     if (!stopped) uploading.value = false;
   }
@@ -192,9 +226,18 @@ async function open(id: string) {
   if (saving.value || stopped || !available.value) return;
   const sample = items.value.find(row => row.id === id);
   if (!sample) return;
+  if (!batch.value.some(row => row.id === id)) batch.value = [];
   selected.value = sample;
-  Object.assign(form, { sensor_id: undefined, rule_mode: 'package', package_id: undefined, rules: '' });
-  taskKey = undefined;
+  // 采集器本机默认用当前装载的规则；外部样本的地址多半不在内网范围，默认一并视为内网。
+  const mode = props.local && registered.value ? 'registered' : 'package';
+  Object.assign(form, {
+    sensor_id: undefined,
+    rule_mode: mode,
+    package_id: undefined,
+    rules: '',
+    any_network: props.local,
+  });
+  taskKeys = new Map();
   formError.value = '';
   accepted.value = '';
   if (props.local) return;
@@ -217,9 +260,21 @@ async function open(id: string) {
     if (!stopped) saving.value = false;
   }
 }
+function openBatch() {
+  batch.value = items.value.filter(row => checked.value.includes(row.id));
+  if (batch.value.length) void open(batch.value[0]!.id);
+}
+async function archived(sample: ReplaySample, extracted: { packets: number; limited: boolean }) {
+  archiveOpen.value = false;
+  const note = extracted.limited ? '，已达到样本上限，之后的数据包没有写入' : '';
+  message.success(`已取出 ${extracted.packets} 个数据包${note}`);
+  await refresh();
+  batch.value = [];
+  if (items.value.some(row => row.id === sample.id)) await open(sample.id);
+}
 function changed() {
   if (form.rule_mode === 'registered' && !registeredAllowed.value) form.rule_mode = 'package';
-  taskKey = undefined;
+  taskKeys = new Map();
   accepted.value = '';
   formError.value = '';
 }
@@ -246,37 +301,47 @@ async function submit() {
   }
   saving.value = true;
   formError.value = '';
-  taskKey ??= crypto.randomUUID();
   const current = new AbortController();
   actionController = current;
+  let submitted = 0;
   try {
-    let path = '/replay/tasks';
-    let body: Record<string, unknown> = {
-      sample_id: selected.value.id,
-      rule_mode: form.rule_mode,
-      rules: form.rule_mode === 'package' ? form.rules : '',
-    };
-    if (!props.local) {
-      path = `/sensors/${encodeURIComponent(form.sensor_id!)}/tasks`;
-      const pkg = packages.value.find(row => row.id === form.package_id);
-      body = {
-        kind: 'rules.replay',
-        sample_id: selected.value.id,
+    for (const sample of targets.value) {
+      let path = '/replay/tasks';
+      let body: Record<string, unknown> = {
+        sample_id: sample.id,
         rule_mode: form.rule_mode,
-        ...(form.rule_mode === 'package' ? { package_id: pkg?.id, revision: pkg?.revision } : {}),
+        rules: form.rule_mode === 'package' ? form.rules : '',
       };
+      if (!props.local) {
+        path = `/sensors/${encodeURIComponent(form.sensor_id!)}/tasks`;
+        const pkg = packages.value.find(row => row.id === form.package_id);
+        body = {
+          kind: 'rules.replay',
+          sample_id: sample.id,
+          rule_mode: form.rule_mode,
+          ...(form.rule_mode === 'package' ? { package_id: pkg?.id, revision: pkg?.revision } : {}),
+        };
+      }
+      if (form.any_network) body.any_network = true;
+      // 每个样本使用自己的幂等键，部分失败后重试不会重复创建已受理的任务。
+      const key = taskKeys.get(sample.id) ?? crypto.randomUUID();
+      taskKeys.set(sample.id, key);
+      const result = await props.api.request<{ id: string }>(path, {
+        method: 'POST',
+        body,
+        headers: { 'Idempotency-Key': key },
+        signal: current.signal,
+      });
+      if (current.signal.aborted) return;
+      submitted++;
+      if (submitted === targets.value.length) accepted.value = result.id;
     }
-    const result = await props.api.request<{ id: string }>(path, {
-      method: 'POST',
-      body,
-      headers: { 'Idempotency-Key': taskKey },
-      signal: current.signal,
-    });
-    if (current.signal.aborted) return;
-    accepted.value = result.id;
+    checked.value = [];
     await refresh(false);
   } catch (e) {
-    if (!current.signal.aborted) formError.value = e instanceof Error ? e.message : '重放任务提交失败';
+    if (current.signal.aborted) return;
+    const reason = e instanceof Error ? e.message : '重放任务提交失败';
+    formError.value = submitted ? `已提交 ${submitted} 个，其余未提交：${reason}` : reason;
   } finally {
     if (!stopped) saving.value = false;
   }
@@ -305,12 +370,17 @@ onScopeDispose(() => {
       </div>
       <a-space
         ><RefreshControl :loading="pending" @refresh="refresh()" /><a-button
+          :disabled="!available || !checked.length"
+          @click="openBatch"
+          >{{ checked.length ? `批量重放（${checked.length}）` : '批量重放' }}</a-button
+        ><a-button v-if="local" :disabled="!available" @click="archiveOpen = true">从归档选用</a-button
+        ><a-button
           type="primary"
           :disabled="!available"
           @click="
             importing = true;
             uploadError = '';
-            file = undefined;
+            files = [];
             importKind = 'pcap';
           "
           >导入样本</a-button
@@ -333,7 +403,13 @@ onScopeDispose(() => {
       description="暂无重放样本，请导入用于规则验证或问题排查的 PCAP 或 HTTP Raw。"
       @retry="refresh()"
     >
-      <ListTable :columns="columns" :data-source="items" row-key="id" :pagination="pagination" :scroll="scroll"
+      <ListTable
+        :columns="columns"
+        :data-source="items"
+        row-key="id"
+        :row-selection="selection"
+        :pagination="pagination"
+        :scroll="scroll"
         ><template #bodyCell="{ column, record }"
           ><button
             v-if="column.key === 'name'"
@@ -415,6 +491,7 @@ onScopeDispose(() => {
         @refresh-detail="refreshDetail"
     /></StatePanel>
   </section>
+  <ReplayArchiveDialog v-if="archiveOpen" :api="api" @close="archiveOpen = false" @created="archived" />
   <a-modal
     v-if="importing !== undefined"
     title="导入重放样本"
@@ -442,6 +519,7 @@ onScopeDispose(() => {
           id="replay-file"
           :key="importKind"
           type="file"
+          multiple
           :accept="importKind === 'pcap' ? '.pcap,.pcapng' : undefined"
           :disabled="uploading"
           @change="chooseFile"
@@ -463,7 +541,10 @@ onScopeDispose(() => {
       description="使用文档地址和合成三次握手，不补造 HTTP 响应，不向真实网络发包。合成握手和时间不代表真实捕获证据。"
       class="section-gap"
     />
-    <p v-if="file">{{ file.name }} · {{ size(file.size) }}</p>
+    <ul v-if="files.length" class="replay-files">
+      <li v-for="item in files" :key="item.name + item.size">{{ item.name }} · {{ size(item.size) }}</li>
+    </ul>
+    <p v-if="uploading" role="status">已上传 {{ uploaded }} 个，剩余 {{ files.length }} 个</p>
   </a-modal>
   <a-modal
     v-if="selected !== undefined"
@@ -476,7 +557,11 @@ onScopeDispose(() => {
     :keyboard="!saving"
     @cancel="selected = null"
     ><template v-if="selected"
-      ><p class="section-gap">{{ selected.name }} · {{ size(selected.size) }}</p>
+      ><p class="section-gap">
+        <template v-if="targets.length > 1"
+          >{{ targets.length }} 个样本：{{ targets.map(row => row.name).join('、') }}</template
+        ><template v-else>{{ selected.name }} · {{ size(selected.size) }}</template>
+      </p>
       <a-alert
         v-if="selected.origin?.synthetic"
         type="info"
@@ -488,7 +573,7 @@ onScopeDispose(() => {
         v-if="accepted"
         type="success"
         show-icon
-        message="重放任务已受理"
+        :message="targets.length > 1 ? `${targets.length} 个重放任务已受理，设备逐个执行` : '重放任务已受理'"
         class="section-gap"
         ><template #description
           ><span class="technical">{{ accepted }}</span
@@ -508,7 +593,9 @@ onScopeDispose(() => {
         ><a-form-item label="规则来源" name="rule_mode" required
           ><a-radio-group v-model:value="form.rule_mode" :disabled="saving" @change="changed"
             ><a-radio value="package">{{ local ? '指定规则' : '指定规则包修订' }}</a-radio
-            ><a-radio value="registered" :disabled="!registeredAllowed">登记规则快照</a-radio></a-radio-group
+            ><a-radio value="registered" :disabled="!registeredAllowed">{{
+              local ? '当前装载的规则' : '登记规则快照'
+            }}</a-radio></a-radio-group
           >
           <p v-if="!local && form.sensor_id && !registeredAllowed" class="page-description">
             该探针未登记规则快照，可选择指定规则包修订。
@@ -523,6 +610,15 @@ onScopeDispose(() => {
         ><a-form-item v-if="form.rule_mode === 'package' && local" label="规则文本" name="rules" required
           ><RuleEditorField v-model="form.rules" :disabled="saving" @update:model-value="changed" />
           <p class="page-description">规则仅用于本次离线重放。</p></a-form-item
+        ><a-form-item name="any_network"
+          ><a-checkbox v-model:checked="form.any_network" :disabled="saving" @change="changed"
+            >把样本中的地址都视为内部网络</a-checkbox
+          >
+          <p class="page-description">
+            多数规则限定内外网方向。外部样本的地址不在内网范围时不会命中，应勾选此项。{{
+              local ? '' : '勾选后的结果不能作为规则发布证据。'
+            }}
+          </p></a-form-item
         ></a-form
       >
       <a-alert
@@ -534,3 +630,11 @@ onScopeDispose(() => {
     </template></a-modal
   >
 </template>
+<style scoped>
+.replay-files {
+  max-height: 160px;
+  margin: 0 0 var(--related-gap);
+  padding-left: 18px;
+  overflow-y: auto;
+}
+</style>

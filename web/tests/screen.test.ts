@@ -5,6 +5,7 @@ import { h } from 'vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import type { Alert, Sensor } from '../packages/shared/src/types';
 import ScreenWorkspace from '../platform/src/features/overview/ScreenWorkspace.vue';
+import { readOrigins } from '../platform/src/features/overview/origins';
 import { groupAlerts, sumRates } from '../platform/src/features/overview/useScreen';
 import type { Overview } from '../platform/src/features/overview/overview';
 import { click } from './fixtures';
@@ -171,6 +172,7 @@ describe('态势大屏', () => {
     const { wrapper } = await screen();
     expect(wrapper.get('.screen-failure').text()).toBe('来源统计暂时无法更新');
     expect(wrapper.text()).toContain('1,234');
+    expect(() => readOrigins({ sources: [], targets: [], regions: [{ count: -1 }] })).toThrow('未能完整返回');
     const enter = vi.fn().mockRejectedValue(new Error('denied'));
     Object.defineProperty(wrapper.element, 'requestFullscreen', { configurable: true, value: enter });
     await click('全屏展示');

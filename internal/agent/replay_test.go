@@ -126,7 +126,35 @@ func TestNativeReplay(t *testing.T) {
 	if e != nil || !bytes.Equal(original, registeredText) {
 		t.Fatal("重放改变了登记规则", e)
 	}
-
+	// 样本地址不在默认内网范围时，带方向的规则只有把样本地址视为内网才会命中；取反写法须仍能装载。
+	directed := []byte(`alert http $EXTERNAL_NET any -> $HOME_NET any (msg:"入站请求"; flow:established,to_server; http.uri; content:"/starbeacon/validation"; sid:1000012; rev:1;)
+alert http $HOME_NET any -> !$DNS_SERVERS 53 (msg:"取反目标"; http.uri; content:"/starbeacon/validation"; sid:1000013; rev:1;)`)
+	if e = os.WriteFile(registeredPath, directed, 0600); e != nil {
+		t.Fatal(e)
+	}
+	for _, anyNetwork := range []bool{false, true} {
+		payload, _ := control.ReplayPayload(control.Replay{SampleID: sample.ID, SampleSHA256: sample.SHA256, SampleSize: sample.Size, RuleMode: "registered", AnyNetwork: anyNetwork})
+		raw, code, e := engine.Execute(ctx, control.Command{ID: "localtask_directed", TenantID: w.TenantID, Kind: "rules.replay", Payload: payload})
+		if e != nil {
+			t.Fatal(code, e, string(raw))
+		}
+		var result struct {
+			Alerts int  `json:"alert_count"`
+			Any    bool `json:"any_network"`
+			Flows  int  `json:"flow_count"`
+			Rules  []struct {
+				SID   int `json:"signature_id"`
+				Count int `json:"count"`
+			} `json:"matched_rules"`
+		}
+		if e = json.Unmarshal(raw, &result); e != nil {
+			t.Fatal(e)
+		}
+		want := map[bool]int{true: 1}[anyNetwork]
+		if result.Alerts != want || result.Any != anyNetwork || len(result.Rules) != want || result.Flows == 0 || want == 1 && (result.Rules[0].SID != 1000012 || result.Rules[0].Count != 1) {
+			t.Fatal("内网范围调整后的命中不正确", anyNetwork, string(raw))
+		}
+	}
 }
 func TestReplaySandboxDeniesCredentials(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {

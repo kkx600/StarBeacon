@@ -1022,6 +1022,10 @@
                   "sample_id": {
                     "type": "string"
                   },
+                  "any_network": {
+                    "type": "boolean",
+                    "description": "把样本两端的地址都视为内部网络，用于地址不在内网范围的外部样本。这类重放不能作为规则发布证据。"
+                  },
                   "rule_mode": {
                     "enum": [
                       "package",
@@ -1171,6 +1175,163 @@
             }
           }
         }
+      }
+    },
+    "/api/local/v1/replay/samples/archive": {
+      "post": {
+        "summary": "从本机归档生成重放样本",
+        "description": "从尚待平台确认的归档中按 BPF 条件取包，结果最多 100 MiB 或 100 万包。",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "archive_id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+                    "maxLength": 64
+                  },
+                  "filter": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "description": "BPF 过滤条件，留空表示全部数据包"
+                  }
+                },
+                "required": [
+                  "archive_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "样本已生成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sample": {
+                      "$ref": "#/components/schemas/ReplaySample"
+                    },
+                    "extracted": {
+                      "type": "object",
+                      "properties": {
+                        "packets": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "limited": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "packets",
+                        "bytes",
+                        "limited"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "sample",
+                    "extracted"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、权限不足或依赖不可用，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-role": "admin"
       }
     },
     "/api/local/v1/packet-archives": {

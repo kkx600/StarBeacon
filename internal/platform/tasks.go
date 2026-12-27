@@ -90,6 +90,7 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		Revision             int64                         `json:"revision"`
 		SampleID             string                        `json:"sample_id"`
 		RuleMode             string                        `json:"rule_mode"`
+		AnyNetwork           bool                          `json:"any_network"`
 		ValidationTaskID     string                        `json:"validation_task_id"`
 		PositiveReplayTaskID string                        `json:"positive_replay_task_id"`
 		NegativeReplayTaskID string                        `json:"negative_replay_task_id"`
@@ -101,7 +102,7 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 400, "invalid_request", "任务参数无效")
 		return
 	}
-	if input.Kind != "rules.replay" && (input.SampleID != "" || input.RuleMode != "") {
+	if input.Kind != "rules.replay" && (input.SampleID != "" || input.RuleMode != "" || input.AnyNetwork) {
 		httpapi.Fail(w, r, 400, "invalid_request", "该任务不接受重放参数")
 		return
 	}
@@ -178,7 +179,7 @@ func (a *API) createTask(w http.ResponseWriter, r *http.Request) {
 			operationError(w, r, e)
 			return
 		}
-		p := control.Replay{SampleID: sample.ID, SampleSHA256: sample.SHA256, SampleSize: sample.Size, RuleMode: input.RuleMode, Origin: sample.Origin}
+		p := control.Replay{SampleID: sample.ID, SampleSHA256: sample.SHA256, SampleSize: sample.Size, RuleMode: input.RuleMode, Origin: sample.Origin, AnyNetwork: input.AnyNetwork}
 		if input.RuleMode == "package" {
 			rules, e := a.DB.RulePackageForSensor(r.Context(), u.TenantID, input.PackageID, input.Revision, target.ID, target.RegistrationID)
 			if e != nil {

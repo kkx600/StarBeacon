@@ -72,7 +72,8 @@ func Qualify(p control.RulePackage, evidence [3]Evidence, expected string, now t
 			}
 		} else {
 			var replay control.Replay
-			if c.Kind != "rules.replay" || json.Unmarshal(c.Payload, &replay) != nil || replay.RuleMode != "package" || replay.Package == nil {
+			if c.Kind != "rules.replay" || json.Unmarshal(c.Payload, &replay) != nil || replay.RuleMode != "package" || replay.Package == nil || replay.AnyNetwork {
+				// 调整过内网范围的重放只用于排查，不能证明规则在实际配置下的表现。
 				return nil, ErrQualification
 			}
 			rules = *replay.Package

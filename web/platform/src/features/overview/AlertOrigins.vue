@@ -5,7 +5,7 @@ import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { countryName } from '../../addressInfo';
 import IPAddress from '../../components/IPAddress.vue';
 import { session } from '../../session';
-import type { AlertOrigins } from './origins';
+import { readOrigins, type AlertOrigins } from './origins';
 
 const props = defineProps<{ window: { start: string; end: string } }>();
 const router = useRouter();
@@ -17,13 +17,13 @@ watch(
     const current = new AbortController();
     onCleanup(() => current.abort());
     try {
-      const value = await session.api.request<AlertOrigins>('/overview/origins', {
+      const value = await session.api.request<unknown>('/overview/origins', {
         method: 'POST',
         body: { start: props.window.start, end: props.window.end },
         signal: current.signal,
       });
       if (current.signal.aborted) return;
-      data.value = value;
+      data.value = readOrigins(value);
       error.value = '';
     } catch (cause) {
       if (!current.signal.aborted) error.value = cause instanceof Error ? cause.message : '来源统计读取失败';

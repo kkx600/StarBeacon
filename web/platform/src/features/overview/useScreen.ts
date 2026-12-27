@@ -4,7 +4,7 @@ import { interfaceTotal, mirrorInterfaces, validHostTrend } from '@starbeacon/sh
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import type { Alert, SearchResult, Sensor } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
-import type { AlertOrigins } from './origins';
+import { readOrigins, type AlertOrigins } from './origins';
 import { defaultTrafficFilters, validTrafficResult, type TrafficQuery } from '../traffic/traffic';
 import { overviewWindow, validOverview, type Overview } from './overview';
 
@@ -90,7 +90,9 @@ export function useScreen() {
     if (!validOverview(value)) throw new Error('态势统计未能完整返回');
     return value;
   });
-  const origins = source<AlertOrigins>(60, signal => post('/overview/origins', overviewWindow(24), signal));
+  const origins = source<AlertOrigins>(60, async signal =>
+    readOrigins(await post<unknown>('/overview/origins', overviewWindow(24), signal)),
+  );
   const sessions = source(60, async signal => {
     const query: TrafficQuery = { ...defaultTrafficFilters(), ...overviewWindow(1), page: 1, page_size: 10 };
     const value = await post<unknown>('/traffic/search', { ...query, with_protocols: true }, signal);

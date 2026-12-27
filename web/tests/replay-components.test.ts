@@ -48,9 +48,13 @@ async function mountWorkspace(local = false, view: 'samples' | 'tasks' = 'sample
   await flushPromises();
   return wrapper;
 }
-async function file(value: File) {
+async function choose(name: string) {
+  document.body.querySelector<HTMLInputElement>(`input[value=${name}]`)!.click();
+  await flushPromises();
+}
+async function file(...values: File[]) {
   const element = document.body.querySelector<HTMLInputElement>('#replay-file')!;
-  Object.defineProperty(element, 'files', { value: [value], configurable: true });
+  Object.defineProperty(element, 'files', { value: values, configurable: true });
   element.dispatchEvent(new Event('change', { bubbles: true }));
   await flushPromises();
 }
@@ -123,6 +127,9 @@ describe('重放任务提交', () => {
   it('本地规则基础检查和失败重试使用同一任务幂等键', async () => {
     const wrapper = await mountWorkspace(true);
     await click('重放测试');
+    // 采集器默认使用当前装载的规则。
+    expect(document.body.querySelector<HTMLInputElement>('input[value=registered]')!.checked).toBe(true);
+    await choose('package');
     await click('执行重放');
     expect(document.body.textContent).toContain('请输入用于本次重放的规则');
     const editor = await vi.waitFor(() => wrapper.getComponent(RuleEditor));
@@ -209,14 +216,106 @@ describe('重放任务提交', () => {
     );
     const next = await mountWorkspace(true);
     await click('重放测试');
-    document.body.querySelector<HTMLInputElement>('input[value=registered]')!.click();
-    await flushPromises();
     await click('执行重放');
-    expect(request.mock.calls.findLast(call => call[0] === '/replay/tasks')?.[1].body).toMatchObject({
+    expect(request.mock.calls.findLast(call => call[0] === '/replay/tasks')?.[1].body).toEqual({
+      sample_id: sample.id,
       rule_mode: 'registered',
       rules: '',
+      any_network: true,
     });
     next.unmount();
+  });
+});
+
+describe('批量与归档', () => {
+  const second = { ...sample, id: 'sample_second', name: 'second.pcap' };
+  const tasks = () => request.mock.calls.filter(call => call[0] === '/replay/tasks').map(call => call[1]);
+  it('多文件逐个导入，中途失败保留剩余文件并说明进度', async () => {
+    await mountWorkspace(true);
+    await click('导入样本');
+    const files = ['a.pcap', 'b.pcap', 'c.pcap'].map(name => new File([new Uint8Array(24)], name));
+    await file(...files);
+    let uploads = 0;
+    request.mockImplementation((path: string, options?: { file?: File }) => {
+      if (!options?.file) return Promise.resolve(path === '/replay/samples' ? samples : { items: [] });
+      return ++uploads === 2 ? Promise.reject(new Error('存储已满')) : Promise.resolve(sample);
+    });
+    await click('上传样本');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('已导入 1 个，其余未完成：存储已满'));
+    const remaining = document.body.querySelector('.replay-files')!.textContent;
+    expect(remaining).toContain('b.pcap');
+    expect(remaining).not.toContain('a.pcap');
+    await click('上传样本');
+    await vi.waitFor(() => expect(message.success).toHaveBeenCalledWith('已导入 2 个样本，勾选后可批量重放'));
+  });
+
+  it('勾选多个样本逐个提交，部分失败后重试沿用原幂等键', async () => {
+    request.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === '/replay/samples' ? { ...samples, items: [sample, second] } : { items: [], id: task.id },
+      ),
+    );
+    await mountWorkspace(true);
+    expect(button('批量重放').disabled).toBe(true);
+    for (const index of [0, 1]) {
+      document.body.querySelectorAll<HTMLInputElement>('tbody input[type=checkbox]')[index]!.click();
+      await flushPromises();
+    }
+    await click('批量重放（2）');
+    expect(document.body.textContent).toContain('2 个样本');
+    let submitted = 0;
+    request.mockImplementation((path: string) => {
+      if (path !== '/replay/tasks') return Promise.resolve({ items: [] });
+      return ++submitted === 2 ? Promise.reject(new Error('队列已满')) : Promise.resolve({ id: task.id });
+    });
+    await click('执行重放');
+    expect(document.body.textContent).toContain('已提交 1 个，其余未提交：队列已满');
+    await click('执行重放');
+    expect(document.body.textContent).toContain('2 个重放任务已受理');
+    const sent = tasks();
+    expect(sent.map(item => item.body.sample_id)).toEqual([sample.id, second.id, sample.id, second.id]);
+    const keys = sent.map(item => item.headers['Idempotency-Key']);
+    expect(keys.slice(0, 2)).toEqual(keys.slice(2));
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it('从本机可读归档按条件取包，生成后直接进入重放', async () => {
+    const capture = {
+      interface: 'mirror0',
+      packets: 1200,
+      packet_bytes: 5e6,
+      first_packet_at: '2026-12-28T00:00:00Z',
+      last_packet_at: '2026-12-28T00:05:00Z',
+    };
+    request.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === '/replay/samples'
+          ? samples
+          : path === '/packet-archives'
+            ? {
+                items: [
+                  { id: 'packet_gone', state: 'confirmed', capture },
+                  { id: 'packet_ready', state: 'ready', capture },
+                ],
+              }
+            : path === '/replay/samples/archive'
+              ? { sample, extracted: { packets: 900, bytes: 1000, limited: true } }
+              : { items: [] },
+      ),
+    );
+    await mountWorkspace(true);
+    await click('从归档选用');
+    const input = document.body.querySelector<HTMLInputElement>('#replay-archive-filter')!;
+    input.value = ' host 192.0.2.1 ';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await flushPromises();
+    await click('生成样本');
+    expect(request.mock.calls.find(call => call[0] === '/replay/samples/archive')?.[1].body).toEqual({
+      archive_id: 'packet_ready',
+      filter: 'host 192.0.2.1',
+    });
+    expect(message.success).toHaveBeenCalledWith(expect.stringContaining('已达到样本上限'));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('把样本中的地址都视为内部网络'));
   });
 });
 
@@ -294,13 +393,36 @@ describe('执行回执与自动更新', () => {
       global,
     });
     expect(wrapper.text()).toContain('检测到规则命中');
-    expect(wrapper.text()).toContain('登记规则快照');
+    expect(wrapper.text()).toContain('当前装载的规则');
+    expect(wrapper.text()).toContain('回执没有规则汇总');
     expect(wrapper.text()).toContain('02:00:00:00:00:01');
     expect(wrapper.text()).toContain('2026-10-01 00:00:00.321');
     expect(wrapper.text()).toContain('无数据');
     await wrapper.setProps({
-      result: { replay: 'completed', match_status: 'unmatched', rule_mode: 'package', alerts: 'invalid' },
+      result: {
+        replay: 'completed',
+        match_status: 'unmatched',
+        rule_mode: 'package',
+        alerts: 'invalid',
+        any_network: false,
+        matched_rules: [{ signature_id: 7, signature: '汇总规则', severity: 1, count: 12 }],
+        flow_count: 40,
+        flow_samples: [
+          {
+            proto: 'TCP',
+            app_proto: 'ssh',
+            src_ip: '192.0.2.1',
+            dest_ip: '192.0.2.2',
+            flow: { bytes_toserver: 600, bytes_toclient: 400 },
+          },
+        ],
+      },
     });
+    expect(wrapper.text()).toContain('样本地址不在内网范围时');
+    expect(wrapper.text()).toContain('汇总规则高危12');
+    expect(wrapper.text()).toContain('共 40 个，显示前 1 个');
+    expect(wrapper.text()).toContain('SSHTCP');
+    expect(wrapper.text()).toContain('1 KB');
     expect(wrapper.text()).toContain('未检测到规则命中');
     expect(wrapper.text()).toContain('本次输入规则');
     await wrapper.setProps({

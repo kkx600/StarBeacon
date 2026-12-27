@@ -2,7 +2,8 @@
 import { computed } from 'vue';
 import { Descriptions as ADescriptions } from 'ant-design-vue';
 import { sampleOrigin } from '../utils/sample';
-import { formatBytes } from '../utils/format';
+import { formatBytes, formatNumber } from '../utils/format';
+import { protocolName, transportName } from '../protocolNames';
 import { formatTime, type MetricSpec } from '../types';
 import ListTable from './ListTable.vue';
 import MetricBar from './MetricBar.vue';
@@ -37,13 +38,65 @@ type ReplayMatch = Record<string, unknown> & { key: number };
 const alerts = computed<ReplayMatch[]>(() =>
   Array.isArray(props.result.alerts) ? props.result.alerts.map((row, index) => ({ ...row, key: index })) : [],
 );
+const count = (value: unknown) => (value == null ? null : formatNumber(Number(value)));
 const metrics = computed<MetricSpec[]>(() => [
-  { label: '处理包数', value: String(props.result.packets_processed ?? '—'), missingReason: '包数未确认' },
-  { label: '命中总数', value: String(props.result.alert_count ?? '—'), missingReason: '命中数未确认' },
-  { label: '耗时', value: String(props.result.duration_ms ?? '—'), suffix: 'ms', missingReason: '耗时未确认' },
+  { label: '处理包数', value: count(props.result.packets_processed), missingReason: '包数未确认' },
+  { label: '命中总数', value: count(props.result.alert_count), missingReason: '命中数未确认' },
+  {
+    label: '命中规则',
+    value: Array.isArray(props.result.matched_rules) ? matchedRules.value.length : null,
+    suffix: '条',
+    missingReason: '回执没有规则汇总',
+  },
+  { label: '会话', value: count(props.result.flow_count), missingReason: '回执没有会话统计' },
+  {
+    label: '耗时',
+    value: props.result.duration_ms == null ? null : (Number(props.result.duration_ms) / 1000).toFixed(1),
+    suffix: '秒',
+    missingReason: '耗时未确认',
+  },
 ]);
 const packetTime = (value: unknown) =>
   formatTime(typeof value === 'string' ? value : null, { fraction: 'milliseconds' });
+interface MatchedRule {
+  signature_id: number;
+  signature: string;
+  severity: number;
+  count: number;
+}
+// 旧回执没有规则汇总时不显示该表。
+const matchedRules = computed<MatchedRule[]>(() =>
+  Array.isArray(props.result.matched_rules) ? (props.result.matched_rules as MatchedRule[]) : [],
+);
+interface ReplayFlow {
+  key: number;
+  proto?: string;
+  app_proto?: string;
+  src_ip?: string;
+  dest_ip?: string;
+  flow?: { bytes_toserver?: number; bytes_toclient?: number; pkts_toserver?: number; pkts_toclient?: number };
+}
+const flows = computed<ReplayFlow[]>(() =>
+  Array.isArray(props.result.flow_samples)
+    ? (props.result.flow_samples as ReplayFlow[]).map((row, key) => ({ ...row, key }))
+    : [],
+);
+const flowTotal = computed(() => Number(props.result.flow_count ?? flows.value.length));
+const priorities: Record<number, string> = { 1: '高危', 2: '中危', 3: '低危' };
+const ruleColumns = [
+  { title: 'SID', dataIndex: 'signature_id', width: 100, className: 'technical', optional: 0 },
+  { title: '规则名称', dataIndex: 'signature', width: 420, ellipsis: true },
+  { title: '级别', key: 'severity', width: 80 },
+  { title: '命中次数', dataIndex: 'count', width: 100, align: 'right' as const },
+];
+const flowColumns = [
+  { title: '应用协议', key: 'protocol', width: 110 },
+  { title: '传输', key: 'transport', width: 70 },
+  { title: '源地址', dataIndex: 'src_ip', width: 180, className: 'technical', ellipsis: true },
+  { title: '目的地址', dataIndex: 'dest_ip', width: 180, className: 'technical', ellipsis: true },
+  { title: '包数', key: 'packets', width: 90, align: 'right' as const },
+  { title: '流量', key: 'bytes', width: 100, align: 'right' as const },
+];
 const columns = [
   { title: 'SID', dataIndex: 'signature_id', width: 100, className: 'technical' },
   { title: '修订', dataIndex: 'rev', width: 62, className: 'technical' },
@@ -77,6 +130,64 @@ const columns = [
     class="section-gap"
   />
   <MetricBar :items="metrics" />
+  <p class="page-description section-gap">
+    未命中不能证明流量安全；TLS
+    密文、截断、缺少握手、校验和与重组深度均可能影响检测结果。重放结果不自动授予规则发布资格。
+  </p>
+  <a-alert
+    v-if="completed && result.match_status !== 'matched' && result.any_network === false"
+    type="warning"
+    show-icon
+    message="样本地址不在内网范围时，限定方向的规则不会命中。可勾选“把样本中的地址都视为内部网络”后重新执行。"
+    class="section-gap"
+  />
+  <template v-if="matchedRules.length">
+    <h2 class="replay-heading">命中规则</h2>
+    <ListTable
+      :columns="ruleColumns"
+      :data-source="matchedRules"
+      row-key="signature_id"
+      :pagination="tablePagination()"
+      :scroll="{ x: 700 }"
+      ><template #bodyCell="{ column, record }"
+        ><template v-if="column.key === 'severity'">{{ priorities[record.severity] ?? '未知' }}</template></template
+      ></ListTable
+    >
+  </template>
+  <template v-if="flows.length">
+    <h2 class="replay-heading">
+      会话<small class="muted">共 {{ formatNumber(flowTotal) }} 个，显示前 {{ flows.length }} 个</small>
+    </h2>
+    <ListTable
+      :columns="flowColumns"
+      :data-source="flows"
+      row-key="key"
+      :pagination="tablePagination()"
+      :scroll="{ x: 730 }"
+      ><template #bodyCell="{ column, record }"
+        ><template v-if="column.key === 'protocol'">{{ protocolName(record.app_proto) || '未识别' }}</template
+        ><template v-else-if="column.key === 'transport'">{{ transportName(record.proto) }}</template
+        ><template v-else-if="column.key === 'packets'">{{
+          formatNumber((record.flow?.pkts_toserver ?? 0) + (record.flow?.pkts_toclient ?? 0))
+        }}</template
+        ><template v-else-if="column.key === 'bytes'">{{
+          formatBytes((record.flow?.bytes_toserver ?? 0) + (record.flow?.bytes_toclient ?? 0))
+        }}</template></template
+      ></ListTable
+    >
+  </template>
+  <div class="heading-with-help">
+    <h2>命中明细</h2>
+    <PageHelp title="命中明细"><p>最多展示前 30 条命中，命中总数及最多 200 条规则汇总保存在执行回执中。</p></PageHelp>
+  </div>
+  <ListTable :columns="columns" :data-source="alerts" row-key="key" :pagination="tablePagination()" :scroll="{ x: 961 }"
+    ><template #bodyCell="{ column, record }"
+      ><span v-if="column.key === 'address'" class="technical"
+        >{{ record.src_ip }}:{{ record.src_port }} → {{ record.dest_ip }}:{{ record.dest_port }}</span
+      ><template v-else-if="column.key === 'time'">{{ packetTime(record.timestamp) }}</template></template
+    ></ListTable
+  >
+  <h2 class="replay-heading">样本与环境</h2>
   <a-descriptions bordered :column="1" size="small" class="section-gap">
     <a-descriptions-item label="样本摘要"
       ><span class="technical">{{ result.sample_sha256 ?? '未确认' }}</span></a-descriptions-item
@@ -87,9 +198,20 @@ const columns = [
       }}</span></a-descriptions-item
     >
     <a-descriptions-item label="规则来源"
-      >{{ result.rule_mode === 'registered' ? '登记规则快照' : local ? '本次输入规则' : '指定规则包' }}
+      >{{
+        result.rule_mode === 'registered'
+          ? local
+            ? '当前装载的规则'
+            : '登记规则快照'
+          : local
+            ? '本次输入规则'
+            : '指定规则包'
+      }}
       <span v-if="result.revision && !local">· 修订 {{ result.revision }}</span></a-descriptions-item
     >
+    <a-descriptions-item label="内网范围">{{
+      result.any_network ? '样本中的地址都视为内部网络' : '按检测配置中的内网范围'
+    }}</a-descriptions-item>
     <a-descriptions-item label="规则摘要"
       ><span class="technical">{{ result.rules_sha256 ?? '未确认' }}</span></a-descriptions-item
     >
@@ -127,19 +249,15 @@ const columns = [
       </p></a-descriptions-item
     >
   </a-descriptions>
-  <p class="page-description section-gap">
-    未命中不能证明流量安全；TLS
-    密文、截断、缺少握手、校验和与重组深度均可能影响检测结果。重放结果不自动授予规则发布资格。
-  </p>
-  <div class="heading-with-help">
-    <h2>命中明细</h2>
-    <PageHelp title="命中明细"><p>最多展示前 30 条命中，命中总数及最多 200 条规则汇总保存在执行回执中。</p></PageHelp>
-  </div>
-  <ListTable :columns="columns" :data-source="alerts" row-key="key" :pagination="tablePagination()" :scroll="{ x: 961 }"
-    ><template #bodyCell="{ column, record }"
-      ><span v-if="column.key === 'address'" class="technical"
-        >{{ record.src_ip }}:{{ record.src_port }} → {{ record.dest_ip }}:{{ record.dest_port }}</span
-      ><template v-else-if="column.key === 'time'">{{ packetTime(record.timestamp) }}</template></template
-    ></ListTable
-  >
 </template>
+<style scoped>
+.replay-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--related-gap);
+  margin: var(--section-gap) 0 var(--related-gap);
+}
+.replay-heading small {
+  font-weight: 400;
+}
+</style>

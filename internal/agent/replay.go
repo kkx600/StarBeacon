@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -244,7 +247,7 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 	if err = e.downloadSample(ctx, c, p, samplePath); err != nil {
 		return nil, "replay_sample_unavailable", err
 	}
-	metadata, err := replay.Inspect(ctx, samplePath)
+	metadata, networks, err := replay.InspectNetworks(ctx, samplePath)
 	if err != nil {
 		raw, _ := json.Marshal(map[string]any{"replay": "failed", "reason": err.Error(), "sample_id": p.SampleID})
 		return raw, "replay_sample_invalid", err
@@ -292,6 +295,9 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 		return nil, "engine_not_configured", err
 	}
 	args := []string{"-c", filepath.Join(input, "suricata.yaml"), "--include", filepath.Join(input, "replay.yaml"), "-S", rulesPath, "-r", samplePath, "--runmode", "single", "--init-errors-fatal", "--strict-rule-keywords=all", "-l", output}
+	if p.AnyNetwork && len(networks) > 0 {
+		args = append(args, "--set", "vars.address-groups.HOME_NET="+homeNetworks(networks), "--set", "vars.address-groups.EXTERNAL_NET=any")
+	}
 	var nativePath, nativeSHA string
 	if found, err := exec.LookPath(e.Config.SuricataBinary); err == nil {
 		if nativePath, err = filepath.EvalSymlinks(found); err == nil {
@@ -300,7 +306,7 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 	}
 	// 重放解析外部样本，只读使用编译缓存。
 	log, duration, limit, err := executeBounded(ctx, e.Config.SuricataBinary, dir, input, output, args, e.ruleCacheBind("--ro-bind")...)
-	result := map[string]any{"engine_version": version, "sample_id": p.SampleID, "sample_sha256": p.SampleSHA256, "sample_bytes": p.SampleSize, "rule_mode": p.RuleMode, "rules_sha256": ruleSHA, "config_sha256": configSHA, "profile": "offline-bounded-v1", "profile_sha256": control.Digest([]byte(profile)), "duration_ms": duration, "log": boundedReplayText(string(log.data), 8192), "log_truncated": log.truncated || len(log.data) > 8192, "replay": "failed", "handshake_status": "not_verified", "checksum_validation": true, "reassembly_depth_bytes": 1048576, "isolation": runtime.GOOS}
+	result := map[string]any{"engine_version": version, "sample_id": p.SampleID, "sample_sha256": p.SampleSHA256, "sample_bytes": p.SampleSize, "rule_mode": p.RuleMode, "rules_sha256": ruleSHA, "config_sha256": configSHA, "profile": "offline-bounded-v1", "profile_sha256": control.Digest([]byte(profile)), "duration_ms": duration, "log": boundedReplayText(string(log.data), 8192), "log_truncated": log.truncated || len(log.data) > 8192, "replay": "failed", "handshake_status": "not_verified", "checksum_validation": true, "reassembly_depth_bytes": 1048576, "isolation": runtime.GOOS, "any_network": p.AnyNetwork}
 	if after, err := ruleFileDigest(nativePath, 256*1024*1024); err == nil && after == nativeSHA && nativeSHA != "" {
 		result["engine_sha256"] = nativeSHA
 	}
@@ -354,6 +360,8 @@ func (e *Engine) Replay(ctx context.Context, c control.Command) (json.RawMessage
 		} else if rows, ok := result["flow_samples"].([]map[string]any); ok && len(rows) > 0 {
 			result["flow_samples"] = rows[:len(rows)-1]
 			result["flow_samples_truncated"] = true
+		} else if rows, ok := result["matched_rules"].([]map[string]any); ok && len(rows) > 50 {
+			result["matched_rules"] = rows[:len(rows)-1]
 		} else if _, ok := result["stats"]; ok {
 			delete(result, "stats")
 			result["stats_truncated"] = true
@@ -441,7 +449,8 @@ func readReplayEvents(path string) (map[string]any, error) {
 	alerts := []map[string]any{}
 	flows := []map[string]any{}
 	hits := map[string]int{}
-	total, anomalies := 0, 0
+	total, anomalies, sessions := 0, 0, 0
+	rules := map[string]map[string]any{}
 	hitsTruncated := false
 	var stats map[string]any
 	protocols := protocolcap.ReplayObservations{}
@@ -460,6 +469,10 @@ func readReplayEvents(path string) (map[string]any, error) {
 			sid := fmt.Sprint(a["signature_id"])
 			if len(hits) < 200 || hits[sid] > 0 {
 				hits[sid]++
+				if rules[sid] == nil {
+					name, _ := a["signature"].(string)
+					rules[sid] = map[string]any{"signature_id": a["signature_id"], "signature": boundedReplayText(name, 256), "severity": a["severity"]}
+				}
 			} else {
 				hitsTruncated = true
 			}
@@ -481,7 +494,8 @@ func readReplayEvents(path string) (map[string]any, error) {
 				alerts = append(alerts, row)
 			}
 		case "flow":
-			if len(flows) < 10 {
+			sessions++
+			if len(flows) < 30 {
 				row := map[string]any{}
 				for _, key := range []string{"timestamp", "src_ip", "dest_ip", "proto", "app_proto", "ether", "flow", "tcp"} {
 					if value, ok := v[key]; ok {
@@ -509,7 +523,29 @@ func readReplayEvents(path string) (map[string]any, error) {
 	if e != nil || count == 0 {
 		return nil, errors.New("引擎未处理有效数据包")
 	}
-	return map[string]any{"alert_count": total, "alerts": alerts, "alerts_truncated": total > len(alerts), "rule_hits": hits, "rule_hits_truncated": hitsTruncated, "anomaly_count": anomalies, "flow_samples": flows, "stats": stats, "protocol_observations": protocols, "packets_processed": strconv.FormatUint(count, 10), "match_status": map[bool]string{true: "matched", false: "no_match"}[total > 0]}, nil
+	return map[string]any{"alert_count": total, "alerts": alerts, "alerts_truncated": total > len(alerts), "rule_hits": hits, "rule_hits_truncated": hitsTruncated, "matched_rules": matchedRules(rules, hits), "flow_count": sessions, "anomaly_count": anomalies, "flow_samples": flows, "stats": stats, "protocol_observations": protocols, "packets_processed": strconv.FormatUint(count, 10), "match_status": map[bool]string{true: "matched", false: "no_match"}[total > 0]}, nil
+}
+
+// matchedRules 按命中数从高到低列出规则，明细被截断时仍能看到命中了哪些规则。
+func matchedRules(rules map[string]map[string]any, hits map[string]int) []map[string]any {
+	out := make([]map[string]any, 0, len(rules))
+	for sid, row := range rules {
+		row["count"] = hits[sid]
+		out = append(out, row)
+	}
+	slices.SortFunc(out, func(a, b map[string]any) int {
+		return cmp.Or(cmp.Compare(b["count"].(int), a["count"].(int)), cmp.Compare(fmt.Sprint(a["signature_id"]), fmt.Sprint(b["signature_id"])))
+	})
+	return out
+}
+
+// homeNetworks 把样本地址写成引擎的地址组。规则中的取反写法仍然有效，因此不能直接设为 any。
+func homeNetworks(networks []netip.Prefix) string {
+	names := make([]string, len(networks))
+	for i, network := range networks {
+		names[i] = network.String()
+	}
+	return "[" + strings.Join(names, ",") + "]"
 }
 
 func boundedReplayText(text string, limit int) string {

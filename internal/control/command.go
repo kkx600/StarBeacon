@@ -159,6 +159,8 @@ type Replay struct {
 	RuleMode     string                 `json:"rule_mode"`
 	Package      *RulePackage           `json:"package,omitempty"`
 	Origin       *contract.SampleOrigin `json:"origin,omitempty"`
+	// AnyNetwork 把样本两端的地址都视为内部网络。外部样本的地址通常不在规则的内网范围内，否则带方向的规则不会命中。
+	AnyNetwork bool `json:"any_network,omitempty"`
 }
 
 // 核实任务只允许重新装载中断事务的当前文件，不允许下发新规则或任意路径。

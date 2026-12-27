@@ -63,7 +63,8 @@ const layout = computed(() => {
   if (!available.value || !props.scroll?.x) return { columns, scroll: props.scroll, fixed: false };
   const needed = totalWidth(columns),
     room = available.value - selectionWidth.value;
-  if (needed > room * 1.12) return { columns, scroll: { ...props.scroll, x: needed + selectionWidth.value }, fixed: false };
+  if (needed > room * 1.12)
+    return { columns, scroll: { ...props.scroll, x: needed + selectionWidth.value }, fixed: false };
   const ratio = Math.min(1, room / needed);
   return {
     columns: ratio < 1 ? columns.map(column => ({ ...column, width: Math.floor(widthOf(column) * ratio) })) : columns,

@@ -3728,6 +3728,10 @@
                   "sample_id": {
                     "type": "string"
                   },
+                  "any_network": {
+                    "type": "boolean",
+                    "description": "把样本两端的地址都视为内部网络，用于地址不在内网范围的外部样本。这类重放不能作为规则发布证据。"
+                  },
                   "rule_mode": {
                     "enum": [
                       "package",

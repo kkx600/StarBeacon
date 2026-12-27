@@ -207,6 +207,8 @@ describe('采集器历史任务详情', () => {
     const { wrapper, router } = await workspace('/rules/samples?task=task_old&source=pcap#trace', 'samples');
     expect(request.mock.calls.some(call => call[0].startsWith('/tasks/'))).toBe(false);
     await click('重放测试');
+    document.body.querySelector<HTMLInputElement>('input[value=package]')!.click();
+    await flushPromises();
     await writeRule(await vi.waitFor(() => wrapper.getComponent(RuleEditor)), rules);
     request.mockResolvedValueOnce({ id: localID });
     await click('执行重放');

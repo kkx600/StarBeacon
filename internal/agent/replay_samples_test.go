@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -491,5 +492,19 @@ func TestLocalSampleDeletionRecoveryCancellationAndCorruption(t *testing.T) {
 	}
 	if err := s.Sweep(context.Background()); err == nil {
 		t.Fatal("索引身份不一致仍进行对象删除")
+	}
+}
+
+func TestArchiveSampleFilterCompilesForStoredFrames(t *testing.T) {
+	if os.Getenv("SB_TEST_SURICATA_BINARY") == "" || runtime.GOOS != "linux" {
+		t.Skip("需要 Linux 隔离环境与 tcpdump")
+	}
+	cfg := config.Config{Mode: "development", StatePath: filepath.Join(t.TempDir(), "state.db")}
+	program, err := compileCaptureFilter(context.Background(), cfg, "tcp port 80", maxFilterSnap)
+	if err != nil || len(program) == 0 {
+		t.Fatal("归档过滤条件没有编译结果", program, err)
+	}
+	if _, err = compileCaptureFilter(context.Background(), cfg, "no such filter", maxFilterSnap); err == nil {
+		t.Fatal("无效条件被接受")
 	}
 }

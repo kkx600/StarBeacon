@@ -5,15 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/replay"
 	"github.com/kkx600/StarBeacon/internal/store"
 	bolt "go.etcd.io/bbolt"
@@ -98,6 +102,158 @@ func (s *ReplayService) Sample(id string) (replay.Sample, error) {
 	}
 	return v, e
 }
+
+// maxFilterSnap 是编译工具接受的最大帧长，也是原包归档的捕获长度。
+const maxFilterSnap = 262144
+
+type sampleFailure struct {
+	status        int
+	code, message string
+}
+
+// publish 预留名额、写入对象并发布索引；任何一步失败都会回收已写入的内容。
+func (s *ReplayService) publish(r *http.Request, name, action string, origin *replay.Origin, body io.Reader, size int64) (replay.Sample, *sampleFailure) {
+	now := time.Now().UTC()
+	sample := replay.Sample{ID: store.RandomID("sample_"), Name: name, Size: size, CreatedAt: now, ExpiresAt: now.AddDate(0, 0, s.RetentionDays), Origin: origin}
+	if err := s.reserveSample(r.Context(), sample); errors.Is(err, replay.ErrQuota) {
+		return sample, &sampleFailure{409, "sample_limit", "本地样本数量达到上限，请等待留存清理"}
+	} else if err != nil {
+		return sample, &sampleFailure{503, "storage_unavailable", "样本名额预留失败"}
+	}
+	published := false
+	defer func() {
+		if published {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		// 对象删除成功后才释放预留，失败记录由后续有界清理重试。
+		if s.Storage.Remove(cleanup, replay.Key(s.WAL.TenantID, sample.ID)) == nil {
+			_ = s.removePendingSample(sample.ID)
+		}
+	}()
+	var err error
+	sample.SHA256, sample.Format, err = s.Storage.Put(r.Context(), replay.Key(s.WAL.TenantID, sample.ID), body, size)
+	if err != nil {
+		status := 422
+		if errors.Is(err, replay.ErrQuota) {
+			status = 409
+		}
+		return sample, &sampleFailure{status, "sample_import_failed", "样本导入失败，请核对文件格式、长度或存储额度"}
+	}
+	raw, err := json.Marshal(sample)
+	if err == nil {
+		err = s.WAL.DB.Update(func(tx *bolt.Tx) error {
+			if err := r.Context().Err(); err != nil {
+				return err
+			}
+			b := tx.Bucket([]byte("replay_samples"))
+			var reserved localSample
+			if b == nil || b.Get([]byte(sample.ID)) == nil {
+				return errors.New("样本预留已失效")
+			}
+			if err := json.Unmarshal(b.Get([]byte(sample.ID)), &reserved); err != nil {
+				return err
+			}
+			if reserved.State != "uploading" {
+				return errors.New("样本预留已失效")
+			}
+			if err := b.Put([]byte(sample.ID), raw); err != nil {
+				return err
+			}
+			meta := model.RequestMetadataFrom(r.Context())
+			return appendAudit(tx, LocalAudit{Username: httpapi.Principal(r).Username, Action: action, RequestID: httpapi.RequestID(r), SourceIP: meta.SourceIP, UserAgent: meta.UserAgent, CreatedAt: now, ExpiresAt: now.AddDate(0, 0, 180)})
+		})
+	}
+	if err != nil {
+		return sample, &sampleFailure{503, "storage_unavailable", "样本索引保存失败"}
+	}
+	published = true
+	return sample, nil
+}
+
+// archiveSample 从本机尚未上传完成的归档中取包，生成可重放的样本。
+func (s *ReplayService) archiveSample(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		ArchiveID string `json:"archive_id"`
+		Filter    string `json:"filter"`
+	}
+	filter := ""
+	if err := httpapi.Decode(w, r, &input); err == nil {
+		filter = strings.TrimSpace(input.Filter)
+	}
+	if !contract.ValidID(input.ArchiveID) || len(filter) > 2048 || strings.ContainsAny(filter, "\x00\r\n") {
+		httpapi.Fail(w, r, 400, "invalid_request", "请选择归档，过滤条件不超过 2048 字符")
+		return
+	}
+	if s.WAL.packetArchives == nil {
+		httpapi.Fail(w, r, 503, "packet_capture_unavailable", "独立原包捕获未启用")
+		return
+	}
+	select {
+	case localPacketDownloads <- struct{}{}:
+		defer func() { <-localPacketDownloads }()
+	default:
+		httpapi.Fail(w, r, 429, "packet_download_busy", "本机原包读取额度已满，请稍后重试")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
+	defer cancel()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Minute))
+	program, err := compileCaptureFilter(ctx, s.Engine.Config, filter, maxFilterSnap)
+	if errors.Is(err, ErrCaptureFilterCompilerUnavailable) || errors.Is(err, ErrCaptureFilterBudget) {
+		httpapi.Fail(w, r, 503, "filter_unavailable", "过滤条件编译工具不可用，请核对 tcpdump 与隔离环境，或留空过滤条件")
+		return
+	}
+	if err != nil {
+		httpapi.Fail(w, r, 400, "invalid_filter", "过滤条件无法编译，请使用 BPF 语法，例如 host 192.0.2.1 and port 80")
+		return
+	}
+	spool := s.WAL.packetArchives.Spool
+	stored, row, err := spool.OpenStored(input.ArchiveID)
+	if err != nil {
+		httpapi.Fail(w, r, 409, "packet_not_available", "本机只能选用尚待平台确认的归档，已确认的归档请在平台下载后导入")
+		return
+	}
+	defer stored.Close()
+	raw, err := packetarchive.StageSessionSource(ctx, spool.Dir, *row.Manifest, packetarchive.RangeFile(stored))
+	if err != nil {
+		httpapi.Fail(w, r, 503, "session_source_unconfirmed", "本机原包尚未核验")
+		return
+	}
+	defer os.Remove(raw.Name())
+	defer raw.Close()
+	output, err := os.CreateTemp(spool.Dir, ".replay-sample-")
+	if err != nil {
+		httpapi.Fail(w, r, 503, "packet_staging_unavailable", "样本暂存空间异常，请稍后重试")
+		return
+	}
+	defer os.Remove(output.Name())
+	defer output.Close()
+	if _, err = raw.Seek(0, io.SeekStart); err == nil {
+		var extracted replay.Extracted
+		if extracted, err = replay.Extract(ctx, raw, program, output); err == nil {
+			_, err = output.Seek(0, io.SeekStart)
+		}
+		if err == nil {
+			at := row.Manifest.Capture.StartedAt
+			name := fmt.Sprintf("归档 %s %s.pcap", row.Manifest.Capture.Interface, at.UTC().Format("20060102-150405"))
+			sample, failure := s.publish(r.WithContext(ctx), name, "replay.sample.archive", nil, output, extracted.Bytes)
+			if failure != nil {
+				httpapi.Fail(w, r, failure.status, failure.code, failure.message)
+				return
+			}
+			httpapi.JSON(w, 201, map[string]any{"sample": sample, "extracted": extracted})
+			return
+		}
+	}
+	if errors.Is(err, replay.ErrNoMatchingPackets) {
+		httpapi.Fail(w, r, 422, "no_matching_packets", err.Error())
+		return
+	}
+	httpapi.Fail(w, r, 503, "packet_unconfirmed", "归档读取未完成，请稍后重试")
+}
+
 func (s *ReplayService) Register(m *http.ServeMux, auth *httpapi.Auth) {
 	m.HandleFunc("GET /api/local/v1/replay/samples", auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
 		items := []replay.Sample{}
@@ -145,73 +301,23 @@ func (s *ReplayService) Register(m *http.ServeMux, auth *httpapi.Auth) {
 				httpapi.Fail(w, r, 400, "invalid_sample", e.Error())
 				return
 			}
-			sample := replay.Sample{ID: store.RandomID("sample_"), Name: name, Size: size, CreatedAt: now, ExpiresAt: now.AddDate(0, 0, s.RetentionDays), Origin: origin}
-			if e = s.reserveSample(r.Context(), sample); e != nil {
-				if errors.Is(e, replay.ErrQuota) {
-					httpapi.Fail(w, r, 409, "sample_limit", "本地样本数量达到上限，请等待留存清理")
-				} else {
-					httpapi.Fail(w, r, 503, "storage_unavailable", "样本名额预留失败")
-				}
+			sample, failure := s.publish(r, name, "replay.sample.import", origin, body, size)
+			if failure != nil {
+				httpapi.Fail(w, r, failure.status, failure.code, failure.message)
 				return
 			}
-			published := false
-			defer func() {
-				if published {
-					return
-				}
-				cleanup, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-				defer cancel()
-				// 对象删除成功后才释放预留，失败记录由后续有界清理重试。
-				if s.Storage.Remove(cleanup, replay.Key(s.WAL.TenantID, sample.ID)) == nil {
-					_ = s.removePendingSample(sample.ID)
-				}
-			}()
-			sample.SHA256, sample.Format, e = s.Storage.Put(r.Context(), replay.Key(s.WAL.TenantID, sample.ID), body, size)
-			if e != nil {
-				code := 422
-				if errors.Is(e, replay.ErrQuota) {
-					code = 409
-				}
-				httpapi.Fail(w, r, code, "sample_import_failed", "样本导入失败，请核对文件格式、长度或存储额度")
-				return
-			}
-			raw, _ := json.Marshal(sample)
-			e = s.WAL.DB.Update(func(tx *bolt.Tx) error {
-				if err := r.Context().Err(); err != nil {
-					return err
-				}
-				b := tx.Bucket([]byte("replay_samples"))
-				var reserved localSample
-				if b == nil || b.Get([]byte(sample.ID)) == nil {
-					return errors.New("样本预留已失效")
-				}
-				if e := json.Unmarshal(b.Get([]byte(sample.ID)), &reserved); e != nil {
-					return e
-				}
-				if reserved.State != "uploading" {
-					return errors.New("样本预留已失效")
-				}
-				if e = b.Put([]byte(sample.ID), raw); e != nil {
-					return e
-				}
-				meta := model.RequestMetadataFrom(r.Context())
-				return appendAudit(tx, LocalAudit{Username: httpapi.Principal(r).Username, Action: "replay.sample.import", RequestID: httpapi.RequestID(r), SourceIP: meta.SourceIP, UserAgent: meta.UserAgent, CreatedAt: now, ExpiresAt: now.AddDate(0, 0, 180)})
-			})
-			if e != nil {
-				httpapi.Fail(w, r, 503, "storage_unavailable", "样本索引保存失败")
-				return
-			}
-			published = true
 			httpapi.JSON(w, 201, sample)
 		})
 	}
 	m.HandleFunc("POST /api/local/v1/replay/samples", importer(false))
 	m.HandleFunc("POST /api/local/v1/replay/samples/http", importer(true))
+	m.HandleFunc("POST /api/local/v1/replay/samples/archive", auth.Require(true, s.archiveSample))
 	m.HandleFunc("POST /api/local/v1/replay/tasks", auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
-			SampleID string `json:"sample_id"`
-			RuleMode string `json:"rule_mode"`
-			Rules    string `json:"rules"`
+			SampleID   string `json:"sample_id"`
+			RuleMode   string `json:"rule_mode"`
+			Rules      string `json:"rules"`
+			AnyNetwork bool   `json:"any_network"`
 		}
 		if e := httpapi.Decode(w, r, &input); e != nil {
 			httpapi.Fail(w, r, 400, "invalid_request", "重放参数无效")
@@ -231,7 +337,7 @@ func (s *ReplayService) Register(m *http.ServeMux, auth *httpapi.Auth) {
 			httpapi.Fail(w, r, 404, "not_found", "样本不存在或已过期")
 			return
 		}
-		p := control.Replay{SampleID: sample.ID, SampleSize: sample.Size, SampleSHA256: sample.SHA256, RuleMode: input.RuleMode, Origin: sample.Origin}
+		p := control.Replay{SampleID: sample.ID, SampleSize: sample.Size, SampleSHA256: sample.SHA256, RuleMode: input.RuleMode, Origin: sample.Origin, AnyNetwork: input.AnyNetwork}
 		if input.RuleMode == "package" {
 			if e = store.ValidateRules(input.Rules); e != nil {
 				httpapi.Fail(w, r, 400, "invalid_rules", e.Error())

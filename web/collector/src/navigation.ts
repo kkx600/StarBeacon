@@ -59,8 +59,8 @@ export const collectorScreens: readonly CollectorScreen[] = [
     view: 'samples',
     workspace: 'rules',
     path: '/rules/samples',
-    title: '重放样本',
-    description: '导入 PCAP 或 HTTP Raw，指定规则执行隔离离线验证。',
+    title: '样本与重放',
+    description: '导入 PCAP、PCAPNG 或 HTTP Raw，或从本机归档取包，用当前规则或指定规则离线检测。',
   },
   {
     view: 'tasks',
@@ -81,8 +81,8 @@ export const collectorScreens: readonly CollectorScreen[] = [
 export const collectorWorkspaces = [
   { id: 'overview', title: '运行状态', icon: 'DashboardOutlined' },
   { id: 'network', title: '网络与采集', icon: 'ClusterOutlined' },
+  { id: 'rules', title: 'PCAP 重放', icon: 'FileProtectOutlined' },
   { id: 'connection', title: '平台接入', icon: 'ApiOutlined' },
-  { id: 'rules', title: '规则与任务', icon: 'FileProtectOutlined' },
   { id: 'response', title: '联动设备', icon: 'SafetyCertificateOutlined' },
 ] as const;
 
