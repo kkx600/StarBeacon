@@ -122,7 +122,7 @@ func ReadSegmentFlow(ctx context.Context, request SegmentFlowRequest, input Sess
 		if err := verifySessionFile(ctx, input); err != nil {
 			return out, err
 		}
-		reader, err := pcapgo.NewNgReader(input.File, pcapgo.DefaultNgReaderOptions)
+		reader, err := newSegmentReader(input.File, pcapgo.DefaultNgReaderOptions)
 		if err != nil {
 			return out, err
 		}

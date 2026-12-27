@@ -2,14 +2,14 @@ package packetarchive
 
 import (
 	"bufio"
-	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"io"
 	"os"
-	"sort"
+	"slices"
 
 	"github.com/gopacket/gopacket/pcapgo"
 	"github.com/klauspost/compress/zstd"
@@ -27,7 +27,6 @@ type segmentBlock struct {
 	offset    int64
 	size      int
 	flow      flowKey
-	group     int
 	bytes     uint64
 	uncertain bool
 }
@@ -37,11 +36,26 @@ type segmentBlocks struct {
 	end    segmentBlock
 }
 
-// 聚簇需要保存报文位置。高包数的段按捕获顺序流式封帧，照常生成索引。
-const maxClusterPackets = 128 * 1024
+// 聚簇需要保存每个报文的位置，100 万个报文约占 24 MiB。包数更多的段按捕获顺序流式封帧，照常生成索引。
+const maxClusterPackets = 1 << 20
+
+// clusteredPacket 是聚簇时的紧凑记录，会话由 group 对应。
+type clusteredPacket struct {
+	offset      int64
+	size, bytes uint32
+	group       int32
+	uncertain   bool
+}
+
+const segmentReadBytes = MaxFrameBytes
+
+// newSegmentReader 顺序读取整段原包。读取库默认每次只读 4 KiB，大段会产生数十万次系统调用。
+func newSegmentReader(source io.Reader, options pcapgo.NgReaderOptions) (*pcapgo.NgReader, error) {
+	return pcapgo.NewNgReader(bufio.NewReaderSize(source, segmentReadBytes), options)
+}
 
 // 只编排本机记录器产生的单接口 PCAPNG 块。报文块连同原始时间、选项和捕获序号原样移动。
-func walkSegmentBlocks(ctx context.Context, file *os.File, c Capture, take func(segmentBlock) error) (segmentBlocks, error) {
+func walkSegmentBlocks(ctx context.Context, file *os.File, c Capture, take func(segmentBlock, []byte) error) (segmentBlocks, error) {
 	var out segmentBlocks
 	info, err := file.Stat()
 	if err != nil {
@@ -51,8 +65,8 @@ func walkSegmentBlocks(ctx context.Context, file *os.File, c Capture, take func(
 	if size < 24 || size > MaxSegmentBytes || !info.Mode().IsRegular() {
 		return out, ErrIntegrity
 	}
-	physical := bufio.NewReader(io.NewSectionReader(file, 0, size))
-	reader, err := pcapgo.NewNgReader(io.NewSectionReader(file, 0, size), pcapgo.DefaultNgReaderOptions)
+	physical := bufio.NewReaderSize(io.NewSectionReader(file, 0, size), segmentReadBytes)
+	reader, err := newSegmentReader(io.NewSectionReader(file, 0, size), pcapgo.DefaultNgReaderOptions)
 	if err != nil {
 		return out, err
 	}
@@ -91,7 +105,11 @@ func walkSegmentBlocks(ctx context.Context, file *os.File, c Capture, take func(
 			}
 			flow := retentionFlow(raw, CaptureVLAN(options))
 			block.flow, block.bytes, block.uncertain = flow.key, uint64(len(raw)), flow.uncertain
-			if err = take(block); err != nil {
+			content, err := physical.Peek(length)
+			if err != nil {
+				return out, err
+			}
+			if err = take(block, content); err != nil {
 				return out, err
 			}
 			count++
@@ -150,18 +168,31 @@ func encodePackedSegment(ctx context.Context, stored io.Writer, raw *os.File, c 
 				}
 			}
 		}
-		if _, err := io.Copy(stored, bytes.NewReader(body)); err != nil {
-			return err
+		var written error
+		var rawDigest, storedDigest string
+		hashes := []func(){
+			func() { _, written = stored.Write(body) },
+			func() { _, _ = rawHash.Write(raw) },
+			func() { _, _ = storedHash.Write(body) },
+			func() { rawDigest = Digest(raw) },
 		}
-		_, _ = rawHash.Write(raw)
-		_, _ = storedHash.Write(body)
-		index.Frames = append(index.Frames, Frame{RawOffset: index.RawBytes, RawLength: int64(len(raw)), StoredOffset: index.StoredBytes, StoredLength: int64(len(body)), RawSHA256: Digest(raw), StoredSHA256: Digest(body), Codec: method})
+		if method == "zstd" {
+			hashes = append(hashes, func() { storedDigest = Digest(body) })
+		}
+		parallel(hashes...)
+		if written != nil {
+			return written
+		}
+		if method != "zstd" {
+			storedDigest = rawDigest
+		}
+		index.Frames = append(index.Frames, Frame{RawOffset: index.RawBytes, RawLength: int64(len(raw)), StoredOffset: index.StoredBytes, StoredLength: int64(len(body)), RawSHA256: rawDigest, StoredSHA256: storedDigest, Codec: method})
 		index.RawBytes += int64(len(raw))
 		index.StoredBytes += int64(len(body))
 		return nil
 	}
 	frame := make([]byte, 0, MaxFrameBytes)
-	appendPacket := func(block segmentBlock) error {
+	appendPacket := func(block segmentBlock, content []byte) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -171,31 +202,36 @@ func encodePackedSegment(ctx context.Context, stored io.Writer, raw *os.File, c 
 			}
 			frame = frame[:0]
 		}
-		used := len(frame)
-		frame = frame[:used+block.size]
-		if _, err := raw.ReadAt(frame[used:], block.offset); err != nil {
-			return err
-		}
+		frame = append(frame, content...)
 		return builder.add(block, len(index.Frames))
 	}
 
 	// 聚簇列表按固定的报文预算分配。大段直接编排，避免内存随段大小增长。
-	var ordered []segmentBlock
-	groups := make(map[flowKey]int)
+	// 清单列出的会话在前，未列出的集中在末尾，查找任一会话都只需读取少量数据块。
+	var ordered []clusteredPacket
+	groups := make(map[flowKey]int32)
+	listed, omitted := []flowKey{{}}, []flowKey{}
 	if cluster {
-		ordered = make([]segmentBlock, 0, c.Packets)
+		ordered = make([]clusteredPacket, 0, c.Packets)
 	}
-	blocks, err := walkSegmentBlocks(ctx, raw, c, func(block segmentBlock) error {
+	blocks, err := walkSegmentBlocks(ctx, raw, c, func(block segmentBlock, content []byte) error {
 		if cluster {
+			packet := clusteredPacket{offset: block.offset, size: uint32(block.size), bytes: uint32(block.bytes), uncertain: block.uncertain}
 			if block.flow.A.IsValid() {
 				group, exists := groups[block.flow]
 				if !exists {
-					group = len(groups) + 1
+					if builder.lists(block.flow) {
+						group = int32(len(listed))
+						listed = append(listed, block.flow)
+					} else {
+						omitted = append(omitted, block.flow)
+						group = -int32(len(omitted))
+					}
 					groups[block.flow] = group
 				}
-				block.group = group
+				packet.group = group
 			}
-			ordered = append(ordered, block)
+			ordered = append(ordered, packet)
 			return nil
 		}
 		if len(index.Frames) == 0 {
@@ -207,7 +243,7 @@ func encodePackedSegment(ctx context.Context, stored io.Writer, raw *os.File, c 
 				return err
 			}
 		}
-		return appendPacket(block)
+		return appendPacket(block, content)
 	})
 	if err != nil {
 		return index, SegmentIndex{}, err
@@ -218,11 +254,36 @@ func encodePackedSegment(ctx context.Context, stored io.Writer, raw *os.File, c 
 		}
 	}
 	if cluster {
-		sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].group < ordered[j].group })
-		for _, block := range ordered {
-			if err = appendPacket(block); err != nil {
+		slices.SortStableFunc(ordered, func(a, b clusteredPacket) int {
+			// 未列出的会话用负数编号，按无符号数比较时排在最后。
+			return cmp.Compare(uint32(a.group), uint32(b.group))
+		})
+		run := make([]byte, 0, MaxFrameBytes)
+		for first := 0; first < len(ordered); {
+			// 同一会话的报文在原文件中常常相邻，合并读取。
+			size, last := int(ordered[first].size), first+1
+			for last < len(ordered) && ordered[last].offset == ordered[last-1].offset+int64(ordered[last-1].size) && size+int(ordered[last].size) <= cap(run) {
+				size += int(ordered[last].size)
+				last++
+			}
+			run = run[:size]
+			if _, err = raw.ReadAt(run, ordered[first].offset); err != nil {
 				return index, SegmentIndex{}, err
 			}
+			content := run
+			for _, packet := range ordered[first:last] {
+				block := segmentBlock{offset: packet.offset, size: int(packet.size), bytes: uint64(packet.bytes), uncertain: packet.uncertain}
+				if packet.group >= 0 {
+					block.flow = listed[packet.group]
+				} else {
+					block.flow = omitted[-packet.group-1]
+				}
+				if err = appendPacket(block, content[:block.size]); err != nil {
+					return index, SegmentIndex{}, err
+				}
+				content = content[block.size:]
+			}
+			first = last
 		}
 	}
 	if len(frame) != 0 {

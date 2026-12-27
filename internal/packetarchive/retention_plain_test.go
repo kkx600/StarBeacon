@@ -241,10 +241,7 @@ func TestFTPDataDoesNotUseIncompleteOrRejectedNegotiation(t *testing.T) {
 
 func TestMirrorQueueAdaptsToPacketRateAndRetainsBeyondWindow(t *testing.T) {
 	var window mirrorWindow
-	makeDigest := func(i int) (digest [32]byte) {
-		binary.BigEndian.PutUint64(digest[:], uint64(i))
-		return
-	}
+	makeDigest := func(i int) mirrorDigest { return mirrorDigest{uint64(i)} }
 	for i := range 65536 {
 		if window.duplicate(makeDigest(i), int64(i+1), 100000, false) {
 			t.Fatal("独立报文被移除")

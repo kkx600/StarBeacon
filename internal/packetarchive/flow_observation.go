@@ -19,7 +19,7 @@ func ObserveSegmentFlows(ctx context.Context, file *os.File, m Manifest, record 
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, false, err
 	}
-	reader, err := pcapgo.NewNgReader(file, pcapgo.DefaultNgReaderOptions)
+	reader, err := newSegmentReader(file, pcapgo.DefaultNgReaderOptions)
 	if err != nil {
 		return nil, false, err
 	}

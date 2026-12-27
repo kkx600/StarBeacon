@@ -83,12 +83,17 @@ func walkRetention(ctx context.Context, source *os.File, c Capture, policy Reten
 	if _, err := source.Seek(0, io.SeekStart); err != nil {
 		return nil, false, err
 	}
-	reader, err := pcapgo.NewNgReader(source, pcapgo.DefaultNgReaderOptions)
+	reader, err := newSegmentReader(source, pcapgo.DefaultNgReaderOptions)
 	if err != nil {
 		return nil, false, err
 	}
 	flows = make([]retentionFlowState, 0, min(c.Packets, maxSessionRecords))
 	active := make(map[flowKey]int)
+	var held *int
+	if classify {
+		held = new(int)
+		*held = maxHeldBytes
+	}
 	for order := uint64(1); order <= c.Packets; order++ {
 		if err = ctx.Err(); err != nil {
 			return nil, false, err
@@ -108,16 +113,18 @@ func walkRetention(ctx context.Context, source *os.File, c Capture, policy Reten
 			}
 		}
 		if index >= 0 {
-			syn := frame.tcp != nil && frame.tcp.SYN && !frame.tcp.ACK
+			syn := frame.tcp.syn && !frame.tcp.ack
 			newSession := !exists
 			if exists {
 				previous := &flows[index]
-				newSession = syn && (!previous.synSeen || previous.synSeq != frame.tcp.Seq || previous.synDir != frame.direction) ||
+				newSession = syn && (!previous.synSeen || previous.synSeq != frame.tcp.seq || previous.synDir != frame.direction) ||
 					frame.key.Transport == "udp" && stamp.Sub(previous.EndedAt) > 30*time.Second
 				if newSession && len(flows) == maxTrackedSessions {
 					// 复用端口的后续会话并入原记录，并标记缺口使其完整保留。
 					newSession, limited = false, true
-					previous.directions[0].gap, previous.directions[1].gap = true, true
+					for i := range previous.directions {
+						previous.directions[i].gap, previous.directions[i].whole = true, true
+					}
 				}
 			}
 			if newSession {
@@ -130,7 +137,7 @@ func walkRetention(ctx context.Context, source *os.File, c Capture, policy Reten
 			}
 			flow := &flows[index]
 			if syn && !flow.synSeen {
-				flow.synSeen, flow.synSeq, flow.synDir, flow.synAt = true, frame.tcp.Seq, frame.direction, stamp
+				flow.synSeen, flow.synSeq, flow.synDir, flow.synAt = true, frame.tcp.seq, frame.direction, stamp
 			}
 			if stamp.Before(flow.StartedAt) {
 				flow.StartedAt = stamp
@@ -141,8 +148,8 @@ func walkRetention(ctx context.Context, source *os.File, c Capture, policy Reten
 			flow.OriginalBytes += mark.size
 			mark.flow, mark.direction = index, frame.direction
 			prefix := &flow.directions[frame.direction]
-			if frame.tcp != nil {
-				mark.offset = prefix.observeTCP(frame.tcp, classify, func(raw []byte) {
+			if frame.isTCP {
+				mark.offset = prefix.observeTCP(frame.tcp, frame.payload, held, func(raw []byte) {
 					flow.plain.tcp(frame.key, frame.direction, stamp, raw)
 				})
 			} else {
@@ -154,11 +161,19 @@ func walkRetention(ctx context.Context, source *os.File, c Capture, policy Reten
 				}
 			}
 			if frame.uncertain || info.Length > info.CaptureLength {
-				prefix.gap = true
+				prefix.gap, prefix.whole = true, true
 			}
 		}
 		if err = visit(mark, frame, data, info, options); err != nil {
 			return nil, false, err
+		}
+	}
+	for i := range flows {
+		for direction := range flows[i].directions {
+			// 缺少的报文始终没有到达，协议无法确认。
+			prefix := &flows[i].directions[direction]
+			prefix.gap = prefix.gap || len(prefix.held) != 0
+			prefix.held = nil
 		}
 	}
 	return flows, limited, nil
@@ -192,7 +207,7 @@ func retainSmart(mark retentionMark, flow *retentionFlowState, policy RetentionP
 	if flow.Protocol == "nfs" && flow.Transport == "udp" {
 		offset = mark.datagramOffset
 	}
-	if offset < 0 || prefix.gap || prefix.unknown {
+	if offset < 0 || prefix.whole || prefix.unknown || prefix.gap && !prefix.settled() {
 		return true
 	}
 	switch flow.Protocol {
@@ -201,7 +216,7 @@ func retainSmart(mark retentionMark, flow *retentionFlowState, policy RetentionP
 	case "smb", "ftp-data", "nfs":
 		return !flow.plainKnown() || flow.Transport == "tcp" && !prefix.seenSYN || offset < int64(policy.PlainBytes)
 	case "ssh", "tls":
-		return prefix.kind != flow.Protocol || prefix.application == 0 || offset < prefix.application+int64(*policy.EncryptedBytes)
+		return prefix.kind != flow.Protocol || !prefix.settled() || offset < prefix.application+int64(*policy.EncryptedBytes)
 	case "quic":
 		return !prefix.quicLong || offset < int64(*policy.EncryptedBytes)
 	default:
@@ -213,12 +228,12 @@ func retainSmart(mark retentionMark, flow *retentionFlowState, policy RetentionP
 const maxMirrorEntries = 1 << 18
 
 type mirrorEntry struct {
-	digest [32]byte
+	digest mirrorDigest
 	stamp  int64
 }
 
 type mirrorWindow struct {
-	entries map[[32]byte]struct{}
+	entries map[mirrorDigest]struct{}
 	ring    []mirrorEntry
 	first   int
 	count   int
@@ -233,7 +248,7 @@ func (w *mirrorWindow) evict() {
 }
 
 // 较早保留的副本决定窗口；重复包不续期，时间乱序时保留该包。
-func (w *mirrorWindow) duplicate(digest [32]byte, stamp, maxAge int64, preserve bool) bool {
+func (w *mirrorWindow) duplicate(digest mirrorDigest, stamp, maxAge int64, preserve bool) bool {
 	if stamp < w.last {
 		return false
 	}
@@ -245,7 +260,7 @@ func (w *mirrorWindow) duplicate(digest [32]byte, stamp, maxAge int64, preserve 
 		return !preserve
 	}
 	if w.entries == nil {
-		w.entries = make(map[[32]byte]struct{})
+		w.entries = make(map[mirrorDigest]struct{})
 	}
 	if w.count == len(w.ring) {
 		if len(w.ring) == maxMirrorEntries {
@@ -370,6 +385,7 @@ func rewriteRetained(ctx context.Context, in, out *os.File, c Capture, flows []r
 		return c, nil, err
 	}
 	var mirrors mirrorWindow
+	var hasher mirrorHasher
 	dedupWindow := int64(time.Duration(*policy.DedupMillis) * time.Millisecond)
 	_, _, err = walkRetention(ctx, in, c, policy, false, func(mark retentionMark, frame retentionFrame, data []byte,
 		info gopacket.CaptureInfo, options pcapgo.NgPacketOptions,
@@ -391,7 +407,7 @@ func rewriteRetained(ctx context.Context, in, out *os.File, c Capture, flows []r
 					return nil
 				}
 				if dedupWindow > 0 && !mark.uncertain && info.Length == info.CaptureLength &&
-					mirrors.duplicate(frame.mirrorDigest(), mark.stamp, dedupWindow, preserve) {
+					mirrors.duplicate(hasher.sum(frame), mark.stamp, dedupWindow, preserve) {
 					summary.DuplicateBytes += mark.size
 					return nil
 				}

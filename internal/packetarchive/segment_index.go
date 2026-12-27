@@ -194,6 +194,11 @@ func newSegmentIndexBuilder(sessions []RetentionSession) segmentIndexBuilder {
 	return b
 }
 
+func (b *segmentIndexBuilder) lists(key flowKey) bool {
+	_, listed := b.positions[key]
+	return listed
+}
+
 func growBitmap(bitmap []byte, length int) []byte {
 	if len(bitmap) < length {
 		bitmap = append(bitmap, make([]byte, length-len(bitmap))...)
@@ -257,7 +262,7 @@ func BuildSegmentIndex(ctx context.Context, file *os.File, m Manifest) (IndexRec
 	frames := m.Encoding.Frames
 	frame := 1
 	builder := newSegmentIndexBuilder(m.Sessions)
-	blocks, err := walkSegmentBlocks(ctx, file, m.Capture, func(block segmentBlock) error {
+	blocks, err := walkSegmentBlocks(ctx, file, m.Capture, func(block segmentBlock, _ []byte) error {
 		for frame < len(frames)-1 && block.offset >= frames[frame].RawOffset+frames[frame].RawLength {
 			frame++
 		}

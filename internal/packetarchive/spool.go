@@ -766,10 +766,7 @@ func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, err
 	if err != nil {
 		return row, err
 	}
-	ranges := func(_ context.Context, offset, length int64) (io.ReadCloser, error) {
-		return io.NopCloser(io.NewSectionReader(stored, offset, length)), nil
-	}
-	err = ReadRange(ctx, io.Discard, ranges, index, 0, index.RawBytes)
+	err = verifyEncoded(ctx, stored, index)
 	_ = stored.Close()
 	if err != nil {
 		return row, err

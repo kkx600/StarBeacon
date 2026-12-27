@@ -382,7 +382,7 @@ func walkSession(ctx context.Context, inputs []SessionInput, proof *sessionProof
 		if _, e := input.File.Seek(0, io.SeekStart); e != nil {
 			return e
 		}
-		reader, e := pcapgo.NewNgReader(input.File, pcapgo.DefaultNgReaderOptions)
+		reader, e := newSegmentReader(input.File, pcapgo.DefaultNgReaderOptions)
 		if e != nil {
 			return e
 		}

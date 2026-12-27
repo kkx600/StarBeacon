@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/binary"
 	"testing"
-
-	"github.com/gopacket/gopacket/layers"
 )
 
 func tlsRecord(kind byte, body []byte) []byte {
@@ -27,11 +25,12 @@ func TestStreamRetentionConfirmsOnlyObservableHandshakeBoundary(t *testing.T) {
 	}
 	var tls13 streamPrefix
 	tls13.consume(bytes.Join([][]byte{hello, change, app, app}, nil))
-	if tls13.kind != "tls" || tls13.application != 0 || tls13.unknown {
-		t.Fatalf("TLS 1.3 的外层类型不能证明握手结束 %+v", tls13)
+	if tls13.kind != "tls" || tls13.application != int64(len(hello)+len(change)) || tls13.unknown {
+		t.Fatalf("TLS 1.3 应从首条加密记录开始计算保留范围 %+v", tls13)
 	}
-	tls12.consume([]byte{23, 1, 2, 1, 1})
-	if !tls12.unknown {
+	var malformed streamPrefix
+	malformed.consume(append(bytes.Clone(hello), 23, 1, 2, 1, 1))
+	if !malformed.unknown || malformed.application != 0 {
 		t.Fatal("畸形记录未保守留存")
 	}
 
@@ -56,20 +55,33 @@ func TestRetentionDirectionalCapsAndUnknownTraffic(t *testing.T) {
 	encrypted, window := 16, 0
 	policy := RetentionPolicy{EncryptedBytes: &encrypted, DedupMillis: &window, PlainBytes: 64}
 	var dir directionPrefix
-	if dir.observeTCP(&layers.TCP{SYN: true}, true, nil) != -1 || dir.observeTCP(&layers.TCP{Seq: 1, BaseLayer: layers.BaseLayer{Payload: []byte("HTTP/1.1 200 OK\r\n")}}, true, nil) != 0 {
+	budget := maxHeldBytes
+	if dir.observeTCP(tcpSegment{syn: true}, nil, &budget, nil) != -1 || dir.observeTCP(tcpSegment{seq: 1}, []byte("HTTP/1.1 200 OK\r\n"), &budget, nil) != 0 {
 		t.Fatal("TCP 控制帧或首个正文偏移不正确")
 	}
-	if got := dir.observeTCP(&layers.TCP{Seq: 1, BaseLayer: layers.BaseLayer{Payload: []byte("HTTP/1.1 200 OK\r\n")}}, true, nil); got != 0 || dir.bytes != 17 {
+	if got := dir.observeTCP(tcpSegment{seq: 1}, []byte("HTTP/1.1 200 OK\r\n"), &budget, nil); got != 0 || dir.bytes != 17 {
 		t.Fatal("重传被重复计入正文长度", got, dir.bytes)
 	}
 	flow := retentionFlowState{RetentionSession: RetentionSession{Protocol: "http"}, directions: [2]directionPrefix{dir}}
 	if !retainSmart(retentionMark{offset: 63}, &flow, policy) || retainSmart(retentionMark{offset: 64}, &flow, policy) {
 		t.Fatal("明文方向预算没有生效")
 	}
-	dir.observeTCP(&layers.TCP{Seq: 120, BaseLayer: layers.BaseLayer{Payload: []byte("gap")}}, true, nil)
+	// 协议确定后，中间缺少的报文不影响按序号计算的位置，迟到的报文也回到原处。
+	if got := dir.observeTCP(tcpSegment{seq: 120}, []byte("later"), &budget, nil); got != 119 || dir.gap {
+		t.Fatal("缺少中间报文时位置计算错误", got, dir.gap)
+	}
+	if got := dir.observeTCP(tcpSegment{seq: 18}, []byte("late"), &budget, nil); got != 17 {
+		t.Fatal("迟到报文的位置错误", got)
+	}
 	flow.directions[0] = dir
-	if !retainSmart(retentionMark{offset: 120}, &flow, policy) {
-		t.Fatal("存在正文缺口时仍信任前缀偏移")
+	if !retainSmart(retentionMark{offset: 17}, &flow, policy) || retainSmart(retentionMark{offset: 119}, &flow, policy) {
+		t.Fatal("乱序后没有按实际位置裁剪")
+	}
+	if got := dir.observeTCP(tcpSegment{seq: 1 << 31}, []byte("forged"), &budget, nil); got != -1 {
+		t.Fatal("超出窗口的序号被当作正常位置", got)
+	}
+	if got := dir.observeTCP(tcpSegment{seq: 125}, []byte("next"), &budget, nil); got != 124 {
+		t.Fatal("伪造报文改变了后续位置", got)
 	}
 
 	long := []byte{0xc0, 0, 0, 0, 1, 1, 0x55, 1, 0x56, 0x57}

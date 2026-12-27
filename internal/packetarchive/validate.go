@@ -57,7 +57,7 @@ func validateRawFile(ctx context.Context, f *os.File, c Capture, grouped bool, s
 			statsValid = statsValid && v.PacketsDropped == *c.KernelDrops
 		}
 	}}
-	reader, err := pcapgo.NewNgReader(f, options)
+	reader, err := newSegmentReader(f, options)
 	if err != nil {
 		return err
 	}

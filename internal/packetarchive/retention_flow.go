@@ -1,12 +1,12 @@
 package packetarchive
 
 import (
-	"crypto/sha256"
+	"encoding/binary"
+	"hash/maphash"
 	"net/netip"
 	"strconv"
 	"strings"
 
-	"github.com/gopacket/gopacket"
 	"github.com/gopacket/gopacket/layers"
 )
 
@@ -48,6 +48,9 @@ func validVLANScope(raw string) bool {
 }
 
 func vlanScope(values []uint16) string {
+	if len(values) == 0 {
+		return ""
+	}
 	raw := make([]byte, 0, len(values)*5)
 	for _, value := range values {
 		if len(raw) != 0 {
@@ -58,72 +61,117 @@ func vlanScope(values []uint16) string {
 	return string(raw)
 }
 
+// tcpSegment 只保留定位载荷所需的字段。
+type tcpSegment struct {
+	seq      uint32
+	syn, ack bool
+}
+
 type retentionFrame struct {
 	key       flowKey
 	direction int
-	tcp       *layers.TCP
+	isTCP     bool
+	tcp       tcpSegment
 	payload   []byte
 	ipHeader  []byte
 	ipPayload []byte
 	uncertain bool
 }
 
+const maxVLANTags = 8
+
+// retentionFlow 直接读取以太网、VLAN、IP 和传输层头部，返回的切片引用原报文。
+// 不解析应用层：跨报文的 TLS 或 DNS 内容在单个报文内不完整是正常现象，不能当作截断。
 func retentionFlow(raw []byte, offload *uint16) (out retentionFrame) {
-	packet := gopacket.NewPacket(raw, boundedDecoder{Decoder: layers.LayerTypeEthernet, remaining: MaxInspectionLayers}, gopacket.DecodeOptions{NoCopy: true})
+	unknown := retentionFrame{uncertain: true}
+	if len(raw) < 14 {
+		return unknown
+	}
+	var tags [maxVLANTags]uint16
+	count := 0
+	if offload != nil {
+		tags[0], count = *offload, 1
+	}
+	kind, body := layers.EthernetType(binary.BigEndian.Uint16(raw[12:])), raw[14:]
+	for kind == layers.EthernetTypeDot1Q || kind == layers.EthernetTypeQinQ {
+		if len(body) < 4 || count == maxVLANTags {
+			return unknown
+		}
+		tags[count] = binary.BigEndian.Uint16(body) & 0x0fff
+		count++
+		kind, body = layers.EthernetType(binary.BigEndian.Uint16(body[2:])), body[4:]
+	}
 	var source, destination netip.Addr
 	var transport layers.IPProtocol
-	switch ip := packet.NetworkLayer().(type) {
-	case *layers.IPv4:
-		source, _ = netip.AddrFromSlice(ip.SrcIP)
-		destination, _ = netip.AddrFromSlice(ip.DstIP)
-		out.ipHeader, out.ipPayload = ip.Contents, ip.Payload
-		transport = ip.Protocol
-		if ip.FragOffset != 0 || ip.Flags&layers.IPv4MoreFragments != 0 {
-			return retentionFrame{uncertain: true}
+	switch kind {
+	case layers.EthernetTypeARP:
+		return retentionFrame{uncertain: len(body) < 28}
+	case layers.EthernetTypeIPv4:
+		if len(body) < 20 || body[0]>>4 != 4 {
+			return unknown
 		}
-	case *layers.IPv6:
-		source, _ = netip.AddrFromSlice(ip.SrcIP)
-		destination, _ = netip.AddrFromSlice(ip.DstIP)
-		out.ipHeader, out.ipPayload = ip.Contents, ip.Payload
-		transport = ip.NextHeader
+		header, total := int(body[0]&15)*4, int(binary.BigEndian.Uint16(body[2:]))
+		if total == 0 {
+			// 网卡分段卸载时长度为 0，以实际捕获长度为准。
+			total = len(body)
+		}
+		// 分片没有完整的传输层头部，不能归入会话。
+		if header < 20 || header > total || header > len(body) || binary.BigEndian.Uint16(body[6:])&0x3fff != 0 {
+			return unknown
+		}
+		out.uncertain = total > len(body)
+		body = body[:min(total, len(body))]
+		source, destination = netip.AddrFrom4([4]byte(body[12:16])), netip.AddrFrom4([4]byte(body[16:20]))
+		transport = layers.IPProtocol(body[9])
+		out.ipHeader, out.ipPayload = body[:header], body[header:]
+	case layers.EthernetTypeIPv6:
+		if len(body) < 40 || body[0]>>4 != 6 {
+			return unknown
+		}
+		total := int(binary.BigEndian.Uint16(body[4:]))
+		if total == 0 {
+			return unknown
+		}
+		out.uncertain = total > len(body)-40
+		body = body[:min(40+total, len(body))]
+		source, destination = netip.AddrFrom16([16]byte(body[8:24])).Unmap(), netip.AddrFrom16([16]byte(body[24:40])).Unmap()
+		transport = layers.IPProtocol(body[6])
+		out.ipHeader, out.ipPayload = body[:40], body[40:]
 	default:
-		_, isARP := packet.Layer(layers.LayerTypeARP).(*layers.ARP)
-		return retentionFrame{uncertain: !isARP}
+		return unknown
 	}
-	var tags []uint16
-	if offload != nil {
-		tags = append(tags, *offload)
-	}
-	for _, layer := range packet.Layers() {
-		if tag, ok := layer.(*layers.Dot1Q); ok {
-			tags = append(tags, tag.VLANIdentifier)
-		}
-	}
-	if len(tags) > 8 || !source.IsValid() || !destination.IsValid() {
-		return retentionFrame{uncertain: true}
-	}
-	var a, b uint16
-	var protocol string
+	segment, protocol := out.ipPayload, ""
 	switch transport {
 	case layers.IPProtocolTCP:
-		tcp, ok := packet.TransportLayer().(*layers.TCP)
-		if !ok || len(tcp.Contents) == 0 {
-			return retentionFrame{uncertain: true}
+		if len(segment) < 20 || segment[12]>>4 < 5 {
+			return unknown
 		}
-		out.tcp, out.payload = tcp, tcp.Payload
-		a, b, protocol = uint16(tcp.SrcPort), uint16(tcp.DstPort), "tcp"
+		protocol, out.isTCP = "tcp", true
+		out.tcp = tcpSegment{seq: binary.BigEndian.Uint32(segment[4:]), syn: segment[13]&2 != 0, ack: segment[13]&16 != 0}
+		if start := int(segment[12]>>4) * 4; start <= len(segment) {
+			out.payload = segment[start:]
+		} else {
+			out.uncertain = true
+		}
 	case layers.IPProtocolUDP:
-		udp, ok := packet.TransportLayer().(*layers.UDP)
-		if !ok || len(udp.Contents) == 0 {
-			return retentionFrame{uncertain: true}
+		if len(segment) < 8 {
+			return unknown
 		}
-		out.payload = udp.Payload
-		a, b, protocol = uint16(udp.SrcPort), uint16(udp.DstPort), "udp"
+		protocol = "udp"
+		length := int(binary.BigEndian.Uint16(segment[4:]))
+		switch {
+		case length == 0:
+			out.payload = segment[8:]
+		case length < 8:
+			return unknown
+		default:
+			out.uncertain = out.uncertain || length > len(segment)
+			out.payload = segment[8:min(length, len(segment))]
+		}
 	default:
-		return retentionFrame{uncertain: true}
+		return unknown
 	}
-	out.key, out.direction = orderedFlow(netip.AddrPortFrom(source.Unmap(), a), netip.AddrPortFrom(destination.Unmap(), b), protocol, vlanScope(tags))
-	out.uncertain = packet.Metadata().Truncated
+	out.key, out.direction = orderedFlow(netip.AddrPortFrom(source, binary.BigEndian.Uint16(segment)), netip.AddrPortFrom(destination, binary.BigEndian.Uint16(segment[2:])), protocol, vlanScope(tags[:count]))
 	return out
 }
 
@@ -134,18 +182,23 @@ func MatchesCapturedFlow(raw []byte, offload *uint16, a, b netip.AddrPort, trans
 	return want.valid() && !observed.uncertain && observed.key == want
 }
 
-func (f retentionFrame) mirrorDigest() [sha256.Size]byte {
-	hash := sha256.New()
-	if f.key.A.Addr().Is4() && f.ipHeader[0]>>4 == 4 {
-		_, _ = hash.Write(f.ipHeader[:8])
-		_, _ = hash.Write(f.ipHeader[9:10])
-		_, _ = hash.Write(f.ipHeader[12:])
-	} else {
-		_, _ = hash.Write(f.ipHeader[:7])
-		_, _ = hash.Write(f.ipHeader[8:])
+type mirrorDigest [2]uint64
+
+// mirrorHasher 用两个随机种子计算报文指纹。种子每次封段重新生成，外部无法预先构造相同指纹的不同报文。
+type mirrorHasher [2]maphash.Hash
+
+// sum 忽略镜像路径会改变的 TTL 和校验和，其余 IP 头与载荷逐字节参与计算。
+func (h *mirrorHasher) sum(f retentionFrame) (digest mirrorDigest) {
+	parts := [...][]byte{f.ipHeader[:7], f.ipHeader[8:], nil, f.ipPayload}
+	if f.ipHeader[0]>>4 == 4 {
+		parts = [...][]byte{f.ipHeader[:8], f.ipHeader[9:10], f.ipHeader[12:], f.ipPayload}
 	}
-	_, _ = hash.Write(f.ipPayload)
-	var digest [sha256.Size]byte
-	hash.Sum(digest[:0])
+	for i := range h {
+		h[i].Reset()
+		for _, part := range parts {
+			_, _ = h[i].Write(part)
+		}
+		digest[i] = h[i].Sum64()
+	}
 	return digest
 }

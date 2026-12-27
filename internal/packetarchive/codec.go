@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"slices"
+	"sync"
 
 	"github.com/kkx600/StarBeacon/internal/packetpolicy"
 	"github.com/klauspost/compress/zstd"
@@ -212,10 +214,62 @@ func readArchiveFrame(ctx context.Context, source RangeSource, frame Frame, code
 			return nil, nil, ErrIntegrity
 		}
 	}
-	if int64(len(raw)) != frame.RawLength || Digest(raw) != frame.RawSHA256 {
+	// 未压缩的数据块与存储内容相同，上面已经核对过摘要。
+	if int64(len(raw)) != frame.RawLength || codec == "zstd" && Digest(raw) != frame.RawSHA256 || codec != "zstd" && frame.RawSHA256 != frame.StoredSHA256 {
 		return nil, nil, ErrIntegrity
 	}
 	return raw, stored, nil
+}
+
+// parallel 同时执行互不依赖的计算，全部完成后返回。
+func parallel(tasks ...func()) {
+	var group sync.WaitGroup
+	for _, task := range tasks[1:] {
+		group.Go(task)
+	}
+	tasks[0]()
+	group.Wait()
+}
+
+// verifyEncoded 回读刚写入本机的制品，核对每块落盘字节的摘要，并确认压缩块可以还原。
+// 压缩块带有 Zstandard 校验和，解码时一并核对，不需要再计算原始内容和整段的摘要。
+func verifyEncoded(ctx context.Context, file io.ReaderAt, index Encoding) error {
+	if index.Validate() != nil {
+		return ErrIntegrity
+	}
+	decoder, err := frameDecoder(index)
+	if err != nil {
+		return err
+	}
+	if decoder != nil {
+		defer decoder.Close()
+	}
+	stored, raw := make([]byte, 0, MaxFrameBytes), make([]byte, 0, MaxFrameBytes)
+	for _, frame := range index.Frames {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		stored = slices.Grow(stored[:0], int(frame.StoredLength))[:frame.StoredLength]
+		if _, err = file.ReadAt(stored, frame.StoredOffset); err != nil {
+			return err
+		}
+		var decoded error
+		check := []func(){func() {
+			if Digest(stored) != frame.StoredSHA256 {
+				err = ErrIntegrity
+			}
+		}}
+		if index.frameCodec(frame) == "zstd" {
+			check = append(check, func() { raw, decoded = decoder.DecodeAll(stored, raw[:0]) })
+		} else if frame.RawSHA256 != frame.StoredSHA256 || frame.RawLength != frame.StoredLength {
+			return ErrIntegrity
+		}
+		parallel(check...)
+		if err != nil || decoded != nil || len(check) == 2 && int64(len(raw)) != frame.RawLength {
+			return ErrIntegrity
+		}
+	}
+	return nil
 }
 
 func ReadRange(ctx context.Context, target io.Writer, source RangeSource, index Encoding, offset, length int64) error {
@@ -241,8 +295,7 @@ func ReadRange(ctx context.Context, target io.Writer, source RangeSource, index 
 			return err
 		}
 		if full {
-			_, _ = rawHash.Write(raw)
-			_, _ = storedHash.Write(stored)
+			parallel(func() { _, _ = rawHash.Write(raw) }, func() { _, _ = storedHash.Write(stored) })
 		}
 		first, last := max(offset-frame.RawOffset, 0), min(end-frame.RawOffset, frame.RawLength)
 		if _, err = io.Copy(target, bytes.NewReader(raw[first:last])); err != nil {
