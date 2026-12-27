@@ -151,7 +151,7 @@ func TestAutomaticTriageIndexedEvidenceConcurrencyQuotaAndContinuousDecision(t *
 	if len(candidates) != 1 {
 		t.Fatal("并发索引重投未形成唯一触发", len(candidates))
 	}
-	queue, err := jobs.NewAnalysis(f.Runtime, vault, outboundPolicy, es)
+	queue, err := jobs.NewAnalysis(f.Runtime, vault, outboundPolicy, es, nil)
 	require(t, err)
 	evidence, err := triage.Freeze(alert)
 	require(t, err)
@@ -269,7 +269,7 @@ func TestAutomaticTriageRevocationBeforeChargingAndNoHistoricalReactivation(t *t
 	change.Definition.Mode = "automatic"
 	change.Definition.Continuous = &decision.ContinuousConfig{ProviderID: "provider_revocation", ProviderRevision: 1, Automatic: &decision.AutomaticConfig{SensorID: "sensor_response", RegistrationID: "registration_response", ConnectorID: response.ConnectorID, ConfigSHA256: response.ConfigSHA256, TTLSeconds: 60, CooldownSeconds: 3600, MaxHourlyActions: 1, AcceptUncalibratedScore: true}, Trigger: &decision.TriageTrigger{Severities: []string{"high"}, MaxDailyJobs: 10, AllowModelContext: true}}
 	policy := enableAutomaticPolicyFixture(t, ctx, f, u, change, "revocation_enable")
-	queue, err := jobs.NewAnalysis(f.Runtime, vault, outbound.Policy{}, nil)
+	queue, err := jobs.NewAnalysis(f.Runtime, vault, outbound.Policy{}, nil, nil)
 	require(t, err)
 	admit := func(event string) (store.AutomaticTriageCandidate, triage.Evidence) {
 		now := time.Now().UTC()

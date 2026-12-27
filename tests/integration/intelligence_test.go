@@ -64,7 +64,7 @@ func TestIntelligenceHTTPFeedsLiveAndFrozenBackfill(t *testing.T) {
 	policy := outbound.Policy{Development: true, PrivateNetworks: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
 	vault, err := secrets.New(store.Token())
 	require(t, err)
-	queue, err := jobs.NewAnalysis(db.Runtime, vault, policy, es)
+	queue, err := jobs.NewAnalysis(db.Runtime, vault, policy, es, nil)
 	require(t, err)
 	nats, err := bus.OpenNamespace(ctx, os.Getenv("SB_NATS_URL"), store.RandomID("it_intel_"))
 	require(t, err)

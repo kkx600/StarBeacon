@@ -152,7 +152,7 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	roots := x509.NewCertPool()
 	roots.AddCert(provider.Certificate())
 	policy := outbound.Policy{PrivateNetworks: networks, Roots: roots}
-	queue, err := jobs.NewAnalysis(db, vault, policy, nil)
+	queue, err := jobs.NewAnalysis(db, vault, policy, nil, nil)
 	require(t, err)
 	auth := httpapi.NewAuth(db, cache, "", "it_analysis", false)
 	const reportFixture = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n"

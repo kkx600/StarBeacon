@@ -85,7 +85,7 @@ func TestReportPlansDurableCalendarRecoveryOwnershipAndModelBudget(t *testing.T)
 		}
 		return api.ReportEvidence(ctx, user, window)
 	}
-	queue, err := jobs.NewAnalysis(db, vault, policy, nil, snapshot)
+	queue, err := jobs.NewAnalysis(db, vault, policy, nil, nil, snapshot)
 	require(t, err)
 	api.Jobs = queue
 	server := httptest.NewServer(httpapi.Middleware(api.Handler(), clientip.Policy{}))
@@ -188,7 +188,7 @@ func TestReportPlansDurableCalendarRecoveryOwnershipAndModelBudget(t *testing.T)
 		t.Fatal("尚未运行却出现虚构报告")
 	}
 	// 丢弃仅负责入队的客户端，用新执行器恢复同一数据库中的计划。
-	restarted, err := jobs.NewAnalysis(db, vault, policy, nil, snapshot)
+	restarted, err := jobs.NewAnalysis(db, vault, policy, nil, nil, snapshot)
 	require(t, err)
 	api.Jobs = restarted
 	require(t, restarted.Start(ctx))

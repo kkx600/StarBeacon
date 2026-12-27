@@ -72,7 +72,7 @@ func TestPacketAnalysisFrozenJobGrantAndTenantBoundary(t *testing.T) {
 	digest, format, err := samples.Put(ctx, replay.Key(tenant, source.ID), &sample, source.Size)
 	require(t, err)
 	require(t, db.Runtime.CompleteSample(ctx, user, source.ID, digest, format, "sample_seed"))
-	queue, err := jobs.NewAnalysisWithPackets(db.Runtime, nil, outbound.Policy{}, nil, &jobs.PacketAnalysisWorker{
+	queue, err := jobs.NewAnalysis(db.Runtime, nil, outbound.Policy{}, nil, &jobs.PacketAnalysisWorker{
 		DB: db.Runtime, Objects: objects, Samples: samples, Staging: dir, Parser: offlinePacketFixture{packet: packetanalysis.Packet{
 			Ordinal: 1, EngineCapturedAt: &timestamp, CapturedLength: uint32(len(payload)), OriginalLength: uint32(len(payload)),
 		}},

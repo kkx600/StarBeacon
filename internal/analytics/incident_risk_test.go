@@ -29,9 +29,9 @@ func TestIncidentRiskPublishedExamplesAndQueueBoundaries(t *testing.T) {
 		}
 		rows = append(rows, r)
 	}
-	p := IncidentRiskPage(q, scope, rows, false)
+	p := FreezeIncidentRisk(q, scope, rows, false, nil).Page(q)
 	q.Queue = "uncertain"
-	u := IncidentRiskPage(q, scope, rows, false)
+	u := FreezeIncidentRisk(q, scope, rows, false, nil).Page(q)
 	if p.High != 2 || p.Uncertain != 1 || len(p.Items) != 2 || p.Items[0].Lower != 85 || u.Snapshot != p.Snapshot || len(u.Items) != 1 || u.Items[0].Lower != 73 {
 		t.Fatal(p, u)
 	}

@@ -13,7 +13,6 @@ import {
   definitionError,
   definitionShape,
   emptyCorrelationDefinition,
-  emptyCorrelationQuery,
   readCorrelationRule,
   readCorrelationPage,
   readCorrelationReceipt,
@@ -21,6 +20,7 @@ import {
   correlationRequestError,
   type CorrelationChange,
   type CorrelationDefinition,
+  type CorrelationQuery,
   type CorrelationResult,
 } from '../packages/shared/src/correlation';
 import { goJSONDigest } from '../packages/shared/src/utils/goJSONDigest';
@@ -47,7 +47,8 @@ const input = (): CorrelationChange => ({
   definition: definitionShape(rule.definition),
 });
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-async function cursor(after: string, q = emptyCorrelationQuery()) {
+const firstPage: CorrelationQuery = { cursor: '', keyword: '', active: '', limit: 20 };
+async function cursor(after: string, q = firstPage) {
   const raw = JSON.stringify({
     after,
     scope: await goJSONDigest({ tenant: rule.tenant_id, query: { ...q, cursor: '' } }),
@@ -69,7 +70,6 @@ afterEach(() => {
 });
 describe('关联规则与证据数据契约', () => {
   it('支持计数与不同值条件，拒绝未知语义、无效边界及不可写字段', () => {
-    expect(emptyCorrelationQuery()).toEqual({ cursor: '', keyword: '', active: '', limit: 20 });
     expect(definitionError(emptyCorrelationDefinition())).toBe('');
     expect(correlationChangeError(input())).toBe('');
     for (const value of [
@@ -137,7 +137,7 @@ describe('关联规则与证据数据契约', () => {
     ).rejects.toThrow('不一致');
   });
   it('分页游标同时绑定租户、筛选、容量及最后一个标识', async () => {
-    const q = { ...emptyCorrelationQuery(), limit: 1 },
+    const q = { ...firstPage, limit: 1 },
       next = await cursor(rule.id, q),
       page = { items: [rule], next_cursor: next };
     expect(await readCorrelationPage(page, q, rule.tenant_id)).toEqual(page);

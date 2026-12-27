@@ -125,7 +125,7 @@ func checkPlaybookPluginAuthorization(t *testing.T, isolate bool) {
 	outgoing := outbound.Policy{PrivateNetworks: networks, Roots: roots}
 	vault, err := secrets.New(store.Token())
 	require(t, err)
-	queue, err := jobs.NewAnalysis(f.Runtime, vault, outgoing, es)
+	queue, err := jobs.NewAnalysis(f.Runtime, vault, outgoing, es, nil)
 	require(t, err)
 	require(t, queue.Start(ctx))
 	defer func() {

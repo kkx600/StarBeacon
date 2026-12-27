@@ -107,7 +107,6 @@ const text = (v: unknown, max: number, required = false): v is string =>
   !/[\p{Cc}\uD800-\uDFFF]/u.test(v);
 const time = (v: unknown): v is string => typeof v === 'string' && instant(v) !== null;
 const failure = () => new Error('关联回测数据与当前规则、查询或证据范围不一致，请刷新后重试。');
-export const emptyCorrelationQuery = (): CorrelationQuery => ({ cursor: '', keyword: '', active: '', limit: 20 });
 export const emptyCorrelationDefinition = (): CorrelationDefinition => ({
   schema_version: 'correlation-rule.v1',
   dataset: 'alerts',

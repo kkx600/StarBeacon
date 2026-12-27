@@ -8,7 +8,7 @@ import MCPWorkspace from '../platform/src/features/mcp/MCPWorkspace.vue';
 import BindingForm from '../platform/src/features/mcp/BindingForm.vue';
 import ModelsView from '../platform/src/views/ModelsView.vue';
 import { useMCP } from '../platform/src/features/mcp/useMCP';
-import { bindingState, type Binding, type MCPInfo } from '../platform/src/features/mcp/mcp';
+import { bindingBadge, type Binding, type MCPInfo } from '../platform/src/features/mcp/mcp';
 import { click, closedMessage, deferred } from './fixtures';
 import { platformScreenRoutes } from './routeFixtures';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
@@ -143,10 +143,10 @@ describe('MCP 服务接入界面', () => {
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
   });
   it('到期、停用和无效有效期分别展示，不把无效日期当作启用', () => {
-    expect(bindingState(binding, 0)).toBe('启用');
-    expect(bindingState({ ...binding, expires_at: '2020-01-01T00:00:00Z' })).toBe('已到期');
-    expect(bindingState({ ...binding, enabled: false })).toBe('停用');
-    expect(bindingState({ ...binding, expires_at: 'invalid' })).toBe('有效期异常');
+    expect(bindingBadge(binding, 0).value).toBe('启用');
+    expect(bindingBadge({ ...binding, expires_at: '2020-01-01T00:00:00Z' }).value).toBe('已到期');
+    expect(bindingBadge({ ...binding, enabled: false }).value).toBe('停用');
+    expect(bindingBadge({ ...binding, expires_at: 'invalid' }).value).toBe('有效期异常');
   });
   it('删除按当前修订提交，失败保留身份记录和可重试入口', async () => {
     mount(MCPWorkspace, { global, attachTo: document.body });

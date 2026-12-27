@@ -171,7 +171,7 @@ func TestAlertTriageRealQueueEvidenceOwnershipCancellationAndRecovery(t *testing
 	refresh.Body.Close()
 	evidence, err := triage.Freeze(alert)
 	require(t, err)
-	queue, err := jobs.NewAnalysis(f.Runtime, vault, policy, es)
+	queue, err := jobs.NewAnalysis(f.Runtime, vault, policy, es, nil)
 	require(t, err)
 	a := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime, ES: es, Vault: vault, Jobs: queue}, tenant, password)
 	b := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime, ES: es, Vault: vault, Jobs: queue}, tenant+"_other", password)

@@ -357,7 +357,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 					api.PacketKeyReferences = keys
 				}
 			}
-			analysisQueue, err := jobs.NewAnalysisWithPackets(db, vault, policy, es, worker, api.ReportEvidence)
+			analysisQueue, err := jobs.NewAnalysis(db, vault, policy, es, worker, api.ReportEvidence)
 			if err != nil {
 				return err
 			}

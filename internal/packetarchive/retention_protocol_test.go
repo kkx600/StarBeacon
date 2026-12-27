@@ -56,17 +56,17 @@ func TestRetentionDirectionalCapsAndUnknownTraffic(t *testing.T) {
 	encrypted, window := 16, 0
 	policy := RetentionPolicy{EncryptedBytes: &encrypted, DedupMillis: &window, PlainBytes: 64}
 	var dir directionPrefix
-	if dir.tcp(&layers.TCP{SYN: true}) != -1 || dir.tcp(&layers.TCP{Seq: 1, BaseLayer: layers.BaseLayer{Payload: []byte("HTTP/1.1 200 OK\r\n")}}) != 0 {
+	if dir.observeTCP(&layers.TCP{SYN: true}, true, nil) != -1 || dir.observeTCP(&layers.TCP{Seq: 1, BaseLayer: layers.BaseLayer{Payload: []byte("HTTP/1.1 200 OK\r\n")}}, true, nil) != 0 {
 		t.Fatal("TCP 控制帧或首个正文偏移不正确")
 	}
-	if got := dir.tcp(&layers.TCP{Seq: 1, BaseLayer: layers.BaseLayer{Payload: []byte("HTTP/1.1 200 OK\r\n")}}); got != 0 || dir.bytes != 17 {
+	if got := dir.observeTCP(&layers.TCP{Seq: 1, BaseLayer: layers.BaseLayer{Payload: []byte("HTTP/1.1 200 OK\r\n")}}, true, nil); got != 0 || dir.bytes != 17 {
 		t.Fatal("重传被重复计入正文长度", got, dir.bytes)
 	}
 	flow := retentionFlowState{RetentionSession: RetentionSession{Protocol: "http"}, directions: [2]directionPrefix{dir}}
 	if !retainSmart(retentionMark{offset: 63}, &flow, policy) || retainSmart(retentionMark{offset: 64}, &flow, policy) {
 		t.Fatal("明文方向预算没有生效")
 	}
-	dir.tcp(&layers.TCP{Seq: 120, BaseLayer: layers.BaseLayer{Payload: []byte("gap")}})
+	dir.observeTCP(&layers.TCP{Seq: 120, BaseLayer: layers.BaseLayer{Payload: []byte("gap")}}, true, nil)
 	flow.directions[0] = dir
 	if !retainSmart(retentionMark{offset: 120}, &flow, policy) {
 		t.Fatal("存在正文缺口时仍信任前缀偏移")

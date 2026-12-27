@@ -59,6 +59,3 @@ export function bindingBadge(binding: Binding, now = Date.now()) {
   if (!Number.isFinite(expiry)) return bindingBadges.invalid;
   return expiry <= now ? bindingBadges.expired : bindingBadges.enabled;
 }
-export function bindingState(binding: Binding, now = Date.now()) {
-  return bindingBadge(binding, now).value;
-}

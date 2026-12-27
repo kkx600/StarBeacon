@@ -150,10 +150,6 @@ type directionPrefix struct {
 	quicLong      bool
 }
 
-func (p *directionPrefix) tcp(tcp *layers.TCP) int64 {
-	return p.observeTCP(tcp, true, nil)
-}
-
 func (p *directionPrefix) observeTCP(tcp *layers.TCP, classify bool, observe func([]byte)) int64 {
 	if tcp.SYN {
 		p.seenSYN = true

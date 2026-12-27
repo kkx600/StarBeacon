@@ -134,7 +134,7 @@ func TestPluginGenerationUsesOnlyDocumentationAndKeepsTrialGate(t *testing.T) {
 	provider, calls := pluginProviderFixture(t)
 	defer provider.Close()
 	vault, policy, _ := setupPluginModel(t, ctx, f, owner, provider)
-	queue, err := jobs.NewAnalysis(f.Runtime, vault, policy, nil)
+	queue, err := jobs.NewAnalysis(f.Runtime, vault, policy, nil, nil)
 	require(t, err)
 	pub, signer, err := ed25519.GenerateKey(rand.Reader)
 	require(t, err)
@@ -264,7 +264,7 @@ func TestPluginGenerationRechecksQueuedInputsAndNeverRepeatsUnknownCalls(t *test
 	provider, calls := pluginProviderFixture(t)
 	defer provider.Close()
 	vault, policy, config := setupPluginModel(t, ctx, f, owner, provider)
-	queue, err := jobs.NewAnalysis(f.Runtime, vault, policy, nil)
+	queue, err := jobs.NewAnalysis(f.Runtime, vault, policy, nil, nil)
 	require(t, err)
 	input := pluginGenerationInput()
 	newTask := func() (plugingen.Args, int64) {

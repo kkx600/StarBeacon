@@ -370,30 +370,6 @@ function close() {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.status {
-  display: inline-block;
-  border-radius: 4px;
-  padding: 1px 7px;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 1.7;
-}
-.status-online {
-  color: var(--success);
-  background: var(--success-surface);
-}
-.status-high {
-  color: var(--danger);
-  background: var(--danger-surface);
-}
-.status-medium {
-  color: var(--warning);
-  background: var(--warning-surface);
-}
-.status-unknown {
-  color: var(--status-text);
-  background: var(--status-surface);
-}
 .detail-content {
   max-height: 68vh;
   overflow: auto;

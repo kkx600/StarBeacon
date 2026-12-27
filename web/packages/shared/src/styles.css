@@ -84,13 +84,6 @@ h2 {
 .section-gap {
   margin-bottom: var(--section-gap);
 }
-.filter-form {
-  padding: var(--section-gap) var(--panel-inset);
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0 var(--field-gap);
-}
-.filter-form .ant-form-item,
 .capture-form .ant-form-item,
 .login-panel .ant-form-item {
   margin-bottom: var(--panel-inset);
@@ -100,9 +93,6 @@ h2 {
   gap: var(--related-gap);
   align-items: center;
   flex-wrap: wrap;
-}
-.filter-form .filter-actions {
-  grid-column: 1 / -1;
 }
 .table-wrap {
   overflow: auto;
@@ -157,39 +147,6 @@ h2 {
   overflow: auto;
   font-size: 12px;
   line-height: 1.6;
-}
-.status-online {
-  color: var(--success);
-  background: var(--success-surface);
-}
-.status-offline,
-.status-unknown,
-.status-disabled,
-.status-neutral {
-  color: var(--status-text);
-  background: var(--status-surface);
-}
-.status-high,
-.status-danger {
-  color: var(--danger);
-  background: var(--danger-surface);
-}
-.status-medium,
-.status-warning {
-  color: var(--warning);
-  background: var(--warning-surface);
-}
-.status-low {
-  color: var(--success);
-  background: var(--success-surface);
-}
-.status {
-  display: inline-block;
-  border-radius: 4px;
-  padding: 1px 7px;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 1.7;
 }
 .login-page {
   min-height: 100vh;

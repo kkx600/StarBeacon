@@ -375,7 +375,7 @@ func checkAutomaticPlaybookSignedLease(t *testing.T, isolate bool) {
 			t.Fatal("不能刷新独立告警索引", response.Status())
 		}
 	}
-	queue, err := jobs.NewAnalysis(db.Runtime, vault, outgoing, es)
+	queue, err := jobs.NewAnalysis(db.Runtime, vault, outgoing, es, nil)
 	require(t, err)
 	require(t, queue.Start(ctx))
 	defer func() {

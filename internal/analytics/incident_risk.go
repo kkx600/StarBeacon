@@ -150,7 +150,3 @@ func (s RiskSnapshot) Page(q RiskQuery) RiskPage {
 	p.Items = p.Items[start:min(len(p.Items), start+q.Limit)]
 	return p
 }
-
-func IncidentRiskPage(q RiskQuery, scope CoverageScope, rows []RiskRow, incomplete bool) RiskPage {
-	return FreezeIncidentRisk(q, scope, rows, incomplete, nil).Page(q)
-}
