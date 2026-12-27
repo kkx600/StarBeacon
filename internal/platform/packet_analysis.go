@@ -215,7 +215,7 @@ func (a *API) downloadPacketAnalysis(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) stagePacketAnalysisDownload(ctx context.Context, tenant, id string, artifact packetanalysis.Artifact) (_ *os.File, err error) {
-	if artifact.Bytes < 1 || artifact.Bytes > packetanalysis.MaxResultBytes {
+	if artifact.Bytes < 1 || artifact.Bytes > packetanalysis.MaxArtifactBytes {
 		return nil, packetanalysis.ErrCapture
 	}
 	object, err := a.Packets.Range(ctx, packetarchive.AnalysisObjectKey(tenant, id, artifact.SHA256), artifact.Version, 0, artifact.Bytes)

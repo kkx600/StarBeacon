@@ -34,9 +34,12 @@ type offlinePacketFixture struct {
 	packet packetanalysis.Packet
 }
 
-func (f offlinePacketFixture) Parse(_ context.Context, _, _ string, emit func(packetanalysis.Packet) error) (int, error) {
+func (f offlinePacketFixture) Parse(_ context.Context, _, filter string, emit func(packetanalysis.Packet) error) (int, error) {
 	if err := emit(f.packet); err != nil {
 		return 0, err
+	}
+	if filter == "limited" {
+		return 1, packetanalysis.ErrTimeLimit
 	}
 	return 1, nil
 }
@@ -117,6 +120,18 @@ func TestPacketAnalysisFrozenJobGrantAndTenantBoundary(t *testing.T) {
 			t.Fatal("取证任务未在期限内完成")
 		case <-time.After(30 * time.Millisecond):
 		}
+	}
+	if created.Limit != nil {
+		t.Fatal("完整结果被标为部分结果", created.Limit)
+	}
+	var limited packetanalysis.Job
+	owner.request("POST", path, "offline-limited", packetanalysis.Input{SampleID: source.ID, Filter: "limited"}, &limited, 202)
+	eventually(t, ctx, "达到时限的取证任务保留部分结果", func() bool {
+		owner.request("GET", path+"/"+limited.ID, "", nil, &limited, 200)
+		return limited.State == "completed"
+	})
+	if limited.Hits != 1 || limited.Limit == nil || *limited.Limit != (packetanalysis.Limit{Reason: "time", Through: 1}) {
+		t.Fatal("部分结果没有保存停止原因和位置", limited.Hits, limited.Limit)
 	}
 	resultPath := path + "/" + created.ID
 	var result packetanalysis.Page

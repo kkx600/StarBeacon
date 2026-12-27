@@ -106,6 +106,10 @@ func (p *Postgres) FinishPacketAnalysis(ctx context.Context, l PacketAnalysisLea
 	if err != nil {
 		return err
 	}
+	limit, err := json.Marshal(result.Limit)
+	if err != nil {
+		return err
+	}
 	return p.TenantTx(ctx, l.Actor.TenantID, func(tx pgx.Tx) error {
 		if err := checkPacketAnalysisLease(ctx, tx, l); err != nil {
 			return err
@@ -115,10 +119,10 @@ func (p *Postgres) FinishPacketAnalysis(ctx context.Context, l PacketAnalysisLea
 		}
 		// 行锁串行化取消和结果发布。插入逐包结果与完成标记在同一事务内。
 		var id string
-		err := tx.QueryRow(ctx, `UPDATE packet_analysis_jobs SET state='completed',hits=$7,artifact_version=$8,direction_timing=$9,session_qualification=$10
+		err := tx.QueryRow(ctx, `UPDATE packet_analysis_jobs SET state='completed',hits=$7,artifact_version=$8,direction_timing=$9,session_qualification=$10,result_limit=$11
 		  WHERE tenant_id=$1 AND id=$2 AND river_job_id=$3 AND attempt=$4 AND state='running'
 		    AND artifact_sha256=$5 AND artifact_bytes=$6 AND expires_at>clock_timestamp()
-		  RETURNING id`, l.Actor.TenantID, l.ID, l.RiverID, l.Attempt, a.SHA256, a.Bytes, tally, a.Version, encoded, session).Scan(&id)
+		  RETURNING id`, l.Actor.TenantID, l.ID, l.RiverID, l.Attempt, a.SHA256, a.Bytes, tally, a.Version, encoded, session, limit).Scan(&id)
 		if err != nil {
 			return err
 		}
@@ -130,7 +134,7 @@ func (p *Postgres) FinishPacketAnalysis(ctx context.Context, l PacketAnalysisLea
 }
 
 func insertPacketAnalysisFrames(ctx context.Context, tx pgx.Tx, l PacketAnalysisLease, rows io.Reader, tally int) error {
-	decoder := json.NewDecoder(io.LimitReader(rows, packetanalysis.MaxResultBytes+1))
+	decoder := json.NewDecoder(io.LimitReader(rows, packetanalysis.MaxRowBytes+1))
 	batch := make([]json.RawMessage, 0, 64)
 	write := func() error {
 		data, err := json.Marshal(batch)

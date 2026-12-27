@@ -210,7 +210,7 @@ export class ApiClient {
     return this.verifiedFile(response, signal, epoch, {
       type: 'application/zip',
       min: 22,
-      max: 100 * 1024 * 1024,
+      max: 300 * 1024 * 1024,
       label: '取证制品',
       code: 'invalid_packet_download',
       unavailable: 'packet_verification_unavailable',

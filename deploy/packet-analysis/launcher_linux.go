@@ -72,7 +72,7 @@ func launch(args []string) error {
 	}{
 		{syscall.RLIMIT_AS, 4 << 30},
 		{syscall.RLIMIT_CPU, 600},
-		{syscall.RLIMIT_FSIZE, packetanalysis.MaxPDMLBytes},
+		{syscall.RLIMIT_FSIZE, packetanalysis.MaxPacketPDMLBytes},
 		{syscall.RLIMIT_NOFILE, 64},
 		{syscall.RLIMIT_CORE, 0},
 	} {

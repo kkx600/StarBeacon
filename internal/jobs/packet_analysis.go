@@ -57,7 +57,7 @@ func (w *PacketAnalysisWorker) build(ctx context.Context, lease store.PacketAnal
 	if w.Parser == nil || w.Objects == nil || w.Staging == "" {
 		return "isolation_unavailable", nil
 	}
-	release, err := packetarchive.ReserveStaging(w.Staging, lease.Source.RawBytes+3*packetanalysis.MaxResultBytes+packetanalysis.MaxExportMapBytes)
+	release, err := packetarchive.ReserveStaging(w.Staging, lease.Source.RawBytes+packetanalysis.MaxRowBytes+packetanalysis.MaxCaptureBytes+packetanalysis.MaxExportMapBytes+packetanalysis.MaxArtifactBytes)
 	if err != nil {
 		return "staging_unavailable", nil
 	}

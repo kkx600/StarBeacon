@@ -18,15 +18,15 @@ import (
 )
 
 const packetAnalysisColumns = `j.id,j.state,j.code,j.source,j.hits,j.artifact_sha256,j.artifact_bytes,j.artifact_version,
-  j.created_at,j.expires_at,j.result_until,j.hold_until,j.direction_timing,j.session_qualification,
+  j.created_at,j.expires_at,j.result_until,j.hold_until,j.direction_timing,j.session_qualification,j.result_limit,
   COALESCE(j.input->>'include_dependencies'='true',false)`
 
 func scanPacketAnalysis(row pgx.Row, tail ...any) (v packetanalysis.Job, err error) {
 	var source []byte
-	var timing, session []byte
+	var timing, session, limit []byte
 	var a packetanalysis.Artifact
 	var hold *time.Time
-	fields := []any{&v.ID, &v.State, &v.Code, &source, &v.Hits, &a.SHA256, &a.Bytes, &a.Version, &v.CreatedAt, &v.ExpiresAt, &v.ResultUntil, &hold, &timing, &session, &v.IncludeDependencies}
+	fields := []any{&v.ID, &v.State, &v.Code, &source, &v.Hits, &a.SHA256, &a.Bytes, &a.Version, &v.CreatedAt, &v.ExpiresAt, &v.ResultUntil, &hold, &timing, &session, &limit, &v.IncludeDependencies}
 	err = row.Scan(append(fields, tail...)...)
 	if err != nil {
 		return v, err
@@ -38,7 +38,7 @@ func scanPacketAnalysis(row pgx.Row, tail ...any) (v packetanalysis.Job, err err
 	if v.State == "completed" {
 		v.Artifact = &a
 	}
-	err = errors.Join(json.Unmarshal(source, &v.Source), json.Unmarshal(timing, &v.Timing), json.Unmarshal(session, &v.Session))
+	err = errors.Join(json.Unmarshal(source, &v.Source), json.Unmarshal(timing, &v.Timing), json.Unmarshal(session, &v.Session), json.Unmarshal(limit, &v.Limit))
 	return v, err
 }
 

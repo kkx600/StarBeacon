@@ -13,10 +13,15 @@ import (
 )
 
 const (
-	Queue             = "packet_analysis"
-	Profile           = "tshark-4.6.9-offline-v1"
-	MaxResultBytes    = 100 << 20
+	Queue   = "packet_analysis"
+	Profile = "tshark-4.6.9-offline-v1"
+	// 协议树用完预算后，其余报文只保留摘要。
+	MaxTreeBytes      = 100 << 20
+	MaxRowBytes       = 256 << 20
+	MaxCaptureBytes   = 100 << 20
 	MaxExportMapBytes = 64 << 20
+	// 制品包含压缩后的逐包结果、匹配原包和对照表。
+	MaxArtifactBytes = 300 << 20
 )
 
 var ErrJobInput = errors.New("请选择一个获准读取的原包归档或样本，并使用有效的显示过滤器")
@@ -60,6 +65,12 @@ type Source struct {
 	Retention      string     `json:"retention,omitempty"`
 }
 
+// Limit 记录结果因预算停在哪个输入序号。其后的报文没有检查，不代表没有匹配。
+type Limit struct {
+	Reason  string `json:"reason"`
+	Through uint32 `json:"through_ordinal"`
+}
+
 type Job struct {
 	ID                  string                          `json:"id"`
 	State               string                          `json:"state"`
@@ -70,6 +81,7 @@ type Job struct {
 	IncludeDependencies bool                            `json:"include_dependencies"`
 	Timing              []DirectionWindow               `json:"direction_timing,omitempty"`
 	Session             *packetarchive.TCPQualification `json:"session_qualification,omitempty"`
+	Limit               *Limit                          `json:"limit,omitempty"`
 	Artifact            *Artifact                       `json:"artifact,omitempty"`
 	HoldUntil           time.Time                       `json:"hold_until,omitzero"`
 	CreatedAt           time.Time                       `json:"created_at"`
@@ -101,6 +113,8 @@ type ResultPacket struct {
 	Flows            []ProtocolFlow     `json:"observed_flows,omitempty"`
 	DependsOn        []uint32           `json:"depends_on,omitempty"`
 	Layers           []ProtocolNode     `json:"layers,omitempty"`
+	FieldsLimited    bool               `json:"fields_limited,omitempty"`
+	LayersOmitted    bool               `json:"layers_omitted,omitempty"`
 }
 
 type Page struct {

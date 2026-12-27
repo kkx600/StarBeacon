@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"slices"
@@ -23,6 +24,7 @@ type Result struct {
 	Hits     int
 	Timing   []DirectionWindow
 	Session  *packetarchive.TCPQualification
+	Limit    *Limit
 }
 
 func (r *Result) Close() {
@@ -48,7 +50,21 @@ func (w *boundedOutput) Write(data []byte) (int, error) {
 	return n, err
 }
 
-// BuildResult 只接受全量完成的解析结果。ZIP 包含匹配包、逐包证据清单及版本，原始档案保持独立。
+// rollback 撤回预算不足时已写入的部分内容，只用于文件输出。
+func (w *boundedOutput) rollback(left int64) error {
+	file, ok := w.target.(*os.File)
+	if !ok {
+		return ErrOutputLimit
+	}
+	size, err := file.Seek(-(left - w.left), io.SeekCurrent)
+	if err != nil {
+		return err
+	}
+	w.left = left
+	return file.Truncate(size)
+}
+
+// BuildResult 在输出或时间预算用完时保留已完整处理的报文，并记录停止位置。ZIP 包含匹配包、逐包证据清单及版本，原始档案保持独立。
 func BuildResult(ctx context.Context, staging string, input *os.File, source Source, request Input, parser Parser) (_ *Result, err error) {
 	if input == nil || parser == nil {
 		return nil, ErrIsolation
@@ -90,7 +106,9 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 	if err != nil {
 		return nil, err
 	}
-	encoder := json.NewEncoder(&boundedOutput{target: out.Rows, left: MaxResultBytes})
+	rows := &boundedOutput{target: out.Rows, left: MaxRowBytes}
+	trees := int64(MaxTreeBytes)
+	var through uint32
 	windows := make(map[observationPoint]DirectionWindow)
 	var ordinals []bool
 	if request.IncludeDependencies {
@@ -104,6 +122,37 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 			return err
 		}
 		dependencies := packetDependencies(packet)
+		confirmPacketRanges(packet.Layers, raw, frame.LinkType)
+		flows := networkFlows(packet.Layers)
+		names := []string{}
+		for _, layer := range packet.Layers {
+			if layer.isProtocol && layer.Name != "" && layer.Name != "geninfo" && layer.Name != "frame" && !slices.Contains(names, layer.Name) {
+				names = append(names, layer.Name)
+			}
+		}
+		result := ResultPacket{Frame: frame, FieldsLimited: packet.FieldsLimited, Protocols: names, Flows: flows,
+			DependsOn: dependencies, ProtocolEvidence: qualifyProtocols(frame, packet.Layers, dependencies)}
+		var row []byte
+		if trees > 0 {
+			result.Layers = packet.Layers
+			if row, err = json.Marshal(result); err != nil {
+				return err
+			}
+			// 用完后不再为后面较小的报文保留协议树，摘要部分从固定位置开始。
+			if trees -= int64(len(row)); trees < 0 {
+				result.Layers = nil
+			}
+		}
+		if result.Layers == nil {
+			result.LayersOmitted = true
+			if row, err = json.Marshal(result); err != nil {
+				return err
+			}
+		}
+		// 逐包结果和原包要么都写入，要么都不写入。
+		if int64(len(row)) >= rows.left {
+			return ErrOutputLimit
+		}
 		if ordinals != nil {
 			ordinals[frame.Ordinal] = true
 			for _, dependency := range dependencies {
@@ -112,38 +161,49 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 		} else if err := selected.add(ctx, frame); err != nil {
 			return err
 		}
-		observeDirection(windows, frame)
-		confirmPacketRanges(packet.Layers, raw, frame.LinkType)
-		flows := networkFlows(packet.Layers)
-		if err := proof.observe(frame, packet.Layers, flows); err != nil {
+		if _, err := rows.Write(append(row, '\n')); err != nil {
 			return err
 		}
-		names := []string{}
-		for _, layer := range packet.Layers {
-			if layer.isProtocol && layer.Name != "" && layer.Name != "geninfo" && layer.Name != "frame" && !slices.Contains(names, layer.Name) {
-				names = append(names, layer.Name)
-			}
+		observeDirection(windows, frame)
+		if packet.FieldsLimited && proof != nil {
+			proof.proof.Exclude("packet_fields_limited")
 		}
-		return encoder.Encode(ResultPacket{Frame: frame, Layers: packet.Layers, Protocols: names, Flows: flows,
-			DependsOn: dependencies, ProtocolEvidence: qualifyProtocols(frame, packet.Layers, dependencies)})
+		through = frame.Ordinal
+		return proof.observe(frame, packet.Layers, flows)
 	})
-	if err != nil {
+	switch {
+	case err == nil:
+	case through > 0 && errors.Is(err, ErrOutputLimit):
+		out.Limit = &Limit{Reason: "output", Through: through}
+	case through > 0 && errors.Is(err, ErrTimeLimit):
+		out.Limit = &Limit{Reason: "time", Through: through}
+	default:
 		return nil, err
 	}
 	mode, selectedCount := "matching_packets", out.Hits
 	if ordinals != nil {
 		mode = "matching_packets_with_reported_dependencies"
-		selectedCount, err = copyExportDependencies(ctx, selected, input, source.Kind == "archive", ordinals, proof)
-		if err != nil {
+		var last uint32
+		selectedCount, last, err = copyExportDependencies(ctx, selected, input, source.Kind == "archive", ordinals, proof)
+		switch {
+		case err == nil:
+		case last > 0 && errors.Is(err, ErrOutputLimit):
+			out.Limit = &Limit{Reason: "export", Through: min(last, through)}
+		default:
 			return nil, err
 		}
 	}
 	if proof != nil {
+		if out.Limit != nil {
+			proof.proof.Exclude("result_limited")
+		}
 		value := proof.proof.Finish()
 		out.Session = &value
 	}
-	if err := selected.finish(ctx); err != nil {
-		return nil, err
+	if out.Limit == nil {
+		if err := selected.finish(ctx); err != nil {
+			return nil, err
+		}
 	}
 	for _, v := range windows {
 		out.Timing = append(out.Timing, v)
@@ -158,7 +218,7 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 		return cmp.Compare(a.Direction, b.Direction)
 	})
 	hasher := sha256.New()
-	output := &boundedOutput{target: io.MultiWriter(out.ZIP, hasher), left: MaxResultBytes}
+	output := &boundedOutput{target: io.MultiWriter(out.ZIP, hasher), left: MaxArtifactBytes}
 	archive := zip.NewWriter(output)
 	manifest, err := archive.Create("manifest.json")
 	if err != nil {
@@ -173,7 +233,8 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 		Exported int                             `json:"exported_packets"`
 		Timing   []DirectionWindow               `json:"direction_timing,omitempty"`
 		Session  *packetarchive.TCPQualification `json:"session_qualification,omitempty"`
-	}{Profile, digest([]byte(filter)), source, mode, out.Hits, selectedCount, out.Timing, out.Session}); err != nil {
+		Limit    *Limit                          `json:"limit,omitempty"`
+	}{Profile, digest([]byte(filter)), source, mode, out.Hits, selectedCount, out.Timing, out.Session, out.Limit}); err != nil {
 		return nil, err
 	}
 	if err := addZipFile(ctx, archive, "packets.ndjson", out.Rows); err != nil {
@@ -188,33 +249,32 @@ func BuildResult(ctx context.Context, staging string, input *os.File, source Sou
 	if err := archive.Close(); err != nil {
 		return nil, err
 	}
-	out.Artifact = Artifact{Bytes: MaxResultBytes - output.left, SHA256: hex.EncodeToString(hasher.Sum(nil))}
+	out.Artifact = Artifact{Bytes: MaxArtifactBytes - output.left, SHA256: hex.EncodeToString(hasher.Sum(nil))}
 	return out, nil
 }
 
-func copyExportDependencies(ctx context.Context, target *captureSubset, source *os.File, archive bool, ordinals []bool, proof *tcpSessionProof) (int, error) {
+func copyExportDependencies(ctx context.Context, target *captureSubset, source *os.File, archive bool, ordinals []bool, proof *tcpSessionProof) (count int, last uint32, err error) {
 	reader, err := OpenCapture(ctx, source, archive)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	count := 0
 	for ordinal, included := range ordinals {
 		if !included {
 			continue
 		}
 		frame, _, err := reader.readOrdinal(ctx, uint32(ordinal))
 		if err != nil {
-			return 0, err
+			return count, last, err
 		}
 		if proof != nil && (capturePoint(frame) != proof.point || frame.Captured != frame.OriginalBytes || frame.CapturedAt == nil) {
 			proof.proof.Exclude("reassembly_dependency_unconfirmed")
 		}
 		if err := target.add(ctx, frame); err != nil {
-			return 0, err
+			return count, last, err
 		}
-		count++
+		count, last = count+1, uint32(ordinal)
 	}
-	return count, nil
+	return count, last, nil
 }
 
 func packetDependencies(packet Packet) []uint32 {
@@ -267,7 +327,7 @@ func (r contextInput) Read(p []byte) (int, error) {
 type captureSubset struct {
 	input    *os.File
 	output   *boundedOutput
-	mapping  *json.Encoder
+	mapping  *boundedOutput
 	exported int
 	cursor   *CaptureReader
 	format   string
@@ -279,8 +339,8 @@ func newCaptureSubset(input *os.File, output, mapping io.Writer, format string) 
 	if err != nil {
 		return nil, err
 	}
-	w := &captureSubset{input: input, output: &boundedOutput{target: output, left: MaxResultBytes},
-		mapping: json.NewEncoder(&boundedOutput{target: mapping, left: MaxExportMapBytes}), format: format, size: info.Size()}
+	w := &captureSubset{input: input, output: &boundedOutput{target: output, left: MaxCaptureBytes},
+		mapping: &boundedOutput{target: mapping, left: MaxExportMapBytes}, format: format, size: info.Size()}
 	switch format {
 	case "pcapng":
 		w.cursor = &CaptureReader{raw: newCaptureBlockReader(input, info.Size()), section: -1}
@@ -293,6 +353,17 @@ func newCaptureSubset(input *os.File, output, mapping io.Writer, format string) 
 }
 
 func (w *captureSubset) add(ctx context.Context, frame Frame) error {
+	left := w.output.left
+	err := w.write(ctx, frame)
+	if errors.Is(err, ErrOutputLimit) {
+		if e := w.output.rollback(left); e != nil {
+			return e
+		}
+	}
+	return err
+}
+
+func (w *captureSubset) write(ctx context.Context, frame Frame) error {
 	start, err := strconv.ParseInt(frame.RecordOffset, 10, 64)
 	if err != nil || start < 0 || start >= w.size {
 		return ErrCapture
@@ -313,15 +384,18 @@ func (w *captureSubset) add(ctx context.Context, frame Frame) error {
 	if err != nil {
 		return err
 	}
-	w.exported++
-	return w.mapping.Encode(struct {
+	err = json.NewEncoder(w.mapping).Encode(struct {
 		Exported  int    `json:"exported_ordinal"`
 		Input     uint32 `json:"input_ordinal"`
 		Original  string `json:"original_ordinal"`
 		Section   int    `json:"section_id"`
 		Interface int    `json:"interface_id"`
 		SHA256    string `json:"packet_sha256"`
-	}{w.exported, frame.Ordinal, frame.Original, frame.Section, frame.Interface, frame.SHA256})
+	}{w.exported + 1, frame.Ordinal, frame.Original, frame.Section, frame.Interface, frame.SHA256})
+	if err == nil {
+		w.exported++
+	}
+	return err
 }
 
 func (w *captureSubset) finish(ctx context.Context) error {

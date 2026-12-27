@@ -1239,6 +1239,7 @@
         "internal/platform/packet_analysis.go",
         "internal/platform/packet_analysis_evidence.go",
         "migrations/00083_packet_analysis.sql",
+        "migrations/00113_packet_analysis_limit.sql",
         "web/platform/src/features/traffic/PacketAnalysisWorkspace.vue",
         "internal/packetanalysis/protocol.go",
         "internal/packetanalysis/tcp.go",

@@ -66,9 +66,32 @@ func TestReadPDMLRejectsIncompleteAndOversizedResults(t *testing.T) {
 	if _, err := ReadPDML(strings.NewReader(valid), int64(len(valid)-1), noop); !errors.Is(err, ErrOutputLimit) {
 		t.Fatal("输出字节预算失效", err)
 	}
-	deep := `<pdml>` + frame(1, "", strings.Repeat(`<field name="f">`, maxNodeDepth+1)+strings.Repeat(`</field>`, maxNodeDepth+1)) + `</pdml>`
-	if _, err := ReadPDML(strings.NewReader(deep), int64(len(deep)), noop); !errors.Is(err, ErrOutputLimit) {
-		t.Fatal("字段树深度预算失效", err)
+}
+
+func TestReadPDMLLimitsOnePacketWithoutLosingTheRest(t *testing.T) {
+	huge := `<proto name="tcp"><field name="tcp.payload" show="` + strings.Repeat("a", maxRawAttribute) + `&amp;` + strings.Repeat("b", 3<<20) + `" value="` + strings.Repeat("0", 2*maxRawAttribute) + `"/></proto>`
+	for name, body := range map[string]string{
+		"嵌套过深": strings.Repeat(`<field name="f">`, maxNodeDepth+1) + strings.Repeat(`</field>`, maxNodeDepth+1),
+		"字段过多": strings.Repeat(`<field name="f"/>`, maxPacketNodes+1),
+		"属性过长": huge,
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := `<pdml>` + frame(1, "", body) + frame(2, "", `<proto name="ip"/>`) + `</pdml>`
+			var packets []Packet
+			count, err := ReadPDML(strings.NewReader(input), int64(len(input)), func(packet Packet) error {
+				packets = append(packets, packet)
+				return nil
+			})
+			if err != nil || count != 2 {
+				t.Fatal("单个报文超限中断了其余报文", count, err)
+			}
+			if packets[0].FieldsLimited != (name != "属性过长") || packets[1].FieldsLimited || packets[1].Layers[1].Name != "ip" {
+				t.Fatal("字段截断没有标记到对应报文", packets[0].FieldsLimited, packets[1].FieldsLimited)
+			}
+			if field := packets[0].Layers[1]; name == "属性过长" && (!field.Subfields[0].DisplayLimited || field.Subfields[0].tcpPayload != nil) {
+				t.Fatal("截短的载荷被当作完整内容")
+			}
+		})
 	}
 }
 

@@ -21,6 +21,7 @@ const (
 var (
 	ErrIsolation    = errors.New("固定版本的离线数据包隔离环境不可用")
 	ErrNativeFailed = errors.New("离线解析器未完成任务")
+	ErrTimeLimit    = fmt.Errorf("离线解析达到时限：%w", context.DeadlineExceeded)
 )
 
 type Parser interface {
@@ -120,6 +121,7 @@ func (r *Runner) parse(ctx context.Context, input string, keys *os.File, outputL
 	if err != nil || !info.Mode().IsRegular() || info.Size() < 12 || info.Size() > MaxInputBytes {
 		return 0, ErrIsolation
 	}
+	job := ctx
 	ctx, cancel := context.WithTimeout(ctx, MaxRunTime)
 	defer cancel()
 	cmd, rules, err := r.command(ctx, input, keys, args...)
@@ -141,6 +143,9 @@ func (r *Runner) parse(ctx context.Context, input string, keys *os.File, outputL
 	}
 	runErr := cmd.Wait()
 	if interrupted != nil {
+		if job.Err() == nil {
+			return count, ErrTimeLimit
+		}
 		return count, interrupted
 	}
 	if readErr != nil && !errors.Is(readErr, ErrPDMLFormat) {

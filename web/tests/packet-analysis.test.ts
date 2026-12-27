@@ -190,3 +190,43 @@ it('短期解密核验及镜像对比通过表单提交冻结来源', async () =
   expect(document.body.textContent).toContain('45 Mbit/s');
   expect(document.body.textContent).toContain('出口平均速率');
 });
+
+it('部分结果说明处理位置，可带入续查条件，并提示省略的协议树', async () => {
+  const partial = {
+    ...job,
+    limit: { reason: 'output', through_ordinal: 5662 },
+    source: { ...job.source, id: 'packet_big' },
+  };
+  const api = new ApiClient('/api/v1');
+  vi.spyOn(api, 'request').mockImplementation(async path => {
+    if (path.endsWith('/packets/2')) return { ...frame, layers_omitted: true };
+    if (path.includes('/packets?')) return { items: [frame], hits: 1 };
+    return { items: [partial], available: true };
+  });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: PacketAnalysisWorkspace }],
+  });
+  await router.push('/');
+  wrapper = mount(PacketAnalysisWorkspace, {
+    props: { api },
+    global: { plugins: [router, registerAnt] },
+    attachTo: document.body,
+  });
+  await flushPromises();
+  const press = async (label: string) => {
+    await wrapper!
+      .findAll('button')
+      .find(button => button.text() === label)!
+      .trigger('click');
+    await flushPromises();
+  };
+  expect(wrapper.text()).toContain('1（部分）');
+  await press('查看');
+  expect(wrapper.text()).toContain('结果达到大小上限，只处理到第 5662 号报文，其后的报文没有检查。');
+  await press('填入续查条件');
+  expect(wrapper.get<HTMLInputElement>('input[aria-label="证据编号"]').element.value).toBe('packet_big');
+  expect(wrapper.get<HTMLInputElement>('input[aria-label="显示过滤器"]').element.value).toBe('frame.number > 5662');
+  await press('协议树');
+  expect(wrapper.text()).toContain('frame.number == 2');
+});

@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,5 +104,139 @@ func TestAnalysisResultMixedLinkTypesRetainsOriginalPacketReference(t *testing.T
 	}
 	if _, _, err := selected.ReadPacketData(); err != io.EOF {
 		t.Fatalf("导出额外包含未命中包：%v", err)
+	}
+}
+
+type interruptedParser struct {
+	fixtureParser
+	err error
+}
+
+func (p interruptedParser) Parse(ctx context.Context, input, filter string, emit func(Packet) error) (int, error) {
+	count, err := p.fixtureParser.Parse(ctx, input, filter, emit)
+	if err == nil {
+		err = p.err
+	}
+	return count, err
+}
+
+func pcapFixture(t *testing.T, packets, size int) (*os.File, []Packet) {
+	t.Helper()
+	input, err := os.Create(filepath.Join(t.TempDir(), "input.pcap"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = input.Close() })
+	w := pcapgo.NewWriterNanos(input)
+	if err := w.WriteFileHeader(65535, layers.LinkTypeRaw); err != nil {
+		t.Fatal(err)
+	}
+	var out []Packet
+	for i := range packets {
+		stamp := time.Unix(1700000000+int64(i), 0).UTC()
+		raw := bytes.Repeat([]byte{byte(i + 1)}, size)
+		if err := w.WritePacket(gopacket.CaptureInfo{Timestamp: stamp, CaptureLength: size, Length: size}, raw); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, Packet{Ordinal: uint32(i + 1), EngineCapturedAt: &stamp, CapturedLength: uint32(size), OriginalLength: uint32(size)})
+	}
+	return input, out
+}
+
+func TestAnalysisKeepsCompletedPacketsWhenBudgetEnds(t *testing.T) {
+	source := Source{ID: "fixture", Kind: "sample", Format: "pcap"}
+	for reason, stop := range map[string]error{"output": ErrOutputLimit, "time": ErrTimeLimit} {
+		input, packets := pcapFixture(t, 3, 40)
+		out, err := BuildResult(t.Context(), t.TempDir(), input, source, Input{}, interruptedParser{fixtureParser{packets[:2]}, stop})
+		if err != nil {
+			t.Fatal("预算用完后丢弃了已完成的报文", reason, err)
+		}
+		if out.Hits != 2 || out.Limit == nil || *out.Limit != (Limit{Reason: reason, Through: 2}) {
+			t.Fatal("没有记录停止原因和位置", out.Hits, out.Limit)
+		}
+		z, err := zip.NewReader(out.ZIP, out.Artifact.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := z.Open("manifest.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var value struct {
+			Limit *Limit `json:"limit"`
+		}
+		if err := json.NewDecoder(manifest).Decode(&value); err != nil || value.Limit == nil || value.Limit.Through != 2 {
+			t.Fatal("制品清单没有说明结果不完整", err, value.Limit)
+		}
+		out.Close()
+		if out, err := BuildResult(t.Context(), t.TempDir(), input, source, Input{}, interruptedParser{fixtureParser{}, stop}); !errors.Is(err, stop) {
+			t.Fatal("没有任何报文时仍返回了结果", out, err)
+		}
+	}
+	input, packets := pcapFixture(t, 1, 40)
+	if _, err := BuildResult(t.Context(), t.TempDir(), input, source, Input{}, interruptedParser{fixtureParser{packets}, context.Canceled}); !errors.Is(err, context.Canceled) {
+		t.Fatal("取消的任务被当作部分结果", err)
+	}
+}
+
+func TestAnalysisKeepsSummariesAfterProtocolTreeBudget(t *testing.T) {
+	input, packets := pcapFixture(t, 3, 40)
+	for i, size := range []int{1 << 10, MaxTreeBytes, 1 << 10} {
+		packets[i].Layers = []ProtocolNode{{Name: "ip", isProtocol: true, Display: strings.Repeat("x", size)}}
+	}
+	out, err := BuildResult(t.Context(), t.TempDir(), input, Source{ID: "fixture", Kind: "sample", Format: "pcap"}, Input{}, fixtureParser{packets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if out.Hits != 3 || out.Limit != nil {
+		t.Fatal("协议树用完预算后停止了处理", out.Hits, out.Limit)
+	}
+	if _, err := out.Rows.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(out.Rows)
+	for i := range 3 {
+		var row ResultPacket
+		if err := decoder.Decode(&row); err != nil {
+			t.Fatal(err)
+		}
+		if row.LayersOmitted != (i > 0) || (len(row.Layers) > 0) != (i == 0) || len(row.Protocols) != 1 || row.SHA256 == "" {
+			t.Fatal("摘要不完整或没有标记协议树已省略", i, row.LayersOmitted, row.Protocols)
+		}
+	}
+}
+
+func TestCaptureSubsetDropsPacketThatDoesNotFit(t *testing.T) {
+	input, packets := pcapFixture(t, 2, 40<<10)
+	reader, err := OpenCapture(t.Context(), input, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := os.Create(filepath.Join(t.TempDir(), "subset.pcap"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	var mapping bytes.Buffer
+	selected, err := newCaptureSubset(input, output, &mapping, "pcap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const record = 16 + 40<<10
+	// 第二个报文只放得下前 32 KiB，已写入的部分必须撤回。
+	selected.output.left = 2*record - 1<<10
+	for i, packet := range packets {
+		frame, _, err := reader.Match(t.Context(), packet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := selected.add(t.Context(), frame); errors.Is(err, ErrOutputLimit) != (i == 1) {
+			t.Fatal("导出预算判断不正确", i, err)
+		}
+	}
+	info, err := output.Stat()
+	if err != nil || info.Size() != 24+record || selected.exported != 1 || bytes.Count(mapping.Bytes(), []byte{'\n'}) != 1 {
+		t.Fatal("导出文件留下了不完整的报文", info.Size(), selected.exported, err)
 	}
 }

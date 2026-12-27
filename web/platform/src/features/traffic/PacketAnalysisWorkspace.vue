@@ -31,6 +31,7 @@ type Job = {
   hits: number;
   include_dependencies?: boolean;
   session_qualification?: { state: 'full_session' | 'incomplete'; path?: string; reset_evidence?: string };
+  limit?: { reason: 'output' | 'time' | 'export'; through_ordinal: number };
   hold_until?: string;
   expires_at: string;
   created_at: string;
@@ -79,6 +80,8 @@ type Frame = {
     tunnel?: string;
   }[];
   layers?: Node[];
+  layers_omitted?: boolean;
+  fields_limited?: boolean;
 };
 type JobsPage = { items: Job[]; next?: string; available: boolean; decryption_available?: boolean };
 type FramesPage = { items: Frame[]; next?: number; hits: number };
@@ -127,6 +130,11 @@ const codes: Record<string, string> = {
   authorization_changed: '证据授权已变化',
   worker_interrupted: '执行服务已中断',
 };
+const limitReasons = {
+  output: '结果达到大小上限',
+  time: '解析达到时限',
+  export: '导出的原包达到大小上限',
+};
 const jobs = shallowRef<JobsPage>({ items: [], available: false });
 const frames = shallowRef<FramesPage>({ items: [], hits: 0 });
 const selected = shallowRef<Job | null>(null);
@@ -163,7 +171,7 @@ const columns = [
   { title: '任务编号', dataIndex: 'id', width: 170, ellipsis: true, className: 'technical' },
   { title: '原包编号', key: 'source', width: 154, ellipsis: true, className: 'technical' },
   { title: '任务状态', key: 'state', width: 110 },
-  { title: '匹配包数', dataIndex: 'hits', width: 92 },
+  { title: '匹配包数', key: 'hits', width: 116 },
   { title: '创建时间', key: 'created', width: 158 },
   { title: '操作', key: 'action', width: 102 },
 ];
@@ -272,11 +280,20 @@ async function viewFrame(frame: Frame) {
       signal: controller.signal,
     });
     if (controller.signal.aborted) return;
-    if (value.ordinal !== frame.ordinal || !Array.isArray(value.layers)) throw new Error('协议树响应无法核对');
+    if (value.ordinal !== frame.ordinal || (!value.layers_omitted && !Array.isArray(value.layers)))
+      throw new Error('协议树响应无法核对');
     detail.value = value;
   } catch (error) {
     if (!controller.signal.aborted) frameError.value = reason(error);
   }
+}
+function continueAfter(job: Job) {
+  if (!job.limit) return;
+  const rest = `frame.number > ${job.limit.through_ordinal}`;
+  const current = expression.value.trim();
+  sourceKind.value = job.source.kind;
+  sourceID.value = job.source.id;
+  expression.value = current ? `(${current}) && ${rest}` : rest;
 }
 async function submit() {
   if (working.value || !jobs.value.available || !sourceID.value.trim()) return;
@@ -496,7 +513,7 @@ onScopeDispose(() => {
       description="暂无取证任务"
       @retry="loadJobs"
     >
-      <ListTable :columns="columns" :data-source="jobs.items" :scroll="{ x: 786 }">
+      <ListTable :columns="columns" :data-source="jobs.items" :scroll="{ x: 810 }">
         <template #bodyCell="{ column, record }">
           <span v-if="column.key === 'source'">{{ record.source.id }}</span>
           <StatusTag
@@ -504,6 +521,7 @@ onScopeDispose(() => {
             :value="states[record.state]"
             :tone="statusTerms[states[record.state]]"
           />
+          <span v-else-if="column.key === 'hits'">{{ record.hits }}{{ record.limit ? '（部分）' : '' }}</span>
           <span v-else-if="column.key === 'created'">{{ formatTime(record.created_at) }}</span>
           <a-button
             v-else-if="column.key === 'action'"
@@ -612,6 +630,17 @@ onScopeDispose(() => {
       :message="codes[selected.code ?? ''] ?? '显示过滤器有误或解析未完成。'"
     />
     <template v-if="selected.state === 'completed'">
+      <a-alert
+        v-if="selected.limit"
+        type="warning"
+        show-icon
+        class="section-gap"
+        :message="`${limitReasons[selected.limit.reason]}，只处理到第 ${selected.limit.through_ordinal} 号报文，其后的报文没有检查。`"
+      >
+        <template #action
+          ><a-button size="small" :disabled="working" @click="continueAfter(selected)">填入续查条件</a-button></template
+        >
+      </a-alert>
       <StatePanel
         :loading="framePending"
         :error="frameError"
@@ -706,7 +735,20 @@ onScopeDispose(() => {
             </dd>
           </div>
         </dl>
-        <a-tree :key="detail.ordinal" :tree-data="protocolTree" :selectable="false" />
+        <a-alert
+          v-if="detail.layers_omitted"
+          type="info"
+          show-icon
+          :message="`协议树超出保存上限，该报文只保留摘要。用 frame.number == ${detail.ordinal} 重新分析可以查看。`"
+        />
+        <a-alert
+          v-else-if="detail.fields_limited"
+          type="warning"
+          show-icon
+          class="section-gap"
+          message="该报文字段过多，协议树没有完整展示。"
+        />
+        <a-tree v-if="!detail.layers_omitted" :key="detail.ordinal" :tree-data="protocolTree" :selectable="false" />
       </div>
     </template>
   </section>
