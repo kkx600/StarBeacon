@@ -42,6 +42,7 @@ DEPLOYMENT_FILES = {
         "config/bwrap": "deploy/production/collector/bwrap",
         "config/nftables.conf": "deploy/gateway/nftables.conf",
         "systemd/starbeacon-collector.service": "deploy/production/collector/starbeacon-collector.service",
+        "systemd/starbeacon-mirror@.service": "deploy/production/collector/starbeacon-mirror@.service",
     },
 }
 

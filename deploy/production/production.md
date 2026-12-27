@@ -53,7 +53,7 @@ ln -s "releases/$SB_VERSION" /opt/starbeacon/collector/current
 install -m 0640 config/collector.env /etc/starbeacon/
 install -d -m 0755 /etc/starbeacon/libexec
 install -m 0755 config/bwrap /etc/starbeacon/libexec/bwrap
-install -m 0644 systemd/starbeacon-collector.service /etc/systemd/system/
+install -m 0644 systemd/starbeacon-collector.service 'systemd/starbeacon-mirror@.service' /etc/systemd/system/
 install -m 0644 config/nginx-production.conf /etc/nginx/conf.d/starbeacon-collector.conf
 ```
 
@@ -85,7 +85,14 @@ unset SB_MIGRATION_DATABASE_URL
 
 核对运行角色具备登录与业务表权限，`rolsuper` 和 `rolbypassrls` 为假。迁移及初始化凭据保管在管理员侧，单元仅加载运行连接。主备使用相同的数据库身份、TLS 与受支持的主库入口。
 
-**Elasticsearch**　配置节点间加密、HTTP HTTPS 和授权。节点的证书和私钥放在 Elasticsearch 配置目录下。以三个数据节点、副本一作为标准档起点。为平台检索和 Worker 分别签发 API Key，限制到 StarBeacon 索引与所需集群操作。平台需要读取、查看映射和探测集群，Worker 需要维护索引模板和生命周期并写入、查询与执行保留清理。把实际 HTTPS 地址写入 `platform.env`、`worker.env`。相关角色统一 `SB_ES_REPLICAS` 与索引布局。把 `encoded` API Key 分别写入 `platform-es-api-key`、`worker-es-api-key`。
+**Elasticsearch**　配置节点间加密、HTTP HTTPS 和授权。节点的证书和私钥放在 Elasticsearch 配置目录下。以三个数据节点、副本一作为标准档起点。为平台检索和 Worker 分别签发 API Key，限制到 StarBeacon 索引与所需集群操作。平台需要读取、查看映射和探测集群，Worker 需要维护索引模板和生命周期并写入、查询与执行保留清理。把实际 HTTPS 地址写入 `platform.env`、`worker.env`。相关角色统一 `SB_ES_REPLICAS` 与索引布局。把 `encoded` API Key 分别写入 `platform-es-api-key`、`worker-es-api-key`。以下权限足以运行全部功能，分别作为 `POST /_security/api_key` 的 `role_descriptors`。
+
+```json
+{"platform": {"cluster": ["monitor"],
+  "indices": [{"names": ["sb-*"], "privileges": ["read", "view_index_metadata", "monitor"]}]}}
+{"worker": {"cluster": ["monitor", "manage_index_templates", "manage_ilm"],
+  "indices": [{"names": ["sb-*"], "privileges": ["create_index", "read", "write", "manage", "view_index_metadata"]}]}}
+```
 
 **NATS**　同一 JetStream 域配置三个节点、独立存储目录和路由 TLS。客户端端口使用 TLS 和受限 NATS 账号认证，允许该命名空间的事件主题和必要 JetStream API。接入与 Worker 共同配置 `SB_NATS_REPLICAS=3`，流预算、分区和命名空间保持一致。参考预算 `SB_STREAM_BYTES=2147483648` 须结合副本、保留与现场积压复算。`nats-url` 存放真实 `tls://账号:编码后的密码@队列入口:4222`。路由端口和监控接口仅在管理面可达。[NATS TLS 配置](https://docs.nats.io/running-a-nats-service/configuration/securing_nats/tls)
 
@@ -148,13 +155,41 @@ runuser -u starbeacon-collector -- /opt/starbeacon/enroll/starbeaconctl enroll-a
 
 ## 采集与网关前置条件
 
-在实际探针主机安装 Suricata、tcpdump、bubblewrap 和受信任的检测规则。Suricata 须为 8.0.7 及以上，Ubuntu 可使用 OISF 的 `ppa:oisf/suricata-8.0`。升级引擎后先在采集器管理端核对协议能力，再重新检查并重放当前规则包。`SB_SURICATA_BINARY` 指向实际的 Suricata 可执行文件，动态库安装到隔离环境可读的系统目录，例如 `/usr/lib`。用 `command -v tcpdump` 核对 `SB_BPF_COMPILER` 路径。将 Suricata 配置模板放在 `SB_SURICATA_CONFIG` 指定的位置，规则、日志和数据目录使用实际路径。确认服务账号可读模板、可写本机状态及原包盘，按配置使用 `suricata -T -c /etc/starbeacon/suricata.yaml` 核对语法。托管模式从采集器管理端选定实际 Ethernet 网卡和待采集方向。按网络速率预留原包盘和 64 MiB／接口的归档抓包环。较高并发的规则回放需另配 CPU 和暂存。
+在实际探针主机安装 Suricata、tcpdump、bubblewrap 和受信任的检测规则。Suricata 须为 8.0.7 及以上，Ubuntu 可使用 OISF 的 `ppa:oisf/suricata-8.0`。升级引擎后先在采集器管理端核对协议能力，再重新检查并重放当前规则包。`SB_SURICATA_BINARY` 指向实际的 Suricata 可执行文件，动态库安装到隔离环境可读的系统目录，例如 `/usr/lib`。用 `command -v tcpdump` 核对 `SB_BPF_COMPILER` 路径。将 Suricata 配置模板放在 `SB_SURICATA_CONFIG` 指定的位置，规则、日志和数据目录使用实际路径。确认服务账号可读模板、可写本机状态及原包盘，按配置使用 `suricata -T -c /etc/starbeacon/suricata/suricata.yaml` 核对语法。托管模式从采集器管理端选定实际 Ethernet 网卡和待采集方向。按网络速率预留原包盘和 64 MiB／接口的归档抓包环。较高并发的规则回放需另配 CPU 和暂存。
 
-在 Ubuntu 24.04 使用发行版的 `tcpdump` AppArmor 配置时，将下面的读取规则加到 `/etc/apparmor.d/local/usr.bin.tcpdump`。如果调整了 `SB_STATE_PATH`，规则路径使用对应的状态目录。运行 `apparmor_parser -r /etc/apparmor.d/usr.bin.tcpdump` 重载配置，再通过采集器管理端保存并回读实际过滤器。
+### Ubuntu 24.04 采集主机
+
+OISF 软件包会自动启用自己的 `suricata` 服务。采集器管理独立的引擎进程，先停用软件包的服务。`/etc/suricata` 只允许 `suricata` 组读取，把模板和辅助文件复制到采集器可读的目录，并让 `SB_SURICATA_CONFIG` 指向副本。升级软件包后重新复制。
+
+```sh
+systemctl disable --now suricata
+install -d -m 0755 /etc/starbeacon/suricata
+install -m 0644 /etc/suricata/suricata.yaml /etc/suricata/classification.config \
+  /etc/suricata/reference.config /etc/suricata/threshold.config /etc/starbeacon/suricata/
+```
+
+系统默认限制非特权用户命名空间，规则检查、离线重放和脚本隔离都依赖 bubblewrap。将下面的内容保存为 `/etc/apparmor.d/bwrap`，运行 `apparmor_parser -r /etc/apparmor.d/bwrap` 载入。
+
+```text
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+```
+
+镜像网卡只接收流量。`systemctl enable --now starbeacon-mirror@网卡名` 会启用网卡、关闭 IPv6 和 ARP 应答，并关闭 GRO 与 LRO，重启后仍然有效。不要给镜像网卡配置地址。
+
+使用发行版的 `tcpdump` AppArmor 配置时，将下面的读取规则加到 `/etc/apparmor.d/local/usr.bin.tcpdump`。如果调整了 `SB_STATE_PATH`，规则路径使用对应的状态目录。运行 `apparmor_parser -r /etc/apparmor.d/usr.bin.tcpdump` 重载配置，再通过采集器管理端保存并回读实际过滤器。
 
 ```text
 owner /var/lib/starbeacon-collector/capture-filter-*/input/filter.bpf r,
 ```
+
+联动设备、日志接收和原包留存的本机配置文件含有凭据或来源约束，要求由采集器账号所有。建议统一放在 `/etc/starbeacon/private`，目录权限 `0700`，文件权限 `0600`，再用 `SB_RESPONSE_CONNECTORS_FILE`、`SB_SYSLOG_SOURCES_FILE`、`SB_PACKET_RETENTION_FILE` 指向它们。配置有误时采集器拒绝启动，原因写在 `journalctl -u starbeacon-collector` 中。
+
+规则包超过数万条时，首次装载可能需要一分钟。采集器启动后先恢复心跳和日志接收，引擎在后台装载，状态在平台探针页面显示。
 
 核对 `/usr/bin/bwrap` 版本和 util-linux 提供的 `/usr/bin/setpriv`。包内启动脚本先去除继承的 `CAP_NET_RAW`，再执行 bubblewrap，采集服务自身保留抓包能力。以 `runuser -u starbeacon-collector -- /etc/starbeacon/libexec/bwrap --unshare-all --ro-bind / / -- /usr/bin/true` 验证用户、挂载、PID 和网络 namespace。若发行版限制非特权用户 namespace，按发行版在专用探针上为 bubblewrap 程序配置受控策略。实际回放与脚本作业使用产品自带的隔离参数和预算。平台启用本地逐包解析时，平台节点也需安装 bubblewrap 和对应的解析工具。
 

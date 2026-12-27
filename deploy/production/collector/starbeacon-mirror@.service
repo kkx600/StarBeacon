@@ -1,0 +1,16 @@
+[Unit]
+Description=星烽 StarBeacon 镜像网卡 %i
+BindsTo=sys-subsystem-net-devices-%i.device
+After=sys-subsystem-net-devices-%i.device
+Before=starbeacon-collector.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# 镜像网卡只接收：不配置地址，不响应 ARP，也不合并报文，保证检测和原包看到真实帧。
+ExecStart=/usr/sbin/sysctl -w net/ipv6/conf/%i/disable_ipv6=1 net/ipv4/conf/%i/arp_ignore=8
+ExecStart=/usr/sbin/ip link set dev %i up
+ExecStart=/usr/sbin/ethtool -K %i gro off lro off
+
+[Install]
+WantedBy=multi-user.target
