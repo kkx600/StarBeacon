@@ -1,22 +1,18 @@
 <script setup lang="ts">
-import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { readEngineHealth } from '@starbeacon/shared/engineHealth.ts';
 import { sensorConnectionTones } from '@starbeacon/shared/statusTones.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 import { session } from '../../session';
 import RulePublicationsDialog from '../rules/RulePublicationsDialog.vue';
 import { useSensors } from '../sensors/useSensors';
 
-const title = usePageTitle('版本发布');
 const keyword = ref('');
 const showPublications = ref(false);
 const { items, pending, error, cursors, pageSize, nextCursor, refresh, search, previous, next, changePageSize } =
@@ -64,14 +60,26 @@ watch(
     keyword.value = '';
   },
 );
+defineExpose({ refresh });
 </script>
 
 <template>
-  <PageHeader :title="title" description="查看探针最近上报的版本与生效修订。离线探针展示最近一次历史观测。">
-    <RouterLink class="record-link" to="/detection/rules/rollouts">分批发布</RouterLink>
-    <a-button @click="showPublications = true">规则发布记录</a-button>
-    <RefreshControl :loading="pending" @refresh="refresh" />
-  </PageHeader>
+  <section class="panel">
+    <div class="panel-header">
+      <h2>规则发布</h2>
+      <div class="rule-actions">
+        <RouterLink class="record-link" to="/detection/rules/packages">上传规则包</RouterLink>
+        <RouterLink class="record-link" to="/detection/rules/sync">自动同步</RouterLink>
+        <a-button @click="showPublications = true">发布记录</a-button>
+        <RouterLink v-slot="{ navigate, href }" to="/detection/rules/rollouts" custom
+          ><a-button type="primary" :href="href" @click="navigate">分批发布</a-button></RouterLink
+        >
+      </div>
+    </div>
+    <p class="panel-body page-description rule-note">
+      规则包先在少量探针上生效，核对回执后再扩大范围。下表是各探针最近上报的版本，离线探针显示最后一次上报的内容。
+    </p>
+  </section>
   <a-form :model="{ keyword }" layout="horizontal" @finish="search(keyword, '', '')">
     <ListFilters label="版本筛选" :columns="3">
       <a-form-item label="探针" html-for="release-keyword">
@@ -120,3 +128,15 @@ watch(
     @single="showPublications = false"
   />
 </template>
+
+<style scoped>
+.rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--field-gap);
+}
+.rule-note {
+  margin: 0;
+}
+</style>

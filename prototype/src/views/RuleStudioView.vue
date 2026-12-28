@@ -225,7 +225,7 @@ function close() {
         <div class="rule-actions">
           <a-button :disabled="!canTest" @click="test"><PlayCircleOutlined />显示示例测试</a-button
           ><a-button type="primary" @click="formOpen = true"><SaveOutlined />保存候选</a-button
-          ><a-button :disabled="!tested" @click="router.push('/page/releases?state=action')">进入灰度发布</a-button>
+          ><a-button :disabled="!tested" @click="router.push('/page/rule-upgrade?state=action')">进入灰度发布</a-button>
         </div></template
       >
     </section>

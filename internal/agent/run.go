@@ -23,6 +23,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/probepki"
 	"github.com/kkx600/StarBeacon/internal/replay"
 	"github.com/kkx600/StarBeacon/internal/transport"
+	"github.com/kkx600/StarBeacon/internal/upgrade"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -405,6 +406,7 @@ func Run(ctx context.Context, c config.Config) error {
 		return e
 	}
 	auth := httpapi.NewAuth(local, nil, c.AllowedOrigin, c.CookieName, c.Mode == "production")
+	wal.EnableUpgrades(upgrade.Desk{Inbox: c.UpgradeInbox, Report: c.UpgradeReport, PublicKey: c.UpgradePublicKey})
 	if syslog != nil {
 		startInput(syslog.Run)
 	}

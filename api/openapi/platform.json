@@ -16,6 +16,913 @@
     }
   ],
   "paths": {
+    "/api/v1/upgrade/platform": {
+      "get": {
+        "summary": "读取平台版本与升级状态",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "version",
+                    "commit",
+                    "enabled",
+                    "current",
+                    "previous",
+                    "pending",
+                    "active",
+                    "package",
+                    "history"
+                  ],
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "commit": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean",
+                      "description": "为 false 时本机不能在页面上升级，原因见 reason。"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "docker",
+                        "systemd"
+                      ]
+                    },
+                    "key_id": {
+                      "type": "string"
+                    },
+                    "current": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "commit": {
+                          "type": "string"
+                        },
+                        "database_schema": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "previous": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "label": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "commit": {
+                          "type": "string"
+                        },
+                        "database_schema": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      }
+                    },
+                    "pending": {
+                      "type": "boolean"
+                    },
+                    "active": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "required": [
+                        "id",
+                        "kind",
+                        "phase",
+                        "started"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "install",
+                            "upgrade",
+                            "rollback"
+                          ]
+                        },
+                        "phase": {
+                          "type": "string",
+                          "enum": [
+                            "preparing",
+                            "backup",
+                            "stopping",
+                            "migrating",
+                            "starting",
+                            "checking",
+                            "restoring",
+                            "done",
+                            "restored",
+                            "failed",
+                            "stuck"
+                          ]
+                        },
+                        "from": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "string"
+                            },
+                            "commit": {
+                              "type": "string"
+                            },
+                            "database_schema": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "to": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "properties": {
+                            "label": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "string"
+                            },
+                            "commit": {
+                              "type": "string"
+                            },
+                            "database_schema": {
+                              "type": "integer",
+                              "minimum": 0
+                            }
+                          }
+                        },
+                        "actor": {
+                          "type": "string"
+                        },
+                        "started": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "finished": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "package": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "required": [
+                        "product",
+                        "kind",
+                        "version",
+                        "commit",
+                        "arch",
+                        "built_at",
+                        "size",
+                        "changed",
+                        "signed"
+                      ],
+                      "properties": {
+                        "product": {
+                          "type": "string",
+                          "enum": [
+                            "platform",
+                            "collector"
+                          ]
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "full",
+                            "update"
+                          ],
+                          "description": "update 为增量包，只能用于 base_version。"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "commit": {
+                          "type": "string"
+                        },
+                        "arch": {
+                          "type": "string"
+                        },
+                        "built_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "base_version": {
+                          "type": "string"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "changed": {
+                          "type": "integer"
+                        },
+                        "database_schema": {
+                          "type": "integer"
+                        },
+                        "signed": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "history": {
+                      "type": "array",
+                      "maxItems": 20,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "kind",
+                          "phase",
+                          "started"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "install",
+                              "upgrade",
+                              "rollback"
+                            ]
+                          },
+                          "phase": {
+                            "type": "string",
+                            "enum": [
+                              "preparing",
+                              "backup",
+                              "stopping",
+                              "migrating",
+                              "starting",
+                              "checking",
+                              "restoring",
+                              "done",
+                              "restored",
+                              "failed",
+                              "stuck"
+                            ]
+                          },
+                          "from": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "string"
+                              },
+                              "commit": {
+                                "type": "string"
+                              },
+                              "database_schema": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          },
+                          "to": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "string"
+                              },
+                              "commit": {
+                                "type": "string"
+                              },
+                              "database_schema": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            }
+                          },
+                          "actor": {
+                            "type": "string"
+                          },
+                          "started": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "finished": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          },
+          "503": {
+            "description": "状态暂时无法读取"
+          }
+        }
+      }
+    },
+    "/api/v1/upgrade/platform/package": {
+      "put": {
+        "summary": "上传平台升级包",
+        "description": "接受全量包和增量包，最大 512 MB。保存前核对签名、产品和清单。",
+        "x-required-role": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "maxLength": 536870912
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "product",
+                    "kind",
+                    "version",
+                    "commit",
+                    "arch",
+                    "built_at",
+                    "size",
+                    "changed",
+                    "signed"
+                  ],
+                  "properties": {
+                    "product": {
+                      "type": "string",
+                      "enum": [
+                        "platform",
+                        "collector"
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "full",
+                        "update"
+                      ],
+                      "description": "update 为增量包，只能用于 base_version。"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "commit": {
+                      "type": "string"
+                    },
+                    "arch": {
+                      "type": "string"
+                    },
+                    "built_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "base_version": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "changed": {
+                      "type": "integer"
+                    },
+                    "database_schema": {
+                      "type": "integer"
+                    },
+                    "signed": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          },
+          "409": {
+            "description": "已有升级正在进行，或本机不能在页面上升级"
+          },
+          "422": {
+            "description": "升级包无效或签名不受信任"
+          }
+        }
+      },
+      "delete": {
+        "summary": "删除已上传的平台升级包",
+        "x-required-role": "admin",
+        "responses": {
+          "204": {
+            "description": "已删除"
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          },
+          "409": {
+            "description": "已有升级正在进行"
+          }
+        }
+      }
+    },
+    "/api/v1/upgrade/platform/apply": {
+      "post": {
+        "summary": "升级平台",
+        "description": "服务会重启。失败时自动还原到当前版本。",
+        "x-required-role": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "确认时看到的目标版本，与实际不一致时拒绝执行。"
+                  },
+                  "skip_backup": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "请求已提交，由主机上的升级服务执行，进度见状态接口。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          },
+          "409": {
+            "description": "目标版本已经变化，或已有升级正在进行"
+          }
+        }
+      }
+    },
+    "/api/v1/upgrade/platform/rollback": {
+      "post": {
+        "summary": "回退平台到上一个版本",
+        "x-required-role": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "确认时看到的目标版本，与实际不一致时拒绝执行。"
+                  },
+                  "skip_backup": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "请求已提交，由主机上的升级服务执行，进度见状态接口。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          },
+          "409": {
+            "description": "没有可以回退的版本，或已有升级正在进行"
+          }
+        }
+      }
+    },
+    "/api/v1/upgrade/collectors": {
+      "get": {
+        "summary": "读取准备分发的采集器升级包",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "enabled",
+                    "package"
+                  ],
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "key_id": {
+                      "type": "string"
+                    },
+                    "package": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "required": [
+                        "product",
+                        "kind",
+                        "version",
+                        "commit",
+                        "arch",
+                        "built_at",
+                        "size",
+                        "changed",
+                        "signed"
+                      ],
+                      "properties": {
+                        "product": {
+                          "type": "string",
+                          "enum": [
+                            "platform",
+                            "collector"
+                          ]
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "full",
+                            "update"
+                          ],
+                          "description": "update 为增量包，只能用于 base_version。"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
+                        "commit": {
+                          "type": "string"
+                        },
+                        "arch": {
+                          "type": "string"
+                        },
+                        "built_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "base_version": {
+                          "type": "string"
+                        },
+                        "size": {
+                          "type": "integer"
+                        },
+                        "changed": {
+                          "type": "integer"
+                        },
+                        "database_schema": {
+                          "type": "integer"
+                        },
+                        "signed": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          }
+        }
+      }
+    },
+    "/api/v1/upgrade/collectors/package": {
+      "put": {
+        "summary": "上传采集器升级包",
+        "description": "保存在平台，之后逐台分发。最大 512 MB。",
+        "x-required-role": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "maxLength": 536870912
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "product",
+                    "kind",
+                    "version",
+                    "commit",
+                    "arch",
+                    "built_at",
+                    "size",
+                    "changed",
+                    "signed"
+                  ],
+                  "properties": {
+                    "product": {
+                      "type": "string",
+                      "enum": [
+                        "platform",
+                        "collector"
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "full",
+                        "update"
+                      ],
+                      "description": "update 为增量包，只能用于 base_version。"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "commit": {
+                      "type": "string"
+                    },
+                    "arch": {
+                      "type": "string"
+                    },
+                    "built_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "base_version": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "changed": {
+                      "type": "integer"
+                    },
+                    "database_schema": {
+                      "type": "integer"
+                    },
+                    "signed": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          },
+          "409": {
+            "description": "平台不能核对升级包"
+          },
+          "422": {
+            "description": "升级包无效或签名不受信任"
+          }
+        }
+      },
+      "delete": {
+        "summary": "删除采集器升级包",
+        "x-required-role": "admin",
+        "responses": {
+          "204": {
+            "description": "已删除"
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          }
+        }
+      }
+    },
+    "/api/v1/upgrade/collectors/{id}": {
+      "post": {
+        "summary": "升级一台采集器",
+        "description": "把已上传的升级包经加密管理通道交给采集器并提交升级。采集器用自己保存的发布公钥再次核对。进度从采集器的升级状态接口读取。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "采集器已接受升级请求",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "sensor_id",
+                    "version"
+                  ],
+                  "properties": {
+                    "sensor_id": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          },
+          "404": {
+            "description": "探针不存在"
+          },
+          "409": {
+            "description": "升级包已经变化，或采集器已停用"
+          },
+          "502": {
+            "description": "采集器没有接受升级包，或管理通道中断"
+          },
+          "503": {
+            "description": "采集器没有建立管理通道"
+          }
+        }
+      }
+    },
     "/api/v1/analysis/references": {
       "post": {
         "summary": "引用平台记录",

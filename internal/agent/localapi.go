@@ -18,6 +18,8 @@ import (
 	"github.com/kkx600/StarBeacon/internal/probepki"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/syslogdata"
+	"github.com/kkx600/StarBeacon/internal/upgrade"
+	"github.com/kkx600/StarBeacon/internal/upgradeapi"
 	bolt "go.etcd.io/bbolt"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -198,6 +200,10 @@ func LocalHandler(wal *WAL, auth *httpapi.Auth, statePath string, managers ...*T
 		httpapi.JSON(w, 200, map[string]any{"items": items, "step_seconds": int(step / time.Second)})
 	}))
 	newNICService(wal, statePath, capture).register(m, auth)
+	upgradeapi.Handler{Desk: wal.upgrades, Product: upgrade.ProductCollector, Audit: func(r *http.Request, action, target string) error {
+		// 审计对象只接受标识字符，版本号中的点改为下划线。
+		return wal.RecordLocalOperation(r.Context(), httpapi.Principal(r).Username, "upgrade."+action, strings.ReplaceAll(strings.ToLower(target), ".", "_"), httpapi.RequestID(r))
+	}}.Register(m, "/api/local/v1/upgrade", auth.Require)
 	m.HandleFunc("GET /api/local/v1/network/interfaces", auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
 		v, e := Interfaces()
 		if e != nil {

@@ -28,6 +28,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/searchfilter"
 	"github.com/kkx600/StarBeacon/internal/secrets"
 	"github.com/kkx600/StarBeacon/internal/store"
+	"github.com/kkx600/StarBeacon/internal/upgrade"
 	"github.com/redis/go-redis/v9"
 	"github.com/riverqueue/river"
 	"golang.org/x/sync/singleflight"
@@ -63,7 +64,9 @@ type API struct {
 	MCPBudgetClock func() time.Time
 	Authority      probepki.Authority
 	// Consoles 保存采集器的连接状态与管理通道。
-	Consoles       *console.Hub
+	Consoles *console.Hub
+	// Upgrades 是平台自身的升级入口，不是用部署脚本安装时为空。
+	Upgrades       upgrade.Desk
 	overviewFlight singleflight.Group
 	ruleCatalogs   ruleCatalogs
 	// GeoIP 为空时不显示归属地。
@@ -77,6 +80,7 @@ func (a *API) Handler() http.Handler {
 	m := http.NewServeMux()
 	a.Auth.Register(m, "/api/v1")
 	a.registerGovernance(m)
+	a.registerUpgrades(m)
 	httpapi.Health(m, a.Ready)
 	m.HandleFunc("GET /api/v1/sensors", a.Auth.Require(false, a.sensors))
 	m.HandleFunc("POST /api/v1/addresses/resolve", a.Auth.Require(false, a.resolveAddresses))

@@ -11,8 +11,8 @@ import {
   collectorTargetTabs,
 } from '../src/data/collectorNavigation.ts';
 
-test('九个规范视图与工程共用唯一元数据，并保留五个工作区', () => {
-  assert.equal(collectorPrototypeScreens.length, 9);
+test('十个规范视图与工程共用唯一元数据，并保留五个工作区', () => {
+  assert.equal(collectorPrototypeScreens.length, 10);
   assert.equal(collectorWorkspaces.length, 5);
   assert.deepEqual(
     collectorPrototypeScreens.map(screen => screen.path),

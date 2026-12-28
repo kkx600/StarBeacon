@@ -136,7 +136,7 @@ function metric(key: string, suffix = '') {
     </a-descriptions>
     <p class="field-hint">配置目标版本不表示升级成功；生产环境以探针上报版本和发布任务回执为准。</p>
     <router-link to="/page/protocols?state=data"><a-button style="margin-top: 12px">协议能力</a-button></router-link>
-    <router-link to="/page/releases"><a-button style="margin-top: 16px">查看版本发布</a-button></router-link>
+    <router-link to="/page/sensor-upgrade"><a-button style="margin-top: 16px">查看探针升级</a-button></router-link>
     <router-link v-if="record.id === collectorDevice.id" to="/collector/overview"
       ><a-button style="margin: 16px 0 0 8px">采集器本地管理</a-button></router-link
     >

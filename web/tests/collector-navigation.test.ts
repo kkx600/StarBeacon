@@ -159,9 +159,9 @@ async function app(path: string) {
 }
 
 describe('采集器实际层级路由', () => {
-  it('九个实际视图都有父子匹配、中文名称及管理员契约', async () => {
+  it('十个实际视图都有父子匹配、中文名称及管理员契约', async () => {
     const router = await at('/overview/status');
-    expect(collectorScreens).toHaveLength(9);
+    expect(collectorScreens).toHaveLength(10);
     for (const screen of collectorScreens) {
       const resolved = router.resolve(screen.path);
       expect(resolved.matched).toHaveLength(2);

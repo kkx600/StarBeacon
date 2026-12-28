@@ -136,17 +136,7 @@ func (a *API) sensorConsole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) consoleRequest(ctx context.Context, tunnel *console.Tunnel, sensor model.Sensor, r *http.Request, method, path string, body io.Reader) (*http.Response, error) {
-	u, meta := httpapi.Principal(r), model.RequestMetadataFrom(r.Context())
-	request := httpapi.RequestID(r)
-	if !contract.ValidID(request) {
-		return nil, console.ErrGrant
-	}
-	token, err := console.Grant{TenantID: u.TenantID, SensorID: sensor.ID, RegistrationID: sensor.RegistrationID, Username: u.Username, SourceIP: meta.SourceIP, RequestID: request, ExpiresAt: time.Now().UTC().Add(console.GrantLifetime)}.Sign(a.Signer)
-	if err != nil {
-		return nil, err
-	}
-	target := "http://collector/api/local/v1/" + path
-	out, err := http.NewRequestWithContext(ctx, method, target, body)
+	out, err := a.signedConsoleRequest(ctx, sensor, r, method, path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +149,25 @@ func (a *API) consoleRequest(ctx context.Context, tunnel *console.Tunnel, sensor
 			}
 		}
 	}
+	return tunnel.RoundTrip(out)
+}
+
+// signedConsoleRequest 生成带有平台授权的请求。授权只对这台采集器的当前注册编号有效，并记录实际操作人和来源。
+func (a *API) signedConsoleRequest(ctx context.Context, sensor model.Sensor, r *http.Request, method, path string, body io.Reader) (*http.Request, error) {
+	u, meta := httpapi.Principal(r), model.RequestMetadataFrom(r.Context())
+	request := httpapi.RequestID(r)
+	if !contract.ValidID(request) {
+		return nil, console.ErrGrant
+	}
+	token, err := console.Grant{TenantID: u.TenantID, SensorID: sensor.ID, RegistrationID: sensor.RegistrationID, Username: u.Username, SourceIP: meta.SourceIP, RequestID: request, ExpiresAt: time.Now().UTC().Add(console.GrantLifetime)}.Sign(a.Signer)
+	if err != nil {
+		return nil, err
+	}
+	out, err := http.NewRequestWithContext(ctx, method, "http://collector/api/local/v1/"+path, body)
+	if err != nil {
+		return nil, err
+	}
 	out.Header.Set("User-Agent", meta.UserAgent)
 	out.Header.Set(console.GrantHeader, token)
-	return tunnel.RoundTrip(out)
+	return out, nil
 }

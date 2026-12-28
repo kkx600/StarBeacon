@@ -303,7 +303,7 @@
     },
     {
       "id": "models",
-      "title": "模型与知识",
+      "title": "模型配置",
       "group": "ai",
       "pages": [
         "models",
@@ -355,20 +355,15 @@
       ]
     },
     {
-      "id": "releases",
-      "title": "版本发布",
-      "group": "sensors",
-      "pages": [
-        "releases"
-      ]
-    },
-    {
       "id": "settings",
       "title": "系统设置",
       "group": "system",
       "pages": [
         "system-settings",
-        "users"
+        "users",
+        "platform-upgrade",
+        "sensor-upgrade",
+        "rule-upgrade"
       ]
     },
     {
@@ -496,7 +491,7 @@
     },
     {
       "id": "sensors",
-      "title": "探针与版本",
+      "title": "探针管理",
       "icon": "ApiOutlined"
     },
     {
@@ -4908,7 +4903,7 @@
     },
     {
       "id": "models",
-      "workspace": "模型与知识",
+      "workspace": "模型配置",
       "title": "模型配置",
       "group": "ai",
       "kind": "table",
@@ -5055,7 +5050,7 @@
     },
     {
       "id": "knowledge",
-      "workspace": "模型与知识",
+      "workspace": "模型配置",
       "title": "知识与提示模板",
       "group": "ai",
       "kind": "table",
@@ -5300,12 +5295,12 @@
       ]
     },
     {
-      "id": "releases",
-      "workspace": "版本发布",
-      "title": "发布中心",
-      "group": "sensors",
+      "id": "platform-upgrade",
+      "workspace": "系统设置",
+      "title": "平台升级",
+      "group": "system",
       "kind": "table",
-      "description": "灰度发布探针、引擎、规则与应用识别包，核对实际生效版本。",
+      "description": "上传平台全量包或增量包，核对签名后升级，查看进度并可回退到上一版本。",
       "requirements": [
         "SB-OPS-003"
       ],
@@ -5313,38 +5308,136 @@
         {
           "state": "data",
           "title": "有数据",
-          "url": "/sensors/releases?state=data",
-          "image": "releases/data.jpg"
+          "url": "/system/settings/versions/platform?state=data",
+          "image": "platform-upgrade/data.jpg"
         },
         {
           "state": "empty",
           "title": "无数据",
-          "url": "/sensors/releases?state=empty",
-          "image": "releases/empty.jpg"
+          "url": "/system/settings/versions/platform?state=empty",
+          "image": "platform-upgrade/empty.jpg"
         },
         {
           "state": "detail",
           "title": "查看详情",
-          "url": "/sensors/releases?state=detail",
-          "image": "releases/detail.jpg"
+          "url": "/system/settings/versions/platform?state=detail",
+          "image": "platform-upgrade/detail.jpg"
         },
         {
           "state": "action",
           "title": "操作表单",
-          "url": "/sensors/releases?state=action",
-          "image": "releases/action.jpg"
+          "url": "/system/settings/versions/platform?state=action",
+          "image": "platform-upgrade/action.jpg"
         },
         {
           "state": "loading",
           "title": "加载中",
-          "url": "/sensors/releases?state=loading",
-          "image": "releases/loading.jpg"
+          "url": "/system/settings/versions/platform?state=loading",
+          "image": "platform-upgrade/loading.jpg"
         },
         {
           "state": "error",
           "title": "加载失败",
-          "url": "/sensors/releases?state=error",
-          "image": "releases/error.jpg"
+          "url": "/system/settings/versions/platform?state=error",
+          "image": "platform-upgrade/error.jpg"
+        }
+      ]
+    },
+    {
+      "id": "sensor-upgrade",
+      "workspace": "系统设置",
+      "title": "探针升级",
+      "group": "system",
+      "kind": "table",
+      "description": "把采集器升级包经加密通道逐台分发，核对每台恢复运行后再继续。",
+      "requirements": [
+        "SB-OPS-003"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/system/settings/versions/collectors?state=data",
+          "image": "sensor-upgrade/data.jpg"
+        },
+        {
+          "state": "empty",
+          "title": "无数据",
+          "url": "/system/settings/versions/collectors?state=empty",
+          "image": "sensor-upgrade/empty.jpg"
+        },
+        {
+          "state": "detail",
+          "title": "查看详情",
+          "url": "/system/settings/versions/collectors?state=detail",
+          "image": "sensor-upgrade/detail.jpg"
+        },
+        {
+          "state": "action",
+          "title": "操作表单",
+          "url": "/system/settings/versions/collectors?state=action",
+          "image": "sensor-upgrade/action.jpg"
+        },
+        {
+          "state": "loading",
+          "title": "加载中",
+          "url": "/system/settings/versions/collectors?state=loading",
+          "image": "sensor-upgrade/loading.jpg"
+        },
+        {
+          "state": "error",
+          "title": "加载失败",
+          "url": "/system/settings/versions/collectors?state=error",
+          "image": "sensor-upgrade/error.jpg"
+        }
+      ]
+    },
+    {
+      "id": "rule-upgrade",
+      "workspace": "系统设置",
+      "title": "规则升级",
+      "group": "system",
+      "kind": "table",
+      "description": "查看各探针的检测引擎、规则与应用识别包版本，进入分批发布和发布记录。",
+      "requirements": [
+        "SB-OPS-003"
+      ],
+      "states": [
+        {
+          "state": "data",
+          "title": "有数据",
+          "url": "/system/settings/versions/rules?state=data",
+          "image": "rule-upgrade/data.jpg"
+        },
+        {
+          "state": "empty",
+          "title": "无数据",
+          "url": "/system/settings/versions/rules?state=empty",
+          "image": "rule-upgrade/empty.jpg"
+        },
+        {
+          "state": "detail",
+          "title": "查看详情",
+          "url": "/system/settings/versions/rules?state=detail",
+          "image": "rule-upgrade/detail.jpg"
+        },
+        {
+          "state": "action",
+          "title": "操作表单",
+          "url": "/system/settings/versions/rules?state=action",
+          "image": "rule-upgrade/action.jpg"
+        },
+        {
+          "state": "loading",
+          "title": "加载中",
+          "url": "/system/settings/versions/rules?state=loading",
+          "image": "rule-upgrade/loading.jpg"
+        },
+        {
+          "state": "error",
+          "title": "加载失败",
+          "url": "/system/settings/versions/rules?state=error",
+          "image": "rule-upgrade/error.jpg"
         }
       ]
     },

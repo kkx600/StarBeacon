@@ -17,7 +17,10 @@ function collectorRoutes(): RouteRecordRaw[] {
     {
       path: '/overview',
       redirect: to => collectorDefaultDestination(to, '/overview/status'),
-      children: [{ path: 'status', component: workspace, meta: collectorMeta('overview') }],
+      children: [
+        { path: 'status', component: workspace, meta: collectorMeta('overview') },
+        { path: 'upgrade', component: workspace, meta: collectorMeta('upgrade') },
+      ],
     },
     {
       path: '/network',

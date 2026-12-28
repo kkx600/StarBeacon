@@ -20,6 +20,7 @@ const SensorMetrics = panel(() => import('@starbeacon/shared/components/SensorMe
 const CollectorSyslogPanel = panel(() => import('./CollectorSyslogPanel.vue'));
 const CollectorIdentity = panel(() => import('./CollectorIdentity.vue'));
 const ResponseConfiguration = panel(() => import('./ResponseConfiguration.vue'));
+const UpgradePanel = panel(() => import('@starbeacon/shared/components/UpgradePanel.vue'));
 const ResponseConnectors = panel(() => import('@starbeacon/shared/components/ResponseConnectors.vue'));
 </script>
 <script setup lang="ts">
@@ -182,6 +183,7 @@ async function submit(settings: CaptureSettings) {
         <LocalPacketRetention v-if="view === 'capture'" />
       </template>
       <CollectorIdentity v-else-if="view === 'identity'" />
+      <UpgradePanel v-else-if="view === 'upgrade'" :api="session.api" path="/upgrade" product="采集器" />
       <PacketArchiveWorkspace v-else-if="view === 'archives'" :api="session.api" local />
       <ReplayWorkspace
         v-else

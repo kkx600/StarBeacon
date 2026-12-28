@@ -41,9 +41,9 @@ class CollectorRouteTreeTests(unittest.TestCase):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 alignment.collector_route_paths(source)
 
-    def test_real_tree_includes_parents_and_nine_leaf_views(self):
+    def test_real_tree_includes_parents_and_ten_leaf_views(self):
         self.assertEqual(alignment.collector_navigation_routes(ROOT), {
-            "/", "/login", "/access-denied", "/unavailable", "/overview", "/overview/status",
+            "/", "/login", "/access-denied", "/unavailable", "/overview", "/overview/status", "/overview/upgrade",
             "/network", "/network/interfaces", "/network/capture", "/network/archives", "/network/syslog",
             "/connection", "/connection/identity", "/rules", "/rules/samples", "/rules/tasks",
             "/response", "/response/devices",

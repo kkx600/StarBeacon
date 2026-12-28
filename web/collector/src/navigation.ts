@@ -1,7 +1,16 @@
 import type { LocationQuery, RouteLocationRaw } from 'vue-router';
 
 export type CollectorView =
-  'overview' | 'interfaces' | 'capture' | 'archives' | 'syslog' | 'identity' | 'samples' | 'tasks' | 'responses';
+  | 'overview'
+  | 'upgrade'
+  | 'interfaces'
+  | 'capture'
+  | 'archives'
+  | 'syslog'
+  | 'identity'
+  | 'samples'
+  | 'tasks'
+  | 'responses';
 type CollectorWorkspace = 'overview' | 'network' | 'connection' | 'rules' | 'response';
 
 interface CollectorScreen {
@@ -19,6 +28,13 @@ export const collectorScreens: readonly CollectorScreen[] = [
     path: '/overview/status',
     title: '运行状态',
     description: '查看本机资源、待传队列、原包暂存及检测引擎的实际观测。',
+  },
+  {
+    view: 'upgrade',
+    workspace: 'overview',
+    path: '/overview/upgrade',
+    title: '程序升级',
+    description: '上传采集器升级包并查看进度。升级时采集会暂停一到几分钟，失败时自动还原。',
   },
   {
     view: 'interfaces',

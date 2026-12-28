@@ -42,6 +42,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/telemetry"
 	"github.com/kkx600/StarBeacon/internal/transport"
+	"github.com/kkx600/StarBeacon/internal/upgrade"
 	"github.com/kkx600/StarBeacon/internal/worker"
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/errgroup"
@@ -242,7 +243,8 @@ func Run(ctx context.Context, role string, c config.Config) error {
 		wakeup := &control.Wakeup{}
 		packetPool := packetarchive.Pool{FreeBytes: c.PacketFreeBytes, FreePercent: c.PacketFreePercent, LimitBytes: c.PacketPoolBytes}
 		packetPressure := make(chan struct{}, 1)
-		api := &platform.API{Wakeup: wakeup, DB: db, ES: es, Redis: redisClient, Auth: auth, Signer: signer, Samples: samples, SampleQuota: c.ReplayBytes, Vault: vault, Outbound: policy, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketBackend: c.PacketBackend, PacketPool: packetPool, GeoIP: openGeoIP(c.GeoIPDatabase), Consoles: console.NewHub()}
+		api := &platform.API{Wakeup: wakeup, DB: db, ES: es, Redis: redisClient, Auth: auth, Signer: signer, Samples: samples, SampleQuota: c.ReplayBytes, Vault: vault, Outbound: policy, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketBackend: c.PacketBackend, PacketPool: packetPool, GeoIP: openGeoIP(c.GeoIPDatabase), Consoles: console.NewHub(),
+			Upgrades: upgrade.Desk{Inbox: c.UpgradeInbox, Report: c.UpgradeReport, PublicKey: c.UpgradePublicKey}}
 		if c.OIDCConfigFile != "" {
 			api.OIDC, e = governance.LoadOIDC(c.OIDCConfigFile, c.AllowedOrigin, redisClient, c.Mode == "development")
 			if e != nil {

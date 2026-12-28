@@ -110,9 +110,9 @@ describe('业务导航与路由契约', () => {
       wrapper.unmount();
     }
   });
-  it('十二个业务分组与四十四个原型工作区都有稳定入口，深层页面确实由父子路由匹配', async () => {
+  it('十二个业务分组与四十三个原型工作区都有稳定入口，深层页面确实由父子路由匹配', async () => {
     expect(navigationGroups).toHaveLength(12);
-    expect(navigationWorkspaces).toHaveLength(44);
+    expect(navigationWorkspaces).toHaveLength(43);
     const router = await routerFor('/system/settings/users');
     expect(router.currentRoute.value.matched.map(record => record.path)).toEqual([
       '/system',
@@ -153,6 +153,7 @@ describe('业务导航与路由契约', () => {
     ['/system/governance', '/system/governance/retention'],
     ['/system/audit', '/system/audit/operations'],
     ['/system/identity', '/system/identity/authentication'],
+    ['/system/settings/versions', '/system/settings/versions/platform'],
     ['/system/data-sources', '/system/data-sources/sources'],
   ])('目录父级 %s 进入默认页面 %s，并保留检索窗口及定位标记', async (input, expected) => {
     const router = await routerFor(input + '?start=2026-10-19T00:00:00Z&end=2026-10-20T00:00:00Z#evidence');
@@ -163,13 +164,8 @@ describe('业务导航与路由契约', () => {
   it('两个角色的侧栏只包含可访问的工程工作区，并进入各自的首个可用视图', () => {
     const viewer = navigationForRole(false);
     const admin = navigationForRole(true);
-    expect(admin.flatMap(group => group.children)).toHaveLength(36);
-    expect(admin.find(group => group.key === 'sensors')?.children).toContainEqual({
-      key: 'releases',
-      label: '版本发布',
-      path: '/sensors/releases',
-    });
-    expect(viewer.flatMap(group => group.children).some(item => item.key === 'releases')).toBe(false);
+    expect(admin.flatMap(group => group.children)).toHaveLength(35);
+    expect(admin.find(group => group.key === 'sensors')?.children.map(item => item.label)).toEqual(['探针管理']);
     expect(admin.flatMap(group => group.children)).toContainEqual({
       key: 'pipeline-latency',
       label: '处理性能',
@@ -312,6 +308,7 @@ describe('业务导航与路由契约', () => {
     const categories = wrapper.get('nav[aria-label="设置分类"]');
     expect(categories.findAll('a').map(link => link.text())).toEqual([
       '用户管理',
+      '版本管理',
       '自动处置',
       '应急控制',
       '事件调查',
@@ -348,7 +345,7 @@ describe('业务导航与路由契约', () => {
     await flushPromises();
     expect(wrapper.text()).toContain('检测规则');
     const rows = wrapper.findAll('tr[data-row-key]');
-    expect(rows).toHaveLength(43);
+    expect(rows).toHaveLength(42);
     const unavailable = rows.filter(row => row.text().includes('当前版本未提供'));
     expect(unavailable).toHaveLength(8);
     expect(unavailable.every(row => row.get('button').attributes('disabled') !== undefined)).toBe(true);
@@ -359,7 +356,6 @@ describe('业务导航与路由契约', () => {
     );
     expect(rows.find(row => row.attributes('data-row-key') === 'intelligence')?.text()).toContain('威胁情报');
     expect(rows.find(row => row.attributes('data-row-key') === 'intelligence')?.text()).not.toContain('当前版本未提供');
-    expect(rows.find(row => row.attributes('data-row-key') === 'releases')?.text()).not.toContain('当前版本未提供');
     const identity = rows.find(row => row.attributes('data-row-key') === 'users')!;
     expect(identity.text()).toContain('认证与授权');
     expect(identity.get('button').attributes('disabled')).toBeUndefined();

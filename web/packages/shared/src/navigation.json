@@ -52,7 +52,7 @@
     },
     {
       "id": "sensors",
-      "title": "探针与版本",
+      "title": "探针管理",
       "icon": "ApiOutlined"
     },
     {
@@ -289,16 +289,10 @@
       "pages": ["sensors", "sensor-groups", "probe-identity"]
     },
     {
-      "id": "releases",
-      "title": "版本发布",
-      "group": "sensors",
-      "pages": ["releases"]
-    },
-    {
       "id": "settings",
       "title": "系统设置",
       "group": "system",
-      "pages": ["system-settings", "users"]
+      "pages": ["system-settings", "users", "platform-upgrade", "sensor-upgrade", "rule-upgrade"]
     },
     {
       "id": "data-sources",
@@ -747,14 +741,6 @@
       "admin": true
     },
     {
-      "id": "releases",
-      "workspace": "releases",
-      "path": "/sensors/releases",
-      "title": "版本发布",
-      "module": "releases",
-      "admin": true
-    },
-    {
       "id": "system-settings",
       "workspace": "settings",
       "path": "/system/settings",
@@ -778,6 +764,33 @@
       "title": "用户管理",
       "module": "settings",
       "view": "users",
+      "admin": true
+    },
+    {
+      "id": "platform-upgrade",
+      "workspace": "settings",
+      "path": "/system/settings/versions/platform",
+      "title": "平台升级",
+      "module": "settings",
+      "view": "platform-upgrade",
+      "admin": true
+    },
+    {
+      "id": "sensor-upgrade",
+      "workspace": "settings",
+      "path": "/system/settings/versions/collectors",
+      "title": "探针升级",
+      "module": "settings",
+      "view": "sensor-upgrade",
+      "admin": true
+    },
+    {
+      "id": "rule-upgrade",
+      "workspace": "settings",
+      "path": "/system/settings/versions/rules",
+      "title": "规则升级",
+      "module": "settings",
+      "view": "rule-upgrade",
       "admin": true
     },
     {

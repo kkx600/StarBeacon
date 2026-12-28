@@ -11,6 +11,7 @@ export const router = createRouter({
     { path: '/system/accounts', redirect: '/system/settings/users' },
     { path: '/system/accounts/users', redirect: '/system/settings/users' },
     { path: '/system/users', redirect: '/system/identity/authentication' },
+    { path: '/sensors/releases', redirect: '/system/settings/versions/rules' },
     ...platformRoutes(),
     {
       path: '/:pathMatch(.*)*',

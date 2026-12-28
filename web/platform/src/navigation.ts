@@ -22,7 +22,6 @@ const components: Record<string, NonNullable<RouteRecordRaw['component']>> = {
   overview: () => import('./views/OverviewView.vue'),
   screen: () => import('./views/ScreenView.vue'),
   sensors: () => import('./views/SensorsView.vue'),
-  releases: () => import('./features/releases/ReleasesWorkspace.vue'),
   rules: () => import('./views/RulesView.vue'),
   alerts: () => import('./views/AlertsView.vue'),
   traffic: () => import('./views/TrafficView.vue'),
@@ -141,10 +140,9 @@ export function platformRoutes(): RouteRecordRaw[] {
   function defaults(items: RouteRecordRaw[], prefix = '') {
     for (const item of items) {
       const full = prefix ? prefix + '/' + item.path : item.path;
-      if (!item.component && item.children?.length) {
-        item.redirect = { path: full + '/' + item.children[0]!.path };
-        defaults(item.children, full);
-      }
+      if (!item.children?.length) continue;
+      if (!item.component) item.redirect = { path: full + '/' + item.children[0]!.path };
+      defaults(item.children, full);
     }
   }
   defaults(routes);

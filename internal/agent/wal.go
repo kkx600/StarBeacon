@@ -27,6 +27,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/response"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/syslogdata"
+	"github.com/kkx600/StarBeacon/internal/upgrade"
 	bolt "go.etcd.io/bbolt"
 	"google.golang.org/protobuf/proto"
 )
@@ -45,6 +46,7 @@ type WAL struct {
 	registeredRulesPath                       string
 	captureSnapshot                           func() CaptureState
 	packetArchives                            *PacketArchiveController
+	upgrades                                  upgrade.Desk
 	capabilities                              func() []string
 	responseHealth                            func() []response.Health
 	pluginBindings                            func() []response.PluginBinding
@@ -81,6 +83,10 @@ func uintValue(b []byte) uint64 {
 	}
 	return binary.BigEndian.Uint64(b)
 }
+
+// EnableUpgrades 开启页面升级。desk 指向与主机升级服务约定的目录。
+func (w *WAL) EnableUpgrades(desk upgrade.Desk) { w.upgrades = desk }
+
 func OpenWAL(path, tenant, sensor, registration string, maxBytes uint64) (*WAL, error) {
 	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 		return nil, e

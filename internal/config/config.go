@@ -100,6 +100,8 @@ type Config struct {
 	ProbeCAURL, ProbeCARoot, ProbeCAProvisioner, ProbeCAJWK                   string
 	ProbeCertificateLifetime                                                  time.Duration
 	IdentityDir, IdentityRoot, HTTPTLSCert, HTTPTLSKey                        string
+	// 页面升级：服务写入请求的目录、升级服务写出状态的目录和发布公钥。
+	UpgradeInbox, UpgradeReport, UpgradePublicKey string
 }
 
 func Load(role string) (Config, error) {
@@ -162,6 +164,12 @@ func Load(role string) (Config, error) {
 		SyslogSourcesFile:      env("SYSLOG_SOURCES_FILE", ""),
 		ProbeCAURL:             env("PROBE_CA_URL", ""), ProbeCARoot: env("PROBE_CA_ROOT", ""), ProbeCAProvisioner: env("PROBE_CA_PROVISIONER", ""), ProbeCAJWK: env("PROBE_CA_JWK", ""),
 		IdentityDir: env("IDENTITY_DIR", ""), IdentityRoot: env("IDENTITY_ROOT", ""), HTTPTLSCert: env("HTTP_TLS_CERT", ""), HTTPTLSKey: env("HTTP_TLS_KEY", ""),
+		UpgradeInbox: env("UPGRADE_INBOX", ""), UpgradeReport: env("UPGRADE_REPORT", ""), UpgradePublicKey: env("UPGRADE_PUBLIC_KEY", ""),
+	}
+	for _, name := range []string{c.UpgradeInbox, c.UpgradeReport, c.UpgradePublicKey} {
+		if name != "" && (role != "platform" && role != "agent" || !filepath.IsAbs(name)) {
+			return c, fmt.Errorf("页面升级仅在平台和采集器配置，路径须为绝对路径")
+		}
 	}
 	if raw := env("HEARTBEAT_SECONDS", ""); role == "agent" && raw != "" {
 		seconds, err := strconv.Atoi(raw)

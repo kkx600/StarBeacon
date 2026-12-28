@@ -263,7 +263,8 @@ describe('应用入口、路由和登录', () => {
     ['/overview/screen', '态势大屏'],
     ['/notifications/channels', '通知渠道'],
     ['/notifications/raw-archives', '原始日志归档'],
-    ['/sensors/releases', '版本发布'],
+    ['/system/settings/versions/platform', '平台升级'],
+    ['/system/settings/versions/rules', '规则升级'],
     ['/ai/models', '模型配置'],
     ['/ai/assistant', '智能助手'],
     ['/reports/records', '报告记录'],
@@ -365,7 +366,7 @@ describe('应用入口、路由和登录', () => {
     const wrapper = mount(App, { global: { plugins: [registerAnt, router] }, attachTo: document.body });
     await flushPromises();
     const direct = wrapper.findAll('.ant-layout-sider .ant-menu-root > .ant-menu-item').map(item => item.text());
-    expect(direct).toEqual(['事件调查', '通知管理', '安全报告']);
+    expect(direct).toEqual(['事件调查', '通知管理', '安全报告', '探针管理']);
     expect(wrapper.get('.ant-layout-sider .ant-menu-root').text()).toContain('AI 值守');
     const visited = () => wrapper.findAll('.app-header .workspace-tabs button').map(item => item.text());
     expect(visited()).toEqual(['态势总览']);
@@ -375,12 +376,14 @@ describe('应用入口、路由和登录', () => {
     // 有功能页签时，页头停靠在页签行，标题只有一处。
     expect(wrapper.get('.view-tabs-dock h1').text()).toBe('报告记录');
     expect(wrapper.findAll('h1')).toHaveLength(1);
+    // 旧的版本发布地址进入系统设置中的规则升级。
     await router.push('/sensors/releases');
     await flushPromises();
-    expect(visited()).toEqual(['态势总览', '安全报告', '版本发布']);
-    expect(wrapper.get('.app-header [aria-current="page"]').text()).toBe('版本发布');
+    expect(router.currentRoute.value.path).toBe('/system/settings/versions/rules');
+    expect(visited()).toEqual(['态势总览', '安全报告', '系统设置']);
+    expect(wrapper.get('.app-header [aria-current="page"]').text()).toBe('系统设置');
     expect(wrapper.find('.view-tabs-dock').exists()).toBe(false);
-    expect(wrapper.get('h1').text()).toBe('版本发布');
+    expect(wrapper.get('h1').text()).toBe('系统设置');
     wrapper.unmount();
   });
   it('采集器实际路由保护本地管理，默认状态及登录回跳进入规范页面', async ({ signal, onTestFinished }) => {

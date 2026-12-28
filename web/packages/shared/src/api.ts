@@ -88,6 +88,36 @@ export class ApiClient {
     }
     return body as T;
   }
+  // 大文件上传需要显示进度，fetch 不提供上传进度，因此使用 XMLHttpRequest。
+  upload<T>(path: string, file: File, onProgress: (percent: number) => void, signal?: AbortSignal): Promise<T> {
+    const epoch = this.authEpoch;
+    return new Promise((resolve, reject) => {
+      const request = new XMLHttpRequest();
+      const abort = () => request.abort();
+      request.open('PUT', this.prefix + path);
+      request.responseType = 'json';
+      request.setRequestHeader('Content-Type', 'application/octet-stream');
+      request.setRequestHeader('X-CSRF-Token', this.csrf);
+      request.upload.onprogress = event => {
+        if (event.lengthComputable) onProgress(Math.floor((event.loaded / event.total) * 100));
+      };
+      request.onload = () => {
+        const body = request.response && typeof request.response === 'object' ? request.response : {};
+        if (request.status >= 200 && request.status < 300) return resolve(body as T);
+        if (request.status === 401 && epoch === this.authEpoch) this.onUnauthorized?.();
+        const fallback = request.status === 413 ? '文件超过上传上限' : '上传失败，请重试';
+        reject(
+          new ApiError(request.status, body.code ?? 'request_failed', body.message ?? fallback, body.request_id ?? ''),
+        );
+      };
+      request.onerror = () => reject(new ApiError(0, 'network_unavailable', '上传中断，请检查网络后重试'));
+      request.onabort = () => reject(new DOMException('已取消上传', 'AbortError'));
+      request.onloadend = () => signal?.removeEventListener('abort', abort);
+      if (signal?.aborted) return reject(new DOMException('已取消上传', 'AbortError'));
+      signal?.addEventListener('abort', abort);
+      request.send(file);
+    });
+  }
   async download(path: string, signal?: AbortSignal): Promise<Blob> {
     const epoch = this.authEpoch,
       response = await this.fetch(path, { credentials: 'same-origin', signal });

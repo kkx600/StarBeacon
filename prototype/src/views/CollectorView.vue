@@ -620,7 +620,7 @@ function clearFilters() {
             ><a-button v-if="localTab === 'rules'" @click="openAction('rollback')">申请规则回滚</a-button
             ><a-tooltip v-else title="当前样机没有登记系统回滚制品，需主平台提供已验证且兼容的前版本。"
               ><a-button disabled>申请系统回滚</a-button></a-tooltip
-            ><router-link to="/page/releases"><a-button>主控平台发布中心</a-button></router-link>
+            ><router-link to="/page/sensor-upgrade"><a-button>主控平台探针升级</a-button></router-link>
           </div>
           <p class="field-hint">
             签名制品下载、引擎测试、重载或重启、实际版本回读分别记录。规则重载需要额外内存；配置与系统升级不能按规则热重载处理。
