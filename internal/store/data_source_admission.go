@@ -71,9 +71,10 @@ func (p *Postgres) ReserveDataSources(ctx context.Context, identity transport.Se
 				charged = append(charged, source.ID)
 			}
 		}
-		// 回执只防止重发的批次重复扣额和计数，每批一行。断线重发通常只隔数秒，保留 6 小时；过期后重发不影响事件入库，事件按标识幂等写入。
+		// 回执只防止重发的批次重复扣额和计数，每批一行。断线重发通常只隔数秒，保留 30 分钟，使这张表和它的随机主键能留在数据库缓存中；
+		// 过期后重发只会在来源质量中多计一次，事件按标识幂等写入。
 		_, err = tx.Exec(ctx, `INSERT INTO ingest_source_receipts(tenant_id,batch_id,sensor_id,registration_id,source_ids,expires_at)
-			VALUES($1,$2,$3,$4,$5,now()+interval '6 hours')
+			VALUES($1,$2,$3,$4,$5,now()+interval '30 minutes')
 			ON CONFLICT(tenant_id,batch_id) DO UPDATE SET source_ids=EXCLUDED.source_ids,expires_at=EXCLUDED.expires_at`,
 			identity.TenantID, batch.BatchId, identity.SensorID, identity.RegistrationID, charged)
 		return err

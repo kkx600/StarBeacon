@@ -342,7 +342,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 					if err != nil {
 						state = "failed"
 						if run.Err() == nil {
-							slog.Warn("历史记录清理未完成")
+							slog.Warn("历史记录清理未完成", "error", err)
 						}
 					}
 					telemetry.HistoryRuns.WithLabelValues(state).Inc()

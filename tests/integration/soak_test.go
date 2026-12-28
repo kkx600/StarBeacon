@@ -78,6 +78,7 @@ func TestPipelineSoak(t *testing.T) {
 	service := func(name string, start func(context.Context) error) {
 		services.Go(func() {
 			if err := start(run); err != nil && run.Err() == nil {
+				fmt.Println(name, "提前退出：", err)
 				t.Errorf("%s 提前退出：%v", name, err)
 			}
 		})
@@ -91,8 +92,9 @@ func TestPipelineSoak(t *testing.T) {
 				ticker.Stop()
 				return nil
 			case <-ticker.C:
+				// 与正式程序一致，单次失败记录原因后下一分钟重试。
 				if _, err := db.DrainHistory(ctx, 40*time.Second); err != nil && ctx.Err() == nil {
-					return err
+					fmt.Println("历史清理未完成：", err)
 				}
 			}
 		}
@@ -192,7 +194,8 @@ func TestPipelineSoak(t *testing.T) {
 			}
 		}
 		var size, receipts int64
-		_ = f.Owner.Pool.QueryRow(ctx, `SELECT pg_database_size(current_database())>>20,(SELECT count(*) FROM ingest_source_receipts)`).Scan(&size, &receipts)
+		// 用统计值估算行数。对大表逐行计数会占满磁盘，反过来拖慢被测的写入。
+		_ = f.Owner.Pool.QueryRow(ctx, `SELECT pg_database_size(current_database())>>20,(SELECT n_live_tup FROM pg_stat_user_tables WHERE relname='ingest_source_receipts')`).Scan(&size, &receipts)
 		row["pg_mib"], row["receipts"] = size, receipts
 		if count, err := soakCount(ctx, es, tenant); err == nil {
 			row["indexed"] = count
@@ -200,7 +203,7 @@ func TestPipelineSoak(t *testing.T) {
 		encoded, _ := json.Marshal(row)
 		fmt.Println(string(encoded))
 	}
-	for minute := 1; minute <= minutes; minute++ {
+	for started, minute := time.Now(), 1; minute <= minutes; minute++ {
 		// 每小时最后 5 分钟（短测为中段一分钟）按三倍速率突发。
 		burst := minute%60 >= 55
 		if minutes < 60 {
@@ -210,7 +213,8 @@ func TestPipelineSoak(t *testing.T) {
 		if burst {
 			rate.Store(int64(3 * eps))
 		}
-		time.Sleep(time.Minute)
+		// 按开始时间推算，统计耗时不会拉长总时长。
+		time.Sleep(time.Until(started.Add(time.Duration(minute) * time.Minute)))
 		report(minute)
 	}
 	finish()

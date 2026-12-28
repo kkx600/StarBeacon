@@ -177,21 +177,21 @@ func TestHistoryCleanupExpiryReferencesRuntimeIsolationAndRecovery(t *testing.T)
 	assertCount(`SELECT count(*) FROM operation_audits`, 2)
 	assertCount(`SELECT count(*) FROM sensor_tasks WHERE id='unknown_apply'`, 1)
 
-	// 表级权限故障必须撤销同租户之前的删除和进度。
+	// 一类记录无法删除时返回失败，其余分类照常提交，续点停在失败的分类。
 	exec(`INSERT INTO operation_audits(tenant_id,user_id,action,object_id,request_id,expires_at) VALUES('history_a','owner','test','rollback','test',now()-interval '1 minute'),('history_b','owner','test','continue','test',now()-interval '1 minute')`)
 	exec(`UPDATE retention_maintenance SET next_category=0 WHERE tenant_id IN('history_a','history_b')`)
 	exec(`REVOKE DELETE ON inventory_history FROM starbeacon_app`)
 	report, err := f.Runtime.SweepHistory(ctx)
 	exec(`GRANT DELETE ON inventory_history TO starbeacon_app`)
-	if err == nil || report.Deleted != 0 {
-		// 两个租户都到达同一权限故障；任何已统计删除都必须是成功提交的记录。
-		t.Fatal("清理权限故障没有返回事务回滚", report, err)
+	if err == nil || report.Deleted != 2 || report.ByTable["operation_audits"] != 2 {
+		// 两个租户都到达同一权限故障；统计的删除必须都是成功提交的记录。
+		t.Fatal("清理权限故障没有返回，或影响了其他分类", report, err)
 	}
-	assertCount(`SELECT count(*) FROM operation_audits WHERE object_id IN('rollback','continue')`, 2)
+	assertCount(`SELECT count(*) FROM operation_audits WHERE object_id IN('rollback','continue')`, 0)
 	var next int
 	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT next_category FROM retention_maintenance WHERE tenant_id='history_a'`).Scan(&next))
-	if next != 0 {
-		t.Fatal("失败批次提前提交了分类进度", next)
+	if next != 3 {
+		t.Fatal("续点没有停在失败的分类", next)
 	}
 	_, err = f.Runtime.SweepHistory(ctx)
 	require(t, err)
@@ -205,11 +205,11 @@ func TestHistoryCleanupExpiryReferencesRuntimeIsolationAndRecovery(t *testing.T)
 	report, err = f.Runtime.SweepHistory(ctx)
 	exec(`DROP TRIGGER history_test_failure ON inventory_history`)
 	exec(`DROP FUNCTION history_test_failure()`)
-	if err == nil || report.Deleted != 1 {
-		t.Fatal("租户局部故障阻止了其他租户提交", report, err)
+	if err == nil || report.Deleted != 2 {
+		t.Fatal("租户局部故障阻止了其他租户或其他分类提交", report, err)
 	}
-	assertCount(`SELECT count(*) FROM operation_audits WHERE object_id='rollback'`, 1)
-	assertCount(`SELECT count(*) FROM operation_audits WHERE object_id='continue'`, 0)
+	assertCount(`SELECT count(*) FROM operation_audits WHERE object_id IN('rollback','continue')`, 0)
+	assertCount(`SELECT count(*) FROM inventory_history WHERE tenant_id='history_a' AND expires_at<=now()`, 1)
 	_, err = f.Runtime.SweepHistory(ctx)
 	require(t, err)
 	assertCount(`SELECT count(*) FROM operation_audits WHERE object_id='rollback'`, 0)
@@ -380,6 +380,8 @@ func TestHistoryCleanupLockedBusinessRowTimesOutAndRecovers(t *testing.T) {
 	require(t, err)
 	_, err = f.Owner.Pool.Exec(ctx, `INSERT INTO operation_audits(tenant_id,user_id,action,object_id,request_id,expires_at) VALUES('history_locked','owner','test','locked_row','test',now()-interval '1 day')`)
 	require(t, err)
+	_, err = f.Owner.Pool.Exec(ctx, `INSERT INTO login_audits(tenant_id,username,success,expires_at) VALUES('history_locked','other_category',true,now()-interval '1 day')`)
+	require(t, err)
 	lock, err := f.Owner.Pool.Begin(ctx)
 	require(t, err)
 	defer lock.Rollback(context.Background())
@@ -389,11 +391,15 @@ func TestHistoryCleanupLockedBusinessRowTimesOutAndRecovers(t *testing.T) {
 	require(t, err)
 	defer lockedStore.Close()
 	started := time.Now()
-	_, err = lockedStore.SweepHistory(ctx)
+	report, err := lockedStore.SweepHistory(ctx)
 	if err == nil || !strings.Contains(err.Error(), "lock timeout") || time.Since(started) > 3*time.Second {
 		t.Fatal("业务锁没有触发原期限内的回滚", err, time.Since(started))
 	}
 	var remaining int
+	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT count(*) FROM login_audits WHERE tenant_id='history_locked'`).Scan(&remaining))
+	if remaining != 0 || report.Deleted != 1 {
+		t.Fatal("一类记录被锁定时其余分类没有照常清理", remaining, report)
+	}
 	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT count(*) FROM operation_audits WHERE tenant_id='history_locked'`).Scan(&remaining))
 	if remaining != 1 {
 		t.Fatal("锁失败后到期记录没有完整保留", remaining)
@@ -409,7 +415,7 @@ func TestHistoryCleanupLockedBusinessRowTimesOutAndRecovers(t *testing.T) {
 	}
 	var progress int64
 	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT total_deleted FROM retention_maintenance WHERE tenant_id='history_locked'`).Scan(&progress))
-	if progress != 1 {
+	if progress != 2 {
 		t.Fatal("回滚或重试造成清理账目不一致", progress)
 	}
 }
@@ -423,13 +429,13 @@ func TestHistoryBacklogIsDrainedWithinOneSchedule(t *testing.T) {
 	_, err := f.Owner.Pool.Exec(ctx, `INSERT INTO sensors(tenant_id,id,name,registration_id) VALUES('backlog','sensor','探针','registration')`)
 	require(t, err)
 	_, err = f.Owner.Pool.Exec(ctx, `INSERT INTO ingest_source_receipts(tenant_id,batch_id,sensor_id,registration_id,source_ids,expires_at)
-		SELECT 'backlog',lpad(n::text,64,'0'),'sensor','registration','{source}',now()+CASE WHEN n<=3000 THEN interval '-1 minute' ELSE interval '1 hour' END FROM generate_series(1,3010) n`)
+		SELECT 'backlog',lpad(n::text,64,'0'),'sensor','registration','{source}',now()+CASE WHEN n<=20000 THEN interval '-1 minute' ELSE interval '1 hour' END FROM generate_series(1,20010) n`)
 	require(t, err)
 	report, err := f.Runtime.DrainHistory(ctx, 30*time.Second)
 	require(t, err)
 	var remaining int
 	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT count(*) FROM ingest_source_receipts`).Scan(&remaining))
-	if report.ByTable["ingest_source_receipts"] != 3000 || remaining != 10 {
+	if report.ByTable["ingest_source_receipts"] != 20000 || remaining != 10 {
 		t.Fatal("到期回执没有在一次调度内清完，或误删未到期回执", report.ByTable, remaining)
 	}
 	started := time.Now()

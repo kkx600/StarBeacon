@@ -26,8 +26,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// DefaultConcurrency 是每条数据流默认同时处理的批次数。
-const DefaultConcurrency = 32
+// DefaultConcurrency 是每条数据流默认同时处理的批次数。大量探针各报几条时，每批都要等一次刷盘，吞吐取决于并发。
+const DefaultConcurrency = 96
 
 type Indexer struct {
 	Bus *bus.Bus

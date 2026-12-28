@@ -392,7 +392,7 @@ func Load(role string) (Config, error) {
 	if c.DatabaseConnections, err = strconv.Atoi(env("DATABASE_CONNECTIONS", "16")); err != nil || c.DatabaseConnections < 4 || c.DatabaseConnections > 256 {
 		return c, fmt.Errorf("SB_DATABASE_CONNECTIONS 必须为 4–256")
 	}
-	if c.IndexConcurrency, err = strconv.Atoi(env("INDEX_CONCURRENCY", "32")); err != nil || c.IndexConcurrency < 1 || c.IndexConcurrency > 128 {
+	if c.IndexConcurrency, err = strconv.Atoi(env("INDEX_CONCURRENCY", "96")); err != nil || c.IndexConcurrency < 1 || c.IndexConcurrency > 128 {
 		return c, fmt.Errorf("SB_INDEX_CONCURRENCY 必须为 1–128")
 	}
 	if role == "ingest" || role == "worker" {

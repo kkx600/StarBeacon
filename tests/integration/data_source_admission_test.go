@@ -127,10 +127,10 @@ func TestDataSourceAdmissionReservesOnceAndRecordsOnlyDurableBatches(t *testing.
 	if !retry.AlreadyDelivered {
 		t.Fatal("停用前已接收的旧批次应保留原回执")
 	}
-	var receiptHours float64
-	require(t, db.Owner.Pool.QueryRow(ctx, `SELECT extract(epoch FROM expires_at-now())/3600 FROM ingest_source_receipts WHERE tenant_id=$1 AND batch_id=$2`, tenant, first.BatchId).Scan(&receiptHours))
-	if receiptHours < 5.9 || receiptHours > 6 {
-		t.Fatal("批次回执的有效期不符合预期", receiptHours)
+	var receiptMinutes float64
+	require(t, db.Owner.Pool.QueryRow(ctx, `SELECT extract(epoch FROM expires_at-now())/60 FROM ingest_source_receipts WHERE tenant_id=$1 AND batch_id=$2`, tenant, first.BatchId).Scan(&receiptMinutes))
+	if receiptMinutes < 28 || receiptMinutes > 30 {
+		t.Fatal("批次回执的有效期不符合预期", receiptMinutes)
 	}
 	_, err = db.Runtime.ReserveDataSources(ctx, identity, second)
 	if !errors.As(err, &delay) || delay.Reason != "paused" {

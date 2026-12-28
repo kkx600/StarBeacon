@@ -163,7 +163,7 @@ func BenchmarkIndexerThroughput(b *testing.B) {
 	for _, load := range []struct {
 		stream  string
 		records int
-	}{{"context", 500}, {"context", 20}, {"alerts", 100}, {"alerts", 1}} {
+	}{{"context", 500}, {"context", 20}, {"context", 2}, {"alerts", 100}, {"alerts", 1}} {
 		b.Run(fmt.Sprintf("%s-%d", load.stream, load.records), func(b *testing.B) {
 			p := newPipelineBench(b)
 			ctx := b.Context()

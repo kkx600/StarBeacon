@@ -102,7 +102,7 @@ unset SB_MIGRATION_DATABASE_URL
 
 **MinIO／S3**　配置 HTTPS、版本控制和平台专用身份。`starbeacon-evidence` 保存样本和原包，`starbeacon-audit` 保存签名审计归档，启用保全时按组织策略设置对象锁定和保留。冷热拆分时用独立版本桶。分配桶、前缀、指定版本读取以及产品使用的上传、列举与维护权限，审计保全的归档身份和生命周期管理按实际策略设置。`platform.env` 填实际 endpoint 和桶名，`s3-access-key`、`s3-secret-key` 存放运行凭据。平台主机的系统信任库应包含依赖服务使用的私有 CA。
 
-**并发与连接数**　Worker 的 `SB_INDEX_CONCURRENCY` 是每条数据流同时处理的批次数，默认 32，范围 1–128。平台、接入和 Worker 的 `SB_DATABASE_CONNECTIONS` 是单个进程的数据库连接上限，默认 16，范围 4–256。全部进程的连接上限之和须低于 PostgreSQL 的 `max_connections`。Elasticsearch 写入延迟升高或拒绝请求时调低前者。实测见[实施与容量规划](../../docs/实施与容量规划.md)第 7.5 节。
+**并发与连接数**　Worker 的 `SB_INDEX_CONCURRENCY` 是每条数据流同时处理的批次数，默认 96，范围 1–128。探针多、每批事件少时，吞吐随并发提高；每条数据流同时处理的消息总量不超过 24 MiB。平台、接入和 Worker 的 `SB_DATABASE_CONNECTIONS` 是单个进程的数据库连接上限，默认 16，范围 4–256。全部进程的连接上限之和须低于 PostgreSQL 的 `max_connections`。Elasticsearch 写入延迟升高或拒绝请求时调低前者。实测见[实施与容量规划](../../docs/实施与容量规划.md)第 7.5 节。
 
 服务的 `LoadCredential=` 从管理员私有文件加载数据，应用环境中保存相应文件路径。平台单元在启动时将任务签名私钥和 CA 授权 JWK 复制到权限 `0700` 的运行目录，两个文件均为服务账号独占的 `0400`，由 systemd 随服务清理。平台与 Worker 的 `credential-key` 使用同一份 `openssl rand -hex 32` 生成的值。管理员将 `starbeaconctl command-keys --dir /etc/starbeacon/credentials` 生成的 `command.key` 留在平台，将 `command.pub` 安装至采集器 `/etc/starbeacon/command.pub`。[systemd 255 凭据](https://github.com/systemd/systemd/blob/v255/docs/CREDENTIALS.md)
 
