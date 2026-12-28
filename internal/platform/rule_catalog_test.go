@@ -3,6 +3,7 @@ package platform
 import (
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,6 +49,19 @@ func TestRuleCatalogCacheAndQueryAreBounded(t *testing.T) {
 	for query, want := range map[string]bool{"": true, "keyword=a&page=2&page_size=100&hit=true": true, "page=0": false, "page_size=101": false, "sort=x": false, "page=1&page=2": false} {
 		if _, ok := readRuleEntryQuery(httptest.NewRequest("GET", "/?"+query, nil)); ok != want {
 			t.Fatal("查询条件校验不正确", query)
+		}
+	}
+}
+
+func TestRuleLookupRejectsInvalidNumbersAndUnavailableStorage(t *testing.T) {
+	for target, want := range map[string]int{"0": 400, "x": 400, "4294967296": 400, "7?revision=-1": 400, "7": 503, "7?revision=2": 503} {
+		sid, query, _ := strings.Cut(target, "?")
+		request := httptest.NewRequest("GET", "/api/v1/rules/"+sid+"?"+query, nil)
+		request.SetPathValue("sid", sid)
+		response := httptest.NewRecorder()
+		(&API{}).ruleBySID(response, request)
+		if response.Code != want {
+			t.Fatal("规则编号校验不正确", target, response.Code)
 		}
 	}
 }

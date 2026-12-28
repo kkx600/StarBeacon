@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, type ShallowRef } from 'vue';
-import { Select, Modal, message } from 'ant-design-vue';
+import { Drawer, Select, message } from 'ant-design-vue';
 import { ApiError } from '../packages/shared/src/api';
 import { registerAnt } from '../packages/shared/src/ant';
 import type { Alert, Principal } from '../packages/shared/src/types';
@@ -453,14 +453,14 @@ describe('告警模型研判交互', () => {
     request.mockRejectedValueOnce(new Error('请求连接中断'));
     await click('提交模型研判');
     expect(document.body.textContent).toContain('提交结果尚未确认');
-    expect(wrapper.getComponent(Modal).props('closable')).toBe(false);
+    expect(wrapper.getComponent(Drawer).props('closable')).toBe(false);
     expect((document.body.querySelector('textarea[aria-label="模型研判说明"]') as HTMLTextAreaElement).disabled).toBe(
       true,
     );
     const key = request.mock.calls.find(c => c[1]?.method === 'POST')?.[1].headers;
     await click('确认提交结果');
     expect(request.mock.calls.filter(c => c[1]?.method === 'POST').map(c => c[1].headers)).toEqual([key, key]);
-    expect(wrapper.getComponent(Modal).props('closable')).toBe(true);
+    expect(wrapper.getComponent(Drawer).props('closable')).toBe(true);
     expect(message.success).toHaveBeenCalledWith('研判提交结果已确认');
   });
   it('无数据、不可用与模型读取失败均保留恢复入口', async () => {

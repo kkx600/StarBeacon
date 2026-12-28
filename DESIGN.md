@@ -48,6 +48,7 @@ colors:
   info-text: "#162033"
   info-dot: "#2563eb"
   warning-border: "#f6d79a"
+  mark-surface: "#ffd666"
   teal: "#0b9e8a"
   violet: "#7c5cdb"
   chart-orange: "#e8710a"
@@ -294,6 +295,7 @@ components:
 - **信息文字**（info-text）与**信息浅底**（info-surface）：信息提示正文使用正文色，底色和边框是浅蓝，图标与信息状态圆点取主色。
 - **中性标签底**（status-surface）与**中性标签文字**（status-text）：蓝灰背景承载不需要成功、警示或风险强调的业务状态。
 - **低危蓝**（low-dot）：告警级别图形中的低危，浅于主色。级别图形固定按严重、高危、中危、低危排列和着色，不随数量变化。
+- **命中标记**（mark-surface）：告警载荷中规则命中的字节，配正文色文字；查找结果使用主色底白字，两者同时出现时可区分。
 - **规则变量紫**（syntax-variable）、**规则选项棕**（syntax-option）与**规则数字玫红**（syntax-number）：规则编辑器中的变量、选项名与数字。关键词使用 syntax-keyword，字符串使用 syntax-string，注释使用辅助灰，运算符使用正文色；语法着色不表示规则已经通过引擎验证。
 
 **The 文字与颜色 Rule.** 颜色辅助定位状态；严重级别、生命周期、执行结果与证据缺口必须同时有可读文字。结果未知、不完整与无数据写出原因，只有满足对应业务状态的记录才呈现成功含义。

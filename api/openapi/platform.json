@@ -4243,6 +4243,96 @@
         }
       }
     },
+    "/api/v1/rules/{sid}": {
+      "get": {
+        "summary": "按编号读取规则原文",
+        "description": "供告警说明命中依据。多个规则包包含同一编号时，优先返回修订与 revision 一致的一条。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "sid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchedRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/rule-packages/{id}/{revision}/rules": {
       "get": {
         "summary": "查询规则包中的单条规则",
@@ -33523,6 +33613,65 @@
           "hits"
         ],
         "additionalProperties": false
+      },
+      "MatchedRule": {
+        "type": "object",
+        "required": [
+          "rule",
+          "package_id",
+          "package_name",
+          "package_revision"
+        ],
+        "properties": {
+          "rule": {
+            "type": "object",
+            "required": [
+              "sid",
+              "revision",
+              "message",
+              "protocol",
+              "text"
+            ],
+            "properties": {
+              "sid": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "message": {
+                "type": "string"
+              },
+              "protocol": {
+                "type": "string"
+              },
+              "classtype": {
+                "type": "string"
+              },
+              "severity": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "package_name": {
+            "type": "string"
+          },
+          "package_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
       },
       "RuleEntryPage": {
         "type": "object",

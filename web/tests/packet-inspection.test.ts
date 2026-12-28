@@ -177,7 +177,7 @@ describe('原包协议查看交互', () => {
     });
     try {
       await vi.waitFor(() => expect(scope().text()).toContain('原包回执与所选会话分段不一致'));
-      expect(scope().text()).not.toContain('实际捕获字节');
+      expect(scope().text()).not.toContain('数据包字节');
       await click('重试');
       await vi.waitFor(() => expect(scope().text()).toContain(result.packet_sha256));
       expect(scope().text()).toContain('会话分段逐包查看');
@@ -201,11 +201,11 @@ describe('原包协议查看交互', () => {
     const capturedTime = scope().get('time');
     expect(capturedTime.text()).toBe('2026-10-03 01:00:00.123456789');
     expect(capturedTime.attributes('datetime')).toBe(stamp);
-    expect(scope().text()).toContain('实际捕获字节');
-    expect(scope().text()).not.toContain('EVE 导出副本');
+    expect(scope().text()).toContain('数据包字节');
+    expect(scope().get('.byte-toolbar [title]').attributes('title')).toContain('已核验原包的实际捕获字节');
     expect(request.mock.calls[0]![0]).toBe('/packet-archives/packet_owned/packets/1');
     expect(button('上一包').disabled).toBe(true);
-    await click('UTF-8');
+    await click('文本');
     expect(scope().text()).toContain('GET /starbeacon/validation');
     await click('下一包');
     await vi.waitFor(() => expect(scope().text()).toContain('回执与所选归档'));

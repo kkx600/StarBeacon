@@ -189,3 +189,58 @@ func (a *API) ruleEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	httpapi.JSON(w, 200, selectRules(entries, hits, query))
 }
+
+type matchedRule struct {
+	Rule            rulegen.Entry `json:"rule"`
+	PackageID       string        `json:"package_id"`
+	PackageName     string        `json:"package_name"`
+	PackageRevision int64         `json:"package_revision"`
+}
+
+// ruleBySID 按编号返回规则原文，供告警说明命中依据。同一编号存在于多个规则包时优先返回修订一致的一条。
+func (a *API) ruleBySID(w http.ResponseWriter, r *http.Request) {
+	sid, err := strconv.ParseUint(r.PathValue("sid"), 10, 32)
+	var revision uint64
+	if value := r.URL.Query().Get("revision"); value != "" && err == nil {
+		revision, err = strconv.ParseUint(value, 10, 32)
+	}
+	if err != nil || sid == 0 {
+		httpapi.Fail(w, r, 400, "invalid_rule_query", "规则编号或修订无效")
+		return
+	}
+	if a.DB == nil {
+		httpapi.Fail(w, r, 503, "search_unavailable", "规则查询服务异常，请稍后重试")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
+	defer cancel()
+	tenant := httpapi.Principal(r).TenantID
+	packages, err := a.DB.RulePackages(ctx, tenant)
+	if err != nil {
+		operationError(w, r, err)
+		return
+	}
+	var found *matchedRule
+	for _, p := range packages {
+		entries, err := a.packageRules(ctx, tenant, p.ID, p.Revision)
+		if err != nil {
+			operationError(w, r, err)
+			return
+		}
+		at := slices.IndexFunc(entries, func(v rulegen.Entry) bool { return uint64(v.SID) == sid })
+		if at < 0 {
+			continue
+		}
+		if exact := uint64(entries[at].Revision) == revision; exact || found == nil {
+			found = &matchedRule{entries[at], p.ID, p.Name, p.Revision}
+			if exact {
+				break
+			}
+		}
+	}
+	if found == nil {
+		httpapi.Fail(w, r, 404, "rule_not_found", "现有规则包中没有这条规则")
+		return
+	}
+	httpapi.JSON(w, 200, found)
+}

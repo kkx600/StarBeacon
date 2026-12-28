@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { byteNeedle, decodeUTF8, eveBytes, findBytes, hexRows, highlightedHex } from '../packages/shared/src/evidence';
+import {
+  byteNeedle,
+  decodeUTF8,
+  eveBytes,
+  findBytes,
+  hexRows,
+  markedHex,
+  markedText,
+  readableText,
+} from '../packages/shared/src/evidence';
 
 describe('字节证据边界', () => {
   it('区分数据包、载荷及无证据，不把 EVE JSON 当成数据包', () => {
@@ -21,7 +30,7 @@ describe('字节证据边界', () => {
       JSON.stringify({ packet: 'A'.repeat(1398104) }),
     ])
       expect(eveBytes(raw).state).toBe('invalid');
-    expect(eveBytes(JSON.stringify({ packet: 'invalid?', payload: encoded })).state).toBe('invalid');
+    expect(eveBytes(JSON.stringify({ packet: 'invalid?', payload: encoded }), 'packet').state).toBe('invalid');
   });
   it('按真实字节偏移分页并限制单次渲染量', () => {
     const bytes = Uint8Array.from({ length: 600 }, (_, index) => index % 256);
@@ -112,30 +121,54 @@ describe('字节证据边界', () => {
       expect(findBytes(bytes, needle)).toEqual({ offsets: expected, limited: false });
     }
   });
-  it('高亮保留原始 HEX 文本，只标记本页实际存在的字节', () => {
+  it('高亮保留原始 HEX 文本，十六进制与字符两侧同步标记本页实际存在的字节', () => {
     const bytes = Uint8Array.from({ length: 600 }, (_, index) => index % 256);
-    const first = highlightedHex(bytes, 256, { offset: 511, length: 3 }),
-      next = highlightedHex(bytes, 512, { offset: 511, length: 3 });
-    expect(first.map(part => part.text).join('')).toBe(hexRows(bytes, 256));
-    expect(first.filter(part => part.matched).map(part => part.text)).toEqual(['ff']);
-    expect(next.filter(part => part.matched).map(part => part.text)).toEqual(['00 01']);
+    const page = (start: number, ...marks: { offset: number; length: number }[]) =>
+      markedHex(
+        bytes,
+        start,
+        256,
+        marks.map(mark => ({ ...mark, kind: 'rule' as const })),
+      );
+    const marked = (parts: ReturnType<typeof page>) => parts.filter(part => part.kind).map(part => part.text);
+    const crossing = { offset: 511, length: 3 };
+    expect(
+      page(256, crossing)
+        .map(part => part.text)
+        .join(''),
+    ).toBe(hexRows(bytes, 256));
+    expect(marked(page(256, crossing))).toEqual(['ff', '.']);
+    expect(marked(page(512, crossing))).toEqual(['00 01', '..']);
     for (const range of [
-      undefined,
       { offset: -1, length: 1 },
       { offset: 0, length: 0 },
       { offset: 0.5, length: 2 },
       { offset: 900, length: 1 },
     ])
-      expect(highlightedHex(bytes, 0, range).some(part => part.matched)).toBe(false);
+      expect(marked(page(0, range))).toEqual([]);
+    expect(marked(page(-10, { offset: 65, length: 2 }))).toEqual(['41 42', 'AB']);
+    expect(marked(page(0, { offset: 65, length: 1 }, { offset: 67, length: 1 }))).toEqual(['41', '43', 'A', 'C']);
     expect(
-      highlightedHex(bytes, -10, { offset: 0, length: 1 })
-        .filter(part => part.matched)
-        .map(part => part.text),
-    ).toEqual(['00']);
-    expect(
-      highlightedHex(bytes, NaN)
+      page(NaN)
         .map(part => part.text)
         .join(''),
     ).toBe(hexRows(bytes, 0));
+  });
+  it('文本按标记切开，后面的标记优先', () => {
+    const bytes = new TextEncoder().encode('GET /管理 HTTP');
+    expect(
+      markedText(bytes, [
+        { offset: 0, length: 5, kind: 'rule' },
+        { offset: 4, length: 1, kind: 'search' },
+      ]),
+    ).toEqual([{ text: 'GET ', kind: 'rule' }, { text: '/', kind: 'search' }, { text: '管理 HTTP' }]);
+    expect(readableText(bytes)).toBe(true);
+    expect(readableText(Uint8Array.from([65, 0, 66]))).toBe(false);
+  });
+  it('告警默认取应用载荷，没有载荷时才取触发数据包', () => {
+    const both = JSON.stringify({ payload: btoa('POST /'), packet: btoa('ack') });
+    expect(eveBytes(both)).toMatchObject({ kind: 'payload' });
+    expect(eveBytes(both, 'packet')).toMatchObject({ kind: 'packet' });
+    expect(eveBytes(JSON.stringify({ payload: '', packet: btoa('syn') }))).toMatchObject({ kind: 'packet' });
   });
 });

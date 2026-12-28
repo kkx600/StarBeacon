@@ -602,8 +602,9 @@ describe('告警检索', () => {
     await click('查看');
     expect(document.body.textContent).toContain('18446744073709551614');
     expect(document.body.textContent).toContain('02:00:00:00:00:01');
-    expect(document.body.textContent).toContain('00000000');
-    (document.body.querySelector('.ant-modal-close') as HTMLButtonElement).click();
+    // 可读载荷直接显示文本，命中依据与协议信息在同一个滚动区。
+    expect(document.body.querySelectorAll('.alert-drawer .byte-content')).toHaveLength(1);
+    (document.body.querySelector('.alert-drawer .ant-drawer-close') as HTMLButtonElement).click();
     await flushPromises();
     await click('刷新');
     expect(request.mock.lastCall?.[1].body.page).toBe(1);
@@ -631,7 +632,6 @@ describe('告警检索', () => {
       attachTo: document.body,
     });
     expect(document.body.textContent).toContain('当前账号未获原始载荷读取权限');
-    expect(document.body.textContent).toContain('无数据');
     detail.unmount();
   });
   it('高级表达式先校验，失败保留输入，等待校验阻止重复查询', async () => {

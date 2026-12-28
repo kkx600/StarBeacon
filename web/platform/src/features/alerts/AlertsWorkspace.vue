@@ -25,6 +25,7 @@ const props = defineProps<{ window?: AlertEntry; advanced?: boolean }>();
 const { result, pending, error, appliedQuery, inherited, range, definition, search, page, refresh, applyQuery } =
   useAlerts(props.window);
 const selected = shallowRef<Alert | null>();
+const position = computed(() => result.value.items.findIndex(item => item.event_id === selected.value?.event_id));
 const applied = shallowRef<SavedDefinition | undefined>(
   appliedQuery.value.source_ip || appliedQuery.value.destination_ip ? definition.value : undefined,
 );
@@ -140,7 +141,15 @@ watch(
         @page="page"
     /></StatePanel>
   </section>
-  <AlertDetail v-if="selected !== undefined" :alert="selected" @close="selected = null" @changed="refresh" />
+  <AlertDetail
+    v-if="selected !== undefined"
+    :alert="selected"
+    :has-previous="position > 0"
+    :has-next="position >= 0 && position < result.items.length - 1"
+    @step="offset => (selected = result.items[position + offset] ?? selected)"
+    @close="selected = null"
+    @changed="refresh"
+  />
   <AlertBatchAssign v-if="batch.length" :items="batch" @close="batch = []" @assigned="assigned" />
 </template>
 

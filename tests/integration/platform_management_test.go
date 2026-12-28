@@ -221,6 +221,23 @@ func TestNativePlatformManagementIsolationCASAuditSampleRecoveryAndLogout(t *tes
 		a.request("GET", "/rule-packages/rules_http/"+revision, "", nil, nil, 400)
 	}
 	a.request("GET", "/rule-packages/rules_http/3", "", nil, nil, 404)
+	var matched struct {
+		Rule struct {
+			SID      uint32 `json:"sid"`
+			Revision uint32 `json:"revision"`
+			Text     string `json:"text"`
+		} `json:"rule"`
+		PackageID       string `json:"package_id"`
+		PackageRevision int64  `json:"package_revision"`
+	}
+	a.request("GET", "/rules/1001001?revision=1", "", nil, &matched, 200)
+	if matched.Rule.SID != 1001001 || !strings.Contains(matched.Rule.Text, `content:"/starbeacon-test"`) || matched.PackageID != "rules_http" {
+		t.Fatal("没有按编号返回规则原文", matched)
+	}
+	a.request("GET", "/rules/1001002", "", nil, nil, 404)
+	a.request("GET", "/rules/0", "", nil, nil, 400)
+	b.request("GET", "/rules/1001001", "", nil, nil, 404)
+	viewer.request("GET", "/rules/1001001", "", nil, nil, 403)
 	b.request("GET", "/rule-packages/rules_http/1", "", nil, nil, 404)
 	a.request("POST", path+"/tasks", store.RandomID("key_"), map[string]any{"kind": "rules.apply", "package_id": "rules_http", "revision": 2}, nil, 409)
 	a.request("POST", "/replay/samples", "", bytes.Repeat([]byte{0}, 24), nil, 422)

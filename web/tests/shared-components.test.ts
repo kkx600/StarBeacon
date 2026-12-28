@@ -112,10 +112,12 @@ describe('字节证据交互', () => {
       props: { original: JSON.stringify({ payload: btoa('GET /api HTTP/1.1') }) },
       global,
     });
-    expect(wrapper.get('pre').text()).toContain('00000000');
+    // 可读载荷直接按文本显示。
     expect(wrapper.text()).toContain('应用载荷字节');
-    await wrapper.findAll('input[type=radio]')[1]!.setValue();
     expect(wrapper.get('pre').text()).toBe('GET /api HTTP/1.1');
+    await wrapper.findAll('input[type=radio]')[0]!.setValue();
+    expect(wrapper.get('pre').text()).toContain('00000000');
+    await wrapper.findAll('input[type=radio]')[1]!.setValue();
     await button(wrapper, '复制当前内容').trigger('click');
     await flushPromises();
     expect(writeText).toHaveBeenCalledWith('GET /api HTTP/1.1');
@@ -129,7 +131,7 @@ describe('字节证据交互', () => {
     expect(wrapper.get('pre').text().split('\n')).toHaveLength(16);
     await wrapper.get('.ant-pagination-next').trigger('click');
     expect(wrapper.get('pre').text()).toContain('00000100');
-    await wrapper.setProps({ original: JSON.stringify({ payload: btoa('new') }) });
+    await wrapper.setProps({ original: JSON.stringify({ packet: btoa('new') }) });
     expect(wrapper.get('pre').text()).toContain('00000000');
     expect(wrapper.find('.ant-pagination').exists()).toBe(false);
   });

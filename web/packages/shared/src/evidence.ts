@@ -2,7 +2,8 @@ export type ByteEvidence =
   | { state: 'available'; kind: 'packet' | 'payload'; bytes: Uint8Array }
   | { state: 'missing' | 'invalid'; message: string };
 
-export function eveBytes(original: string): ByteEvidence {
+// 告警同时带有应用载荷和触发告警的数据包。流式检测命中的内容在载荷里，数据包可能只是一个确认包，因此默认取载荷。
+export function eveBytes(original: string, prefer: 'payload' | 'packet' = 'payload'): ByteEvidence {
   if (!original) return { state: 'missing', message: '当前记录未提供原始载荷读取权限或字节证据' };
   let value: Record<string, unknown>;
   try {
@@ -12,7 +13,8 @@ export function eveBytes(original: string): ByteEvidence {
   } catch {
     return { state: 'invalid', message: '原始 EVE 无法解析，不能提取字节证据' };
   }
-  const kind = value.packet == null ? 'payload' : 'packet',
+  const other = prefer === 'payload' ? 'packet' : 'payload',
+    kind = value[prefer] ? prefer : value[other] ? other : prefer,
     raw = value[kind];
   if (raw == null || raw === '')
     return { state: 'missing', message: '检测引擎未随事件导出数据包或应用载荷，需查看关联 PCAP' };
@@ -54,7 +56,8 @@ export function decodeUTF8(bytes: Uint8Array): { valid: boolean; text: string } 
 
 export type ByteRange = { offset: number; length: number };
 export type ByteSearch = { offsets: number[]; limited: boolean };
-export type HexFragment = { text: string; matched: boolean };
+export type ByteMark = ByteRange & { kind: 'rule' | 'search' };
+export type ByteFragment = { text: string; kind?: ByteMark['kind'] };
 
 export function byteNeedle(value: string, kind: 'hex' | 'utf8'): Uint8Array {
   if (!value || value.length > 4096) throw new Error('请输入不超过 512 B 的查找内容');
@@ -99,37 +102,62 @@ export function findBytes(bytes: Uint8Array, needle: Uint8Array): ByteSearch {
   return { offsets, limited: false };
 }
 
-export function highlightedHex(bytes: Uint8Array, start: number, range?: ByteRange): HexFragment[] {
+const validMark = ({ offset, length }: ByteRange) =>
+  Number.isInteger(offset) && Number.isInteger(length) && offset >= 0 && length > 0;
+
+// 逐行输出十六进制与可读字符，两侧同步标出命中的字节。后面的标记覆盖前面的。
+export function markedHex(bytes: Uint8Array, start: number, limit: number, marks: readonly ByteMark[]): ByteFragment[] {
   start = Number.isFinite(start) ? Math.max(0, Math.floor(start)) : 0;
-  const raw = hexRows(bytes, start, 256);
-  if (
-    !range ||
-    !Number.isInteger(range.offset) ||
-    !Number.isInteger(range.length) ||
-    range.offset < 0 ||
-    range.length < 1
-  )
-    return [{ text: raw, matched: false }];
-  const rows = raw.split('\n'),
-    result: HexFragment[] = [];
-  for (let index = 0; index < rows.length; index++) {
-    const row = rows[index]!,
-      offset = start + index * 16,
-      end = Math.min(offset + 16, start + 256, bytes.length);
-    const first = Math.max(offset, range.offset),
-      last = Math.min(end, range.offset + range.length),
-      newline = index === rows.length - 1 ? '' : '\n';
-    if (first >= last) {
-      result.push({ text: row + newline, matched: false });
-      continue;
+  const end = Math.min(bytes.length, start + limit),
+    kinds = new Array<ByteMark['kind'] | undefined>(Math.max(0, end - start));
+  for (const mark of marks)
+    if (validMark(mark))
+      kinds.fill(mark.kind, Math.max(0, mark.offset - start), Math.max(0, mark.offset + mark.length - start));
+  const out: ByteFragment[] = [];
+  const push = (text: string, kind?: ByteMark['kind']) => {
+    const last = out.at(-1);
+    if (last && last.kind === kind) last.text += text;
+    else if (text) out.push(kind ? { text, kind } : { text });
+  };
+  for (let row = start; row < end; row += 16) {
+    const stop = Math.min(row + 16, end);
+    push((row > start ? '\n' : '') + row.toString(16).padStart(8, '0') + '  ');
+    for (let index = row; index < stop; index++) {
+      const kind = kinds[index - start];
+      push(bytes[index]!.toString(16).padStart(2, '0'), kind);
+      if (index + 1 < stop) push(' ', kind === kinds[index + 1 - start] ? kind : undefined);
     }
-    const left = 10 + (first - offset) * 3,
-      right = 10 + (last - offset) * 3 - 1;
-    result.push(
-      { text: row.slice(0, left), matched: false },
-      { text: row.slice(left, right), matched: true },
-      { text: row.slice(right) + newline, matched: false },
-    );
+    push(' '.repeat(47 - ((stop - row) * 3 - 1)) + '  |');
+    for (let index = row; index < stop; index++) {
+      const byte = bytes[index]!;
+      push(byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : '.', kinds[index - start]);
+    }
+    push('|');
   }
-  return result;
+  return out;
+}
+
+// 按标记切开后逐段解码；标记落在多字节字符中间时，该处显示替换字符。
+export function markedText(bytes: Uint8Array, marks: readonly ByteMark[]): ByteFragment[] {
+  const edges = new Set([0, bytes.length]);
+  const valid = marks.filter(validMark);
+  for (const mark of valid) {
+    edges.add(Math.min(bytes.length, mark.offset));
+    edges.add(Math.min(bytes.length, mark.offset + mark.length));
+  }
+  const points = [...edges].sort((a, b) => a - b),
+    decoder = new TextDecoder();
+  return points.slice(1).map((end, index) => {
+    const start = points[index]!,
+      kind = valid.filter(mark => mark.offset <= start && mark.offset + mark.length >= end).at(-1)?.kind,
+      text = decoder.decode(bytes.subarray(start, end));
+    return kind ? { text, kind } : { text };
+  });
+}
+
+// 以可打印字符为主的内容适合直接按文本阅读。
+export function readableText(bytes: Uint8Array): boolean {
+  if (!bytes.length || !decodeUTF8(bytes).valid) return false;
+  const sample = bytes.subarray(0, 4096);
+  return sample.every(byte => byte >= 32 || byte === 9 || byte === 10 || byte === 13);
 }

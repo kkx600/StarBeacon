@@ -75,6 +75,8 @@ export const palette = {
   progressSurface: '#e9f1ff',
   progressText: componentColors.colorPrimary,
   warningBorder: componentSurfaces.colorWarningBorder,
+  // 载荷中规则命中的字节。
+  markSurface: '#ffd666',
   teal: '#0b9e8a',
   violet: '#7c5cdb',
   chartOrange: '#e8710a',

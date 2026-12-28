@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, type ShallowRef } from 'vue';
-import { message, Select, Modal } from 'ant-design-vue';
+import { Drawer, Select, message } from 'ant-design-vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import { ApiError } from '../packages/shared/src/api';
 import type { Alert, Principal } from '../packages/shared/src/types';
@@ -185,7 +185,7 @@ describe('告警研判交互', () => {
     request.mockRejectedValueOnce(new Error('保存连接中断'));
     await click('保存研判');
     expect(document.body.textContent).toContain('保存结果尚未确认');
-    expect(wrapper.getComponent(Modal).props('closable')).toBe(false);
+    expect(wrapper.getComponent(Drawer).props('closable')).toBe(false);
     expect((document.body.querySelector('textarea[aria-label="研判说明"]') as HTMLTextAreaElement).disabled).toBe(true);
     const original = request.mock.calls.filter(c => c[1]?.method === 'POST')[0]!;
     request.mockResolvedValueOnce(saved(original[1].body));
@@ -193,7 +193,7 @@ describe('告警研判交互', () => {
     const retried = request.mock.calls.filter(c => c[1]?.method === 'POST')[1]!;
     expect(retried[1].headers).toEqual(original[1].headers);
     expect(retried[1].body).toEqual(original[1].body);
-    expect(wrapper.getComponent(Modal).props('closable')).toBe(true);
+    expect(wrapper.getComponent(Drawer).props('closable')).toBe(true);
     expect(message.success).toHaveBeenCalledWith('研判保存结果已确认');
   });
   it('来源、CAS 和非法表单不允许保存；读取失败保留记录并禁用操作', async () => {
