@@ -323,7 +323,7 @@ describe('应用入口、路由和登录', () => {
     user.value = null;
     await router.push('/login');
     const host = await mountBrowserEntry(signal, () => import('../platform/src/main'));
-    expect(host.textContent).toContain('登录星烽');
+    expect(host.textContent).toContain('使用管理员分配的账号登录');
     expect(host.__vue_app__).toBeDefined();
     host.__vue_app__!.unmount();
     expect(host.childElementCount).toBe(0);

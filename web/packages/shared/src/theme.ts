@@ -181,3 +181,27 @@ export const appTheme = {
     Modal: { borderRadiusLG: 12 },
   },
 } satisfies ThemeConfig;
+
+// 登录卡片等深色区域使用，取值沿用大屏配色，不继承浅色主题。
+export const nightTheme = {
+  inherit: false,
+  algorithm: theme.darkAlgorithm,
+  token: {
+    colorPrimary: palette.primary,
+    colorError: palette.screenDanger,
+    colorLink: palette.screenLink,
+    colorText: palette.screenText,
+    colorTextSecondary: palette.screenMuted,
+    colorTextDescription: palette.screenMuted,
+    colorTextTertiary: palette.screenMuted,
+    colorTextPlaceholder: palette.screenMuted,
+    colorTextHeading: palette.screenText,
+    colorBorder: palette.muted,
+    colorBorderSecondary: palette.screenLine,
+    colorBgContainer: palette.screenMetric,
+    borderRadius: 8,
+    borderRadiusLG: 8,
+    fontFamily: appTheme.token.fontFamily,
+    fontSize: 14,
+  },
+} satisfies ThemeConfig;

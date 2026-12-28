@@ -11,5 +11,12 @@ async function submit(username: string, password: string) {
 }
 </script>
 <template>
-  <LoginForm title="登录采集器" :pending="session.pending.value" :error="session.error.value" @submit="submit" />
+  <LoginForm
+    title="登录采集器"
+    product="流量采集与检测"
+    tagline="镜像采集 · 规则检测 · 证据留存"
+    :pending="session.pending.value"
+    :error="session.error.value"
+    @submit="submit"
+  />
 </template>

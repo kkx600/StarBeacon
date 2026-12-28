@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { palette } from '@starbeacon/shared/theme.ts';
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { placeName, type AttackOrigin, type Flight, type Position } from './attacks';
-import { landNorth, landRows, landStep } from './worldLand';
+import { landNorth, landRows, landStep } from '@starbeacon/shared/utils/worldLand.ts';
 
 // 点阵世界地图。新到的告警优先飞行，没有新告警时循环播放最近的记录。
 const props = defineProps<{

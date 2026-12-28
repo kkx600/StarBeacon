@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Tag as ATag } from 'ant-design-vue';
 import {
   applicationStatuses,
   applicationReasons,
@@ -9,6 +8,7 @@ import {
   type ApplicationAttribution,
 } from '../application';
 import { formatTime } from '../types';
+import StatusTag from './StatusTag.vue';
 const props = defineProps<{ attribution?: ApplicationAttribution; rawDigest: string; observed: string }>();
 const record = computed(() =>
   props.attribution && validApplicationAttribution(props.attribution, props.rawDigest, props.observed)
@@ -28,11 +28,13 @@ const record = computed(() =>
     />
     <template v-else>
       <p>
-        <a-tag
-          :color="
-            record.result.status === 'candidate' ? 'blue' : record.result.status === 'conflict' ? 'orange' : undefined
+        <StatusTag
+          :tone="
+            record.result.status === 'candidate' ? 'info' : record.result.status === 'conflict' ? 'warning' : 'neutral'
           "
-          >{{ applicationStatuses[record.result.status] }}</a-tag>{{ applicationReasons[record.result.reason] }}
+          :value="applicationStatuses[record.result.status]"
+        />
+        {{ applicationReasons[record.result.reason] }}
       </p>
       <dl class="application-facts">
         <dt>产品 / 类别</dt>

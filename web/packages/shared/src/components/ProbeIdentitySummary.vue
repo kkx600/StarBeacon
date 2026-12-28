@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Descriptions as ADescriptions, Tag as ATag } from 'ant-design-vue';
+import { Descriptions as ADescriptions } from 'ant-design-vue';
 import { formatTime } from '../types';
 import type { ProbeIdentityStatus } from '../utils/probeIdentity';
+import StatusTag from './StatusTag.vue';
 const ADescriptionsItem = ADescriptions.Item;
 const props = defineProps<{ identity: ProbeIdentityStatus; now?: number }>();
 const phase = computed(() => {
@@ -23,20 +24,17 @@ const labels = {
   future: '证书尚未生效',
   valid: '证书有效',
 };
+const tones = {
+  static: 'neutral',
+  expired: 'danger',
+  renewing: 'warning',
+  future: 'danger',
+  valid: 'success',
+} as const;
 </script>
 <template>
   <div class="identity-caption">
-    <a-tag
-      :color="
-        phase === 'valid'
-          ? 'green'
-          : phase === 'expired' || phase === 'future'
-            ? 'red'
-            : phase === 'renewing'
-              ? 'orange'
-              : 'default'
-      "
-      >{{ labels[phase] }}</a-tag><span class="field-hint">{{
+    <StatusTag :tone="tones[phase]" :value="labels[phase]" /><span class="field-hint">{{
       identity.mode === 'managed' ? '证书和私钥由本机独立保管。' : '当前使用显式配置的静态证书，不参与自动续签。'
     }}</span>
   </div>

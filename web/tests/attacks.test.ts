@@ -12,7 +12,7 @@ import {
   savedHome,
   type AttackView,
 } from '../platform/src/features/overview/attacks';
-import { landRows } from '../platform/src/features/overview/worldLand';
+import { landRows } from '../packages/shared/src/utils/worldLand';
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../platform/src/session', () => ({ session: { api: { request }, current: { value: { id: 'user_owned' } } } }));

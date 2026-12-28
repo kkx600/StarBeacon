@@ -61,7 +61,14 @@ async function startOIDC() {
 }
 </script>
 <template>
-  <LoginForm title="登录星烽 StarBeacon" :pending="session.pending.value || pending" :error="error" @submit="submit">
+  <LoginForm
+    title="登录"
+    product="态势感知系统"
+    tagline="流量检测 · 告警研判 · 响应处置"
+    :pending="session.pending.value || pending"
+    :error="error"
+    @submit="submit"
+  >
     <template v-if="oidc">
       <Divider>统一登录</Divider>
       <a-form :model="{ tenant }" layout="vertical" @finish="startOIDC">

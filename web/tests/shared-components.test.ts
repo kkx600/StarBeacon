@@ -85,7 +85,10 @@ describe('通用工作区状态', () => {
 
 describe('登录交互', () => {
   it('校验必填内容后提交，清除密码且展示服务错误', async () => {
-    const wrapper = mount(LoginForm, { props: { title: '采集器管理', pending: false, error: '' }, global });
+    const wrapper = mount(LoginForm, {
+      props: { title: '采集器管理', product: '流量采集', tagline: '说明', pending: false, error: '' },
+      global,
+    });
     await wrapper.get('form').trigger('submit');
     await flushPromises();
     expect(wrapper.emitted('submit')).toBeUndefined();
