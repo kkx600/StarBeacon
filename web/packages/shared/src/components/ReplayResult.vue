@@ -74,6 +74,7 @@ interface ReplayFlow {
   app_proto?: string;
   src_ip?: string;
   dest_ip?: string;
+  dest_port?: number;
   flow?: { bytes_toserver?: number; bytes_toclient?: number; pkts_toserver?: number; pkts_toclient?: number };
 }
 const flows = computed<ReplayFlow[]>(() =>
@@ -165,7 +166,9 @@ const columns = [
       :pagination="tablePagination()"
       :scroll="{ x: 730 }"
       ><template #bodyCell="{ column, record }"
-        ><template v-if="column.key === 'protocol'">{{ protocolName(record.app_proto) || '未识别' }}</template
+        ><template v-if="column.key === 'protocol'">{{
+          protocolName(record.app_proto, record.dest_port) || '未识别'
+        }}</template
         ><template v-else-if="column.key === 'transport'">{{ transportName(record.proto) }}</template
         ><template v-else-if="column.key === 'packets'">{{
           formatNumber((record.flow?.pkts_toserver ?? 0) + (record.flow?.pkts_toclient ?? 0))

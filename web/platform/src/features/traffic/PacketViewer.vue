@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { LockOutlined, UnlockOutlined } from '@ant-design/icons-vue';
 import { AutoComplete as AAutoComplete } from 'ant-design-vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -10,8 +11,10 @@ import PacketBytes from './PacketBytes.vue';
 import PacketFields from './PacketFields.vue';
 import PacketList from './PacketList.vue';
 import PacketStreamView from './PacketStream.vue';
+import TlsKeysDrawer from './TlsKeysDrawer.vue';
 import {
   commonFilters,
+  decryptedFilter,
   decodeBytes,
   fieldAt,
   fieldByPath,
@@ -42,7 +45,14 @@ const page = shallowRef<PacketPage | null>(null),
   path = shallowRef(''),
   source = shallowRef(0),
   expanded = shallowRef<ReadonlySet<string>>(new Set()),
-  stream = shallowRef<PacketStream | null>(null);
+  stream = shallowRef<PacketStream | null>(null),
+  keysOpen = shallowRef(false);
+const list = ref<InstanceType<typeof PacketList>>();
+// 密钥变化后服务端重新载入原包，列表和当前数据包随之更新。
+function keysChanged() {
+  void list.value?.reload();
+  attempt.value++;
+}
 
 function apply(value = draft.value) {
   draft.value = value.trim();
@@ -175,6 +185,12 @@ function failed(message: string) {
       >{{ filter ? `匹配 ${formatNumber(page.matched)} / ` : '' }}{{ formatNumber(page.total) }} 包 ·
       {{ formatBytes(page.bytes) }}</span
     >
+    <a-button v-if="page?.tls_keys" @click="apply(decryptedFilter)">只看已解密</a-button>
+    <a-button @click="keysOpen = true"
+      ><LockOutlined v-if="!page?.tls_keys" /><UnlockOutlined v-else />TLS 解密{{
+        page?.tls_keys ? `（${formatNumber(page.tls_keys)} 条密钥）` : ''
+      }}</a-button
+    >
     <a-button @click="router.push('/traffic/archives')">返回归档</a-button>
   </PageHeader>
   <StatePanel v-if="!id" empty title="没有选择原包" description="请从原包归档、全流量回溯或告警详情中打开。" />
@@ -205,6 +221,7 @@ function failed(message: string) {
     <div class="viewer-panes">
       <section class="viewer-pane" :style="{ height: `${upper}%` }">
         <PacketList
+          ref="list"
           :id="id"
           :api="session.api"
           :kind="kind"
@@ -274,6 +291,7 @@ function failed(message: string) {
       </span>
     </footer>
   </div>
+  <TlsKeysDrawer :api="session.api" :open="keysOpen" @close="keysOpen = false" @changed="keysChanged" />
   <PacketStreamView
     :id="id"
     :api="session.api"

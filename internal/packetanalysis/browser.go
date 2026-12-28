@@ -25,7 +25,9 @@ type BrowseInput struct {
 	Key   string
 	Bytes int64
 	Stage func(context.Context, *os.File) error
-	Keys  []byte
+	// Keys 在载入时读取会话密钥，为空时不解密。
+	Keys     func(context.Context) ([]byte, error)
+	KeyCount int
 }
 
 // Browser 保留最近使用的解析会话，翻页和选包不必重新下载、载入原包。
@@ -162,13 +164,23 @@ func (b *Browser) load(ctx context.Context, input BrowseInput) (*BrowseSession, 
 		return nil, err
 	}
 	var keys *os.File
-	if len(input.Keys) > 0 {
-		if keys, err = privateKeyFile(input.Keys); err != nil {
+	if input.Keys != nil {
+		material, err := input.Keys(ctx)
+		if err != nil {
+			return nil, err
+		}
+		keys, err = privateKeyFile(material)
+		clear(material)
+		if err != nil {
 			return nil, err
 		}
 		defer keys.Close()
 	}
-	return b.open(ctx, file.Name(), keys)
+	session, err := b.open(ctx, file.Name(), keys)
+	if err == nil && keys != nil {
+		session.keys = input.KeyCount
+	}
+	return session, err
 }
 
 func (b *Browser) release(key string, entry *browseEntry) {

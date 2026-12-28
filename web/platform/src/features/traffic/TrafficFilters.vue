@@ -27,7 +27,7 @@ const disabled = computed(() => props.pending || checking.value),
 const textFields: { key: keyof TrafficFilters; label: string; maxLength: number; placeholder?: string }[] = [
   { key: 'source_ip', label: '源 IP', maxLength: 64 },
   { key: 'destination_ip', label: '目的 IP', maxLength: 64 },
-  { key: 'protocol', label: '协议', maxLength: 32, placeholder: 'http、tls、tcp 等' },
+  { key: 'protocol', label: '协议', maxLength: 32, placeholder: 'HTTP、HTTPS、SSH、TCP 等' },
   { key: 'sensor_id', label: '探针标识', maxLength: 64 },
   { key: 'sensor_registration_id', label: '探针注册标识', maxLength: 64 },
   { key: 'source_generation_id', label: '采集实例标识', maxLength: 64 },

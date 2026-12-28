@@ -23,3 +23,21 @@ func TestApplicationExplainsMissingProtocol(t *testing.T) {
 		t.Fatal("告警被当作会话推断", got)
 	}
 }
+
+func TestSegmentApplicationUsesEitherPortAsReference(t *testing.T) {
+	for _, c := range []struct {
+		transport, protocol string
+		a, b                uint16
+		want                Application
+	}{
+		{"tcp", "tls", 443, 50000, Application{State: ApplicationIdentified}},
+		{"tcp", "", 3306, 50000, Application{State: ApplicationUnrecognized, Service: "MySQL"}},
+		{"tcp", "", 50000, 3306, Application{State: ApplicationUnrecognized, Service: "MySQL"}},
+		{"tcp", "", 22, 9200, Application{State: ApplicationUnrecognized, Service: "SSH"}},
+		{"udp", "", 50000, 50001, Application{State: ApplicationUnrecognized}},
+	} {
+		if got := SegmentApplication(c.transport, c.protocol, c.a, c.b); *got != c.want {
+			t.Error("分段应用协议说明不正确", c, got)
+		}
+	}
+}

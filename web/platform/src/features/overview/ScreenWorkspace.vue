@@ -6,7 +6,7 @@ import { FullscreenExitOutlined, FullscreenOutlined, RollbackOutlined } from '@a
 import ChartView from '@starbeacon/shared/components/ChartView.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { interfaceTotal, mirrorInterfaces } from '@starbeacon/shared/hostMetrics.ts';
-import { protocolName } from '@starbeacon/shared/protocolNames.ts';
+import { protocolGroupName } from '@starbeacon/shared/protocolNames.ts';
 import { palette } from '@starbeacon/shared/theme.ts';
 import type { Sensor } from '@starbeacon/shared/types.ts';
 import { formatBitRate, formatNumber } from '@starbeacon/shared/utils/format.ts';
@@ -191,7 +191,7 @@ const protocols = computed<Rank[]>(() => {
   const rows = [...(sessions.data.value?.protocols ?? [])].sort((a, b) => b.count - a.count).slice(0, 7);
   return rows.map(row => ({
     key: row.protocol || 'none',
-    title: protocolName(row.protocol) || '无应用协议',
+    title: protocolGroupName(row.protocol) || '无应用协议',
     count: row.count,
   }));
 });

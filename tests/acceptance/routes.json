@@ -120,6 +120,7 @@
     "/",
     "/login",
     "/access-denied",
+    "/unavailable",
     "/overview",
     "/overview/status",
     "/network",

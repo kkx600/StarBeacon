@@ -13,6 +13,7 @@ import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import PacketInspector from '@starbeacon/shared/components/PacketInspector.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
+import ApplicationProtocol from '@starbeacon/shared/components/ApplicationProtocol.vue';
 import TimeRangeField from '@starbeacon/shared/components/TimeRangeField.vue';
 import { defaultPageSize, pageSizeOptions } from '@starbeacon/shared/pagination.ts';
 import { segmentRetentionLabels, retentionModes } from '@starbeacon/shared/packetRetention.ts';
@@ -91,7 +92,8 @@ const columns = [
   { title: '原包留存', key: 'retention', width: 134 },
   { title: '端点 A', key: 'source', width: 180 },
   { title: '端点 B', key: 'destination', width: 180 },
-  { title: '协议', key: 'protocol', width: 58 },
+  { title: '应用协议', key: 'application', width: 128, ellipsis: true },
+  { title: '传输', key: 'protocol', width: 54 },
   { title: '采集器', key: 'sensor', width: 100, ellipsis: true, optional: 2 },
   { title: '观测字节', key: 'original', width: 84 },
   { title: '留存字节', key: 'retained', width: 84, optional: 3 },
@@ -170,6 +172,9 @@ function saveFile(blob: Blob, name: string) {
   link.click();
   release = setTimeout(revokeFile, 1000);
 }
+// 两端按地址排序，服务端可能在任意一端。
+const servicePort = (row: PacketFlowRow) =>
+  row.source.port === 443 || row.source.port === 8443 ? row.source.port : row.destination.port;
 function inspect(row: PacketFlowRow) {
   const source = flowSource(row);
   if (!source) return;
@@ -290,12 +295,18 @@ onScopeDispose(stopDownload);
       description="请确认采集器已上传原包，或调整检索条件。"
       @retry="applied = { ...applied }"
     >
-      <ListTable :columns="columns" :data-source="result.items" row-key="event_id" :scroll="{ x: 1242 }">
+      <ListTable :columns="columns" :data-source="result.items" row-key="event_id" :scroll="{ x: 1366 }">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'start'">{{ formatTime(record.details.segment.first_observed) }}</template>
           <template v-else-if="column.key === 'source' || column.key === 'destination'">
             <IPAddress :ip="record[column.key].ip" :port="record[column.key].port" />
           </template>
+          <ApplicationProtocol
+            v-else-if="column.key === 'application'"
+            :protocol="record.network.protocol"
+            :port="servicePort(record)"
+            :state="record.details.application"
+          />
           <template v-else-if="column.key === 'protocol'">{{ record.network.transport?.toUpperCase() }}</template>
           <span v-else-if="column.key === 'sensor'" :title="record.sensor_id">{{
             names.get(record.sensor_id) ?? record.sensor_id

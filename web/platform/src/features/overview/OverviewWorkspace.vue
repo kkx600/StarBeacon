@@ -8,7 +8,7 @@ import type { EChartsCoreOption } from 'echarts/core';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import { protocolName } from '@starbeacon/shared/protocolNames.ts';
+import { protocolGroupName, protocolName } from '@starbeacon/shared/protocolNames.ts';
 import { palette } from '@starbeacon/shared/theme.ts';
 import { countText, percentage, severityName, type Bucket, type Distribution } from './overview';
 import { useOverview } from './useOverview';
@@ -67,7 +67,7 @@ const trend = computed<EChartsCoreOption>(() => ({
 const protocolBuckets = computed<Bucket[]>(() => {
   const rows = data.value?.events.protocols.buckets ?? [];
   const missing = rows.filter(row => !protocolName(row.key)).reduce((sum, row) => sum + BigInt(row.count), 0n);
-  const named = rows.filter(row => protocolName(row.key)).map(row => ({ ...row, name: protocolName(row.key) }));
+  const named = rows.filter(row => protocolName(row.key)).map(row => ({ ...row, name: protocolGroupName(row.key) }));
   const all = missing ? [...named, { key: 'unknown', name: '未识别', count: String(missing) }] : named;
   return all.sort((a, b) => Number(BigInt(b.count) - BigInt(a.count)));
 });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { protocolName } from '@starbeacon/shared/protocolNames.ts';
+import { protocolGroupName } from '@starbeacon/shared/protocolNames.ts';
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import type { ProtocolCount } from './traffic';
 
@@ -25,10 +25,10 @@ const missing = computed(() => props.items.find(item => !item.protocol)?.count ?
       :key="item.protocol"
       type="button"
       :aria-pressed="selected === item.protocol"
-      :title="`按 ${protocolName(item.protocol)} 筛选`"
+      :title="`按 ${protocolGroupName(item.protocol)} 筛选`"
       @click="emit('select', selected === item.protocol ? '' : item.protocol)"
     >
-      <strong>{{ protocolName(item.protocol) }}</strong><span
+      <strong>{{ protocolGroupName(item.protocol) }}</strong><span
         >{{ formatNumber(item.count) }}{{ unit }} · {{ share(item.count) }}</span
       >
     </button>

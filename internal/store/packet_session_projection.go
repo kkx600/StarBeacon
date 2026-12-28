@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -17,6 +18,17 @@ import (
 func packetSessionDocuments(row PacketArchive, observed PacketArchiveObservations, received time.Time) ([]model.Alert, error) {
 	capture := row.Manifest.Capture
 	documents := make([]model.Alert, 0, len(observed.Flows))
+	// 清单按会话记录留存时识别出的应用协议，只识别出传输层的不写入。
+	type endpoints struct {
+		a, b            netip.AddrPort
+		transport, vlan string
+	}
+	protocols := map[endpoints]string{}
+	for _, session := range row.Manifest.Sessions {
+		if session.Protocol != session.Transport {
+			protocols[endpoints{session.A, session.B, session.Transport, session.VLAN}] = session.Protocol
+		}
+	}
 	for i, flow := range observed.Flows {
 		segment := traffic.PacketSessionSegment{
 			Schema: traffic.PacketSessionSchema, ArchiveID: capture.ID, ManifestSHA256: row.ManifestSHA256,
@@ -44,6 +56,7 @@ func packetSessionDocuments(row PacketArchive, observed PacketArchiveObservation
 		}
 		doc.Event.Kind, doc.Event.Dataset, doc.Event.Original = traffic.PacketSessionKind, traffic.PacketSessionDataset, string(raw)
 		doc.Network.Transport = flow.Transport
+		doc.Network.Protocol = protocols[endpoints{flow.A, flow.B, flow.Transport, flow.VLAN}]
 		documents = append(documents, doc)
 	}
 	return documents, nil

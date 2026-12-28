@@ -24,6 +24,9 @@ export function protocolName(protocol: string | undefined, port?: number): strin
   if (value === 'tls' && port !== undefined && webPorts.includes(port)) return 'HTTPS';
   return names[value] ?? value.toUpperCase();
 }
+// 按协议汇总时没有端口，TLS 中大部分是 HTTPS。
+export const protocolGroupName = (protocol: string | undefined): string =>
+  protocol?.toLowerCase() === 'tls' ? 'TLS / HTTPS' : protocolName(protocol);
 export const transportName = (transport: string | undefined): string =>
   transport?.toLowerCase() === 'ipv6-icmp' ? 'ICMPv6' : transport?.toUpperCase() || '—';
 

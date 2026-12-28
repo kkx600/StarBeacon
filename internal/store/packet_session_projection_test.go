@@ -23,9 +23,15 @@ func TestPacketSessionProjectionRejectsUnboundPersistedDocuments(t *testing.T) {
 		OriginalBytes: 64, RetainedBytes: 64, State: "retained"}
 	flow.A, flow.B = netip.MustParseAddrPort("192.0.2.1:53000"), netip.MustParseAddrPort("198.51.100.1:443")
 	flow.Transport = "tcp"
+	session := packetarchive.RetentionSession{Protocol: "tls"}
+	session.A, session.B, session.Transport = flow.A, flow.B, flow.Transport
+	row.Manifest.Sessions = []packetarchive.RetentionSession{session}
 	documents, err := packetSessionDocuments(row, PacketArchiveObservations{Flows: []packetarchive.IndexedFlow{flow}}, begin)
 	if err != nil || len(documents) != 1 {
 		t.Fatal("构造会话分段失败", err)
+	}
+	if documents[0].Network.Protocol != "tls" {
+		t.Fatal("没有写入留存时识别出的应用协议", documents[0].Network)
 	}
 	batch := PacketSessionBatch{Index: "sb-v2-context-logsdb-r180-d2026.11.25", Partition: "2026-11-25"}
 	decode := func(doc model.Alert, batch PacketSessionBatch) error {

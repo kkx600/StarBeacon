@@ -140,6 +140,7 @@ func (a *API) Handler() http.Handler {
 	a.registerPacketAnalysis(m)
 	a.registerPacketBrowse(m)
 	a.registerSensorConsole(m)
+	a.registerTLSKeys(m)
 	a.registerPacketRetention(m)
 	a.registerInventory(m)
 	a.registerDiscovery(m)

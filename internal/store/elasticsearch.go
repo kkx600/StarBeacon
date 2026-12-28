@@ -517,6 +517,11 @@ func (s *Elasticsearch) searchEvents(ctx context.Context, tenant string, q model
 	return s.readEventPage(ctx, tenant, q, stream, kinds, body)
 }
 
+// protocolAliases 把页面显示和习惯叫法换成检测引擎的协议标识。
+var protocolAliases = map[string]string{
+	"https": "tls", "ssl": "tls", "http/2": "http2", "http/3": "quic", "doh": "doh2", "postgresql": "pgsql", "vnc": "rfb", "kerberos": "krb5", "dce/rpc": "dcerpc", "ethernet/ip": "enip",
+}
+
 // 列表与快照导出使用同一过滤条件，防止导出扩大查询范围。
 func eventQuery(tenant string, q model.SearchRequest, kinds []string, extra []any) (map[string]any, error) {
 	filter := []any{map[string]any{"term": map[string]string{"tenant_id": tenant}}, map[string]any{"range": map[string]any{"@timestamp": map[string]any{"gte": q.Start, "lt": q.End}}}}
@@ -527,6 +532,13 @@ func eventQuery(tenant string, q model.SearchRequest, kinds []string, extra []an
 	}
 	if q.Protocol != "" {
 		protocol := strings.ToLower(q.Protocol)
+		if alias := protocolAliases[protocol]; alias != "" {
+			// 与页面显示一致：HTTPS 指 443、8443 端口上的 TLS。
+			if protocol == "https" {
+				filter = append(filter, map[string]any{"terms": map[string][]int{"destination.port": {443, 8443}}})
+			}
+			protocol = alias
+		}
 		filter = append(filter, map[string]any{"bool": map[string]any{"minimum_should_match": 1, "should": []any{map[string]any{"term": map[string]string{"network.protocol": protocol}}, map[string]any{"term": map[string]string{"network.transport": protocol}}}}})
 	}
 	if q.Path != "" {

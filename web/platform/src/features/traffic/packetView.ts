@@ -17,6 +17,8 @@ export type PacketPage = {
   matched: number;
   bytes: number;
   started_at?: string;
+  // 载入时用于解密的会话密钥条数。
+  tls_keys?: number;
 };
 export type PacketField = {
   label: string;
@@ -160,6 +162,7 @@ export function joinFilter(current: string, next: string, operator: '&&' | '||')
   return `${wrap(left)} ${operator} ${wrap(next)}`;
 }
 
+export const decryptedFilter = 'tls && (http || http2 || http3 || websocket)';
 export const commonFilters = [
   { value: 'http.request || http.response', label: 'HTTP 请求和响应' },
   { value: 'tls.handshake.type == 1', label: 'TLS 客户端握手（域名）' },

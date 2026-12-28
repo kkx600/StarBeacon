@@ -322,7 +322,10 @@ func (p *Postgres) PacketFile(ctx context.Context, u model.Principal, kind, id s
 		if err := packetAnalysisActor(ctx, tx, u); err != nil {
 			return err
 		}
-		out.Evidence, out.Archive, out.Sample, err = packetAnalysisSource(ctx, tx, u.TenantID, archive, sample)
+		if out.Evidence, out.Archive, out.Sample, err = packetAnalysisSource(ctx, tx, u.TenantID, archive, sample); err != nil {
+			return err
+		}
+		out.TLSKeyVersion, out.TLSKeys, err = tlsKeyVersion(ctx, tx, u.TenantID)
 		return err
 	})
 	return out, err

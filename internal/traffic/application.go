@@ -66,6 +66,19 @@ func applicationOf(kind, transport, protocol string, attempted bool, port uint16
 	return out
 }
 
+// SegmentApplication 说明会话分段的应用协议。分段只在留存时识别少数协议，其余按任意一端的常用端口给出参考。
+func SegmentApplication(transport, protocol string, a, b uint16) *Application {
+	if protocol != "" {
+		return &Application{State: ApplicationIdentified}
+	}
+	known := services[strings.ToLower(transport)]
+	service := known[b]
+	if service == "" || known[a] != "" && a < b {
+		service = known[a]
+	}
+	return &Application{State: ApplicationUnrecognized, Service: service}
+}
+
 // services 收录内网常见而引擎未必识别的服务端口。
 var services = map[string]map[uint16]string{
 	"tcp": {21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP", 53: "DNS", 80: "HTTP", 88: "Kerberos", 110: "POP3", 111: "RPC", 135: "MS-RPC", 139: "NetBIOS", 143: "IMAP", 179: "BGP",

@@ -152,7 +152,11 @@ func packetBrowseFailure(w http.ResponseWriter, r *http.Request, err error) {
 
 func (a *API) browseInput(tenant string, evidence store.FrozenPacketEvidence) packetanalysis.BrowseInput {
 	source := evidence.Evidence
-	input := packetanalysis.BrowseInput{Key: strings.Join([]string{tenant, source.Kind, source.ID, source.Version, source.RawSHA256}, "/"), Bytes: source.RawBytes}
+	input := packetanalysis.BrowseInput{Key: strings.Join([]string{tenant, source.Kind, source.ID, source.Version, source.RawSHA256, evidence.TLSKeyVersion}, "/"), Bytes: source.RawBytes}
+	if evidence.TLSKeyVersion != "" && a.Vault != nil {
+		input.Keys = func(ctx context.Context) ([]byte, error) { return a.DB.TLSKeys(ctx, tenant, a.Vault) }
+		input.KeyCount = evidence.TLSKeys
+	}
 	input.Stage = func(ctx context.Context, file *os.File) error {
 		return a.stagePacketEvidence(ctx, tenant, evidence, file)
 	}

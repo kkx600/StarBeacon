@@ -56,6 +56,8 @@ type BrowsePage struct {
 	Bytes   int64       `json:"bytes"`
 	// StartedAt 是首包时间，各行的 Time 为相对首包的秒数。
 	StartedAt *time.Time `json:"started_at,omitempty"`
+	// TLSKeys 是载入时用于解密的会话密钥条数。
+	TLSKeys int `json:"tls_keys"`
 }
 
 // BrowseField 是协议树的一个节点。Offset 和 Length 指向 Source 序号对应的字节，Filter 可直接用作过滤表达式。
@@ -122,6 +124,7 @@ type BrowseSession struct {
 	last   int
 	total  int
 	start  *time.Time
+	keys   int
 }
 
 // Browse 启动解析进程并载入整份原包。返回后可反复查询，直到 Close。
@@ -343,7 +346,7 @@ func (s *BrowseSession) rows(ctx context.Context, filter string, skip, limit int
 
 // Page 按过滤表达式返回一页数据包，顺序与捕获顺序一致。
 func (s *BrowseSession) Page(ctx context.Context, filter string, skip, limit int) (BrowsePage, error) {
-	page := BrowsePage{Items: []BrowseRow{}, Total: s.total, StartedAt: s.start}
+	page := BrowsePage{Items: []BrowseRow{}, Total: s.total, StartedAt: s.start, TLSKeys: s.keys}
 	if skip < 0 || limit < 1 || limit > MaxBrowsePageSize {
 		return page, ErrDisplayFilter
 	}

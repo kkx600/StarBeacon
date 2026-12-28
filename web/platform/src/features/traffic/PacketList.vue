@@ -127,6 +127,7 @@ function key(event: KeyboardEvent) {
   event.preventDefault();
   move(step);
 }
+defineExpose({ reload: restartQuery });
 </script>
 
 <template>

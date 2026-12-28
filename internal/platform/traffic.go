@@ -82,6 +82,7 @@ func (a *API) SearchTraffic(ctx context.Context, user model.Principal, q model.T
 		details := traffic.Parse(item.Event.Original)
 		if item.Event.Kind == traffic.PacketSessionKind {
 			details.Segment, err = traffic.ParsePacketSession(item)
+			details.Application = traffic.SegmentApplication(item.Network.Transport, item.Network.Protocol, item.Source.Port, item.Destination.Port)
 			if err != nil {
 				return traffic.Result{}, err
 			}

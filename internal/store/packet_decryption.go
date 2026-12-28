@@ -13,6 +13,9 @@ type FrozenPacketEvidence struct {
 	Evidence packetanalysis.Source
 	Archive  PacketArchive
 	Sample   replay.Sample
+	// TLSKeyVersion 随会话密钥的导入和删除变化，没有可用密钥时为空。
+	TLSKeyVersion string
+	TLSKeys       int
 }
 
 func (p *Postgres) AuthorizePacketDecryption(ctx context.Context, u model.Principal, in packetanalysis.DecryptionRequest, grant packetanalysis.KeyGrant, request string, completed bool) (out FrozenPacketEvidence, err error) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,5 +148,28 @@ func TestPermanentMappingFailureIsClassified(t *testing.T) {
 	var failure *IndexItemError
 	if len(errs) != 1 || !errors.As(errs[0], &failure) || failure.Status != 400 {
 		t.Fatal("永久映射错误不能与瞬时拒绝区分")
+	}
+}
+
+func TestProtocolSearchAcceptsDisplayedNames(t *testing.T) {
+	for input, want := range map[string][]string{
+		"HTTPS":      {`"network.protocol":"tls"`, `"destination.port":[443,8443]`},
+		"PostgreSQL": {`"network.protocol":"pgsql"`},
+		"HTTP/2":     {`"network.protocol":"http2"`},
+		"ssh":        {`"network.protocol":"ssh"`, `"network.transport":"ssh"`},
+	} {
+		query, err := eventQuery("tenant_a", model.SearchRequest{Protocol: input}, []string{"flow"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(query)
+		for _, term := range want {
+			if !strings.Contains(string(raw), term) {
+				t.Error("协议条件没有对应到引擎标识", input, string(raw))
+			}
+		}
+		if input != "HTTPS" && strings.Contains(string(raw), "destination.port") {
+			t.Error("其他协议不应限制端口", input)
+		}
 	}
 }

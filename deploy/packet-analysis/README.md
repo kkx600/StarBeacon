@@ -24,6 +24,8 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
 PACKET_ANALYSIS_ROOTFS=<导出的根文件系统> go test -tags packetnative -run Native ./internal/packetanalysis
 ```
 
+镜像同时包含 `sharkd`，供平台逐包查看使用。访问不到 Debian 官方源时可加 `--build-arg SB_DEBIAN_MIRROR=<镜像站地址>`，软件包仍由 apt 核验签名。
+
 ## 部署
 
 将镜像导出到专用于该版本的根文件系统。部署目录由运维账号持有，平台服务只读，权限以 0755 为上限。采用仓库验收使用的 Bubblewrap 0.13.0，并给平台运行环境配置独立的命名空间策略。将 `SB_PACKET_ANALYSIS_ROOTFS` 指向该只读根目录，并启用原包存储。平台启动时验证隔离环境和解析器版本。
