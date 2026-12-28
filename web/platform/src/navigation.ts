@@ -123,6 +123,12 @@ export function platformRoutes(): RouteRecordRaw[] {
         : {}),
     });
   }
+  // 逐包查看由归档、会话分段和告警打开，不单独出现在菜单中。
+  insert('/traffic/packets', {
+    path: '/traffic/packets',
+    component: () => import('./features/traffic/PacketViewer.vue'),
+    meta: { title: '逐包查看', navGroup: 'traffic', navWorkspace: 'sessions', admin: true },
+  });
   for (const workspace of navigationWorkspaces) {
     if (platformScreens.some(item => item.workspace === workspace.id)) continue;
     insert(workspacePath(workspace), {

@@ -3,13 +3,16 @@
 package packetanalysis
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,23 +125,80 @@ func nativeRows(t *testing.T, runner *Runner, input *os.File, request Input, tre
 	return rows
 }
 
-func TestNativeSummaryMatchesProtocolTree(t *testing.T) {
-	runner := nativeRunner(t)
+func nativeCapture(t *testing.T, frames [][]byte) *os.File {
+	t.Helper()
 	input, err := os.Create(filepath.Join(t.TempDir(), "input.pcap"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer input.Close()
+	t.Cleanup(func() { _ = input.Close() })
 	writer := pcapgo.NewWriterNanos(input)
 	if err := writer.WriteFileHeader(65535, layers.LinkTypeEthernet); err != nil {
 		t.Fatal(err)
 	}
-	frames := nativeFrames(t)
 	for i, raw := range frames {
 		if err := writer.WritePacket(gopacket.CaptureInfo{Timestamp: time.Unix(1700000000+int64(i), 123456789), CaptureLength: len(raw), Length: len(raw)}, raw); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return input
+}
+
+func TestNativeBrowseListsDissectsAndFollows(t *testing.T) {
+	runner := nativeRunner(t)
+	if !runner.CanBrowse() {
+		t.Fatal("解析环境没有逐包查看程序")
+	}
+	frames := nativeFrames(t)
+	session, err := runner.Browse(t.Context(), nativeCapture(t, frames).Name(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	page, err := session.Page(t.Context(), "", 0, 100)
+	if err != nil || page.Total != len(frames) || page.Matched != len(frames) || len(page.Items) != len(frames) || page.StartedAt == nil || page.StartedAt.UnixNano() != 1700000000123456789 {
+		t.Fatal("包列表不完整", page.Total, len(page.Items), page.StartedAt, err)
+	}
+	if row := page.Items[3]; row.Number != 4 || row.Protocol != "HTTP" || row.Source != "192.0.2.1" || row.Destination != "192.0.2.2" || row.Info != "GET /index.html HTTP/1.1" {
+		t.Fatal("包摘要不正确", row)
+	}
+	page, err = session.Page(t.Context(), "dns || http", 1, 1)
+	if err != nil || page.Matched < 3 || len(page.Items) != 1 || page.Items[0].Number != 4 {
+		t.Fatal("过滤后的分页不正确", page, err)
+	}
+	var fault *FilterError
+	if _, err := session.Page(t.Context(), "dns.unknown", 0, 1); !errors.As(err, &fault) {
+		t.Fatal("没有返回过滤表达式的错误说明", err)
+	}
+	frame, err := session.Frame(t.Context(), 4)
+	if err != nil || !bytes.Equal(frame.Sources[0].Bytes, frames[3]) {
+		t.Fatal("原始帧字节不一致", err)
+	}
+	var host *BrowseField
+	var find func([]BrowseField)
+	find = func(fields []BrowseField) {
+		for i := range fields {
+			if fields[i].Name == "http.host" {
+				host = &fields[i]
+			}
+			find(fields[i].Children)
+		}
+	}
+	find(frame.Fields)
+	if host == nil || host.Filter != `http.host == "example.test"` || !strings.Contains(string(frames[3][host.Offset:host.Offset+host.Length]), "example.test") {
+		t.Fatal("字段位置或过滤表达式不正确", host)
+	}
+	stream := frame.Streams[slices.IndexFunc(frame.Streams, func(s BrowseStream) bool { return s.Protocol == "TCP" })]
+	follow, err := session.Follow(t.Context(), stream)
+	if err != nil || len(follow.Segments) < 2 || follow.Client.Address != "192.0.2.1" || follow.Server.Port != "80" || !strings.HasPrefix(string(follow.Segments[0].Bytes), "GET /index.html") || !follow.Segments[1].Server {
+		t.Fatal("数据流内容或方向不正确", follow, err)
+	}
+}
+
+func TestNativeSummaryMatchesProtocolTree(t *testing.T) {
+	runner := nativeRunner(t)
+	frames := nativeFrames(t)
+	input := nativeCapture(t, frames)
 	for name, request := range map[string]Input{"全部": {}, "过滤": {Filter: "udp || http"}, "依赖": {Filter: "http.response", IncludeDependencies: true}} {
 		full, summary := nativeRows(t, runner, input, request, MaxTreeBytes), nativeRows(t, runner, input, request, 1)
 		if len(full) == 0 || len(full) != len(summary) || name == "全部" && len(full) != len(frames) {

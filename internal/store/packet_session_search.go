@@ -67,14 +67,25 @@ if (end > start) emit(raw.substring(start, end));`
 }
 
 func packetSessionSearchFilters(q model.TrafficSearchRequest, filters []any) []any {
-	for _, endpoint := range []struct{ field, value string }{{"source", q.EndpointA}, {"destination", q.EndpointB}} {
-		ip, port := packetEndpoint(endpoint.value)
-		if ip != "" {
-			filters = append(filters, map[string]any{"term": map[string]string{endpoint.field + ".ip": ip}})
+	// 分段的两端按地址排序存放，与通信方向无关，因此输入的两个端点可以对应任意一端。
+	match := func(source, destination string) []any {
+		var terms []any
+		for _, endpoint := range []struct{ field, value string }{{"source", source}, {"destination", destination}} {
+			ip, port := packetEndpoint(endpoint.value)
+			if ip != "" {
+				terms = append(terms, map[string]any{"term": map[string]string{endpoint.field + ".ip": ip}})
+			}
+			if port != nil {
+				terms = append(terms, map[string]any{"term": map[string]uint16{endpoint.field + ".port": *port}})
+			}
 		}
-		if port != nil {
-			filters = append(filters, map[string]any{"term": map[string]uint16{endpoint.field + ".port": *port}})
-		}
+		return terms
+	}
+	if q.EndpointA != "" || q.EndpointB != "" {
+		filters = append(filters, map[string]any{"bool": map[string]any{"minimum_should_match": 1, "should": []any{
+			map[string]any{"bool": map[string]any{"filter": match(q.EndpointA, q.EndpointB)}},
+			map[string]any{"bool": map[string]any{"filter": match(q.EndpointB, q.EndpointA)}},
+		}}})
 	}
 	if q.Retention != "" {
 		filters = append(filters, map[string]any{"term": map[string]string{sessionRetentionField: q.Retention}})

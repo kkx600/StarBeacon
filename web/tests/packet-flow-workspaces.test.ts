@@ -141,6 +141,12 @@ beforeEach(() => {
   download.mockReset();
 });
 
+function reply(path: string, input?: { body: PacketFlowQuery }) {
+  if (path === '/packet-storage') return Promise.resolve(storage());
+  if (path === '/packet-files/status') return Promise.resolve({ available: true });
+  return Promise.resolve(page(input!.body));
+}
+
 async function router() {
   const active = createRouter({
     history: createMemoryHistory(),
@@ -148,6 +154,7 @@ async function router() {
       { path: '/', component: FullTrafficWorkspace },
       { path: '/system/settings', component: PacketStorageSettingsWorkspace },
       { path: '/sensors/tasks', component: { template: '<div />' } },
+      { path: '/traffic/packets', component: { template: '<div />' } },
     ],
   });
   await active.push('/');
@@ -156,11 +163,10 @@ async function router() {
 
 describe('全流量工程页面', () => {
   it('检索真实分段字段并按留存状态限制查看和下载', async () => {
-    request.mockImplementation((path, input) =>
-      Promise.resolve(path === '/packet-storage' ? storage() : page(input.body)),
-    );
+    request.mockImplementation(reply);
     download.mockRejectedValue(new Error('归档对象无法读取'));
-    const wrapper = mount(FullTrafficWorkspace, { global: { plugins: [registerAnt, await router()] } });
+    const active = await router(),
+      wrapper = mount(FullTrafficWorkspace, { global: { plugins: [registerAnt, active] } });
     try {
       await flushPromises();
       expect(wrapper.text()).toContain('智能留存');
@@ -196,6 +202,19 @@ describe('全流量工程页面', () => {
         }),
       );
       expect(wrapper.get('a[href="/system/settings?section=traffic"]').text()).toBe('全流量存储');
+      await wrapper
+        .get('[data-row-key="flow_1"]')
+        .findAll('button')
+        .find(item => item.text() === '逐包查看')!
+        .trigger('click');
+      await flushPromises();
+      expect(active.currentRoute.value).toMatchObject({
+        path: '/traffic/packets',
+        query: {
+          archive: 'packet_1',
+          filter: 'ip.addr == 192.0.2.3 && ip.addr == 2001:db8::13 && tcp.port == 42000 && tcp.port == 8080',
+        },
+      });
     } finally {
       wrapper.unmount();
     }
@@ -214,9 +233,7 @@ describe('全流量工程页面', () => {
   });
 
   it('快照保留截断标记，本页导出包含仅元数据记录', async () => {
-    request.mockImplementation((path: string, input) =>
-      Promise.resolve(path === '/packet-storage' ? storage() : page(input.body)),
-    );
+    request.mockImplementation(reply);
     const raw = new Blob(['pcapng'], { type: 'application/x-pcapng' });
     download.mockResolvedValue(raw);
     const created = vi.fn().mockReturnValueOnce('blob:pcap').mockReturnValueOnce('blob:csv');
@@ -269,7 +286,7 @@ describe('全流量工程页面', () => {
   it('检索拒绝错页回执，重试保留页码，重置恢复默认条件', async () => {
     let invalid = true;
     request.mockImplementation((path: string, { body }) => {
-      if (path === '/packet-storage') return Promise.resolve(storage());
+      if (!path.startsWith('/traffic/')) return reply(path);
       const data = page(body);
       if (invalid) return Promise.resolve({ ...data, page: 9 });
       return Promise.resolve(body.page === 1 ? data : { ...data, items: [] });

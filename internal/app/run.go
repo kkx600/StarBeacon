@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -358,6 +359,12 @@ func Run(ctx context.Context, role string, c config.Config) error {
 				worker = &jobs.PacketAnalysisWorker{DB: db, Parser: parser, Objects: packets, Cold: coldPackets, Samples: samples, Staging: packetStaging}
 				api.PacketAnalysisEnabled = true
 				api.PacketParser = parser
+				if parser.CanBrowse() {
+					// 每个会话常驻一份已解析的原包，数量随处理器核心数增加。
+					browser := packetanalysis.NewBrowser(parser, packetStaging, min(4, max(2, runtime.NumCPU()/8)))
+					defer browser.Close()
+					api.PacketBrowser = browser
+				}
 				if c.PacketAnalysisKeyReferences != "" {
 					keys, err := packetanalysis.OpenKeyReferences(c.PacketAnalysisKeyReferences)
 					if err != nil {

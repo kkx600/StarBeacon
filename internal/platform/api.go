@@ -46,21 +46,23 @@ type API struct {
 	PacketAnalysisEnabled bool
 	PacketParser          *packetanalysis.Runner
 	PacketKeyReferences   *packetanalysis.KeyReferences
-	PacketBackend         string
-	PacketPool            packetarchive.Pool
-	SampleQuota           int64
-	Vault                 *secrets.Vault
-	Outbound              outbound.Policy
-	Jobs                  *river.Client[pgx.Tx]
-	JobsReady             func() bool
-	MCP                   *mcpserver.Server
-	ReportRenderer        *assistant.ReportRenderer
-	OIDC                  *governance.OIDC
-	AuditArchive          *packetarchive.AuditObjects
-	MCPBudgetClock        func() time.Time
-	Authority             probepki.Authority
-	overviewFlight        singleflight.Group
-	ruleCatalogs          ruleCatalogs
+	// PacketBrowser 为空时不提供逐包查看。
+	PacketBrowser  *packetanalysis.Browser
+	PacketBackend  string
+	PacketPool     packetarchive.Pool
+	SampleQuota    int64
+	Vault          *secrets.Vault
+	Outbound       outbound.Policy
+	Jobs           *river.Client[pgx.Tx]
+	JobsReady      func() bool
+	MCP            *mcpserver.Server
+	ReportRenderer *assistant.ReportRenderer
+	OIDC           *governance.OIDC
+	AuditArchive   *packetarchive.AuditObjects
+	MCPBudgetClock func() time.Time
+	Authority      probepki.Authority
+	overviewFlight singleflight.Group
+	ruleCatalogs   ruleCatalogs
 	// GeoIP 为空时不显示归属地。
 	GeoIP          *geoip.Database
 	exportMu       sync.Mutex
@@ -133,6 +135,7 @@ func (a *API) Handler() http.Handler {
 	a.registerReplay(m)
 	a.registerPacketArchives(m)
 	a.registerPacketAnalysis(m)
+	a.registerPacketBrowse(m)
 	a.registerPacketRetention(m)
 	a.registerInventory(m)
 	a.registerDiscovery(m)

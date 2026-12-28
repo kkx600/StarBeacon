@@ -1,0 +1,2 @@
+# 只标记需要留意的数据包，界面据此突出显示。
+@异常@(tcp.analysis.flags && !tcp.analysis.window_update && !tcp.analysis.keep_alive && !tcp.analysis.keep_alive_ack) || tcp.flags.reset == 1 || _ws.malformed@[65535,0,0][0,0,0]

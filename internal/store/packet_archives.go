@@ -306,6 +306,38 @@ func (p *Postgres) AuditPacketInspection(ctx context.Context, u model.Principal,
 	})
 }
 
+// PacketFile 返回可供逐包查看的归档或样本，并确认当前账号有权读取。
+func (p *Postgres) PacketFile(ctx context.Context, u model.Principal, kind, id string) (out FrozenPacketEvidence, err error) {
+	var archive, sample string
+	switch kind {
+	case "archive":
+		archive = id
+	case "sample":
+		sample = id
+	}
+	if archive == sample || !contract.ValidID(id) {
+		return out, pgx.ErrNoRows
+	}
+	err = p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := packetAnalysisActor(ctx, tx, u); err != nil {
+			return err
+		}
+		out.Evidence, out.Archive, out.Sample, err = packetAnalysisSource(ctx, tx, u.TenantID, archive, sample)
+		return err
+	})
+	return out, err
+}
+
+// AuditPacketFile 在返回通信内容前再次确认账号有效并写入审计。
+func (p *Postgres) AuditPacketFile(ctx context.Context, u model.Principal, operation, target, request string) error {
+	return p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := packetAnalysisActor(ctx, tx, u); err != nil {
+			return err
+		}
+		return insertOperationAudit(ctx, tx, u, operation, target, request)
+	})
+}
+
 // 读取事务按固定 ID 顺序锁住有界原包集合，应用清理器须等副本验证完毕后才能标记删除。
 // 外部对象生命周期不受 PG 锁保护；读取器仍须使用指定版本和完整摘要验证。
 func (p *Postgres) WithPacketArchives(ctx context.Context, u model.Principal, ids []string, read func([]PacketArchive) error) error {

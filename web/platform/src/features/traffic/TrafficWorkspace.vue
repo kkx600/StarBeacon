@@ -9,6 +9,8 @@ import AsyncWorkspaceState from '@starbeacon/shared/components/AsyncWorkspaceSta
 import { useWorkspaceView } from '@starbeacon/shared/utils/useWorkspaceView.ts';
 import TrafficEvents from './TrafficEvents.vue';
 import { session } from '../../session';
+import { packetViewerLink } from './packetView';
+import { usePacketViewer } from './usePacketViewer';
 const PacketArchiveWorkspace = defineAsyncComponent({
   loader: () => import('@starbeacon/shared/components/PacketArchiveWorkspace.vue'),
   loadingComponent: AsyncWorkspaceState,
@@ -32,6 +34,7 @@ const PacketAnalysisWorkspace = defineAsyncComponent({
 });
 const { view, change } = useWorkspaceView(['events', 'full-traffic', 'archives', 'packet-analysis']);
 const router = useRouter();
+const viewer = usePacketViewer();
 const views = computed(() => [
   { key: 'events', label: '协议记录' },
   ...(session.current.value?.role === 'admin'
@@ -57,6 +60,8 @@ const views = computed(() => [
     <PacketArchiveWorkspace
       :api="session.api"
       :analysis="session.current.value?.role === 'admin'"
+      :viewer="viewer"
+      @open="archive => router.push(packetViewerLink('archive', archive))"
       @analyze="archive => router.push({ path: '/traffic/packet-analysis', query: { archive } })"
     />
   </template>

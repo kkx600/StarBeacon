@@ -488,8 +488,8 @@ describe('原包目录工作区', () => {
     expect(wrapper.text()).toContain('待封存');
     expect(wrapper.text()).toContain('包数与完整性尚未冻结');
     expect(wrapper.text()).not.toContain('0 包');
-    expect(wrapper.findAll('tbody button').map(item => item.text())).toEqual(['查看']);
-    await click('查看');
+    expect(wrapper.findAll('tbody button').map(item => item.text())).toEqual(['详情']);
+    await click('详情');
     const modal = document.body.querySelector('.ant-modal')!;
     expect(modal.textContent).toContain('目录只包含捕获开始时的身份');
     expect(modal.textContent).toContain(state === 'capturing' ? '正在捕获' : '尚未封存');
@@ -532,7 +532,7 @@ describe('原包目录工作区', () => {
     expect(read.mock.lastCall?.[0]).not.toContain('cursor=');
     await click('重置', host);
     expect(wrapper.get('input').element.value).toBe('');
-    await click('查看', host);
+    await click('详情', host);
     expect(read.mock.lastCall?.[0]).toBe('/packet-archives/packet_owned');
     expect(document.body.textContent).toContain('原包归档详情');
     expect(document.body.textContent).toContain('version_owned');
@@ -568,14 +568,14 @@ describe('原包目录工作区', () => {
     const wrapper = mount(PacketWorkspace, { props: { api }, global, attachTo: document.body });
     await flushPromises();
     request.mockRejectedValueOnce(new Error('对象已到期'));
-    await click('查看');
+    await click('详情');
     expect(document.body.textContent).toContain('对象已到期');
     await click('重试');
     expect(document.body.textContent).toContain('c'.repeat(64));
     wrapper.getComponent(PacketDetail).vm.$emit('close');
     await flushPromises();
     request.mockResolvedValueOnce({ ...detail, id: 'packet_other' });
-    await click('查看');
+    await click('详情');
     expect(document.body.textContent).toContain('所选目录不一致');
     wrapper.unmount();
   });
@@ -598,7 +598,7 @@ describe('原包目录工作区', () => {
     await flushPromises();
     expect(wrapper.find('form').exists()).toBe(false);
     expect(wrapper.text()).toContain('原包暂存额度已用尽');
-    expect(wrapper.findAll('tbody button').map(item => item.text())).toEqual(['查看']);
+    expect(wrapper.findAll('tbody button').map(item => item.text())).toEqual(['详情']);
     expect(wrapper.text()).toContain('1 MB');
     request.mockResolvedValueOnce({
       ...record,
@@ -617,7 +617,7 @@ describe('原包目录工作区', () => {
         expires_at: record.expires_at!,
       },
     });
-    await click('查看');
+    await click('详情');
     expect(document.body.textContent).toContain('version_owned');
     expect(document.body.textContent).toContain('完整压缩清单与原件请在主平台查看');
     const modal = document.querySelector('.ant-modal')!;

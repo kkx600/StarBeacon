@@ -30,8 +30,8 @@ import PacketArchiveDetail from './PacketArchiveDetail.vue';
 import SessionExportDialog from './SessionExportDialog.vue';
 import PacketInspector from './PacketInspector.vue';
 const message = useFeedback();
-const props = defineProps<{ api: ApiClient; local?: boolean; analysis?: boolean }>();
-const emit = defineEmits<{ analyze: [archiveID: string] }>();
+const props = defineProps<{ api: ApiClient; local?: boolean; analysis?: boolean; viewer?: boolean }>();
+const emit = defineEmits<{ analyze: [archiveID: string]; open: [archiveID: string] }>();
 const {
   page,
   pending,
@@ -145,6 +145,7 @@ const columns = [
 ];
 function inspect(row: PacketRecord) {
   if (canDownloadPacket(row) && packetCapture(row).packets) {
+    if (props.viewer) return emit('open', row.id);
     close();
     exportOpen.value = false;
     inspecting.value = row;
@@ -255,20 +256,13 @@ function inspect(row: PacketRecord) {
           <template v-else-if="column.key === 'time'">{{ formatTime(packetCapture(record).started_at) }}</template>
           <div v-else-if="column.key === 'actions'" class="table-row-actions">
             <a-button
-              v-if="analysis && canDownloadPacket(record)"
-              type="link"
-              size="small"
-              @click="emit('analyze', record.id)"
-              >取证</a-button
-            >
-            <a-button type="link" size="small" @click="view(record)">查看</a-button
-            ><a-button
               v-if="!local || canDownloadPacket(record)"
               type="link"
               size="small"
               :disabled="!canDownloadPacket(record) || !packetCapture(record).packets"
               @click="inspect(record)"
-              >协议查看</a-button
+              >逐包查看</a-button
+            ><a-button type="link" size="small" @click="view(record)">详情</a-button
             ><a-button
               v-if="!local || canDownloadPacket(record)"
               type="link"
@@ -277,6 +271,13 @@ function inspect(row: PacketRecord) {
               :loading="downloading === record.id"
               @click="download(record)"
               >下载</a-button
+            >
+            <a-button
+              v-if="analysis && canDownloadPacket(record)"
+              type="link"
+              size="small"
+              @click="emit('analyze', record.id)"
+              >取证</a-button
             >
           </div>
         </template></ListTable

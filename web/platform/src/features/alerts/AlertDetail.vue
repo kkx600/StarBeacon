@@ -18,6 +18,9 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { alertSeverityTones, statusTone } from '@starbeacon/shared/statusTones.ts';
 import { severityName } from '../overview/overview';
 import { openCopilotAlert } from '../copilot/context';
+import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
+import { usePacketViewer } from '../traffic/usePacketViewer';
+import { alertPacketLink, hasPacketFlow } from './alertPackets';
 const props = defineProps<{ alert: Alert | null; hasPrevious?: boolean; hasNext?: boolean }>();
 const deviceAlert = computed(() => props.alert?.event.dataset?.startsWith('设备告警 · ') ?? false);
 const active = ref('evidence'),
@@ -46,6 +49,22 @@ function investigate() {
     : { alert_id: props.alert.event_id, sha256: props.alert.raw_sha256 };
   void router.push({ path: '/incidents', query });
   emit('close');
+}
+const message = useFeedback();
+const viewer = usePacketViewer(),
+  locating = ref(false);
+// 在新标签页打开，返回后仍停在当前告警。
+async function openPackets() {
+  if (!props.alert || locating.value) return;
+  locating.value = true;
+  try {
+    const link = await alertPacketLink(session.api, props.alert, session.current.value?.tenant_id ?? '');
+    window.open(router.resolve(link).href, '_blank', 'noopener');
+  } catch (e) {
+    message.warning(e instanceof Error ? e.message : '原包查找失败，请重试');
+  } finally {
+    locating.value = false;
+  }
 }
 function startPlaybook() {
   if (!props.alert || locked.value || !canManageDecisionPolicies(session.current.value)) return;
@@ -118,6 +137,9 @@ function startPlaybook() {
             :disabled="locked"
             @click="investigate"
             >{{ alert.workflow?.incident_id ? '查看关联事件' : '建立事件调查' }}</a-button
+          >
+          <a-button v-if="viewer && !deviceAlert && hasPacketFlow(alert)" :loading="locating" @click="openPackets"
+            >查看原包</a-button
           >
           <a-button
             v-if="canManageDecisionPolicies(session.current.value) && !deviceAlert"

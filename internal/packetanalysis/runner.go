@@ -17,6 +17,7 @@ import (
 
 const (
 	nativeLauncher = "/opt/tshark/bin/packet-analysis"
+	nativeBrowser  = "/opt/tshark/bin/sharkd"
 	MaxRunTime     = 10 * time.Minute
 )
 
@@ -35,6 +36,7 @@ type Runner struct {
 	root    string
 	bwrap   string
 	ready   chan struct{}
+	browse  bool
 	catalog ProtocolCatalog
 }
 
@@ -55,7 +57,9 @@ func NewRunner(root string) (*Runner, error) {
 	if err != nil || !filepath.IsAbs(bwrap) {
 		return nil, fmt.Errorf("%w：找不到受信的 Bubblewrap 执行路径", ErrIsolation)
 	}
-	return &Runner{root: canonical, bwrap: bwrap, ready: make(chan struct{})}, nil
+	// 逐包查看使用同一版本的常驻解析程序，旧的解析环境没有这个程序。
+	_, missing := os.Stat(filepath.Join(canonical, nativeBrowser))
+	return &Runner{root: canonical, bwrap: bwrap, ready: make(chan struct{}), browse: missing == nil}, nil
 }
 
 // Verify 在隔离环境中启动一次解析器并读取协议目录。首次读取程序库较慢，磁盘繁忙时可能超过一分钟，
@@ -105,6 +109,9 @@ func (r *Runner) verify(ctx context.Context) error {
 	}
 	return nil
 }
+
+// CanBrowse 说明解析环境是否带有逐包查看程序。
+func (r *Runner) CanBrowse() bool { return r != nil && r.browse }
 
 func (r *Runner) Catalog() ProtocolCatalog {
 	if r == nil {

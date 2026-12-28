@@ -1,4 +1,4 @@
-// 离线镜像入口只接受一次受限分析，使用固定程序、输入路径和环境。
+// 离线镜像入口只接受受限的分析或逐包查看，使用固定程序、输入路径和环境。
 package main
 
 import (
@@ -12,7 +12,10 @@ import (
 	"github.com/kkx600/StarBeacon/internal/packetanalysis"
 )
 
-const tshark = "/opt/tshark/bin/tshark"
+const (
+	tshark = "/opt/tshark/bin/tshark"
+	sharkd = "/opt/tshark/bin/sharkd"
+)
 
 var environment = []string{
 	"LANG=C.UTF-8",
@@ -38,6 +41,7 @@ func launch(args []string) error {
 	if err := verifyOfflineNetwork(); err != nil {
 		return err
 	}
+	program, processorSeconds := tshark, uint64(600)
 	var command []string
 	var inputLimit int64
 	switch {
@@ -59,6 +63,10 @@ func launch(args []string) error {
 			return err
 		}
 		inputLimit = packetanalysis.MaxInputBytes
+	case len(args) == 1 && args[0] == "browse":
+		// 从标准输入逐行接收查询，没有网络监听。
+		program, processorSeconds = sharkd, 3600
+		command, inputLimit = []string{"-"}, packetanalysis.MaxInputBytes
 	case len(args) == 1 && args[0] == "decryption-baseline":
 		command, inputLimit = packetanalysis.NativeDecryptionArguments(false), packetanalysis.MaxTLSCaptureBytes
 	case len(args) == 1 && args[0] == "decryption-verify":
@@ -81,7 +89,7 @@ func launch(args []string) error {
 		ceiling  uint64
 	}{
 		{syscall.RLIMIT_AS, 4 << 30},
-		{syscall.RLIMIT_CPU, 600},
+		{syscall.RLIMIT_CPU, processorSeconds},
 		{syscall.RLIMIT_FSIZE, packetanalysis.MaxNativeFileBytes},
 		{syscall.RLIMIT_NOFILE, 64},
 		{syscall.RLIMIT_CORE, 0},
@@ -90,7 +98,7 @@ func launch(args []string) error {
 			return errors.New("无法设置离线解析器资源预算")
 		}
 	}
-	return syscall.Exec(tshark, append([]string{tshark}, command...), environment)
+	return syscall.Exec(program, append([]string{program}, command...), environment)
 }
 
 func verifyOfflineNetwork() error {

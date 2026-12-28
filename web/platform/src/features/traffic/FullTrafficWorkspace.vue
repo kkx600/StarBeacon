@@ -4,7 +4,7 @@ import { refreshing } from '@starbeacon/shared/refresh.ts';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { DownloadOutlined } from '@ant-design/icons-vue';
 import { Select as ASelect } from 'ant-design-vue';
-import { RouterLink } from 'vue-router';
+import { RouterLink, useRouter } from 'vue-router';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
@@ -21,6 +21,8 @@ import { formatBytes } from '@starbeacon/shared/utils/format.ts';
 import type { SegmentFlowSource } from '@starbeacon/shared/packetInspection.ts';
 import { session } from '../../session';
 import { usePacketStorage } from '../settings/usePacketStorage';
+import { flowFilter, packetViewerLink } from './packetView';
+import { usePacketViewer } from './usePacketViewer';
 import IPAddress from '../../components/IPAddress.vue';
 import {
   defaultFlowFilters,
@@ -33,6 +35,8 @@ import {
   type PacketFlowRow,
 } from './packetFlows';
 
+const router = useRouter(),
+  viewer = usePacketViewer();
 const fields = reactive(defaultFlowFilters());
 const applied = shallowRef(flowQuery(fields, Date.now(), defaultPageSize));
 const result = shallowRef<PacketFlowPage>({ items: [], page: 1, page_size: defaultPageSize, total: 0 });
@@ -166,6 +170,16 @@ function saveFile(blob: Blob, name: string) {
   link.click();
   release = setTimeout(revokeFile, 1000);
 }
+function inspect(row: PacketFlowRow) {
+  const source = flowSource(row);
+  if (!source) return;
+  if (!viewer.value) {
+    selected.value = source;
+    return;
+  }
+  const filter = flowFilter({ a: row.source, b: row.destination, transport: row.network.transport });
+  void router.push(packetViewerLink('archive', source.archiveID, filter));
+}
 function stopDownload() {
   downloader?.abort();
   downloader = undefined;
@@ -208,7 +222,7 @@ onScopeDispose(stopDownload);
 <template>
   <PageHeader
     title="全流量回溯"
-    description="按时间和双向五元组查找会话分段。端点 A 与 B 采用固定排序，流向没有经过核验。"
+    description="按时间和两端地址查找会话分段。两个端点不分先后，只填一个即可查出它的全部会话。"
     notice="每行对应一个采集窗口。查询使用分段末包时间，留存状态表示窗口内捕获字节的策略结果。快照下载仅包含该分段实际留存的报文。"
   >
     <span class="muted">当前留存策略 {{ policy }}</span>
@@ -300,7 +314,7 @@ onScopeDispose(stopDownload);
           <template v-else-if="column.key === 'action'">
             <span v-if="record.details.segment.retention === 'metadata_only'" class="muted">无留存报文</span>
             <span v-else class="row-actions">
-              <a-button size="small" type="link" @click="selected = flowSource(record)">逐包查看</a-button>
+              <a-button size="small" type="link" @click="inspect(record)">逐包查看</a-button>
               <a-button
                 size="small"
                 type="link"
