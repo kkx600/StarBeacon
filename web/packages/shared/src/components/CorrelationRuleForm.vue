@@ -79,7 +79,7 @@ async function submit() {
     <a-alert
       type="info"
       show-icon
-      message="规则用于已有告警的窗口回测。保存不会启用实时关联，不生成告警或设备动作。"
+      message="关联规则目前用于历史告警的回测，保存后不会实时产生告警。"
       class="section-gap"
     />
     <a-alert

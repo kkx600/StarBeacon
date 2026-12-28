@@ -323,7 +323,7 @@ watch(admin, value => {
         :loading="groupPending"
         :error="groupError"
         :empty="!groupPage.items.length"
-        description="当前条件下没有分组。管理员可创建分组，再将探针归入对应站点。"
+        description="没有找到分组。创建分组后，可以把探针归到对应站点。"
         @retry="groups.refresh"
         ><GroupTable
           :items="groupPage.items"

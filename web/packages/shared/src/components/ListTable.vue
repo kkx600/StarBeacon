@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="Row extends object, Column extends ListColumn<Row>">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, h, inject, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { Checkbox as ACheckbox, Popover as APopover, Table as ATable, type TableProps } from 'ant-design-vue';
 import { SettingOutlined } from '@ant-design/icons-vue';
 import {
@@ -11,6 +11,7 @@ import {
   totalWidth,
   type ListColumn,
 } from '../tableColumns';
+import { sensorDirectory } from '../sensorDirectory';
 
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
@@ -28,6 +29,24 @@ const props = withDefaults(
 // 组件库的插槽类型未携带传入表格的行与列类型。
 type TableCell = { column: Column; record: Row; text: unknown; index: number };
 defineSlots<{ bodyCell?: (cell: TableCell) => unknown; emptyText?: () => unknown }>();
+
+// 探针列显示名称，编号留在悬停提示里。
+const sensors = inject(sensorDirectory, undefined);
+const sensorColumn = (column: Column) => 'dataIndex' in column && column.dataIndex === 'sensor_id';
+onMounted(() => {
+  if (props.columns.some(sensorColumn)) void sensors?.load();
+});
+function named(column: Column): Column {
+  const names = sensors?.names.value;
+  if (!names?.size || !sensorColumn(column)) return column;
+  return {
+    ...column,
+    title: /^探针(编号|标识)$/.test(columnTitle(column)) ? '探针' : column.title,
+    className: undefined,
+    customRender: ({ text }: { text: unknown }) =>
+      h('span', { title: String(text) }, names.get(String(text)) ?? String(text)),
+  };
+}
 
 const shell = ref<HTMLElement>();
 const available = ref(0);
@@ -64,6 +83,7 @@ const shown = (column: Column) => choices.value[columnID(column)] ?? !collapsed.
 const visible = computed(() =>
   props.columns
     .filter(shown)
+    .map(named)
     .map(column =>
       isIdentifier(column)
         ? { ...column, className: [column.className, 'cell-identifier'].filter(Boolean).join(' ') }

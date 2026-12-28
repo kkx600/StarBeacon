@@ -620,7 +620,7 @@
       "id": "playbook-runs",
       "workspace": "playbooks",
       "path": "/response/playbook-runs",
-      "title": "编排运行记录",
+      "title": "运行记录",
       "module": "playbookRuns",
       "admin": true
     },

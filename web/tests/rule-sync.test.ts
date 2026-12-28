@@ -436,6 +436,6 @@ describe('规则同步页面操作', () => {
     await flushPromises();
     request.mockResolvedValueOnce({ items: [], next_cursor: '' });
     await click('刷新');
-    expect(wrapper.text()).toContain('暂无规则同步计划');
+    expect(wrapper.text()).toContain('还没有同步计划');
   });
 });

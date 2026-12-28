@@ -24,7 +24,7 @@ const publication = {
 
 beforeEach(() => request.mockReset());
 
-describe('规则一次同步全部采集器', () => {
+describe('规则一次发布到全部采集器', () => {
   it('分开显示回退、待处理和升级等待，过期观测只作最近核实记录', async () => {
     const router = createRouter({
       history: createMemoryHistory(),
@@ -96,11 +96,11 @@ describe('规则一次同步全部采集器', () => {
     negative!.vm.$emit('update:value', 'negative');
     await wrapper.getComponent(Switch).setValue(true, 'checked');
     await flushPromises();
-    expect(button('同步全部采集器')?.disabled).toBe(true);
+    expect(button('发布到全部采集器')?.disabled).toBe(true);
     const fields = wrapper.findAllComponents(InputNumber).slice(1);
     [2.1, 1.15, 61, 1000, 60].forEach((value, i) => fields[i]!.vm.$emit('update:value', value));
     await flushPromises();
-    expect(button('同步全部采集器')?.disabled).toBe(true);
+    expect(button('发布到全部采集器')?.disabled).toBe(true);
     fields[2]!.vm.$emit('update:value', 20);
     await flushPromises();
     const quality = {
@@ -135,7 +135,7 @@ describe('规则一次同步全部采集器', () => {
         },
       ],
     });
-    await click('同步全部采集器');
+    await click('发布到全部采集器');
     expect(request.mock.calls[1]?.[1].body.quality).toEqual(quality);
     expect(document.body.textContent).toContain('1.15 个百分点');
     expect(document.body.textContent).toContain('已回退');
@@ -167,13 +167,13 @@ describe('规则一次同步全部采集器', () => {
       global: { plugins: [registerAnt, router] },
     });
     await flushPromises();
-    expect(button('同步全部采集器')?.disabled).toBe(true);
+    expect(button('发布到全部采集器')?.disabled).toBe(true);
     const [positive, negative] = wrapper.findAllComponents(Select);
     positive!.vm.$emit('update:value', 'positive');
     negative!.vm.$emit('update:value', 'negative');
     await flushPromises();
     request.mockRejectedValueOnce(new Error('连接中断，结果待核实'));
-    await click('同步全部采集器');
+    await click('发布到全部采集器');
     expect(document.body.textContent).toContain('结果待核实');
     const first = request.mock.lastCall!;
     expect(first[0]).toBe('/rule-releases');

@@ -15,13 +15,18 @@ const emit = defineEmits<{ save: [change: ChannelChange]; close: [] }>();
 const updateConnection = shallowRef(!props.record),
   formError = shallowRef('');
 const id = props.record?.id ?? 'channel_' + crypto.randomUUID().replaceAll('-', '');
+function localTime(value?: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
 const model = reactive({
   streams: [...(props.record?.streams ?? ['alerts'])] as LogStream[],
   name: props.record?.name ?? '',
   kind: props.record?.kind ?? ('webhook' as ChannelKind),
   enabled: props.record?.enabled ?? true,
   severities: [...(props.record?.severities ?? ['high', 'medium'])],
-  mutedUntil: props.record?.muted_until ?? '',
+  mutedUntil: localTime(props.record?.muted_until),
   escalationSeconds: props.record?.escalation_seconds ?? 0,
   notifyRecurrence: props.record?.notify_recurrence ?? false,
   endpoint: '',
@@ -203,13 +208,13 @@ function save() {
             v-model:checked="model.enabled"
             checked-children="启用"
             un-checked-children="停用" /></a-form-item
-        ><a-form-item label="静默截止时间" html-for="channel-mute"
+        ><a-form-item label="静默至（留空不静默）" html-for="channel-mute"
           ><a-input
             id="channel-mute"
             aria-label="静默截止时间"
             v-model:value="model.mutedUntil"
-            :maxlength="40"
-            placeholder="留空表示不静默，例如 2026-10-03T18:00:00+08:00"
+            type="datetime-local"
+            title="留空表示不静默"
         /></a-form-item>
       </div>
       <Checkbox v-if="record" v-model:checked="updateConnection" :disabled="pending">更新连接信息</Checkbox>
@@ -321,7 +326,7 @@ function save() {
           <a-alert
             v-if="model.kind.startsWith('syslog_')"
             type="info"
-            message="Syslog 使用字节计数分帧。传输写入不代表日志服务器已落盘。"
+            message="发送成功只说明日志已传出，是否保存请在日志服务器上确认。"
             show-icon
             class="section-gap"
           />

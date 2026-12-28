@@ -135,7 +135,7 @@ onScopeDispose(() => {
       type="info"
       show-icon
       class="section-gap"
-      message="完整会话需核实真实握手、双向字节连续性及 FIN 关闭确认。缺失时返回原因；快照只保存实际匹配报文。TLS 密文不会因此解密。"
+      message="“完整会话”要求握手、双向数据和关闭都齐全，缺失时会说明原因。不齐全时可以改用快照，导出实际留存的报文。"
     />
     <p v-if="source" class="muted export-source">
       已选择 {{ archives.length }} 个切片 · {{ formatBytes(rawBytes) }} · {{ source.sensor_id }} /

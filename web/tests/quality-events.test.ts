@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { Select } from 'ant-design-vue';
 import { shallowRef } from 'vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import { qualityCounters, type QualityReport, type QualityCounterKey } from '../packages/shared/src/detectionQuality';
@@ -89,6 +90,13 @@ beforeEach(() => {
   });
 });
 
+async function customTime(wrapper: VueWrapper, prefix: string) {
+  wrapper
+    .findAllComponents(Select)
+    .find(item => item.props('id') === prefix + '-range')!
+    .vm.$emit('update:value', 0);
+  await flushPromises();
+}
 describe('质量事件范围与历史回执', () => {
   it('保存纳秒和原生大数，查询参数拒绝无限时间与非法身份', () => {
     const got = readQualityPage(fixture(), query, 'tenant_owned');
@@ -312,7 +320,7 @@ describe('质量事件交互', () => {
     await flushPromises();
     expect(wrapper.find('section.quality-history').exists()).toBe(false);
     expect(document.querySelectorAll('.ant-table-wrapper')).toHaveLength(1);
-    expect(document.body.textContent).toContain('历史区间快照');
+    expect(document.body.textContent).toContain('不代表探针现在的状态');
     expect(document.body.textContent).toContain('9,007,199,254,740,993');
     expect(document.body.textContent).toContain('存在覆盖限制');
     expect(document.body.textContent).not.toContain('观测已过期');
@@ -370,6 +378,7 @@ describe('质量事件交互', () => {
     wrapper.findComponent(QualityEventsPanel).vm.$emit('retry');
     await flushPromises();
     expect(wrapper.text()).toContain('索引暂不可用');
+    await customTime(wrapper, 'quality');
     await wrapper.get('#quality-start').setValue('bad');
     wrapper.findComponent(QualityEventsFilters).vm.$emit('query');
     await flushPromises();

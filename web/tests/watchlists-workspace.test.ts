@@ -464,7 +464,7 @@ describe('名单表单与单表目录交互', () => {
     await click('关闭');
     await rowMenu('范围核验');
     await vi.waitFor(() => expect(body().text()).toContain('当前范围允许启用'));
-    expect(body().text()).toContain('不查询全部历史流量');
+    expect(body().text()).toContain('不会查询历史流量');
     await body().get('#watchlist-test-values').setValue('192.0.2.10');
     await click('执行核验');
     await vi.waitFor(() => expect(body().text()).toContain('材料匹配'));
@@ -589,11 +589,11 @@ describe('名单表单与单表目录交互', () => {
   it('空目录与加载错误分开，查看账号不能创建或操作名单', async () => {
     request.mockResolvedValue({ items: [], next_cursor: '' });
     const w = await screen();
-    expect(w.text()).toContain('当前条件下没有名单');
+    expect(w.text()).toContain('没有找到名单');
     request.mockRejectedValueOnce(new Error('读取失败'));
     await click('刷新');
     expect(w.text()).toContain('读取失败');
-    expect(w.text()).not.toContain('当前条件下没有名单');
+    expect(w.text()).not.toContain('没有找到名单');
     good();
     user.value = { ...principal, role: 'viewer' };
     await vi.waitFor(() => expect(w.findComponent(WatchlistTable).exists()).toBe(true));

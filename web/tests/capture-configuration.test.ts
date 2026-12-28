@@ -70,7 +70,7 @@ describe('平台采集配置', () => {
   it('先读取设备实际观测，再绑定注册身份、期望修订及摘要下发；失败保留草稿和幂等键', async () => {
     const wrapper = await modal();
     expect(request.mock.calls[0]?.[0]).toBe('/sensors');
-    expect(document.body.textContent).toContain('配置经平台签名后下发');
+    expect(document.body.textContent).toContain('应用配置会重启检测进程');
     const form = wrapper.getComponent(CaptureForm);
     await form.get('input[aria-label="BPF 捕获过滤器"]').setValue('  tcp port 8088  ');
     request.mockRejectedValueOnce(new Error('暂时无法提交'));

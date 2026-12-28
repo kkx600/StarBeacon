@@ -309,7 +309,9 @@ onMounted(() => void refresh());
     @cancel="emit('close')"
   >
     <template v-if="view === 'form' && rulePackage">
-      <p class="page-description">{{ rulePackage.name }} · 发布范围为当前租户全部启用的采集器。</p>
+      <p class="page-description">
+        将 {{ rulePackage.name }} 发布到全部启用的采集器。发布前先用两份样本验证：一份应当触发告警，一份不应触发。
+      </p>
       <a-alert v-if="error" type="error" show-icon :message="error" class="section-gap" />
       <a-form :model="form" layout="vertical" :disabled="submitting || uncertain || pending" @finish="publish">
         <a-form-item label="规则修订" required
@@ -320,35 +322,39 @@ onMounted(() => void refresh());
             :precision="0"
             aria-label="规则修订"
         /></a-form-item>
-        <a-form-item label="正样本" required
+        <a-form-item label="应触发告警的样本" required
           ><a-select
-            v-model:value="form.positive"
+            :value="form.positive || undefined"
+            @update:value="value => (form.positive = String(value ?? ''))"
             show-search
             option-filter-prop="label"
             :options="sampleOptions"
             aria-label="正样本"
+            placeholder="选择包含攻击特征的样本"
         /></a-form-item>
-        <a-form-item label="反样本" required
+        <a-form-item label="不应触发告警的样本" required
           ><a-select
-            v-model:value="form.negative"
+            :value="form.negative || undefined"
+            @update:value="value => (form.negative = String(value ?? ''))"
             show-search
             option-filter-prop="label"
             :options="sampleOptions"
             aria-label="反样本"
+            placeholder="选择正常流量的样本"
         /></a-form-item>
         <RuleQualityFields v-model="quality" :disabled="submitting || uncertain || pending" />
       </a-form>
-      <a-space>
+      <div class="publish-actions">
+        <a-button type="link" :disabled="submitting || uncertain" @click="show()">查看发布记录</a-button>
+        <a-button :disabled="submitting || uncertain" @click="emit('single', rulePackage.id)">单台发布与回滚</a-button>
         <a-button
           type="primary"
           :loading="submitting"
           :disabled="pending || (!uncertain && !canPublish)"
           @click="publish"
-          >{{ uncertain ? '核对原提交' : '同步全部采集器' }}</a-button
+          >{{ uncertain ? '核对原提交' : '发布到全部采集器' }}</a-button
         >
-        <a-button :disabled="submitting || uncertain" @click="emit('single', rulePackage.id)">单台发布与回滚</a-button>
-        <a-button :disabled="submitting || uncertain" @click="show()">发布记录</a-button>
-      </a-space>
+      </div>
     </template>
     <template v-else>
       <div class="table-toolbar section-gap">
@@ -434,3 +440,14 @@ onMounted(() => void refresh());
     </template>
   </a-modal>
 </template>
+<style scoped>
+.publish-actions {
+  display: flex;
+  gap: var(--related-gap);
+  justify-content: flex-end;
+}
+.publish-actions > :first-child {
+  margin-right: auto;
+  padding-inline: 0;
+}
+</style>

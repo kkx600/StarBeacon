@@ -76,6 +76,10 @@ function search() {
   close();
   model.search(draft);
 }
+function resetFilter() {
+  Object.assign(draft, { policy_id: '', triage_id: '', status: '' });
+  search();
+}
 function refresh() {
   close();
   model.refresh();
@@ -134,7 +138,8 @@ onScopeDispose(() => read?.abort());
         />
       </div>
       <template #actions
-        ><a-button type="primary" html-type="submit" :disabled="model.pending.value">检索</a-button></template
+        ><a-button type="primary" html-type="submit" :disabled="model.pending.value">查询</a-button>
+        <a-button :disabled="model.pending.value" @click="resetFilter">重置</a-button></template
       >
     </ListFilters>
   </form>
@@ -145,8 +150,8 @@ onScopeDispose(() => read?.abort());
       :empty="!model.page.value.items.length"
       :description="
         Object.values(model.filter.value).some(Boolean)
-          ? '没有符合筛选条件的评估记录。请调整条件后重新检索。'
-          : '暂无评估记录。使用本人研判材料执行影子评估后，可在此查看判断快照。'
+          ? '没有符合筛选条件的评估记录。可以调整条件后重新查询。'
+          : '还没有评估记录。在决策策略中试运行后，每次的判断结果会列在这里。'
       "
       @retry="model.refresh"
     >

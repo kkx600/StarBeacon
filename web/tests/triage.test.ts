@@ -414,7 +414,7 @@ describe('告警模型研判交互', () => {
     expect(request.mock.calls.find(c => c[1]?.method === 'POST')?.[1].body).toEqual(triageInput);
     expect(message.success).toHaveBeenCalledWith('模型研判作业已提交');
     expect(wrapper.text()).toContain('模型自评分 87.0%');
-    expect(wrapper.text()).toContain('未经校准');
+    expect(wrapper.text()).toContain('需要人工复核');
     expect(wrapper.text()).toContain('/owned-validation');
     expect(wrapper.text()).toContain('1000999');
     expect(wrapper.text()).toContain('100 ms');

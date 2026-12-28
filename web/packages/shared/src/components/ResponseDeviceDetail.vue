@@ -19,7 +19,7 @@ onScopeDispose(() => clearInterval(timer));
       ><a-alert
         type="info"
         show-icon
-        message="目录来自探针心跳。具备提交条件仅表示预检通过，提交时平台与采集器仍会核对权限、身份、配置和目标范围。"
+        message="“具备提交条件”表示预检通过，实际提交时还会再次核对权限和目标范围。"
         class="section-gap"
       /><a-descriptions bordered :column="1" size="small"
         ><a-descriptions-item label="设备标识">{{ device.device_id }}</a-descriptions-item

@@ -255,10 +255,9 @@ describe('AI 值守和全局助手', () => {
       await vi.waitFor(() => expect(document.querySelector('.ant-drawer-content')).toBeTruthy());
       const drawer = new DOMWrapper(document.querySelector('.ant-drawer-content')!);
       expect(drawer.text()).toContain('同租户页面');
-      expect(drawer.text()).not.toContain('生成联动插件');
       expect(drawer.text()).not.toContain('打开智能对话');
       expect(router.currentRoute.value.path).toBe('/main');
-      await drawer.get('textarea').setValue('查询最近 12 小时的高危告警');
+      await drawer.get('input[aria-label="检索描述"]').setValue('查询最近 12 小时的高危告警');
       await drawer.get('form').trigger('submit');
       await flushPromises();
       expect(drawer.text()).toContain('7 条匹配告警');
@@ -403,11 +402,17 @@ describe('AI 值守和全局助手', () => {
     );
   });
 
-  it('解释以当前总览筛选和真实处置指标为准，并能打开只生成草稿的插件入口', async () => {
+  it('解释以当前总览筛选和真实处置指标为准，示例可直接查找并打开告警', async () => {
     const router = await routerFor('/main');
     request.mockImplementation(async (path: string) => {
       if (path.startsWith('/decision-plans/metrics?')) return metrics;
-      if (path === '/models/providers') return { items: [], available: false };
+      if (path === '/alerts/search')
+        return {
+          items: [
+            { event_id: 'event_1', '@timestamp': '2026-10-02T00:00:00Z', severity: 'high', rule: { name: 'API 命中' } },
+          ],
+          total: 1,
+        };
       return { items: [], next_cursor: '', execution_available: false };
     });
     const wrapper = mount(CopilotDrawer, {
@@ -425,12 +430,11 @@ describe('AI 值守和全局助手', () => {
       await click('解释本页数据');
       await flushPromises();
       expect(drawer.text()).toContain('已完成研判 18 条');
-      await click('研判当前告警');
-      expect(drawer.get('a[href="/alerts/list"]').text()).toBe('打开告警列表');
-      await click('生成联动插件');
-      await flushPromises();
-      expect(document.querySelector('.ant-modal-title')?.textContent).toBe('AI 生成插件');
-      expect(request.mock.calls.some(([path]) => path === '/response-plugin-generation/jobs')).toBe(true);
+      // 没有带入告警时不显示研判入口。
+      expect(drawer.text()).not.toContain('研判这条告警');
+      await click('最近24小时的高危告警');
+      expect(drawer.text()).toContain('1 条匹配告警');
+      expect(drawer.get('.copilot-result a').attributes('href')).toContain('/alerts/list?alert=event_1&at=');
       expect(drawer.get('a[href="/ai/assistant"]').text()).toBe('打开智能对话');
     } finally {
       wrapper.unmount();

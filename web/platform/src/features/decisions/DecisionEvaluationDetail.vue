@@ -16,12 +16,7 @@ defineEmits<{ close: []; respond: [record: EvaluationRecord] }>();
     :body-style="{ maxHeight: 'calc(100vh - 220px)', overflowY: 'auto' }"
     @cancel="$emit('close')"
   >
-    <a-alert
-      type="info"
-      show-icon
-      message="本记录保存评估时的策略和判断快照。判断与独立授权分别留档；判断本身不授予执行权限，也不证明攻击成功或设备处置效果。"
-      class="section-gap"
-    />
+    <a-alert type="info" show-icon message="这里是当时的判断记录，判断本身不会触发处置。" class="section-gap" />
     <dl class="evaluation-detail">
       <dt>评估标识</dt>
       <dd class="technical">{{ record.id }}</dd>

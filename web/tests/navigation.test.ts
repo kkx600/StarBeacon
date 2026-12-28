@@ -73,9 +73,8 @@ describe('业务导航与路由契约', () => {
     try {
       await tab('关联规则', '/detection/correlation/rules');
       expect(router.currentRoute.value.fullPath).toBe('/detection/correlation/rules?start=2026-10-19#scope');
-      await tab('窗口回测', '/detection/correlation/backtest');
       await router.replace({
-        path: router.currentRoute.value.path,
+        path: '/detection/correlation/backtest',
         query: { ...router.currentRoute.value.query, rule_id: 'corr_test', revision: '1' },
         hash: '#scope',
       });

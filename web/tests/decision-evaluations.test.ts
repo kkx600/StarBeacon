@@ -259,7 +259,7 @@ describe('评估档案读取与交互', () => {
     request.mockResolvedValue({ items: [], next_cursor: '' });
     const w = mount(DecisionEvaluationsWorkspace, { attachTo: document.body, global: { plugins: [registerAnt] } });
     await flushPromises();
-    expect(w.text()).toContain('暂无评估记录');
+    expect(w.text()).toContain('还没有评估记录');
     await w.get('input').setValue('policy_missing');
     await w.get('form').trigger('submit');
     await flushPromises();

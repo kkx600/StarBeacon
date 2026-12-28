@@ -17,7 +17,7 @@ const states = {
     ><a-alert
       type="info"
       show-icon
-      message="核对固定配置文件的访问权限、结构及运行绑定，不读取凭据内容、不测试设备连通性，也不应用配置。"
+      message="只检查配置文件的权限和格式，不会读取凭据、连接设备或应用配置。"
       class="section-gap"
     /><StatePanel :loading="pending" :error="error" @retry="emit('retry')"
       ><template v-if="result"

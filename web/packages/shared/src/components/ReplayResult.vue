@@ -127,7 +127,7 @@ const columns = [
     type="info"
     show-icon
     message="HTTP Raw 合成样本"
-    description="三次握手、地址及包时间由离线封装生成。请求字节保持原样，无合成 HTTP 响应；结果不能证明真实网络通信或攻击成功。"
+    description="样本由请求内容生成，请求字节保持原样，地址、握手和时间是模拟的，没有响应。"
     class="section-gap"
   />
   <MetricBar :items="metrics" />

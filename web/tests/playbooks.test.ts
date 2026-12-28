@@ -133,6 +133,15 @@ async function routerFor(path: string) {
   await router.push(path);
   return router;
 }
+// 新建弹窗中的选项由标题和说明组成，按标题选择。
+async function choose(title: string) {
+  const option = [...document.querySelectorAll<HTMLButtonElement>('.create-options button')].find(item =>
+    item.textContent?.includes(title),
+  );
+  expect(option, `新建编排应提供 ${title}`).toBeDefined();
+  option!.click();
+  await flushPromises();
+}
 function clicked(label: string, wrapper: VueWrapper) {
   return click(label, wrapper.element);
 }
@@ -189,9 +198,12 @@ describe('受控编排工作台', () => {
     const w = mount(PlaybooksView, { attachTo: document.body, global: { plugins: [registerAnt, router] } });
     roots.push(w);
     await flushPromises();
-    await clicked('新建自动编排', w);
+    await clicked('新建编排', w);
+    await choose('告警自动触发');
     expect(w.text()).toContain('每小时启动上限');
-    await clicked('导入模板', w);
+    await clicked('返回列表', w);
+    await clicked('新建编排', w);
+    await choose('导入模板');
     const dialog = new DOMWrapper(document.body);
     await dialog.get('#playbook-template').setValue('错误的模板');
     await click('载入草稿');
@@ -358,6 +370,9 @@ describe('受控编排工作台', () => {
     const w = mount(PlaybooksView, { attachTo: document.body, global: { plugins: [registerAnt, router] } });
     roots.push(w);
     await flushPromises();
+    expect(w.text()).toContain('选择一条已发布的人工编排');
+    await clicked('新建编排', w);
+    await choose('在告警中手动运行');
     await w.get('#playbook-name').setValue('配置审查');
     await clicked('保存草稿', w);
     expect(w.text()).toContain('保存回执待核对');
@@ -365,8 +380,8 @@ describe('受控编排工作台', () => {
     const writes = api.mock.calls.filter(([path]) => path === '/playbooks');
     expect(writes[0]?.[1].headers).toEqual(writes[1]?.[1].headers);
     expect(writes[0]?.[1].body).toMatchObject({ expected_revision: 0, definition: { name: '配置审查' } });
-    await clicked('预览出口', w);
-    expect(document.body.textContent).toContain('步骤出口');
+    await clicked('查看步骤走向', w);
+    expect(document.body.textContent).toContain('步骤走向');
     await new DOMWrapper(document.body).get('.ant-modal-close').trigger('click');
     await clicked('发布修订', w);
     await click('发布修订', document.querySelector('.playbook-publication')!);
@@ -420,17 +435,21 @@ describe('受控编排工作台', () => {
       return catalog(path);
     });
     const router = await routerFor('/response/playbooks');
-    const w = mount(PlaybooksView, { global: { plugins: [registerAnt, router] } });
+    const w = mount(PlaybooksView, { attachTo: document.body, global: { plugins: [registerAnt, router] } });
     roots.push(w);
     await flushPromises();
     expect(w.text()).toContain('编排目录暂时不可用');
     await clicked('重试', w);
-    expect(w.text()).toContain('修订 1 · 草稿');
-    await clicked('新建人工编排', w);
+    expect(w.get('.record-link').text()).toBe('待校验编排');
+    expect(w.text()).toContain('在告警中手动运行');
+    await clicked('新建编排', w);
+    await choose('在告警中手动运行');
     expect(w.findAll('.flow-step')).toHaveLength(1);
-    w.getComponent(Select).vm.$emit('update:value', rowID);
-    await nextTick();
+    await clicked('返回列表', w);
+    await clicked('编辑', w);
+    expect(router.currentRoute.value.query.edit).toBe(rowID);
     expect(w.findAll('.flow-step')).toHaveLength(2);
+    expect(w.text()).toContain('修订 1 · 草稿');
     await w.get('#playbook-name').setValue('待核对的新修订');
     await clicked('保存草稿', w);
     expect(api).toHaveBeenCalledWith(
@@ -470,6 +489,8 @@ describe('受控编排工作台', () => {
     const w = mount(PlaybooksView, { attachTo: document.body, global: { plugins: [registerAnt, router] } });
     roots.push(w);
     await flushPromises();
+    await clicked('新建编排', w);
+    await choose('在告警中手动运行');
     await clicked('AI生成编排', w);
     const composer = w.getComponent(CopilotAnalysis);
     composer.getComponent(Select).vm.$emit('update:value', analysisProvider.id);

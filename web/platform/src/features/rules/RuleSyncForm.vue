@@ -70,7 +70,7 @@ function submit() {
     <a-alert
       type="info"
       show-icon
-      message="授权仅适用于指定规则修订和探针注册代次。系统逐步执行装载检查、正反样本重放及发布，不跟随未批准修订。"
+      message="每次同步先检查规则能否装载，再用样本验证，全部通过后才发布到这台探针。"
       class="section-gap"
     />
     <a-alert
@@ -102,7 +102,8 @@ function submit() {
         /></a-form-item>
         <a-form-item label="目标探针" required
           ><a-select
-            v-model:value="form.spec.sensor_id"
+            :value="form.spec.sensor_id || undefined"
+            @update:value="value => (form.spec.sensor_id = String(value ?? ''))"
             :options="sensorOptions"
             :disabled="!!plan"
             show-search
@@ -126,7 +127,8 @@ function submit() {
         >
         <a-form-item label="规则包" required
           ><a-select
-            v-model:value="form.spec.package_id"
+            :value="form.spec.package_id || undefined"
+            @update:value="value => (form.spec.package_id = String(value ?? ''))"
             :options="packageOptions"
             :disabled="!!inFlight"
             show-search

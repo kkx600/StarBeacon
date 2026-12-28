@@ -10,7 +10,7 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { entryLabels, pluginEntries, type PluginVersion } from '@starbeacon/shared/responsePlugins.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import PluginWorkspaceTabs from '../features/plugins/PluginWorkspaceTabs.vue';
+import ScreenTabs from '../components/ScreenTabs.vue';
 import PluginEditor from '../features/plugins/PluginEditor.vue';
 import PluginGenerationDialog from '../features/plugins/PluginGenerationDialog.vue';
 import PluginOperationsPanel from '../features/plugins/PluginOperationsPanel.vue';
@@ -74,7 +74,7 @@ watch(scope, () => {
 </script>
 
 <template>
-  <PluginWorkspaceTabs active="plugins" />
+  <ScreenTabs workspace="devices" label="联动设备功能" />
   <PageHeader title="联动插件" description="插件通过模拟、真实设备只读和能力验收后，可签名下发到指定采集器。">
     <RefreshControl :loading="loading" @refresh="refresh" />
     <a-button @click="generationOpen = true"><RobotOutlined /> AI 生成插件</a-button>

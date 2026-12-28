@@ -138,7 +138,7 @@ watch(
       :loading="pending"
       :error="dialog ? '' : error"
       :empty="!data?.items?.length"
-      description="暂无服务身份。"
+      description="还没有服务身份。为调用平台接口的程序创建身份，按范围授权。"
       @retry="refresh"
     >
       <ListTable

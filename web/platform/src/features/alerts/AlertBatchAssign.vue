@@ -93,7 +93,8 @@ async function assign() {
       <a-form-item label="责任人" html-for="alert-assignee" required>
         <a-select
           id="alert-assignee"
-          v-model:value="owner"
+          :value="owner || undefined"
+          @update:value="value => (owner = String(value ?? ''))"
           show-search
           option-filter-prop="label"
           :disabled="pending || busy || !!request"

@@ -601,7 +601,7 @@ describe('报告中心交互', () => {
     const wrapper = mount(ReportsWorkspace, { global: { plugins: [registerAnt] }, attachTo: document.body });
     await flushPromises();
     expect(wrapper.text()).toContain('可生成统计报告');
-    expect(wrapper.text()).toContain('暂无报告记录');
+    expect(wrapper.text()).toContain('还没有报告');
     request.mockResolvedValueOnce({ ...list, next_cursor: 'cursor_owned' });
     await click('刷新');
     expect(button('下一页').disabled).toBe(false);

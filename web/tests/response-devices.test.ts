@@ -219,7 +219,7 @@ describe('联动设备目录和配置核对', () => {
   });
   it('目录空状态、筛选、重置、无效标识与单表布局可用', async () => {
     const { wrapper } = await view();
-    await vi.waitFor(() => expect(wrapper.text()).toContain('当前条件下没有联动设备'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('没有找到联动设备'));
     expect(wrapper.get('h1').text()).toBe('联动设备');
     expect(request.mock.calls[0]?.[0]).toContain('/response-connectors?');
     await wrapper.get('[aria-label="联动设备标识"]').setValue('device_hq');
@@ -263,12 +263,7 @@ describe('联动设备目录和配置核对', () => {
     await click('刷新');
     await vi.waitFor(() => expect(wrapper.text()).toContain('当前显示上次成功读取的目录'));
     expect(wrapper.text()).toContain('device_hq');
-    expect(
-      wrapper
-        .findAll('button')
-        .find(b => b.text() === '下一页')
-        ?.attributes('disabled'),
-    ).toBeDefined();
+    expect(wrapper.findAll('button').some(b => b.text() === '下一页' && !b.attributes('disabled'))).toBe(false);
     wrapper.getComponent(ResponseDeviceTable).vm.$emit('actions', device());
     await vi.waitFor(() =>
       expect(router.currentRoute.value.fullPath).toBe('/response/actions?sensor_id=sensor_hq&device_id=device_hq'),
@@ -290,7 +285,7 @@ describe('联动设备目录和配置核对', () => {
     await vi.waitFor(() => expect(wrapper.text()).toContain('device_19'));
     await click('下一页');
     expect(qFrom(request.mock.lastCall![0]).cursor).not.toBe('');
-    await vi.waitFor(() => expect(wrapper.text()).toContain('当前条件下没有联动设备'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('没有找到联动设备'));
     await click('上一页');
     expect(qFrom(request.mock.lastCall![0]).cursor).toBe('');
     await vi.waitFor(() => expect(wrapper.text()).toContain('device_19'));

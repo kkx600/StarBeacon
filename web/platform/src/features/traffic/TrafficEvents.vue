@@ -97,7 +97,7 @@ watch(
       :loading="pending"
       :error="error"
       :empty="!result.items.length"
-      description="当前条件下没有协议记录。请核对探针采集状态、协议日志配置、时间范围和检索条件。"
+      description="没有找到流量记录。可以扩大时间范围或减少条件；一直没有数据时，请到“流量采集”核对探针。"
       @retry="refresh"
       ><TrafficTable :result="result" @view="selected = $event"
     /></StatePanel>

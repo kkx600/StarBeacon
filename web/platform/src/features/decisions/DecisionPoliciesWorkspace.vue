@@ -73,6 +73,10 @@ function search() {
   closeOverlays();
   model.search(filter.keyword, filter.active);
 }
+function resetFilter() {
+  Object.assign(filter, { keyword: '', active: '' });
+  search();
+}
 function refresh() {
   closeOverlays();
   void model.refresh();
@@ -231,7 +235,8 @@ onScopeDispose(() => {
         />
       </div>
       <template #actions>
-        <a-button type="primary" html-type="submit" :disabled="model.pending.value">检索</a-button>
+        <a-button type="primary" html-type="submit" :disabled="model.pending.value">查询</a-button>
+        <a-button :disabled="model.pending.value" @click="resetFilter">重置</a-button>
       </template>
     </ListFilters>
   </form>
@@ -242,8 +247,8 @@ onScopeDispose(() => {
       :empty="!model.page.value.items.length"
       :description="
         model.keyword.value || model.active.value
-          ? '没有符合筛选条件的决策策略。请调整条件后重新检索。'
-          : '暂无决策策略。配置判断条件后，可使用本人研判材料执行影子评估。'
+          ? '没有符合筛选条件的决策策略。可以调整条件后重新查询。'
+          : '还没有决策策略。策略用来规定哪些告警可以自动处置、哪些要人工确认，新建后先试运行，不会真正执行。'
       "
       @retry="model.refresh"
     >

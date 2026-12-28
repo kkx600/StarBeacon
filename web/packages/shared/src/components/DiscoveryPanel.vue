@@ -63,7 +63,7 @@ const columns = [
       :empty="!result || result.addresses.length === 0"
       :description="
         !attempted
-          ? '选择探针、网段和时间窗口后执行发现。'
+          ? '选择探针和网段后开始发现，列出流量中出现过、还没有登记的地址。'
           : result?.partition_status === 'absent'
             ? '平台尚无可查询的流量索引，请核对采集、索引写入与保留状态。'
             : '当前范围没有地址观测记录，请核对探针、时间窗口和采集覆盖。'
@@ -112,7 +112,7 @@ const columns = [
     <a-alert
       type="info"
       show-icon
-      message="IP 与 MAC 来自流记录端点；网关、NAT、DHCP 和镜像位置会影响观测，不能据此认定资产身份或接口归属。"
+      message="地址取自流量记录，经过网关或 NAT 时可能不是设备本身，认领前请确认。"
       class="section-gap"
     />
     <dl class="discovery-facts">

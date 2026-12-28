@@ -21,7 +21,7 @@ import ResponseDeviceTable from '@starbeacon/shared/components/ResponseDeviceTab
 import ResponseDeviceDetail from '@starbeacon/shared/components/ResponseDeviceDetail.vue';
 import ResponseDialog from '../features/sensors/ResponseDialog.vue';
 import ResponseDeviceScopeEditor from '../features/sensors/ResponseDeviceScopeEditor.vue';
-import PluginWorkspaceTabs from '../features/plugins/PluginWorkspaceTabs.vue';
+import ScreenTabs from '../components/ScreenTabs.vue';
 import { session } from '../session';
 const router = useRouter(),
   filters = reactive(emptyDeviceQuery()),
@@ -155,7 +155,7 @@ onScopeDispose(() => {
 });
 </script>
 <template>
-  <PluginWorkspaceTabs active="devices" />
+  <ScreenTabs workspace="devices" label="联动设备功能" />
   <PageHeader
     title="联动设备"
     description="按执行探针检索 HTTP 连接器，核对设备身份、配置绑定、观测时效和响应动作。"
@@ -178,7 +178,7 @@ onScopeDispose(() => {
       :loading="pending && !items.length"
       :error="items.length ? undefined : error"
       :empty="!items.length"
-      description="当前条件下没有联动设备。请调整筛选，或在执行采集器配置本地 HTTP 连接器后核对心跳上报。"
+      description="没有找到联动设备。设备在采集器上配置连接器，配置后随心跳出现在这里。"
       @retry="refresh"
       ><ResponseDeviceTable :items="items" @view="selected = $event" @actions="actions" @respond="respond"
     /></StatePanel>

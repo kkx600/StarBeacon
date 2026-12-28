@@ -384,7 +384,7 @@ onScopeDispose(() => {
         :loading="pending"
         :error="error"
         :empty="items.length === 0"
-        description="暂无规则包，请创建规则包并保存检测规则。"
+        description="还没有规则包。可以新建，也可以导入 .rules 或 .tar.gz 规则集。"
         @retry="refresh"
       >
         <ListTable

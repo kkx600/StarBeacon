@@ -377,7 +377,7 @@ onScopeDispose(() => {
     <a-alert
       type="info"
       show-icon
-      message="影子评估按需执行；持续模式处理本修订启用后的指定模型研判。自动研判默认关闭，启用后仅提交指定探针的新告警。自动授权不表示攻击成功或设备已阻断流量。"
+      message="策略根据模型研判结果决定下一步。建议先用“影子评估”试运行，只记录会怎么做，不会真正处置。"
       class="section-gap"
     />
     <a-alert
@@ -624,7 +624,7 @@ onScopeDispose(() => {
             <a-alert
               type="info"
               show-icon
-              message="向指定模型发送告警白名单字段，不发送原始载荷或 PCAP；模型可能计费。同一触发只提交一次，历史告警和新注册代次不补做。停用或修订策略后，尚未执行的自动研判失去许可。"
+              message="启用后，新告警的概要字段会发给所选模型，不含原始载荷和原包，模型可能计费。历史告警不补做，停用策略后立即停止。"
               class="section-gap"
             />
             <a-checkbox

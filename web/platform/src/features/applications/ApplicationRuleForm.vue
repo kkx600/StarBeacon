@@ -141,7 +141,7 @@ function submit() {
     <a-alert
       type="info"
       show-icon
-      message="名称规则只形成产品候选。保存配置不会发布到探针，不产生攻击告警，也不会封禁地址。"
+      message="保存后还需要“部署到探针”才会生效。规则只用于识别应用，不产生告警。"
       class="section-gap"
     />
     <a-alert

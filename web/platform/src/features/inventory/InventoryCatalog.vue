@@ -11,7 +11,13 @@ import { session } from '../../session';
 import InventoryTable from './InventoryTable.vue';
 import InventoryForm from './InventoryForm.vue';
 import InventoryDetail from './InventoryDetail.vue';
-import { inventoryObjectNames, type InventoryKind, type InventoryRecord, type InventoryData } from './inventory';
+import {
+  inventoryGuides,
+  inventoryObjectNames,
+  type InventoryKind,
+  type InventoryRecord,
+  type InventoryData,
+} from './inventory';
 import { useInventory } from './useInventory';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 const message = useFeedback();
@@ -88,7 +94,7 @@ async function saveRecord(data: InventoryData, id: string) {
       :loading="pending"
       :error="error"
       :empty="result.items.length === 0"
-      :description="`当前条件下没有${inventoryObjectNames[kind]}。`"
+      :description="keyword ? `没有找到名称包含“${keyword}”的${inventoryObjectNames[kind]}。` : inventoryGuides[kind]"
       @retry="refresh"
       ><InventoryTable
         :kind="kind"

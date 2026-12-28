@@ -106,12 +106,10 @@ async function copy(value: string) {
     :width="820"
     :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
     @cancel="close"
-    ><a-alert
-      type="info"
-      show-icon
-      message="窗口只描述检索快照中已观察到的事实；来源覆盖未经证明，不据此认定攻击成功或授予处置权限。"
-      class="section-gap"
-    /><a-descriptions bordered :column="1" size="small"
+    ><a-alert type="info" show-icon message="结果只统计已入库的告警，供人工判断。" class="section-gap" /><a-descriptions
+      bordered
+      :column="1"
+      size="small"
       ><a-descriptions-item label="窗口状态"
         ><StatusTag
           :tone="statusTone(windowTones, selected.status)"

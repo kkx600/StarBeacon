@@ -16,7 +16,7 @@ const original = computed(() => JSON.stringify({ payload: props.document?.record
         ><a-alert
           type="info"
           show-icon
-          message="原文查看已登记操作审计。传输对端经过接收器验证；原文中的主机名和应用名仅为发送方声明。"
+          message="本次查看已记入审计。主机名和应用名由发送方填写，以传输对端地址为准。"
           class="section-gap" /><a-descriptions :column="1" bordered size="small"
           ><a-descriptions-item label="事件标识"
             ><span class="technical digest">{{ document.event_id }}</span></a-descriptions-item

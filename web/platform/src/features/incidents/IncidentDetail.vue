@@ -12,8 +12,11 @@ const ADescriptionsItem = ADescriptions.Item,
   ATimelineItem = ATimeline.Item,
   ACollapsePanel = ACollapse.Panel;
 import { formatTime } from '@starbeacon/shared/types.ts';
+import { RouterLink } from 'vue-router';
+import MoreDetails from '@starbeacon/shared/components/MoreDetails.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
+import { alertLink } from '../alerts/alertLink';
 import IncidentTimeline from './IncidentTimeline.vue';
 import IncidentPostmortem from './IncidentPostmortem.vue';
 import {
@@ -40,7 +43,7 @@ function changeTab(value: unknown) {
 }
 </script>
 <template>
-  <a-modal :open="true" title="事件调查" :width="920" :footer="null" @cancel="emit('close')">
+  <a-modal :open="true" :title="record?.spec.title ?? '事件调查'" :width="920" :footer="null" @cancel="emit('close')">
     <StatePanel :loading="pending" :error="error" @retry="emit('reload')">
       <template v-if="record">
         <div class="incident-detail-actions">
@@ -54,40 +57,29 @@ function changeTab(value: unknown) {
         </div>
         <a-tabs v-model:active-key="active" @change="changeTab"
           ><a-tab-pane key="overview" tab="调查概览">
-            <h2 class="incident-title">{{ record.spec.title }}</h2>
             <p class="incident-text">{{ record.spec.summary }}</p>
-            <a-descriptions bordered :column="1" size="small"
-              ><a-descriptions-item label="事件标识"
-                ><span class="technical">{{ record.id }}</span></a-descriptions-item
+            <a-descriptions bordered :column="2" size="small"
               ><a-descriptions-item label="分类 / 严重度"
                 >{{ incidentCategories[record.spec.category] }} /
                 {{ incidentSeverities[record.spec.severity] }}</a-descriptions-item
               ><a-descriptions-item label="责任人">{{ record.owner_name || '待分派' }}</a-descriptions-item
-              ><a-descriptions-item v-if="record.spec.asset_ids?.length" label="关联资产">
+              ><a-descriptions-item v-if="record.spec.asset_ids?.length" label="关联资产" :span="2">
                 {{ record.spec.asset_ids.join('、') }} </a-descriptions-item
-              ><a-descriptions-item v-if="record.automatic" label="建案来源">
+              ><a-descriptions-item v-if="record.automatic" label="建案来源" :span="2">
                 自动建案 · 规则 {{ record.automatic.rule_id }} · 设置修订 {{ record.automatic.settings_revision }} ·
                 研判修订 {{ record.automatic.assessment_revision }} </a-descriptions-item
-              ><a-descriptions-item label="调查修订 / 记录时间"
-                >{{ record.revision }} / {{ formatTime(record.recorded_at) }}</a-descriptions-item
               ><a-descriptions-item label="建立时间">{{ formatTime(record.created_at) }}</a-descriptions-item
-              ><a-descriptions-item label="当前修订保留期限"
-                >{{ formatTime(record.expires_at) }} ·
-                {{
-                  record.spec.status === 'closed' ? '已关闭事件按固化期限保留' : '未关闭事件及其历史受保护'
-                }}</a-descriptions-item
-              ></a-descriptions
+              ><a-descriptions-item label="最近更新">{{
+                formatTime(record.recorded_at)
+              }}</a-descriptions-item></a-descriptions
             >
             <h3>关联告警</h3>
             <a-empty v-if="!record.alerts.length" description="当前事件来自人工线索，未关联检测告警。" />
             <div v-for="source in record.alerts" :key="source.event_id" class="incident-source">
-              <div>
-                <strong class="technical">{{ source.event_id }}</strong> · {{ source.sensor_id }}
-              </div>
-              <div class="muted">
-                发生 {{ formatTime(source.event_time) }} · 观测 {{ formatTime(source.observed_at) }}
-              </div>
-              <div class="technical">{{ source.raw_sha256 }}</div>
+              <RouterLink :to="alertLink(source.event_id, source.event_time)">查看告警</RouterLink>
+              <span class="muted incident-source-time"
+                >发生于 {{ formatTime(source.event_time) }} · 探针 {{ source.sensor_id }}</span
+              >
             </div>
             <template v-if="record.spec.closure"
               ><h3>结案材料</h3>
@@ -120,12 +112,25 @@ function changeTab(value: unknown) {
                 </ul>
               </template>
             </template>
-            <a-alert
-              type="info"
-              show-icon
-              message="人工记录和证据引用不代表已核实设备封禁或攻击效果，原始检测事实保留在告警数据集中。"
-              class="section-gap"
-            /> </a-tab-pane
+            <MoreDetails>
+              <a-descriptions bordered :column="1" size="small">
+                <a-descriptions-item label="事件标识"
+                  ><span class="technical">{{ record.id }}</span></a-descriptions-item
+                >
+                <a-descriptions-item label="调查修订">{{ record.revision }}</a-descriptions-item>
+                <a-descriptions-item label="当前修订保留期限"
+                  >{{ formatTime(record.expires_at) }} ·
+                  {{
+                    record.spec.status === 'closed' ? '已关闭事件按固化期限保留' : '未关闭事件及其历史受保护'
+                  }}</a-descriptions-item
+                >
+                <a-descriptions-item v-for="source in record.alerts" :key="source.event_id" label="告警标识与摘要"
+                  ><span class="technical"
+                    >{{ source.event_id }}<br />{{ source.raw_sha256 }}</span
+                  ></a-descriptions-item
+                >
+              </a-descriptions>
+            </MoreDetails> </a-tab-pane
           ><a-tab-pane key="timeline" tab="调查时间线">
             <IncidentTimeline v-if="active === 'timeline'" :id="record.id" /> </a-tab-pane
           ><a-tab-pane key="history" tab="调查修订">
@@ -207,6 +212,9 @@ function changeTab(value: unknown) {
 .incident-title {
   font-size: 20px;
   margin: 8px 0;
+}
+.incident-source-time {
+  margin-left: 12px;
 }
 .incident-source {
   padding: 12px;

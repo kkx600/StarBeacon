@@ -512,7 +512,7 @@ onScopeDispose(() => {
       type="info"
       show-icon
       message="HTTP Raw 将封装为离线 TCP 样本"
-      description="使用文档地址和合成三次握手，不补造 HTTP 响应，不向真实网络发包。合成握手和时间不代表真实捕获证据。"
+      description="按请求内容生成测试流量，地址和握手是模拟的，不会向真实网络发包。"
       class="section-gap"
     />
     <ul v-if="files.length" class="replay-files">
@@ -541,7 +541,7 @@ onScopeDispose(() => {
         type="info"
         show-icon
         message="HTTP Raw 合成样本"
-        description="TCP 握手、地址及时间由离线封装生成；本次重放不证明真实网络连接或响应。"
+        description="样本由请求内容生成，地址、握手和时间都是模拟的。"
         class="section-gap"
       /><a-alert v-if="formError" type="error" show-icon :message="formError" class="section-gap" /><a-alert
         v-if="accepted"
@@ -598,7 +598,7 @@ onScopeDispose(() => {
       <a-alert
         type="info"
         show-icon
-        message="离线检测使用受限配置：单次最多 100 万包、重组深度 1 MiB、校验和检查、执行期限 2 分钟。结果与实时检测配置可能存在差异。"
+        message="离线检测单次最多处理 100 万个包，限时 2 分钟，结果可能与实时检测略有差异。"
         class="section-gap"
       /><a-button type="primary" :loading="saving" :disabled="!!accepted" @click="submit">执行重放</a-button>
     </template></a-modal

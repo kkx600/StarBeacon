@@ -514,10 +514,10 @@ describe('执行回执与自动更新', () => {
       ],
     });
     expect(wrapper.text()).toContain('本地任务');
-    expect(document.body.textContent).toContain('不授予发布资格');
-    expect(document.body.textContent).toContain('独立正、反样本验证');
+    expect(document.body.textContent).toContain('发布前还需要用样本验证');
+    expect(document.body.textContent).toContain('用样本验证');
     expect(document.body.textContent).not.toContain('样本回放尚未完成');
     await wrapper.setProps({ items: [] });
-    expect(document.body.textContent).not.toContain('不授予发布资格');
+    expect(document.body.textContent).not.toContain('发布前还需要用样本验证');
   });
 });

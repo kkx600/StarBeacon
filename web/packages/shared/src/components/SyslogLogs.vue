@@ -9,6 +9,7 @@ import StatePanel from './StatePanel.vue';
 import PageHeader from './PageHeader.vue';
 import ListFilters from './ListFilters.vue';
 import ListPager from './ListPager.vue';
+import SensorField from './SensorField.vue';
 import TimeRangeField from './TimeRangeField.vue';
 import { useCursorPageSize } from '../composables/useCursorPageSize';
 import SyslogLogTable from './SyslogLogTable.vue';
@@ -201,9 +202,7 @@ onScopeDispose(() => {
         end-label="接收结束"
         required
       />
-      <label
-        ><span>接入探针</span
-        ><a-input v-model:value="filters.sensor_id" aria-label="日志探针" :maxlength="64" allow-clear /></label
+      <label><span>接入探针</span><SensorField v-model="filters.sensor_id" label="日志探针" /></label
       ><label
         ><span>来源标识</span
         ><a-input v-model:value="filters.source_id" aria-label="日志来源" :maxlength="64" allow-clear /></label
@@ -258,7 +257,7 @@ onScopeDispose(() => {
       :loading="pending && !items.length"
       :error="items.length ? undefined : error"
       :empty="!items.length"
-      description="当前条件下没有日志记录。请调整接收时间、来源或关键词，并核对采集器接收与平台索引状态。"
+      description="没有找到日志。可以扩大时间范围或减少条件；一直没有数据时，请到“数据接入”核对 Syslog 接收。"
       @retry="refresh"
       ><SyslogLogTable :items="items" @view="view"
     /></StatePanel>

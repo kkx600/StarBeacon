@@ -116,7 +116,7 @@ describe('AI 生成插件', () => {
     });
     const view = mount(PluginGenerationDialog, { global, attachTo: document.body });
     await click('生成记录');
-    await vi.waitFor(() => expect(modal().text()).toContain('第 1 页 · 本页 1 条'));
+    await vi.waitFor(() => expect(modal().text()).toContain('共 1 条'));
     expect(modal().find('tbody code').text()).toBe(job.id);
     await click('查看');
     await vi.waitFor(() => expect(modal().text()).toContain(job.documentation_sha256));

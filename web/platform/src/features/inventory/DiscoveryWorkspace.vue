@@ -261,19 +261,13 @@ void loadDirectory();
     ></a-alert
   >
   <a-form :model="form" layout="horizontal" @finish="discover">
-    <ListFilters label="被动发现筛选" :columns="3">
-      <TimeRangeField
-        id-prefix="discovery"
-        v-model:start="form.start"
-        v-model:end="form.end"
-        required
-        end-hint="结束时刻不包含在查询内，窗口最多 24 小时。"
-      />
+    <ListFilters label="被动发现筛选" :columns="4">
       <a-form-item label="探针" html-for="discovery-sensor" required
         ><a-select
           id="discovery-sensor"
           aria-label="发现探针"
-          v-model:value="form.sensor"
+          :value="form.sensor || undefined"
+          @update:value="value => (form.sensor = String(value ?? ''))"
           show-search
           option-filter-prop="label"
           :loading="directoryPending"
@@ -285,7 +279,8 @@ void loadDirectory();
         ><a-select
           id="discovery-network"
           aria-label="发现网段"
-          v-model:value="form.network"
+          :value="form.network || undefined"
+          @update:value="value => (form.network = String(value ?? ''))"
           show-search
           option-filter-prop="label"
           :loading="directoryPending"
@@ -293,16 +288,20 @@ void loadDirectory();
           placeholder="选择使用中的网段"
           :options="networkOptions"
       /></a-form-item>
-      <a-form-item
-        label="查询前缀"
-        html-for="discovery-prefix"
+      <TimeRangeField
+        id-prefix="discovery"
+        v-model:start="form.start"
+        v-model:end="form.end"
         required
-        extra="可缩小到已选网段的子网段，使用标准 CIDR。"
+        :max-hours="24"
+        end-hint="结束时刻不包含在查询内，窗口最多 24 小时。"
+      />
+      <a-form-item label="查询前缀" html-for="discovery-prefix" required title="默认为所选网段，可缩小到其中的子网段。"
         ><a-input id="discovery-prefix" v-model:value="form.prefix" :maxlength="49" placeholder="192.0.2.0/24"
       /></a-form-item>
       <template #actions>
         <a-button type="primary" html-type="submit" :loading="pending" :disabled="directoryPending || !!directoryError"
-          >执行发现</a-button
+          >开始发现</a-button
         ><a-button v-if="pending" @click="cancel">取消查询</a-button
         ><a-button :loading="directoryPending" :disabled="pending || saving" @click="loadDirectory">刷新目录</a-button>
       </template>

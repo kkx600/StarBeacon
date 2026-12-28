@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { Select } from 'ant-design-vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import {
@@ -93,6 +93,13 @@ beforeEach(() => {
   );
 });
 
+async function customTime(wrapper: ReturnType<typeof mount>, prefix: string) {
+  wrapper
+    .findAllComponents(Select)
+    .find(item => item.props('id') === prefix + '-range')!
+    .vm.$emit('update:value', 0);
+  await flushPromises();
+}
 describe('资产观测回执', () => {
   it('IPv6 端点加方括号，缺少地址和端口明确呈现', () => {
     expect(discoveryEndpoint({ ip: '2001:db8::1', port: 443 })).toBe('[2001:db8::1]:443');
@@ -252,7 +259,7 @@ describe('被动发现列表和证据', () => {
     await flushPromises();
     expect(document.body.textContent).toContain('02:00:00:00:00:01');
     expect(document.body.textContent).toContain('采集器读取时间');
-    expect(document.body.textContent).toContain('不能据此认定资产身份');
+    expect(document.body.textContent).toContain('可能不是设备本身');
     expect(document.body.textContent).toContain('18446744073709551615');
     const buttons = Array.from(document.body.querySelectorAll<HTMLButtonElement>('.ant-modal button'));
     buttons.find(button => button.textContent === '认领资产')!.click();
@@ -280,7 +287,7 @@ async function selectScope(wrapper: ReturnType<typeof mount>) {
   const selects = wrapper.findAllComponents(Select);
   selects[0]!.vm.$emit('update:value', sensor.id);
   selects[1]!.vm.$emit('update:value', network.id);
-  await flushPromises();
+  await customTime(wrapper, 'discovery');
   await wrapper.get('#discovery-start').setValue('2026-10-18T08:00:00');
   await wrapper.get('#discovery-end').setValue('2026-10-18T09:00:00');
 }
@@ -345,6 +352,7 @@ describe('发现查询与资产登记', () => {
     await flushPromises();
     expect(wrapper.text()).not.toContain('9,007,199');
     expect(wrapper.findComponent(DiscoveryPanel).props('result')).toBeNull();
+    await customTime(wrapper, 'discovery');
     await wrapper.get('#discovery-end').setValue('2026-10-20T09:00:00');
     await submit(wrapper);
     expect(wrapper.text()).toContain('不超过 24 小时');

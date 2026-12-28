@@ -68,6 +68,14 @@ export const inventoryObjectNames: Record<InventoryKind, string> = {
   organizations: '组织',
   businesses: '业务系统',
 };
+// 目录为空时说明这一项的用处和下一步。
+export const inventoryGuides: Record<InventoryKind, string> = {
+  assets: '还没有登记资产。可以新建，也可以从“被动发现”中认领流量里出现过的地址。',
+  groups: '还没有资产组。分组后可以按组授权、统计和分派告警。',
+  networks: '还没有网段。登记内部网段后，才能区分内外网并进行被动发现。',
+  organizations: '还没有组织。登记部门或分公司后，可以把资产归到责任单位。',
+  businesses: '还没有业务系统。登记后可以查看告警影响到哪些业务。',
+};
 export const criticalityNames: Record<string, string> = { critical: '关键', high: '重要', normal: '一般', low: '低' };
 export const lifecycleNames = { in_use: '在用', maintenance: '维护', retired: '退役' } as const;
 export function assetPhase(data: InventoryData): AssetLifecycle {

@@ -9,6 +9,7 @@ import { canInvestigateIncidents, formatTime, hasPlatformCapability } from '@sta
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { Radio } from 'ant-design-vue';
+import { useRouter } from 'vue-router';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import AlertFilters from './AlertFilters.vue';
@@ -25,6 +26,15 @@ const props = defineProps<{ window?: AlertEntry; advanced?: boolean }>();
 const { result, pending, error, appliedQuery, inherited, range, definition, search, page, refresh, applyQuery } =
   useAlerts(props.window);
 const selected = shallowRef<Alert | null>();
+// 从其他页面直接打开的告警只查这一条，读取后自动展开详情。
+const router = useRouter();
+const single = computed(() => !!props.window?.alert && appliedQuery.value.filter?.startsWith('event_id =='));
+watch(
+  () => result.value.items,
+  items => {
+    if (single.value && items.length === 1) selected.value = items[0];
+  },
+);
 const position = computed(() => result.value.items.findIndex(item => item.event_id === selected.value?.event_id));
 const applied = shallowRef<SavedDefinition | undefined>(
   appliedQuery.value.source_ip || appliedQuery.value.destination_ip ? definition.value : undefined,
@@ -86,6 +96,9 @@ watch(
     <SearchExportButton v-if="canExport" dataset="alerts" :query="appliedQuery" :disabled="pending || !!error" />
     <RefreshControl :loading="pending" @refresh="refresh" />
   </PageHeader>
+  <a-alert v-if="single" type="info" show-icon message="正在查看指定的一条告警。" class="section-gap">
+    <template #action><a-button size="small" @click="router.push('/alerts/list')">查看全部告警</a-button></template>
+  </a-alert>
   <AlertFilters
     :advanced="advanced"
     :key="[session.current.value?.tenant_id, session.current.value?.id, session.current.value?.role].join('/')"
@@ -130,7 +143,7 @@ watch(
       :loading="pending"
       :error="error"
       :empty="result.items.length === 0"
-      description="当前条件下没有告警，可调整时间范围或检索条件。"
+      description="没有找到告警。可以扩大时间范围或减少条件。"
       @retry="refresh"
       ><AlertTable
         :result="result"

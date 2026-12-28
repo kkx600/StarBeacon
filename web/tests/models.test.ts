@@ -388,7 +388,7 @@ describe('模型验证详情与工作区', () => {
     const wrapper = mount(ModelsWorkspace, { global, attachTo: document.body });
     await flushPromises();
     expect(wrapper.text()).toContain('模型凭据服务未启用');
-    expect(wrapper.text()).toContain('暂无模型提供方');
+    expect(wrapper.text()).toContain('还没有模型');
     expect(button('创建提供方').disabled).toBe(true);
     request.mockRejectedValueOnce(new Error('模型服务超时'));
     await click('刷新');

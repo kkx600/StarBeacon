@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, toRaw, watch } from 'vue';
 import { Modal as AModal, Select as ASelect } from 'ant-design-vue';
+import MoreDetails from '@starbeacon/shared/components/MoreDetails.vue';
 import IncidentAssetSelect from './IncidentAssetSelect.vue';
 import {
   incidentCategories,
@@ -164,7 +165,7 @@ function submit() {
     <a-alert
       show-icon
       type="info"
-      message="调查结论属于人工记录，不改写原始告警，也不代表设备已完成封禁。结案需保留可复核的材料。"
+      message="事件用于记录调查过程，不会改动原始告警，也不会触发封禁。"
       class="section-gap"
     />
     <a-alert
@@ -238,17 +239,28 @@ function submit() {
       <a-form-item label="关联资产" html-for="incident-assets">
         <IncidentAssetSelect id="incident-assets" v-model="assets" :disabled="locked" />
       </a-form-item>
-      <div class="incident-form-grid">
-        <a-form-item :label="editing ? '关联其他告警标识' : '关联告警标识'" html-for="incident-event"
-          ><a-input id="incident-event" v-model:value="eventID" :maxlength="64" placeholder="可留空，建立人工线索调查"
-        /></a-form-item>
-        <a-form-item label="告警原始 SHA-256" html-for="incident-sha"
-          ><a-input id="incident-sha" v-model:value="rawSHA" :maxlength="64" placeholder="与实际告警摘要一致"
-        /></a-form-item>
-      </div>
-      <p class="muted incident-hint">
-        告警来源由服务端核验。同一告警只关联一份调查；界面每次可关联一条，单事件最多 16 条。
-      </p>
+      <a-alert
+        v-if="props.seed && !editing"
+        type="info"
+        show-icon
+        message="已带入所选告警，建立后可在事件中查看。"
+        class="section-gap"
+      />
+      <MoreDetails v-else title="按标识关联告警（通常从告警详情直接建立，不需要填写）">
+        <div class="incident-form-grid">
+          <a-form-item :label="editing ? '关联其他告警标识' : '关联告警标识'" html-for="incident-event"
+            ><a-input
+              id="incident-event"
+              v-model:value="eventID"
+              :maxlength="64"
+              placeholder="可留空，建立人工线索调查"
+          /></a-form-item>
+          <a-form-item label="告警原始 SHA-256" html-for="incident-sha"
+            ><a-input id="incident-sha" v-model:value="rawSHA" :maxlength="64" placeholder="与实际告警摘要一致"
+          /></a-form-item>
+        </div>
+        <p class="muted incident-hint">同一告警只能关联一个事件，每个事件最多关联 16 条。</p>
+      </MoreDetails>
       <a-form-item v-if="editing" label="本次调查说明" html-for="incident-note" required
         ><a-textarea id="incident-note" v-model:value="note" :rows="3" :maxlength="2048"
       /></a-form-item>

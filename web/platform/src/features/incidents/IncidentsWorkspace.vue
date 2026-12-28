@@ -268,7 +268,7 @@ watch(
       :loading="pending"
       :error="error"
       :empty="!page.items.length"
-      description="当前条件下没有安全事件。可关联告警建立调查，或登记人工线索。"
+      description="没有找到事件。可以从告警详情建立事件，也可以直接新建。"
       @retry="state.refresh"
     >
       <ListTable :data-source="page.items" :columns="columns" :scroll="{ x: 960 }">

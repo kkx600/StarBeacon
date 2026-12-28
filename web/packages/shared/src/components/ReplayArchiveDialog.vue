@@ -84,7 +84,8 @@ async function submit() {
       <a-form-item label="归档" html-for="replay-archive" required>
         <a-select
           id="replay-archive"
-          v-model:value="form.archive_id"
+          :value="form.archive_id || undefined"
+          @update:value="value => (form.archive_id = String(value ?? ''))"
           :options="options"
           :loading="pending"
           :disabled="saving"

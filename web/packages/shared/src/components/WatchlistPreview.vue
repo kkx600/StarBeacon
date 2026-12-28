@@ -70,12 +70,7 @@ watch(
     :width="820"
     :body-style="{ maxHeight: 'calc(100vh - 240px)', overflowY: 'auto' }"
     @cancel="emit('close')"
-    ><a-alert
-      type="info"
-      show-icon
-      message="核验当前定义与用户提交的材料，不查询全部历史流量。材料命中与名单当前生效状态分别展示。"
-      class="section-gap"
-    />
+    ><a-alert type="info" show-icon message="用你填写的内容试算是否命中，不会查询历史流量。" class="section-gap" />
     <p>{{ record.name }} · 修订 {{ record.revision }}</p>
     <a-form :model="form" layout="vertical" :disabled="pending" @finish="run"
       ><a-form-item label="材料所属探针" html-for="watchlist-test-sensor"

@@ -2,7 +2,15 @@
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, onScopeDispose, shallowRef, watch } from 'vue';
 import { session } from '../../session';
-import { Descriptions as ADescriptions, Modal as AModal, Tabs as ATabs } from 'ant-design-vue';
+import {
+  Descriptions as ADescriptions,
+  Dropdown as ADropdown,
+  Menu as AMenu,
+  Modal as AModal,
+  Tabs as ATabs,
+} from 'ant-design-vue';
+import { DownOutlined } from '@ant-design/icons-vue';
+const AMenuItem = AMenu.Item;
 const ADescriptionsItem = ADescriptions.Item,
   ATabPane = ATabs.TabPane;
 import type { Sensor } from '@starbeacon/shared/types.ts';
@@ -149,17 +157,6 @@ onScopeDispose(() => {
           :title="consoleHint(sensor)"
           @click="openCollector(sensor)"
           >进入采集器</a-button
-        ><a-button @click="protocolsOpen = true">协议能力</a-button
-        ><a-button @click="qualityOpen = true">检测质量</a-button
-        ><a-button v-if="session.current.value?.role === 'admin'" @click="emit('certificates', sensor)"
-          >注册与证书</a-button
-        ><a-button
-          v-if="
-            session.current.value?.role === 'admin' &&
-            (sensor.lifecycle_state || sensor.health.task_capabilities?.includes('probe.drain'))
-          "
-          @click="emit('lifecycle', sensor)"
-          >迁移与退役</a-button
         ><a-button
           v-if="session.current.value?.role === 'admin'"
           :loading="pending"
@@ -177,12 +174,27 @@ onScopeDispose(() => {
           "
           @click="emit('configure', sensor)"
           >采集配置</a-button
+        ><a-button @click="qualityOpen = true">检测质量</a-button
+        ><a-button @click="protocolsOpen = true">协议能力</a-button
         ><a-button
           v-if="session.current.value?.role === 'admin' && sensor.health.task_capabilities?.includes('response.block')"
           :disabled="pending || !sensor.active || sensor.status !== 'online'"
           @click="emit('respond', sensor)"
           >限时封禁</a-button
-        >
+        ><a-dropdown v-if="session.current.value?.role === 'admin'" trigger="click">
+          <a-button>更多<DownOutlined /></a-button>
+          <template #overlay>
+            <a-menu>
+              <a-menu-item key="certificates" @click="emit('certificates', sensor)">注册与证书</a-menu-item>
+              <a-menu-item
+                v-if="sensor.lifecycle_state || sensor.health.task_capabilities?.includes('probe.drain')"
+                key="lifecycle"
+                @click="emit('lifecycle', sensor)"
+                >迁移与退役</a-menu-item
+              >
+            </a-menu>
+          </template>
+        </a-dropdown>
       </div>
       <a-tabs v-model:active-key="tab" destroy-inactive-tab-pane>
         <a-tab-pane key="metrics" tab="运行监控">

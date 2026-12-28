@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { Button } from 'ant-design-vue';
+import ScreenTabs from '../components/ScreenTabs.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
@@ -123,12 +124,8 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <PageHeader
-    class="playbook-run-workspace"
-    title="编排运行记录"
-    description="核对自动触发、人工启动、确认和设备回执。"
-  >
-    <RouterLink to="/response/playbooks">编排工作台</RouterLink>
+  <ScreenTabs workspace="playbooks" label="自动化编排功能" />
+  <PageHeader class="playbook-run-workspace" title="运行记录" description="核对自动触发、人工启动、确认和设备回执。">
     <RefreshControl
       :loading="pending"
       @refresh="
@@ -151,11 +148,12 @@ onScopeDispose(() => {
     :loading="pending"
     :error="error"
     :empty="!pending && !error && !page?.items?.length"
-    title="暂无编排运行"
-    class="panel"
+    title="还没有运行记录"
+    description="自动编排被告警触发，或从告警手动运行编排后，运行过程会列在这里。"
+    class="panel playbook-run-workspace"
     @retry="load"
   />
-  <section v-else-if="page" class="panel">
+  <section v-else-if="page" class="panel playbook-run-workspace">
     <ListTable :columns="columns" :data-source="page.items" row-key="id">
       <template #bodyCell="{ column, record }">
         <span v-if="column.key === 'name'">{{ record.definition.name }}</span>

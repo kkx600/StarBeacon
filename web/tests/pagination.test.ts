@@ -71,9 +71,20 @@ describe('列表分页条：页码分页', () => {
     expect(wrapper.emitted('change')).toEqual([[1, 50]]);
   });
 
-  it('未给出总数时按 0 条显示', () => {
+  it('没有记录时不显示分页条，只有一页时只说明条数', async () => {
     const wrapper = mount(ListPager, { props: { page: 1 } });
-    expect(wrapper.get('.ant-pagination-total-text').text()).toBe('共 0 条');
+    expect(wrapper.find('.list-pager').exists()).toBe(false);
+    await wrapper.setProps({ total: 14 });
+    expect(wrapper.text()).toBe('共 14 条');
+    expect(wrapper.findComponent(Pagination).exists()).toBe(false);
+    await wrapper.setProps({ total: 21 });
+    expect(wrapper.findComponent(Pagination).exists()).toBe(true);
+  });
+  it('游标分页不足一页时只说明条数，恰好满一页时保留翻页按钮', async () => {
+    const wrapper = mount(ListPager, { props: { mode: 'cursor', page: 1, count: 5 } });
+    expect(wrapper.text()).toBe('共 5 条');
+    await wrapper.setProps({ count: 20 });
+    expect(wrapper.text()).toContain('第 1 页 · 本页 20 条');
   });
 });
 

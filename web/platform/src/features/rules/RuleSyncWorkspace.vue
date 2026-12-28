@@ -60,7 +60,7 @@ function configure(id: string) {
       :loading="state.pending.value"
       :error="state.error.value"
       :empty="state.page.value.items.length === 0"
-      description="暂无规则同步计划。创建计划前，请导入正反样本并核对探针执行能力。"
+      description="还没有同步计划。计划按时从规则来源取回新规则，用样本验证后下发到探针，创建前需要先导入验证样本。"
       @retry="state.refresh"
     >
       <ListTable :columns="columns" :data-source="state.page.value.items" :scroll="{ x: 1299 }"

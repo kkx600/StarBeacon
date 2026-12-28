@@ -566,10 +566,10 @@ describe('规则生成页面操作', () => {
     });
     expect(wrapper.text()).toContain('正在读取数据');
     expect(wrapper.text()).not.toContain('模型执行服务异常');
-    expect(wrapper.text()).not.toContain('暂无规则生成记录');
+    expect(wrapper.text()).not.toContain('还没有生成记录');
     initial.resolve({ ...page, items: [], model_execution_available: false });
     await flushPromises();
-    expect(wrapper.text()).toContain('暂无规则生成记录');
+    expect(wrapper.text()).toContain('还没有生成记录');
     expect(button('生成规则').disabled).toBe(true);
     expect(wrapper.text()).toContain('模型执行服务异常');
     request.mockRejectedValueOnce(new Error('队列信息不可读'));
@@ -761,7 +761,7 @@ describe('HTTP Raw 二进制导入与结果提示', () => {
     await click('上传样本');
     expect(request.mock.calls.find(call => call[0] === '/replay/samples/http')?.[1].file).toBe(raw);
     await click('重放测试');
-    expect(document.body.textContent).toContain('TCP 握手、地址及时间由离线封装生成');
+    expect(document.body.textContent).toContain('地址、握手和时间都是模拟的');
   });
   it('结果区分合成握手和真实观测，旧回执没有来源时不补造证据', async () => {
     const wrapper = mount(ReplayResult, {
@@ -778,7 +778,7 @@ describe('HTTP Raw 二进制导入与结果提示', () => {
     });
     expect(wrapper.text()).toContain('合成 TCP 握手观测');
     expect(wrapper.text()).toContain('HTTP Raw 来源');
-    expect(wrapper.text()).toContain('无合成 HTTP 响应');
+    expect(wrapper.text()).toContain('没有响应');
     expect(wrapper.text()).toContain(origin.raw_sha256);
     await wrapper.setProps({ result: { replay: 'completed', sample_origin: { ...origin, raw_bytes: 0 } } });
     expect(wrapper.text()).not.toContain('HTTP Raw 来源');

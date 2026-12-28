@@ -14,13 +14,21 @@ export interface AlertEntry {
   end?: string;
   source_ip?: string;
   destination_ip?: string;
+  // 从事件、助手等处直接打开的一条告警及其发生时间。
+  alert?: string;
+  at?: string;
 }
+const entryWindow = (entry?: AlertEntry) => {
+  const at = Date.parse(entry?.at ?? '');
+  return entry?.alert && Number.isFinite(at) ? { start: at - 300_000, end: at + 300_000 } : undefined;
+};
 // 地址条件来自总览等页面的链接，只接受 IP 字符。
 const address = (value?: string) => (value && /^[0-9a-fA-F:.]{2,45}$/.test(value) ? value : '');
 export function useAlerts(initial?: AlertEntry) {
   const now = new Date();
-  const firstStart = initial?.start ? Date.parse(initial.start) : NaN,
-    firstEnd = initial?.end ? Date.parse(initial.end) : NaN;
+  const single = entryWindow(initial);
+  const firstStart = single?.start ?? (initial?.start ? Date.parse(initial.start) : NaN),
+    firstEnd = single?.end ?? (initial?.end ? Date.parse(initial.end) : NaN);
   const initialInherited =
     Number.isFinite(firstStart) &&
     Number.isFinite(firstEnd) &&
@@ -42,6 +50,7 @@ export function useAlerts(initial?: AlertEntry) {
     method: '',
     path: '',
     severity: '',
+    ...(single && /^[A-Za-z0-9_-]{1,128}$/.test(initial!.alert!) ? { filter: `event_id == "${initial!.alert}"` } : {}),
   });
   const result = shallowRef<SearchResult>({ items: [], total: 0, page: 1, page_size: defaultPageSize }),
     pending = shallowRef(true),

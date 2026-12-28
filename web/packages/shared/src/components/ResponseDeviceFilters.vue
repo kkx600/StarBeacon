@@ -2,6 +2,7 @@
 import { Select as ASelect } from 'ant-design-vue';
 import { connectorStatuses, type DeviceQuery } from '../responseDevices';
 import ListFilters from './ListFilters.vue';
+import SensorField from './SensorField.vue';
 defineProps<{ model: DeviceQuery; pending: boolean }>();
 const emit = defineEmits<{ search: []; reset: [] }>();
 </script>
@@ -9,14 +10,7 @@ const emit = defineEmits<{ search: []; reset: [] }>();
   <a-form layout="horizontal" :model="model" @finish="emit('search')">
     <ListFilters label="联动设备筛选" :columns="4">
       <a-form-item label="执行探针" html-for="device-sensor">
-        <a-input
-          id="device-sensor"
-          v-model:value="model.sensor_id"
-          aria-label="设备执行探针"
-          :maxlength="64"
-          allow-clear
-          placeholder="完整探针标识"
-        />
+        <SensorField id="device-sensor" v-model="model.sensor_id" label="设备执行探针" />
       </a-form-item>
       <a-form-item label="设备标识" html-for="device-id">
         <a-input

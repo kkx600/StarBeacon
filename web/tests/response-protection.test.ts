@@ -77,7 +77,7 @@ describe('封禁授权名单核对记录', () => {
     const value = proof(),
       w = mount(ResponseProtectionSummary, { props: { action, proof: value }, global: { plugins: [registerAnt] } });
     expect(w.text()).toContain('平台授权时未命中有效保护名单');
-    expect(w.text()).toContain('后续名单变更不自动撤销');
+    expect(w.text()).toContain('不会撤销已经生效的封禁');
     expect(w.text()).toContain(value.check.state_sha256);
     expect(w.text()).toContain(value.command_sha256);
     expect(w.findAll('table')).toHaveLength(1);

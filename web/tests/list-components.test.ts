@@ -32,7 +32,7 @@ describe('共享列表筛选', () => {
     expect(wrapper.find('.advanced-filters').exists()).toBe(false);
   });
 
-  it('时间区间合并为占两列的字段，超出一行的条件收进“更多”', async () => {
+  it('常用时间范围占一列，自定义时展开起止时刻，超出一行的条件收进“更多”', async () => {
     const wrapper = mount(ListFilters, {
       props: { columns: 4 },
       slots: {
@@ -45,7 +45,11 @@ describe('共享列表筛选', () => {
       global: { plugins: [registerAnt] },
     });
     const pair = wrapper.get('.time-pair');
-    expect(pair.findAll('input').map(input => input.attributes('id'))).toEqual(['range-start', 'range-end']);
+    expect(pair.findAll('input').map(input => input.attributes('id'))).toEqual([
+      'range-range',
+      'range-start',
+      'range-end',
+    ]);
     expect(pair.find('input[aria-label="开始时间（本地时间）"]').exists()).toBe(true);
     const hidden = () => wrapper.findAll('[data-filter-extra]').map(field => field.text());
     expect(hidden()).toEqual(['来源', '主机']);
@@ -123,9 +127,9 @@ describe('共享列表表格', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
-  it('内置模式沿用共享分页配置并显示总数，即使只有一页', () => {
+  it('内置模式沿用共享分页配置，只有一页时不显示翻页', () => {
     const wrapper = mount(ReportTable, { props: { columns, dataSource: data, pagination: tablePagination() } });
-    expect(wrapper.get('.ant-pagination-total-text').text()).toBe('共 2 条');
+    expect(wrapper.find('.ant-pagination').exists()).toBe(false);
     expect(wrapper.get('tbody tr').text()).toContain('月度汇总');
   });
 });

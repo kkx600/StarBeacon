@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { Select } from 'ant-design-vue';
 import { type ShallowRef } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { registerAnt } from '../packages/shared/src/ant';
@@ -112,6 +113,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+async function customTime(wrapper: VueWrapper, prefix: string) {
+  wrapper
+    .findAllComponents(Select)
+    .find(item => item.props('id') === prefix + '-range')!
+    .vm.$emit('update:value', 0);
+  await flushPromises();
+}
 describe('响应动作检索与来源核对', () => {
   it('按冻结地址检索主机隔离，拒绝 IP 和终端混合载荷', async () => {
     const row = responseTask();
@@ -251,6 +259,7 @@ describe('响应动作检索与来源核对', () => {
     await click('重置');
     expect(fromPath(request.mock.lastCall![0]).target_ip).toBe('');
     await vi.waitFor(() => expect(wrapper.text()).not.toContain('正在读取数据'));
+    await customTime(wrapper, 'response');
     await wrapper.get('#response-start').setValue('2000-01-01T00:00:00');
     const before = request.mock.calls.length;
     await click('查询');

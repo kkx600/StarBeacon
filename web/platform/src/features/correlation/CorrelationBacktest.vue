@@ -148,15 +148,18 @@ onScopeDispose(() => {
     description="对固定告警快照计算窗口计数或不同值数量，逐项核对来源与证据。"
     notice="回测结果限于快照中已入库的告警，供人工核对。检测覆盖与设备处置需要独立验证。"
   >
-    <a-button @click="router.push('/detection/correlation/rules')">返回规则目录</a-button>
+    <a-button @click="router.push('/detection/correlation/rules')">返回关联规则</a-button>
   </PageHeader>
   <StatePanel
     :loading="loading"
     :error="error"
     :empty="!rule"
-    description="请从关联规则目录选择一条允许回测的规则，并指定固定修订。"
+    title="还没有选择规则"
+    description="在关联规则列表中点某条规则的“回测”，即可用历史告警试算。"
+    action="选择规则"
     class="panel"
     @retry="load"
+    @action="router.push('/detection/correlation/rules')"
   >
     <template v-if="rule"
       ><section class="panel panel-body section-gap">

@@ -106,7 +106,7 @@ async function test(record: ModelProvider, purpose: ModelProbe = 'connection', e
       :loading="pending"
       :error="error"
       :empty="items.length === 0"
-      description="暂无模型提供方，可创建配置并验证生成接口连接。"
+      description="还没有模型。添加模型提供方并验证连接后，研判、对话和报告才能使用。"
       @retry="state.refresh"
     >
       <ListTable :columns="columns" :data-source="[...items]" :pagination="tablePagination()" :scroll="{ x: 1202 }">

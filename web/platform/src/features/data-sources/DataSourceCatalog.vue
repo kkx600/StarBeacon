@@ -175,9 +175,8 @@ const quality = computed(() => selected.value?.quality);
   <a-form v-if="qualityView" :model="qualityFilter" layout="horizontal" @finish="applyDate">
     <ListFilters label="质量筛选" :columns="2">
       <a-form-item label="接收日期（UTC）" html-for="source-quality-day"
-        ><a-input id="source-quality-day" type="date" v-model:value="qualityFilter.date"
+        ><a-input id="source-quality-day" type="date" v-model:value="qualityFilter.date" @change="applyDate"
       /></a-form-item>
-      <template #actions><a-button type="primary" html-type="submit" :loading="pending">查询</a-button></template>
     </ListFilters>
   </a-form>
   <section class="panel">
@@ -185,7 +184,7 @@ const quality = computed(() => selected.value?.quality);
       :loading="pending"
       :error="error"
       :empty="data.items.length === 0"
-      description="当前没有已登记的数据源。"
+      description="还没有登记数据源。登记后可以核对各来源的到达情况和字段完整度。"
       @retry="refresh"
     >
       <ListTable :columns="columns" :data-source="data.items" :scroll="{ x: qualityView ? 710 : 754 }">

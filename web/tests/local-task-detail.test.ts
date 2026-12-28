@@ -182,7 +182,7 @@ describe('采集器历史任务详情', () => {
     );
     const { wrapper } = await workspace('/rules/tasks?task=task_remote');
     expect(document.body.textContent).toContain('任务记录受执行确认保护');
-    expect(document.body.textContent).toContain('保留截止是原计划期限');
+    expect(document.body.textContent).toContain('到期后也会保留');
     expect(document.body.textContent).toContain('执行回执');
     expect(
       [...document.body.querySelectorAll('button')].some(button =>

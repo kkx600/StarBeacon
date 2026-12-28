@@ -46,6 +46,16 @@ const severities = [
   { value: 'high', label: '高危及以上' },
   { value: 'critical', label: '严重' },
 ];
+// 自定义了名称时才注明步骤类型，下一步显示名称而不是内部编号。
+function summary(step: PlaybookDefinition['steps'][number]) {
+  const next = definition.value.steps.find(item => item.flow && item.flow.id === step.flow?.next);
+  return [
+    step.name && step.name !== stepNames[step.kind] ? stepNames[step.kind] : '',
+    next ? '下一步：' + (next.name || stepNames[next.kind]) : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 const current = computed(() => definition.value.steps[selected.value] ?? definition.value.steps[0]);
 const modelOptions = computed(() =>
   resources.value.models.map(m => ({ value: bindingValue(m)!, label: m.name + ' · 修订 ' + m.revision })),
@@ -187,13 +197,13 @@ function remove() {
 <template>
   <div class="playbook-grid">
     <section class="panel flow-panel">
-      <label for="playbook-name">编排名</label>
+      <label for="playbook-name">编排名称</label>
       <Input
         id="playbook-name"
         v-model:value="definition.name"
         :maxlength="128"
         :disabled="disabled"
-        placeholder="输入编排名"
+        placeholder="例如：高危外联告警自动封禁"
       />
       <ol class="flow-list" aria-label="编排步骤">
         <li v-for="(step, index) in definition.steps" :key="step.flow?.id ?? index">
@@ -201,7 +211,7 @@ function remove() {
             <span class="step-number technical">{{ String(index + 1).padStart(2, '0') }}</span>
             <span>
               <strong>{{ step.name || stepNames[step.kind] }}</strong>
-              <small>{{ stepNames[step.kind] }}{{ step.flow?.next ? ' · 下一步 ' + step.flow.next : '' }}</small>
+              <small v-if="summary(step)">{{ summary(step) }}</small>
             </span>
             <ArrowDownOutlined v-if="!automatic && index < definition.steps.length - 1" aria-hidden="true" />
           </button>
@@ -225,7 +235,6 @@ function remove() {
     <section v-if="current" class="panel step-panel">
       <div class="inspector-heading">
         <h2>步骤配置</h2>
-        <span v-if="current.flow" class="muted technical">{{ current.flow.id }}</span>
         <StatusTag :value="stepNames[current.kind]" tone="neutral" />
       </div>
       <label for="playbook-step-name">步骤名称</label>
@@ -414,6 +423,19 @@ function remove() {
 .flow-add :deep(.ant-select) {
   flex: 1;
   min-width: 150px;
+}
+/* 配置项较多，名称与控件同行排列，减少纵向滚动。 */
+.step-panel {
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--related-gap) var(--field-gap);
+  align-items: center;
+}
+.step-panel > :deep(:not(label, label + *)) {
+  grid-column: 1 / -1;
+}
+.step-panel > :deep(label) {
+  font-size: 13px;
+  color: var(--field-label);
 }
 @media (max-width: 920px) {
   .playbook-grid {

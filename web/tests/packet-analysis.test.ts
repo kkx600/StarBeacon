@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { Select } from 'ant-design-vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PacketAnalysisWorkspace from '../platform/src/features/traffic/PacketAnalysisWorkspace.vue';
 import { ApiClient } from '../packages/shared/src/api';
@@ -35,6 +36,11 @@ afterEach(() => {
   wrapper = undefined;
 });
 
+const evidence = (view: VueWrapper) =>
+  view
+    .findAllComponents(Select)
+    .find(item => item.attributes('aria-label') === '取证对象' || item.props('placeholder')?.includes('按捕获时间'))
+    ?.props('value');
 async function open(archive = '', available = true, decryption = false) {
   const api = new ApiClient('/api/v1');
   const request = vi.spyOn(api, 'request').mockImplementation(async (path, options) => {
@@ -79,8 +85,7 @@ async function open(archive = '', available = true, decryption = false) {
 
 it('保留归档来源并从独立逐包结果显示原序号和精确时间', async () => {
   const { wrapper, request } = await open('packet_demo');
-  const source = wrapper.get<HTMLInputElement>('input[aria-label="证据编号"]');
-  expect(source.element.value).toBe('packet_demo');
+  expect(evidence(wrapper)).toBe('packet_demo');
   await wrapper.get('form').trigger('submit');
   await flushPromises();
   expect(request).toHaveBeenCalledWith(
@@ -226,7 +231,7 @@ it('部分结果说明处理位置，可带入续查条件，并提示省略的�
   await press('查看');
   expect(wrapper.text()).toContain('结果达到大小上限，只处理到第 5662 号报文，其后的报文没有检查。');
   await press('填入续查条件');
-  expect(wrapper.get<HTMLInputElement>('input[aria-label="证据编号"]').element.value).toBe('packet_big');
+  expect(evidence(wrapper)).toBe('packet_big');
   expect(wrapper.get<HTMLInputElement>('input[aria-label="显示过滤器"]').element.value).toBe('frame.number > 5662');
   await press('协议树');
   expect(wrapper.text()).toContain('frame.number == 2');

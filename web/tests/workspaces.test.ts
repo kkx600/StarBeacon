@@ -133,11 +133,11 @@ beforeEach(() => {
   vi.spyOn(message, 'success').mockImplementation(closedMessage);
   vi.spyOn(message, 'error').mockImplementation(closedMessage);
 });
-async function workspace(component: Component, path: string) {
+async function workspace(component: Component, path: string, props = {}) {
   const router = createRouter({ history: createMemoryHistory(), routes: platformScreenRoutes(component) });
   await router.push(path);
   await router.isReady();
-  const wrapper = mount(component, { global: { plugins: [registerAnt, router] }, attachTo: document.body });
+  const wrapper = mount(component, { props, global: { plugins: [registerAnt, router] }, attachTo: document.body });
   await flushPromises();
   return { wrapper, router };
 }
@@ -637,6 +637,21 @@ describe('告警检索', () => {
     });
     expect(document.body.textContent).toContain('当前账号未获原始载荷读取权限');
     detail.unmount();
+  });
+  it('按链接打开指定告警时只查这一条并展开详情，可返回全部告警', async () => {
+    const { router } = await workspace(AlertsWorkspace, '/alerts/list', {
+      window: { alert: alert.event_id, at: alert['@timestamp'] },
+    });
+    const { body } = request.mock.calls.find(([path]) => path === '/alerts/search')![1];
+    expect(body).toMatchObject({
+      filter: `event_id == "${alert.event_id}"`,
+      start: '2026-10-01T23:55:00.000Z',
+      end: '2026-10-02T00:05:00.000Z',
+    });
+    await vi.waitFor(() => expect(document.querySelector('.alert-drawer h2')?.textContent).toContain('API 命中'));
+    expect(document.body.textContent).toContain('正在查看指定的一条告警');
+    await click('查看全部告警');
+    expect(router.currentRoute.value.path).toBe('/alerts/list');
   });
   it('高级表达式先校验，失败保留输入，等待校验阻止重复查询', async () => {
     const wrapper = mount(AlertFilters, { props: { pending: false }, global, attachTo: document.body });

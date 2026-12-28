@@ -226,7 +226,7 @@ describe('Syslog 来源与检索', () => {
     expect(w.text()).toContain('1–64 位');
     request.mockImplementation(async (path: string) => sourcePage(query(path), []));
     await click('重置');
-    await vi.waitFor(() => expect(w.text()).toContain('当前条件下没有 Syslog 来源'));
+    await vi.waitFor(() => expect(w.text()).toContain('没有找到 Syslog 来源'));
     const blocked = deferred<unknown>();
     request.mockReturnValueOnce(blocked.promise);
     await click('刷新');
@@ -282,7 +282,7 @@ describe('Syslog 来源与检索', () => {
     expect(w.text()).toContain('31 天');
     request.mockImplementation(async (_path: string, options: any) => page(options.body));
     await click('重置');
-    await vi.waitFor(() => expect(w.text()).toContain('当前条件下没有日志记录'));
+    await vi.waitFor(() => expect(w.text()).toContain('没有找到日志'));
     request.mockRejectedValueOnce(new Error('检索连接中断'));
     await click('刷新');
     await vi.waitFor(() => expect(w.text()).toContain('检索连接中断'));

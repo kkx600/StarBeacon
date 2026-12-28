@@ -191,7 +191,7 @@ function submit() {
         v-if="draft && kind === 'assets'"
         type="info"
         show-icon
-        message="观测地址仅作为登记线索。请确认资产名称、接口与归属；MAC 未自动带入，避免把网关地址登记为设备接口。"
+        message="地址取自流量记录，请确认名称和归属。MAC 可能是网关的，所以没有自动填写。"
         class="section-gap"
       />
       <div class="inventory-fields">

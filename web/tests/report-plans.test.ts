@@ -501,7 +501,7 @@ describe('报告计划工作台', () => {
     );
     const wrapper = mount(ReportPlansWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    expect(wrapper.text()).toContain('暂无报告计划');
+    expect(wrapper.text()).toContain('还没有报告计划');
     expect(wrapper.text()).toContain('计划执行服务异常');
     await click('创建计划');
     await click('取消');

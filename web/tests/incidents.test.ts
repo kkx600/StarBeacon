@@ -41,7 +41,11 @@ const { request, replace, route } = vi.hoisted(() => ({
 vi.mock('../platform/src/session', async () => ({
   session: { api: { request }, current: (await import('vue')).shallowRef(null) },
 }));
-vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace }) }));
+vi.mock('vue-router', () => ({
+  RouterLink: { template: '<a><slot /></a>' },
+  useRoute: () => route,
+  useRouter: () => ({ replace }),
+}));
 const global = { plugins: [registerAnt] },
   clone = <T>(v: T): T => structuredClone(v);
 function answer(path: string, options?: { method?: string; body?: any }) {
@@ -605,7 +609,8 @@ describe('事件调查表单与材料交互', () => {
     route.query = { alert_id: incidentRef.event_id, sha256: incidentRef.raw_sha256 };
     const w = mount(IncidentsWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    expect((document.getElementById('incident-sha') as HTMLInputElement).value).toBe(incidentRef.raw_sha256);
+    expect(document.body.textContent).toContain('已带入所选告警');
+    expect(document.getElementById('incident-sha')).toBeNull();
     await input('incident-title', incidentInput.spec.title);
     await input('incident-summary', incidentInput.spec.summary);
     await w

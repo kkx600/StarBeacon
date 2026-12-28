@@ -83,7 +83,7 @@ function openStop() {
         :loading="state.pending.value"
         :error="state.error.value"
         :empty="state.page.value.items.length === 0"
-        description="暂无分批发布。先创建停用的单探针同步计划，再选择固定修订并批准发布范围。"
+        description="还没有分批发布。先为一台探针建立同步计划，验证通过后再分批推送到其他探针。"
         @retry="state.refresh"
       >
         <ListTable :columns="columns" :data-source="state.page.value.items" :scroll="{ x: 1116 }"

@@ -25,11 +25,10 @@ describe('列表列设置', () => {
   });
   const titles = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('thead th').map(cell => cell.text());
 
-  it('按版本、编号、次要列的顺序收起，放得下时全部显示', () => {
-    expect([...collapsedColumns(columns, 720)]).toEqual([]);
-    expect([...collapsedColumns(columns, 640)]).toEqual(['revision']);
-    expect([...collapsedColumns(columns, 500)]).toEqual(['revision', 'id']);
-    expect([...collapsedColumns(columns, 400)]).toEqual(['revision', 'id', 'at']);
+  it('有名称时默认收起记录编号，放不下时再依次收起版本和次要列', () => {
+    expect([...collapsedColumns(columns, 720)]).toEqual(['id']);
+    expect([...collapsedColumns(columns, 500)]).toEqual(['id', 'revision']);
+    expect([...collapsedColumns(columns, 400)]).toEqual(['id', 'revision', 'at']);
     expect([...collapsedColumns(columns, 0)]).toEqual([]);
     // 没有名称类列时保留第一个编号，否则无法辨认记录。
     const bare = [{ title: '投递编号' }, { title: '来源编号' }, { title: '状态' }];

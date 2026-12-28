@@ -21,7 +21,9 @@ import { App as AApp, message as antMessage } from 'ant-design-vue';
 import zhCN from 'ant-design-vue/es/locale/zh_CN';
 import { appTheme } from '@starbeacon/shared/theme.ts';
 import AppShell from '@starbeacon/shared/components/AppShell.vue';
+import { sensorDirectory } from '@starbeacon/shared/sensorDirectory.ts';
 import { session } from './session';
+import { sensorNames } from './sensorNames';
 import { openCopilotAlert, updateCopilotOverview, type CopilotAlert } from './features/copilot/context';
 import type { Overview } from './features/overview/overview';
 const CopilotDrawer = defineAsyncComponent(() => import('./features/copilot/CopilotDrawer.vue'));
@@ -111,6 +113,7 @@ function closeAssistant(restoreFocus = false) {
   assistantTrigger = undefined;
   if (restoreFocus) void nextTick(() => trigger?.focus());
 }
+provide(sensorDirectory, sensorNames());
 provide(openCopilotAlert, openAssistant);
 provide(updateCopilotOverview, snapshot => {
   assistantOverview.value = snapshot;

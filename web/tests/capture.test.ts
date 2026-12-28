@@ -164,7 +164,7 @@ describe('采集配置与实际状态', () => {
     const unknown = form({ ...running, status: 'failed', error_code: 'unrecognized' });
     expect(unknown.text()).toContain('实际采集状态需要核对');
     const external = form({ interfaces: [], status: 'not_applied' });
-    expect(external.text()).toContain('外部 EVE 文件');
+    expect(external.text()).toContain('外部检测引擎');
     expect(external.text()).toContain('保存采集目标');
     expect(external.text()).not.toContain('期望 2');
   });

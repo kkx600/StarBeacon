@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import UnitNumber from './UnitNumber.vue';
 import { computed, reactive, shallowRef, watch } from 'vue';
 import { Descriptions as ADescriptions, InputNumber as AInputNumber, Select as ASelect } from 'ant-design-vue';
 const ADescriptionsItem = ADescriptions.Item;
@@ -89,6 +90,10 @@ function save() {
   error.value = '';
   emit('save', { expected_revision: base.value.policy.revision, expected_sha256: base.value.sha256, policy });
 }
+const sizes = [
+  { label: 'KiB', factor: 1024 },
+  { label: 'MiB', factor: 1048576 },
+];
 </script>
 
 <template>
@@ -125,25 +130,31 @@ function save() {
           :disabled="blocked || draft.mode !== 'smart'"
         />
       </a-form-item>
-      <a-form-item label="加密流每方向字节" html-for="retention-encrypted" extra="握手后保留 0–1 MiB。">
-        <AInputNumber
+      <a-form-item
+        label="加密会话每个方向保留"
+        html-for="retention-encrypted"
+        extra="握手之后的部分，0 表示只留握手，最多 1 MiB。"
+      >
+        <UnitNumber
           id="retention-encrypted"
-          :value="draft.encrypted"
-          @update:value="value => (draft.encrypted = typeof value === 'number' ? value : undefined)"
+          v-model="draft.encrypted"
+          :units="sizes"
           :min="0"
           :max="1048576"
-          :precision="0"
           :disabled="blocked || draft.mode !== 'smart'"
         />
       </a-form-item>
-      <a-form-item label="明文大传输每方向字节" html-for="retention-plain" extra="保留 64 KiB–64 MiB。">
-        <AInputNumber
+      <a-form-item
+        label="明文大文件每个方向保留"
+        html-for="retention-plain"
+        extra="64 KiB 至 64 MiB，超出部分不再留存。"
+      >
+        <UnitNumber
           id="retention-plain"
-          :value="draft.plain"
-          @update:value="value => (draft.plain = typeof value === 'number' ? value : undefined)"
+          v-model="draft.plain"
+          :units="sizes"
           :min="65536"
           :max="67108864"
-          :precision="0"
           :disabled="blocked || draft.mode !== 'smart'"
         />
       </a-form-item>

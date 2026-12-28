@@ -113,7 +113,7 @@ export function platformRoutes(): RouteRecordRaw[] {
             props: (route: RouteLocationNormalized) => ({
               advanced: screen.id === 'search',
               window: Object.fromEntries(
-                ['start', 'end', 'source_ip', 'destination_ip'].map(key => {
+                ['start', 'end', 'source_ip', 'destination_ip', 'alert', 'at'].map(key => {
                   const value = route.query[key];
                   return [key, typeof value === 'string' ? value : undefined];
                 }),

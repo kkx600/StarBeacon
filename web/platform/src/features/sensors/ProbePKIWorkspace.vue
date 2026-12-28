@@ -5,6 +5,7 @@ import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, shallowRef, watch } from 'vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
+import SensorField from '@starbeacon/shared/components/SensorField.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import PKITable from './PKITable.vue';
 import PKIDetail from './PKIDetail.vue';
@@ -132,13 +133,7 @@ function showCertificates(sensor: string) {
   <a-form v-if="mode === 'certificates'" layout="horizontal" @submit.prevent="directory.search(search)">
     <ListFilters label="探针证书筛选" :columns="2">
       <a-form-item label="探针标识" html-for="pki-list-sensor" required
-        ><a-input
-          id="pki-list-sensor"
-          v-model:value="search"
-          aria-label="查询证书的探针标识"
-          :maxlength="64"
-          placeholder="填写完整探针标识"
-          :disabled="locked"
+        ><SensorField id="pki-list-sensor" v-model="search" label="查询证书的探针标识" :disabled="locked"
       /></a-form-item>
       <template #actions
         ><a-button type="primary" html-type="submit" :loading="pending" :disabled="locked">查询</a-button></template

@@ -153,6 +153,9 @@ onScopeDispose(reset);
           <span v-if="current.resumed_at" class="muted">解除 {{ formatTime(current.resumed_at) }}</span>
         </template>
       </div>
+      <p v-if="!active" class="panel-body muted emergency-note">
+        出现误封或异常处置时使用。启用后立即停止新的人工和自动设备处置，并可撤销仍在期限内的封禁。
+      </p>
       <Alert
         v-if="active"
         type="warning"

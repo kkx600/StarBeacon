@@ -126,11 +126,6 @@ h2 {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.detail-content {
-  max-height: 68vh;
-  overflow: auto;
-  padding-right: var(--related-gap);
-}
 .detail-content .ant-descriptions {
   margin-bottom: var(--panel-inset);
 }

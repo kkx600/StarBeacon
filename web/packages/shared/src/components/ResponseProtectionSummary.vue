@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MoreDetails from './MoreDetails.vue';
 import { computed } from 'vue';
 import { Descriptions as ADescriptions } from 'ant-design-vue';
 import type { ResponseAction } from '../response';
@@ -31,27 +32,26 @@ const valid = computed(() =>
         type="info"
         show-icon
         message="平台授权时未命中有效保护名单"
-        description="记录绑定原任务与当时名单状态。后续名单变更不自动撤销已有签名任务或租约，也不表示设备执行时再次核对名单。"
+        description="按下发任务时的名单核对。之后修改名单不会撤销已经生效的封禁。"
       />
-      <a-descriptions bordered :column="1" size="small" class="protection-details">
-        <a-descriptions-item label="名单核对时间">{{ formatTime(proof.check.checked_at) }}</a-descriptions-item>
-        <a-descriptions-item label="名单状态 SHA-256"
-          ><span class="technical">{{ proof.check.state_sha256 }}</span></a-descriptions-item
-        >
-        <a-descriptions-item label="原命令 SHA-256"
-          ><span class="technical">{{ proof.command_sha256 }}</span></a-descriptions-item
-        >
-        <a-descriptions-item label="核对记录 SHA-256"
-          ><span class="technical">{{ proof.check_sha256 }}</span></a-descriptions-item
-        >
-      </a-descriptions>
+      <MoreDetails title="名单核对记录">
+        <a-descriptions bordered :column="1" size="small">
+          <a-descriptions-item label="名单核对时间">{{ formatTime(proof.check.checked_at) }}</a-descriptions-item>
+          <a-descriptions-item label="名单状态 SHA-256"
+            ><span class="technical">{{ proof.check.state_sha256 }}</span></a-descriptions-item
+          >
+          <a-descriptions-item label="原命令 SHA-256"
+            ><span class="technical">{{ proof.command_sha256 }}</span></a-descriptions-item
+          >
+          <a-descriptions-item label="核对记录 SHA-256"
+            ><span class="technical">{{ proof.check_sha256 }}</span></a-descriptions-item
+          >
+        </a-descriptions>
+      </MoreDetails>
     </template>
   </section>
 </template>
 <style scoped>
-.protection-details {
-  margin-top: var(--related-gap);
-}
 .technical {
   overflow-wrap: anywhere;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

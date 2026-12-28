@@ -247,7 +247,7 @@ describe('采集器 HTTP 联动', () => {
     await click('查看');
     expect(document.body.textContent).toContain('封禁到期时间');
     expect(document.body.textContent).toContain('结果未知');
-    expect(document.body.textContent).toContain('无观测数据');
+    expect(document.body.textContent).toContain('实际阻断效果请另行核对');
     await wrapper.setProps({ responseable: false });
     expect(wrapper.text()).not.toContain('回读');
   });

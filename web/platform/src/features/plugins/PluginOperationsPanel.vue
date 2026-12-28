@@ -120,7 +120,8 @@ onScopeDispose(() => sensorCall?.abort());
     <a-form layout="vertical">
       <a-form-item label="运行采集器">
         <a-select
-          v-model:value="sensorId"
+          :value="sensorId || undefined"
+          @update:value="value => (sensorId = String(value ?? ''))"
           aria-label="运行采集器"
           show-search
           option-filter-prop="label"

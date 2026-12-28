@@ -40,7 +40,7 @@ const target = computed(() => props.targets.find(row => row.id === props.selecte
     <a-alert
       type="info"
       show-icon
-      message="将本租户启用规则的完整快照下发到指定探针。分类仅使用可见协议元数据，不执行网络阻断，也不改写历史事件。"
+      message="把全部启用的规则下发到所选探针，只影响之后的流量分类，不会阻断通信。"
       class="section-gap"
     />
     <a-alert

@@ -151,7 +151,7 @@ onScopeDispose(() => {
     <a-alert
       type="info"
       show-icon
-      message="复用本账号已有的模型研判材料，不再次调用模型；评估不会创建封禁或通知任务。"
+      message="使用已有的研判结果试算，不会再次调用模型，也不会封禁或通知。"
       class="section-gap"
     />
     <p>

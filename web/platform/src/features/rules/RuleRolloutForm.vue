@@ -124,7 +124,7 @@ function submit() {
     <a-alert
       type="info"
       show-icon
-      message="先配置停用的单探针同步计划。每个目标独立完成装载、正反样本及发布；首批按选择顺序确定。"
+      message="按所选顺序分批发布，每台探针各自完成装载检查和样本验证，首批通过后再继续。"
       class="section-gap"
     />
     <a-alert

@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import type { SourceQuery } from '../syslog';
 import ListFilters from './ListFilters.vue';
+import SensorField from './SensorField.vue';
 defineProps<{ model: SourceQuery; pending: boolean }>();
 const emit = defineEmits<{ search: []; reset: [] }>();
 </script>
 <template>
   <form aria-label="Syslog 来源筛选" @submit.prevent="emit('search')">
     <ListFilters label="Syslog 来源条件" :columns="2">
-      <label
-        ><span>接入探针</span
-        ><a-input v-model:value="model.sensor_id" aria-label="日志接入探针" allow-clear :maxlength="64" /></label
+      <label><span>接入探针</span><SensorField v-model="model.sensor_id" label="日志接入探针" /></label
       ><label
         ><span>来源标识</span
         ><a-input v-model:value="model.source_id" aria-label="Syslog 来源标识" allow-clear :maxlength="64"

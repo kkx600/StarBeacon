@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Modal, Descriptions, DescriptionsItem, Popconfirm } from 'ant-design-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
+import MoreDetails from '@starbeacon/shared/components/MoreDetails.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
@@ -92,13 +93,8 @@ watch(
               :value="severities[row.severity] ?? '未知'" /></template
         ></ListTable>
         <h3 class="delivery-heading">投递情况</h3></template
-      ><Descriptions :column="1" bordered size="small"
-        ><DescriptionsItem label="投递标识"
-          ><span class="technical">{{ record.id }}</span></DescriptionsItem
-        ><DescriptionsItem label="通知渠道"
-          >{{ record.channel_name }} · 修订 {{ record.channel_revision }}</DescriptionsItem
-        ><DescriptionsItem label="接收目标"
-          ><span class="technical">{{ record.recipient || '渠道目标' }}</span></DescriptionsItem
+      ><Descriptions :column="2" bordered size="small"
+        ><DescriptionsItem label="通知渠道">{{ record.channel_name }}</DescriptionsItem
         ><DescriptionsItem label="处理状态"
           ><StatusTag
             :tone="statusTone(deliveryTones, record.state)"
@@ -126,6 +122,15 @@ watch(
         }}</DescriptionsItem
         ><DescriptionsItem label="创建时间">{{ formatTime(record.created_at) }}</DescriptionsItem
         ><DescriptionsItem label="更新时间">{{ formatTime(record.updated_at) }}</DescriptionsItem></Descriptions
+      ><MoreDetails
+        ><Descriptions :column="1" bordered size="small"
+          ><DescriptionsItem label="投递标识"
+            ><span class="technical">{{ record.id }}</span></DescriptionsItem
+          ><DescriptionsItem label="渠道修订">修订 {{ record.channel_revision }}</DescriptionsItem
+          ><DescriptionsItem label="接收目标"
+            ><span class="technical">{{ record.recipient || '渠道目标' }}</span></DescriptionsItem
+          ></Descriptions
+        ></MoreDetails
       ><a-alert
         v-if="
           (record.kind === 'syslog_tls' || record.kind === 'syslog_tcp') &&

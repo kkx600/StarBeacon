@@ -163,7 +163,7 @@ function closeRuns() {
       :loading="pending && !items.length"
       :error="items.length ? '' : error"
       :empty="!items.length"
-      description="暂无报告计划，可配置周期、时区与执行时间生成统计报告。"
+      description="还没有报告计划。设置周期后会按时自动生成日报、周报或月报。"
       @retry="state.refresh"
     >
       <ListTable :columns="columns" :data-source="[...items]" :pagination="tablePagination()" :scroll="{ x: 1356 }">

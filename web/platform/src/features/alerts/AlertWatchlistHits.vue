@@ -81,12 +81,7 @@ onScopeDispose(() => {
 </script>
 <template>
   <section aria-label="告警的观察名单命中">
-    <a-alert
-      type="info"
-      show-icon
-      message="命中表示该告警与观察名单的关联，不表示攻击成立或已执行封禁。"
-      class="section-gap"
-    />
+    <a-alert type="info" show-icon message="告警中的地址出现在观察名单中，是否为攻击仍需研判。" class="section-gap" />
     <a-alert
       v-if="error && result"
       type="warning"

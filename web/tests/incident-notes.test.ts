@@ -34,7 +34,11 @@ const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../platform/src/session', async () => ({
   session: { api: { request }, current: (await import('vue')).shallowRef(null) },
 }));
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }), useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock('vue-router', () => ({
+  RouterLink: { template: '<a><slot /></a>' },
+  useRoute: () => ({ query: {} }),
+  useRouter: () => ({ replace: vi.fn() }),
+}));
 const global = { plugins: [registerAnt] },
   clone = <T>(value: T): T => structuredClone(value);
 const root = '/incidents/' + incidentRecord.id + '/notes';

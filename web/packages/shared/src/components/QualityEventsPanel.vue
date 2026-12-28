@@ -5,6 +5,7 @@ import { Modal as AModal } from 'ant-design-vue';
 import { qualityCounters } from '../detectionQuality';
 import { qualityEventNames, siteInputReasons, type QualityEvent, type QualityPage } from '../qualityEvents';
 import { formatTime } from '../types';
+import MoreDetails from './MoreDetails.vue';
 import StatePanel from './StatePanel.vue';
 import DetectionQuality from './DetectionQuality.vue';
 import ListTable from './ListTable.vue';
@@ -121,13 +122,6 @@ const reason = (key: string) =>
     </StatePanel>
   </section>
   <a-modal v-if="selected" open title="质量事件详情" :width="920" @cancel="selected = null">
-    <a-alert
-      type="info"
-      show-icon
-      message="历史区间快照"
-      description="详情保留当时的统计区间，不代表探针当前状态。原限制未再报告增量不等于补回丢包或恢复全部检测能力。"
-      class="section-gap"
-    />
     <dl class="quality-event-facts">
       <dt>事件类型</dt>
       <dd>
@@ -136,12 +130,6 @@ const reason = (key: string) =>
       </dd>
       <dt>区间原因</dt>
       <dd>{{ selected.signal.reasons.map(reason).join('、') }}</dd>
-      <dt>事件标识</dt>
-      <dd>
-        <code>{{ selected.id }}</code>
-      </dd>
-      <dt>探针 / 注册代次</dt>
-      <dd>{{ selected.sensor_id }} / {{ selected.sensor_registration_id }}</dd>
       <dt>平台记录时间</dt>
       <dd>
         <time :datetime="selected.created_at">{{ formatTime(selected.created_at) }}</time>
@@ -162,18 +150,29 @@ const reason = (key: string) =>
           </ul>
         </dd>
       </template>
-      <dt v-if="selected.signal.prior_event_id">关联先前事件</dt>
-      <dd v-if="selected.signal.prior_event_id">
-        <code>{{ selected.signal.prior_event_id }}</code>
-      </dd>
     </dl>
+    <p class="muted">以下为当时一个统计区间的情况，不代表探针现在的状态。</p>
     <DetectionQuality
       v-if="selected.report"
       :capture="{ status: 'running', config_sha256: selected.report.config_sha256, quality: selected.report }"
       historical
     />
+    <MoreDetails>
+      <dl class="quality-event-facts">
+        <dt>事件标识</dt>
+        <dd>
+          <code>{{ selected.id }}</code>
+        </dd>
+        <dt>探针 / 注册代次</dt>
+        <dd>{{ selected.sensor_id }} / {{ selected.sensor_registration_id }}</dd>
+        <dt v-if="selected.signal.prior_event_id">关联先前事件</dt>
+        <dd v-if="selected.signal.prior_event_id">
+          <code>{{ selected.signal.prior_event_id }}</code>
+        </dd>
+      </dl>
+    </MoreDetails>
     <template #footer
-      ><div class="filter-actions quality-close"><a-button @click="selected = null">返回列表</a-button></div></template
+      ><div class="filter-actions quality-close"><a-button @click="selected = null">关闭</a-button></div></template
     >
   </a-modal>
 </template>

@@ -203,7 +203,7 @@ watch(
             />
           </div>
           <template #actions>
-            <a-button type="primary" html-type="submit" :disabled="loading || locked">筛选</a-button>
+            <a-button type="primary" html-type="submit" :disabled="loading || locked">查询</a-button>
             <a-button :disabled="loading || locked" @click="resetFilter">重置</a-button>
             <a-button :loading="loading" :disabled="locked" @click="load">刷新查询</a-button>
           </template>

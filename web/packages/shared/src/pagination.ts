@@ -28,6 +28,7 @@ export function tablePagination() {
     pageSizeOptions: pageSizeOptions.map(String),
     showSizeChanger: true,
     showTotal: totalText,
+    hideOnSinglePage: true,
     size: 'small' as const,
   };
 }

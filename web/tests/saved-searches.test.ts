@@ -780,7 +780,7 @@ describe('保存查询工作区交互', () => {
     await click('已保存查询');
     await click('重置');
     await click('刷新查询');
-    expect(document.body.textContent).toContain('第 1 页');
+    expect(document.body.textContent).toContain('共 1 条');
     user.value = { ...principal, id: 'other' };
     await flushPromises();
     expect(wrapper.findComponent(SaveQueryForm).exists()).toBe(false);
@@ -837,7 +837,7 @@ describe('保存查询工作区交互', () => {
     expect(active).toBeDefined();
     await active!.setValue('', 'value');
     request.mockResolvedValueOnce({ items: [future, inactive], next_cursor: '' });
-    await click('筛选');
+    await click('查询');
     await click('查看');
     expect(document.body.textContent).toContain('版本不兼容');
     expect(button('应用查询').disabled).toBe(true);

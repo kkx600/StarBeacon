@@ -142,7 +142,7 @@ async function confirm() {
       :loading="pending"
       :error="error"
       :empty="!page.items.length"
-      description="当前条件下没有用户。请调整筛选条件，或创建本租户账号。"
+      description="没有找到用户。可以减少条件，或新建账号。"
       @retry="state.refresh"
       ><ListTable :data-source="page.items" :columns="columns" :scroll="{ x: 1020 }"
         ><template #bodyCell="{ column, record }"

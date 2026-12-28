@@ -721,6 +721,6 @@ describe('分批发布表单与独立详情', () => {
     await flushPromises();
     request.mockResolvedValueOnce({ items: [], next_cursor: '' });
     await click('刷新');
-    expect(wrapper.text()).toContain('暂无分批发布');
+    expect(wrapper.text()).toContain('还没有分批发布');
   });
 });

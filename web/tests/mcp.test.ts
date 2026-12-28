@@ -79,7 +79,7 @@ describe('MCP 服务接入界面', () => {
     const wrapper = mount(MCPWorkspace, { global, attachTo: document.body });
     await flushPromises();
     expect(wrapper.text()).toContain('MCP 服务尚未启用');
-    expect(wrapper.text()).toContain('暂无服务身份');
+    expect(wrapper.text()).toContain('还没有服务身份');
     expect(wrapper.findAll('.ant-table')).toHaveLength(0);
     expect([...document.querySelectorAll('button')].find(b => b.textContent?.includes('登记服务身份'))?.disabled).toBe(
       true,

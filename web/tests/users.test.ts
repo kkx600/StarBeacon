@@ -443,7 +443,7 @@ describe('用户管理页面与表单交互', () => {
     const w = await workspace();
     expect(w.findAll('table').length).toBe(1);
     expect(w.text()).toContain('用户管理');
-    expect(button('上一页').disabled).toBe(true);
+    expect(w.get('.list-pager').text()).toMatch(/^共 \d+ 条$/);
     for (const label of ['查询', '重置', '刷新']) {
       const reads = request.mock.calls.filter(c => String(c[0]).startsWith('/users?')).length;
       await click(label);

@@ -325,11 +325,11 @@ describe('关联目录与窗口回测页面', () => {
     ).toEqual(['应用识别规则', '关联规则']);
     user.value = principal;
     await flushPromises();
-    expect(w.get('nav[aria-label="检测规则功能"]').text()).toContain('窗口回测');
+    expect(w.get('nav[aria-label="检测规则功能"]').text()).not.toContain('窗口回测');
   });
   it('未选择、参数异常、错修订与不可用版本均不给予可执行结果', async () => {
     const { w, router } = await screen(CorrelationBacktest, '/detection/correlation/backtest');
-    expect(w.text()).toContain('请从关联规则目录选择');
+    expect(w.text()).toContain('还没有选择规则');
     await router.push('/detection/correlation/backtest?rule_id=x&revision=01');
     await flushPromises();
     expect(w.text()).toContain('选择参数无效');
@@ -395,7 +395,7 @@ describe('关联目录与窗口回测页面', () => {
     request.mockResolvedValueOnce({});
     await run(w);
     expect(w.text()).toContain('不一致');
-    await click('返回规则目录');
+    await click('返回关联规则');
     expect(router.currentRoute.value.path).toBe('/detection/correlation/rules');
   });
   it('无效范围、超时与页面卸载不会交付部分结果', async () => {

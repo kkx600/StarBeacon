@@ -87,7 +87,7 @@ function openDirectory() {
   <a-alert
     v-if="!pending && !error && !info?.enabled"
     type="info"
-    message="MCP 服务尚未启用。部署管理员需配置 HTTPS 公开来源、OAuth 授权方与受限令牌内省凭据。"
+    message="MCP 服务尚未启用。需要部署管理员在平台配置中填写对外地址和 OAuth 授权信息。"
     show-icon
     class="section-gap"
   />
@@ -110,7 +110,7 @@ function openDirectory() {
       :loading="pending"
       :error="error"
       :empty="items.length === 0"
-      description="暂无服务身份。启用 MCP 后，可登记调用方的主体和客户端，选择权限范围。"
+      description="还没有服务身份。启用 MCP 后，为每个调用方登记一个身份并限定可用范围。"
       @retry="state.refresh"
     >
       <ListTable :columns="columns" :data-source="[...items]" :pagination="tablePagination()" :scroll="{ x: 1306 }">

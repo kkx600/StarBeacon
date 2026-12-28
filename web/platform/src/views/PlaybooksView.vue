@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
-import { Alert, Button, Input, Modal, Select } from 'ant-design-vue';
-import { PlusOutlined, RobotOutlined } from '@ant-design/icons-vue';
+import { useRoute, useRouter } from 'vue-router';
+import { Alert, Button, Input, Modal } from 'ant-design-vue';
+import { ArrowLeftOutlined, RobotOutlined } from '@ant-design/icons-vue';
+import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
+import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
+import { formatTime } from '@starbeacon/shared/types.ts';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { session } from '../session';
+import ScreenTabs from '../components/ScreenTabs.vue';
 import CopilotAnalysis from '../features/copilot/CopilotAnalysis.vue';
 import type { DraftStep } from '../features/analysis/analysis';
 import PlaybookEditor from '../features/playbooks/PlaybookEditor.vue';
@@ -54,12 +59,25 @@ const dirty = computed(
 );
 const mine = computed(() => !saved.value || saved.value.owner_id === session.current.value?.id);
 const admin = computed(() => session.current.value?.role === 'admin');
-const options = computed(() =>
-  catalog.value.map(item => ({
-    value: item.id,
-    label: item.definition.name + (item.published_revision ? ' · 已发布 ' + item.published_revision : ' · 草稿'),
-  })),
-);
+const columns = [
+  { title: '编排名称', key: 'name', width: 260, ellipsis: true },
+  { title: '启动方式', key: 'trigger', width: 160 },
+  { title: '步骤数', key: 'steps', width: 80, align: 'right' as const },
+  { title: '状态', key: 'state', width: 180 },
+  { title: '最近修改', key: 'updated', width: 170 },
+  { title: '操作', key: 'action', width: 150, fixed: 'right' as const },
+];
+function publicationState(item: Playbook) {
+  if (!item.published_revision) return { value: '草稿', tone: 'neutral' as const };
+  return item.published_revision === item.revision
+    ? { value: '已发布', tone: 'success' as const }
+    : { value: '已发布，有未发布修改', tone: 'warning' as const };
+}
+// 正在编辑的编排记在地址中，浏览器后退回到列表。new 与 automatic 为尚未保存的新编排。
+const editing = computed(() => (typeof route.query.edit === 'string' ? route.query.edit : ''));
+const creating = ref(false),
+  leaving = ref(false),
+  ready = ref(false);
 const routeAlert = computed(() =>
   isDigest(route.query.event_id) && isDigest(route.query.sha256)
     ? { event_id: route.query.event_id, raw_sha256: route.query.sha256 }
@@ -77,7 +95,8 @@ async function load() {
     const page = await session.api.request<Page<Playbook>>('/playbooks?limit=100', { signal: control.signal });
     if (control.signal.aborted) return;
     catalog.value = page.items ?? [];
-    if (!selected.value && catalog.value[0] && !definition.value.name.trim()) select(catalog.value[0].id);
+    if (!ready.value) open(editing.value);
+    ready.value = true;
   } catch (cause) {
     if (!control.signal.aborted) catalogError.value = errorText(cause);
   } finally {
@@ -91,6 +110,37 @@ function select(id?: string, automatic = false) {
   issues.value = undefined;
   failure.value = '';
 }
+function open(id: string) {
+  if (!id || id === selected.value) return;
+  if (id === 'manual' || id === 'automatic') select(undefined, id === 'automatic');
+  else if (catalog.value.some(item => item.id === id)) select(id);
+  else if (id !== 'template') close();
+}
+function edit(id: string) {
+  select(id === 'template' || id === 'manual' || id === 'automatic' ? undefined : id, id === 'automatic');
+  void router.push({ query: { ...route.query, edit: id } });
+}
+function create(kind: 'automatic' | 'manual') {
+  creating.value = false;
+  edit(kind);
+}
+function close() {
+  leaving.value = false;
+  selected.value = undefined;
+  definition.value = newDefinition();
+  issues.value = undefined;
+  failure.value = '';
+  const { edit: _edit, ...query } = route.query;
+  void router.push({ query });
+}
+function leave() {
+  const blank = JSON.stringify(newDefinition(!!definition.value.automation));
+  if (mine.value && dirty.value && JSON.stringify(definition.value) !== blank) leaving.value = true;
+  else close();
+}
+watch(editing, (id, previous) => {
+  if (id && !previous && ready.value) open(id);
+});
 watch(
   definition,
   () => {
@@ -146,6 +196,7 @@ function save() {
     const validation = issues.value;
     update(result);
     issues.value = validation;
+    if (editing.value !== result.id) await router.replace({ query: { ...route.query, edit: result.id } });
     saveAttempt = undefined;
     feedback.success('草稿已保存');
   });
@@ -195,6 +246,7 @@ function importTemplate() {
     selected.value = undefined;
     definition.value = candidate as typeof definition.value;
     issues.value = result.issues;
+    await router.push({ query: { ...route.query, edit: 'template' } });
     templateOpen.value = false;
     templateText.value = '';
     feedback.success('模板已载入草稿');
@@ -237,91 +289,174 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <PageHeader class="playbook-workspace" title="自动化编排" description="按告警条件自动启动，或从指定告警逐步运行。">
-    <RouterLink to="/response/playbook-runs">运行记录</RouterLink>
-    <Button :disabled="busy" @click="select(undefined, true)"><PlusOutlined aria-hidden="true" /> 新建自动编排</Button>
-    <Button :disabled="busy" @click="select()">新建人工编排</Button>
-    <Button
-      :disabled="busy"
-      @click="
-        templateOpen = true;
-        failure = '';
-      "
-      >导入模板</Button
+  <template v-if="!editing">
+    <ScreenTabs workspace="playbooks" label="自动化编排功能" />
+    <PageHeader
+      title="自动化编排"
+      description="编排把研判、确认、处置和通知按顺序串起来。可以由符合条件的告警自动启动，也可以在告警详情中手动运行。"
     >
-  </PageHeader>
-  <div class="playbook-toolbar">
-    <Select
-      aria-label="选择编排"
-      :value="selected"
-      :options="options"
-      placeholder="选择已保存的编排"
-      :loading="loading"
-      :disabled="busy"
-      @update:value="v => select(String(v))"
+      <RefreshControl :loading="loading" :paused="busy" @refresh="load" />
+      <Button type="primary" :disabled="busy" @click="creating = true">新建编排</Button>
+    </PageHeader>
+    <Alert
+      v-if="routeAlert"
+      class="section-gap"
+      type="info"
+      show-icon
+      message="选择一条已发布的人工编排，点“运行”后核对并启动。"
     />
-    <StatusTag
-      v-if="saved"
-      :value="'修订 ' + saved.revision + (saved.revision === saved.published_revision ? ' · 已发布' : ' · 草稿')"
-      :tone="saved.revision === saved.published_revision ? 'success' : 'neutral'"
+    <section class="panel table-panel playbook-workspace">
+      <StatePanel
+        :loading="loading && !catalog.length"
+        :error="catalogError"
+        :empty="!catalog.length"
+        title="还没有编排"
+        description="新建一条编排，规定告警出现后依次做什么。"
+        action="新建编排"
+        @retry="load"
+        @action="creating = true"
+      >
+        <ListTable :columns="columns" :data-source="catalog" :scroll="{ x: 960 }">
+          <template #bodyCell="{ column, record }">
+            <button v-if="column.key === 'name'" type="button" class="record-link" @click="edit(record.id)">
+              {{ record.definition.name }}
+            </button>
+            <template v-else-if="column.key === 'trigger'">{{
+              record.definition.automation ? '告警自动触发' : '在告警中手动运行'
+            }}</template>
+            <template v-else-if="column.key === 'steps'">{{ record.definition.steps.length }}</template>
+            <StatusTag v-else-if="column.key === 'state'" v-bind="publicationState(record)" />
+            <template v-else-if="column.key === 'updated'">{{ formatTime(record.updated_at) }}</template>
+            <div v-else-if="column.key === 'action'" class="table-row-actions">
+              <button
+                v-if="record.published_revision && !record.definition.automation"
+                type="button"
+                class="record-link"
+                :disabled="busy"
+                @click="
+                  select(record.id);
+                  openStart();
+                "
+              >
+                运行
+              </button>
+              <button type="button" class="record-link" @click="edit(record.id)">编辑</button>
+              <button
+                v-if="admin && record.published_revision"
+                type="button"
+                class="record-link"
+                :disabled="busy"
+                @click="
+                  select(record.id);
+                  publication = 'unpublish';
+                "
+              >
+                停用
+              </button>
+            </div>
+          </template>
+        </ListTable>
+      </StatePanel>
+    </section>
+  </template>
+  <template v-else>
+    <PageHeader
+      :title="saved?.definition.name || (definition.automation ? '新建自动编排' : '新建人工编排')"
+      description="左侧排列步骤，右侧配置选中的步骤。保存草稿不影响正在使用的版本，发布后才生效。"
+    >
+      <StatusTag
+        v-if="saved"
+        :value="'修订 ' + saved.revision + (saved.revision === saved.published_revision ? ' · 已发布' : ' · 草稿')"
+        :tone="saved.revision === saved.published_revision ? 'success' : 'neutral'"
+      />
+      <Button :disabled="busy" @click="leave"><ArrowLeftOutlined aria-hidden="true" /> 返回列表</Button>
+      <Button v-if="!definition.automation" :disabled="busy || !mine" @click="aiOpen = true"
+        ><RobotOutlined aria-hidden="true" /> AI 生成编排</Button
+      >
+      <Button :disabled="busy" @click="rehearsal = true">查看步骤走向</Button>
+      <Button :disabled="busy || !definition.name.trim()" @click="perform(validate)">校验</Button>
+      <Button :disabled="busy || !mine || !dirty || !definition.name.trim()" @click="save">保存草稿</Button>
+      <Button
+        v-if="saved?.published_revision && !saved.definition.automation && !dirty"
+        :disabled="busy"
+        @click="openStart"
+        >从告警运行</Button
+      >
+      <Button
+        v-if="admin"
+        type="primary"
+        :disabled="busy || !saved || dirty || saved.published_revision === saved.revision"
+        @click="
+          publication = 'publish';
+          failure = '';
+        "
+        >发布修订</Button
+      >
+    </PageHeader>
+    <Alert
+      v-if="failure && !startOpen && !templateOpen && !publication"
+      class="section-gap"
+      type="error"
+      show-icon
+      :message="failure"
     />
-    <Button v-if="!definition.automation" :disabled="busy || !mine" @click="aiOpen = true"
-      ><RobotOutlined aria-hidden="true" /> AI 生成编排</Button
+    <Alert
+      v-if="issues"
+      class="section-gap"
+      :type="issues.length ? 'warning' : 'success'"
+      show-icon
+      :message="issues.length ? '发布前需要核对这些步骤' : '编排校验通过'"
     >
-    <Button :disabled="busy" @click="rehearsal = true">预览出口</Button>
-    <Button :disabled="busy || !definition.name.trim()" @click="perform(validate)">校验</Button>
-    <Button :disabled="busy || !mine || !dirty || !definition.name.trim()" @click="save">保存草稿</Button>
-    <Button
-      v-if="admin"
-      type="primary"
-      :disabled="busy || !saved || dirty || saved.published_revision === saved.revision"
-      @click="
-        publication = 'publish';
-        failure = '';
-      "
-      >发布修订</Button
-    >
-    <Button
-      v-if="admin && saved?.published_revision"
-      :disabled="busy"
-      @click="
-        publication = 'unpublish';
-        failure = '';
-      "
-      >停用编排</Button
-    >
-    <Button
-      v-if="saved?.published_revision && !saved.definition.automation"
-      :type="routeAlert ? 'primary' : 'default'"
-      :disabled="busy"
-      @click="openStart"
-      >从告警运行</Button
-    >
-  </div>
-  <Alert v-if="routeAlert" type="info" show-icon message="已带入原告警。选择已发布的编排后可核对并启动。" />
-  <Alert v-if="catalogError" type="error" show-icon :message="catalogError">
-    <template #action><Button size="small" @click="load">重试</Button></template>
-  </Alert>
-  <Alert v-if="failure && !startOpen && !templateOpen && !publication" type="error" show-icon :message="failure" />
-  <Alert
-    v-if="issues"
-    :type="issues.length ? 'warning' : 'success'"
-    show-icon
-    :message="issues.length ? '发布前需要核对这些步骤' : '编排校验通过'"
+      <template v-if="issues.length" #description>
+        <ul class="issues">
+          <li v-for="item in issues" :key="item.step + item.code">
+            第 {{ item.step + 1 }} 步 {{ issueNames[item.code] ?? '步骤配置待核对。' }}
+          </li>
+        </ul>
+      </template>
+    </Alert>
+    <StatePanel v-if="loading && !ready" loading />
+    <PlaybookEditor
+      v-else
+      class="playbook-workspace"
+      :key="selected ?? (definition.automation ? 'automatic' : 'manual')"
+      v-model="definition"
+      :disabled="busy || !mine"
+    />
+  </template>
+  <Modal v-model:open="creating" title="新建编排" :footer="null" :width="560">
+    <div class="create-options">
+      <button type="button" @click="create('automatic')">
+        <strong>告警自动触发</strong>
+        <span>出现符合条件的告警时自动启动，可限制频率和处置级别。</span>
+      </button>
+      <button type="button" @click="create('manual')">
+        <strong>在告警中手动运行</strong>
+        <span>由值班人员从告警详情启动，逐步核对和确认。</span>
+      </button>
+      <button
+        type="button"
+        @click="
+          creating = false;
+          failure = '';
+          templateOpen = true;
+        "
+      >
+        <strong>导入模板</strong>
+        <span>粘贴从其他环境导出的编排定义。</span>
+      </button>
+    </div>
+  </Modal>
+  <Modal
+    v-model:open="leaving"
+    title="放弃未保存的修改？"
+    ok-text="放弃修改"
+    cancel-text="继续编辑"
+    :width="420"
+    @ok="close"
   >
-    <template v-if="issues.length" #description>
-      <ul class="issues">
-        <li v-for="item in issues" :key="item.step + item.code">
-          第 {{ item.step + 1 }} 步 {{ issueNames[item.code] ?? '步骤配置待核对。' }}
-        </li>
-      </ul>
-    </template>
-  </Alert>
-  <PlaybookEditor
-    :key="selected ?? (definition.automation ? 'automatic' : 'manual')"
-    v-model="definition"
-    :disabled="busy || !mine"
-  />
+    <p>当前修改还没有保存为草稿，返回列表后不会保留。</p>
+  </Modal>
   <Modal
     v-if="aiOpen !== undefined"
     v-model:open="aiOpen"
@@ -332,7 +467,7 @@ onScopeDispose(() => {
   >
     <CopilotAnalysis v-if="aiOpen" draft adoptable context="自动化编排" @adopt="importSteps" />
   </Modal>
-  <Modal v-if="rehearsal !== undefined" v-model:open="rehearsal" title="步骤出口" :footer="null" :width="640">
+  <Modal v-if="rehearsal !== undefined" v-model:open="rehearsal" title="步骤走向" :footer="null" :width="640">
     <ol class="rehearsal">
       <li v-for="(step, index) in definition.steps" :key="index">
         <strong>{{ step.name || stepNames[step.kind] }}</strong>
@@ -426,15 +561,27 @@ onScopeDispose(() => {
     min-width: 0;
   }
 }
-.playbook-toolbar {
-  display: flex;
-  align-items: center;
+.create-options {
+  display: grid;
   gap: var(--related-gap);
-  flex-wrap: wrap;
-  margin-bottom: var(--section-gap);
 }
-.playbook-toolbar :deep(.ant-select) {
-  min-width: 220px;
+.create-options button {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  text-align: left;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.create-options button:hover {
+  background: var(--row-hover);
+  border-color: var(--primary);
+}
+.create-options span {
+  font-size: 13px;
+  color: var(--muted);
 }
 .start-form {
   display: grid;

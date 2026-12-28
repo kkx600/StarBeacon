@@ -2,6 +2,7 @@
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { Select as ASelect } from 'ant-design-vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
+import SensorField from '@starbeacon/shared/components/SensorField.vue';
 import TimeRangeField from '@starbeacon/shared/components/TimeRangeField.vue';
 import AdvancedFilter from '../alerts/AdvancedFilter.vue';
 import { session } from '../../session';
@@ -106,7 +107,15 @@ onScopeDispose(() => {
       />
       <div v-for="field in textFields" :key="field.key" class="filter-field">
         <label :for="'traffic-filter-' + field.key">{{ field.label }}</label>
+        <SensorField
+          v-if="field.key === 'sensor_id'"
+          :id="'traffic-filter-' + field.key"
+          v-model="form.sensor_id"
+          :label="field.label"
+          :disabled="disabled"
+        />
         <a-input
+          v-else
           :id="'traffic-filter-' + field.key"
           v-model:value="form[field.key]"
           :aria-label="field.label"
@@ -125,7 +134,7 @@ onScopeDispose(() => {
       />
       <a-alert v-if="error" type="error" :message="error" show-icon class="filter-detail" />
       <template #actions>
-        <a-button type="primary" html-type="submit" :disabled="props.pending" :loading="checking">检索</a-button
+        <a-button type="primary" html-type="submit" :disabled="props.pending" :loading="checking">查询</a-button
         ><a-button :disabled="disabled" @click="reset">重置</a-button
         ><a-button :disabled="disabled" @click="advanced = !advanced">{{
           advanced ? '收起高级检索' : '高级检索'

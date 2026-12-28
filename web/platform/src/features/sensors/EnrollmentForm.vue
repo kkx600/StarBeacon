@@ -1,11 +1,8 @@
 <script setup lang="ts">
+import MoreDetails from '@starbeacon/shared/components/MoreDetails.vue';
+import UnitNumber from '@starbeacon/shared/components/UnitNumber.vue';
 import { reactive, shallowRef, watch } from 'vue';
-import {
-  Modal as AModal,
-  InputNumber as AInputNumber,
-  InputPassword as AInputPassword,
-  Descriptions as ADescriptions,
-} from 'ant-design-vue';
+import { Modal as AModal, InputPassword as AInputPassword, Descriptions as ADescriptions } from 'ant-design-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { enrollmentError, type EnrollmentDraft, type Enrollment } from './pki';
 const props = defineProps<{
@@ -50,6 +47,10 @@ function download() {
     downloadError.value = '文件保存未完成，请重试并核对浏览器下载权限。';
   }
 }
+const durations = [
+  { label: '分钟', factor: 60 },
+  { label: '小时', factor: 3600 },
+];
 </script>
 <template>
   <a-modal
@@ -98,7 +99,7 @@ function download() {
       <a-alert
         type="info"
         show-icon
-        message="创建独立生产探针身份，注册凭据默认一小时有效。现有探针的身份和历史数据不会被本操作覆盖。"
+        message="创建后得到一份一次性令牌文件，在采集器上导入即可完成接入。不影响现有探针。"
         class="section-gap"
       />
       <a-form layout="vertical" :disabled="busy || locked" @submit.prevent="submit">
@@ -113,34 +114,34 @@ function download() {
               :maxlength="64"
               placeholder="例如：probe_office_01"
           /></a-form-item>
+          <a-form-item label="凭据有效期" required
+            ><UnitNumber
+              v-model="form.ttl_seconds"
+              label="凭据有效期"
+              :units="durations"
+              :min="60"
+              :max="86400"
+              :disabled="busy || locked"
+          /></a-form-item>
+        </div>
+        <MoreDetails title="恢复或迁移现有探针">
           <a-form-item label="注册身份" required
             ><a-input v-model:value="form.registration_id" aria-label="注册身份" :maxlength="64" /><small
               class="field-hint"
               >新探针使用自动生成值。恢复现有探针时，填写目录中的同一注册身份，并保持探针名称一致。</small
             ></a-form-item
           >
-          <a-form-item label="凭据有效期（秒）" required
-            ><a-input-number
-              v-model:value="form.ttl_seconds"
-              :min="60"
-              :max="86400"
-              :precision="0"
-              aria-label="凭据有效期"
-              class="full-width"
-          /></a-form-item>
-        </div>
-        <a-form-item label="迁移凭据" html-for="enrollment-migration-grant">
-          <a-input-password
-            id="enrollment-migration-grant"
-            v-model:value="form.migration_grant"
-            :maxlength="8192"
-            autocomplete="off"
-            placeholder="跨租户迁移时填写"
-          />
-        </a-form-item>
-        <p class="field-hint">
-          有效期只限制首次注册。已签发证书由采集器在到期前自动续签；撤销注册令牌不会吊销已签发证书。
-        </p>
+          <a-form-item label="迁移凭据" html-for="enrollment-migration-grant">
+            <a-input-password
+              id="enrollment-migration-grant"
+              v-model:value="form.migration_grant"
+              :maxlength="8192"
+              autocomplete="off"
+              placeholder="跨租户迁移时填写"
+            />
+          </a-form-item>
+        </MoreDetails>
+        <p class="field-hint">有效期只限制首次接入，接入后证书会自动续签。</p>
       </a-form>
     </template>
     <template #footer>
@@ -159,8 +160,5 @@ function download() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: 16px;
-}
-.full-width {
-  width: 100%;
 }
 </style>

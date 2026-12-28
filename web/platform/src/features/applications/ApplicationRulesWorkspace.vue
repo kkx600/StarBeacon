@@ -74,6 +74,10 @@ function search() {
   closeOverlays();
   model.search(filter.keyword, filter.active);
 }
+function resetFilter() {
+  Object.assign(filter, { keyword: '', active: '' });
+  search();
+}
 function refresh() {
   closeOverlays();
   void model.refresh();
@@ -214,7 +218,8 @@ onScopeDispose(() => {
         />
       </div>
       <template #actions>
-        <a-button type="primary" html-type="submit" :disabled="model.pending.value">检索</a-button>
+        <a-button type="primary" html-type="submit" :disabled="model.pending.value">查询</a-button>
+        <a-button :disabled="model.pending.value" @click="resetFilter">重置</a-button>
       </template>
     </ListFilters>
   </form>
@@ -235,8 +240,8 @@ onScopeDispose(() => {
       :empty="!model.page.value.items.length"
       :description="
         model.keyword.value || model.active.value
-          ? '没有符合筛选条件的应用识别规则。请调整条件后重新检索。'
-          : '暂无应用识别规则。管理员配置规则后可验证产品名称条件与排除依据。'
+          ? '没有符合筛选条件的应用识别规则。可以调整条件后重新查询。'
+          : '还没有应用识别规则。规则按域名、证书等特征把流量归到具体应用。'
       "
       @retry="model.refresh"
     >

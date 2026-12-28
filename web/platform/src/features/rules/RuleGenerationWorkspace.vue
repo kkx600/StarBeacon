@@ -295,7 +295,7 @@ onScopeDispose(() => {
       :loading="pending && items.length === 0"
       :error="items.length === 0 ? error : ''"
       :empty="items.length === 0"
-      description="暂无规则生成记录。配置模型后，可根据检测说明和离线样本生成候选规则。"
+      description="还没有生成记录。描述要检测的行为并提供样本，由模型起草规则，验证通过后再加入规则包。"
       @retry="generation.refresh"
     >
       <div v-if="error" class="panel-body">
@@ -387,7 +387,8 @@ onScopeDispose(() => {
           >
           <a-form-item v-if="form.source !== 'natural_language'" label="离线样本" name="sample_id" required
             ><a-select
-              v-model:value="form.sample_id"
+              :value="form.sample_id || undefined"
+              @update:value="value => (form.sample_id = String(value ?? ''))"
               :options="sampleOptions"
               :disabled="frozen"
               @change="
@@ -416,7 +417,7 @@ onScopeDispose(() => {
             type="info"
             show-icon
             message="HTTP Raw 为合成样本"
-            description="原始请求字节封装为离线 TCP 流。握手、地址及时间不代表真实捕获证据，也没有服务器响应。"
+            description="按你填写的请求内容生成测试流量，其中的地址、握手和时间都是模拟的，没有服务器响应。"
             class="section-gap"
           />
           <a-form-item label="生成模型" name="provider_id" required
@@ -520,7 +521,7 @@ onScopeDispose(() => {
           type="info"
           show-icon
           message="材料包含 HTTP Raw 合成 TCP 流"
-          description="候选规则引用合成样本帧序号；不能据此推断真实捕获、完整响应或攻击结果。"
+          description="规则依据模拟流量起草，启用前请再用真实样本验证。"
           class="section-gap"
         />
         <template v-if="candidate">

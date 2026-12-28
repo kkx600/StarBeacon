@@ -273,7 +273,7 @@ onScopeDispose(() => {
       :loading="model.pending.value && !model.page.value.items.length"
       :error="model.page.value.items.length ? undefined : model.error.value"
       :empty="!model.page.value.items.length"
-      description="当前条件下没有名单。管理员可创建指定探针范围的名单，并设置业务期限与配置依据。"
+      description="没有找到名单。保护名单中的地址不会被自动封禁，观察名单中的地址出现告警时会给出提示。"
       @retry="model.refresh"
       ><WatchlistTable
         :items="model.page.value.items"

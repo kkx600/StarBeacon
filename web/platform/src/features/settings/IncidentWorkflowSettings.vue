@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
-import { InputNumber as AInputNumber, Select as ASelect, Switch as ASwitch } from 'ant-design-vue';
+import { Select as ASelect, Switch as ASwitch } from 'ant-design-vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
+import UnitNumber from '@starbeacon/shared/components/UnitNumber.vue';
 import { session } from '../../session';
 import IncidentAssetSelect from '../incidents/IncidentAssetSelect.vue';
 import type { IncidentAssignee } from '../incidents/incident';
@@ -27,6 +28,11 @@ const settings = ref<Settings>(),
   actionError = ref(''),
   reload = ref(0);
 const feedback = useFeedback();
+const durations = [
+  { label: '分钟', factor: 60 },
+  { label: '小时', factor: 3600 },
+  { label: '天', factor: 86400 },
+];
 const levels = [
   { value: 'low', label: '低危' },
   { value: 'medium', label: '中危' },
@@ -89,7 +95,7 @@ async function save() {
     return;
   }
   if (!Number.isInteger(value.targets.triage_seconds) || !Number.isInteger(value.targets.close_seconds)) {
-    actionError.value = '请填写首次研判与结案目标的完整秒数。';
+    actionError.value = '请填写首次研判与结案的目标时间。';
     return;
   }
   const controller = new AbortController();
@@ -120,22 +126,24 @@ async function save() {
       <a-form v-if="settings" layout="vertical" :disabled="busy" @finish="save">
         <h2>响应效能目标</h2>
         <div class="settings-grid">
-          <a-form-item label="首次研判目标（秒）" required html-for="triage-target">
-            <a-input-number
+          <a-form-item label="告警产生后多久内完成首次研判" required html-for="triage-target">
+            <UnitNumber
               id="triage-target"
-              v-model:value="settings.targets.triage_seconds"
+              v-model="settings.targets.triage_seconds"
+              :units="durations"
               :min="60"
               :max="604800"
-              :precision="0"
+              :disabled="busy"
             />
           </a-form-item>
-          <a-form-item label="事件结案目标（秒）" required html-for="close-target">
-            <a-input-number
+          <a-form-item label="事件建立后多久内结案" required html-for="close-target">
+            <UnitNumber
               id="close-target"
-              v-model:value="settings.targets.close_seconds"
+              v-model="settings.targets.close_seconds"
+              :units="durations"
               :min="60"
               :max="2678400"
-              :precision="0"
+              :disabled="busy"
             />
           </a-form-item>
         </div>
@@ -143,8 +151,8 @@ async function save() {
           <h2>自动建案规则</h2>
           <a-button size="small" :disabled="settings.rules.length >= 16" @click="add">添加规则</a-button>
         </div>
-        <p class="muted">人工确认威胁后，按顺序使用首条命中严重级别与登记资产的启用规则。</p>
-        <p v-if="!settings.rules.length">暂无自动建案规则。</p>
+        <p class="muted">人工确认为威胁的告警，按下面的顺序找到第一条匹配的规则，自动建立事件并分派责任人。</p>
+        <p v-if="!settings.rules.length" class="muted">还没有规则，事件需要手动建立。</p>
         <fieldset v-for="(rule, index) in settings.rules" :key="rule.id" class="rule-settings">
           <legend>匹配顺序 {{ index + 1 }}</legend>
           <div class="rule-actions">

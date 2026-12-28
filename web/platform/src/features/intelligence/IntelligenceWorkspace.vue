@@ -64,6 +64,13 @@ const page = ref(1),
   tick = ref(0),
   busy = ref(false),
   error = ref('');
+const guides: Record<string, string> = {
+  sources: '还没有情报源。接入后会定时同步恶意地址、域名和文件摘要，并与流量比对。',
+  indicators: '还没有情报指标。接入情报源并完成同步后，这里列出全部指标。',
+  hits: '没有命中记录。流量中出现情报指标时会记录在这里。',
+  history: '还没有回溯。新情报到达后，可以用它检查过去一段时间的流量。',
+  syncs: '还没有同步记录。情报源每次同步的结果会列在这里。',
+};
 const result = shallowRef<Page<Entry>>({ items: [], total: 0 }),
   sources = shallowRef<Source[]>([]);
 const pickSources = computed(() => [
@@ -340,7 +347,7 @@ const fieldCoverage = {
   <a-alert v-if="note" type="warning" show-icon :message="note" class="intel-notice" />
   <section class="panel table-panel intel-table" :aria-label="screen.label">
     <div class="table-toolbar">
-      <span class="muted">{{ busy || error ? '' : `共 ${result.total} 条` }}</span>
+      <span class="muted">{{ busy || error || !result.total ? '' : `共 ${result.total} 条` }}</span>
       <div class="table-row-actions">
         <RouterLink v-if="jobID" :to="base + '/history'">返回历史回溯</RouterLink>
         <a-select
@@ -353,7 +360,7 @@ const fieldCoverage = {
         />
       </div>
     </div>
-    <StatePanel :loading="busy" :error="error" :empty="!rows.length" @retry="reload">
+    <StatePanel :loading="busy" :error="error" :empty="!rows.length" :description="guides[view]" @retry="reload">
       <ListTable :columns="columns[view]" :data-source="rows" :scroll="{ x: 755 }">
         <template #bodyCell="{ column: cell, record }">
           <code v-if="cell.key === 'number'" class="intel-id" :title="record.number">{{ record.number }}</code>

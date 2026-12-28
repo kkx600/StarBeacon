@@ -151,7 +151,7 @@ onScopeDispose(() => {
       :loading="model.pending.value"
       :error="model.error.value"
       :empty="!model.page.value.items.length"
-      description="当前条件下没有关联规则。管理员可创建规则，再选择固定修订执行窗口回测。"
+      description="没有找到关联规则。关联规则按时间窗口统计同类告警，例如 5 分钟内同一来源触发 10 次。"
       @retry="model.refresh"
       ><CorrelationRuleTable
         :items="model.page.value.items"

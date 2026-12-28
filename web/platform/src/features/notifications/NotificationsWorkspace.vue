@@ -79,10 +79,6 @@ function search() {
   selectedID.value = '';
   state.search(filter.value);
 }
-function reset() {
-  filter.value = '';
-  search();
-}
 </script>
 <template>
   <WorkspaceTabs
@@ -129,16 +125,13 @@ function reset() {
           id="delivery-state"
           v-model:value="filter"
           aria-label="投递状态"
+          @change="search"
           :options="[
             { value: '', label: '全部状态' },
             ...Object.entries(deliveryNames).map(([value, label]) => ({ value, label })),
           ]"
         />
       </div>
-      <template #actions>
-        <a-button type="primary" html-type="submit" :loading="pending">查询</a-button>
-        <a-button :disabled="pending" @click="reset">重置</a-button>
-      </template>
     </ListFilters>
   </form>
   <RawArchiveTable v-if="view === 'archives'" />
@@ -152,7 +145,9 @@ function reset() {
       :loading="pending"
       :error="error"
       :empty="view === 'channels' ? channels.length === 0 : deliveries.length === 0"
-      :description="view === 'channels' ? '暂无通知渠道，可创建渠道并发送测试消息。' : '当前条件下没有推送日志。'"
+      :description="
+        view === 'channels' ? '还没有通知渠道。创建后可以发送测试消息，确认能收到告警。' : '当前条件下没有推送日志。'
+      "
       @retry="state.refresh"
       ><ChannelTable
         v-if="view === 'channels'"

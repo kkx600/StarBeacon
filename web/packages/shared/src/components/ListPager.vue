@@ -45,6 +45,15 @@ watch(
   },
 );
 const sizeOptions = pageSizeOptions.map(value => ({ value, label: `${value} 条/页` }));
+// 全部记录都在这一页时只说明条数，不摆出用不上的翻页按钮。
+const single = computed(() => {
+  const room = Math.min(props.pageSize, defaultPageSize);
+  if (props.page !== 1) return false;
+  if (props.mode === 'page') return (props.total ?? 0) <= room;
+  // 恰好满一页时不能断定没有更多记录，读取失败时也会出现这种情况。
+  return !props.hasPrevious && !props.hasNext && count.value !== undefined && count.value < room;
+});
+const amount = computed(() => (props.mode === 'page' ? props.total : (props.total ?? count.value)) ?? 0);
 const summary = computed(() => {
   const parts = [`第 ${props.page} 页`];
   if (count.value !== undefined) parts.push(`本页 ${count.value} 条`);
@@ -65,9 +74,10 @@ function changeSize(value: unknown) {
 </script>
 
 <template>
-  <div class="list-pager" :class="{ 'list-pager-cursor': mode === 'cursor' }">
+  <div v-if="!single || amount" class="list-pager" :class="{ 'list-pager-cursor': mode === 'cursor' }">
+    <span v-if="single" class="list-pager-summary">{{ totalText(amount) }}</span>
     <APagination
-      v-if="mode === 'page'"
+      v-else-if="mode === 'page'"
       :current="page"
       :page-size="pageSize"
       :total="total ?? 0"

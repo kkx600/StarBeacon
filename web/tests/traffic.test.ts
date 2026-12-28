@@ -313,12 +313,12 @@ describe('流量检索页面', () => {
     request.mockResolvedValueOnce({ items: [], total: 0, page: 1, page_size: 20 });
     const wrapper = mount(TrafficWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    expect(wrapper.text()).toContain('当前条件下没有协议记录');
+    expect(wrapper.text()).toContain('没有找到流量记录');
     expect(wrapper.findAll('.ant-table')).toHaveLength(0);
     request.mockRejectedValueOnce(new Error('流量检索未完成'));
     await click('刷新');
     expect(wrapper.text()).toContain('流量检索未完成');
-    expect(wrapper.text()).not.toContain('当前条件下没有协议记录');
+    expect(wrapper.text()).not.toContain('没有找到流量记录');
     await click('重试');
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
     request.mockResolvedValueOnce({ items: [record()], total: 2, page: 1, page_size: 20 });
@@ -479,7 +479,7 @@ describe('流量过滤交互', () => {
     const wrapper = mount(TrafficFilters, { props: { pending: true }, global, attachTo: document.body });
     await wrapper.get('form').trigger('submit');
     expect(wrapper.emitted('search')).toBeUndefined();
-    expect(button('检索').disabled).toBe(true);
+    expect(button('查询').disabled).toBe(true);
     await wrapper.setProps({ pending: false });
     await wrapper.get('form').trigger('submit');
     await flushPromises();

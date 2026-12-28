@@ -19,6 +19,7 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { useCursorPageSize } from '@starbeacon/shared/composables/useCursorPageSize.ts';
 import { statusTerms, type StatusTerm } from '@starbeacon/shared/terms.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
+import EvidencePicker from './EvidencePicker.vue';
 import PacketDecryptionDialog from './PacketDecryptionDialog.vue';
 import PacketMirrorDialog from './PacketMirrorDialog.vue';
 
@@ -27,7 +28,14 @@ type Job = {
   state: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   code?: string;
   profile: string;
-  source: { id: string; kind: 'archive' | 'sample'; raw_sha256: string; version: string };
+  source: {
+    id: string;
+    kind: 'archive' | 'sample';
+    raw_sha256: string;
+    version: string;
+    capture_start?: string;
+    capture_end?: string;
+  };
   hits: number;
   include_dependencies?: boolean;
   session_qualification?: { state: 'full_session' | 'incomplete'; path?: string; reset_evidence?: string };
@@ -176,7 +184,7 @@ let poll: ReturnType<typeof setTimeout> | undefined;
 let attempt: { fingerprint: string; key: string } | undefined;
 const columns = [
   { title: '任务编号', dataIndex: 'id', width: 170, ellipsis: true, className: 'technical' },
-  { title: '原包编号', key: 'source', width: 154, ellipsis: true, className: 'technical' },
+  { title: '证据', key: 'source', width: 260, ellipsis: true },
   { title: '任务状态', key: 'state', width: 110 },
   { title: '匹配包数', key: 'hits', width: 116 },
   { title: '创建时间', key: 'created', width: 158 },
@@ -192,6 +200,12 @@ const frameColumns = [
   { title: '操作', key: 'action', width: 94 },
 ];
 
+// 归档用捕获时段表示，样本没有时段时显示编号。
+function sourceText(source: Job['source']) {
+  if (!source.capture_start) return (source.kind === 'sample' ? '样本 ' : '归档 ') + source.id;
+  const end = source.capture_end ? ' 至 ' + formatTime(source.capture_end).slice(11) : '';
+  return '归档 ' + formatTime(source.capture_start) + end;
+}
 function path(job: Job) {
   return base + '/' + encodeURIComponent(job.id);
 }
@@ -476,26 +490,28 @@ onScopeDispose(() => {
     class="section-gap"
   />
   <form @submit.prevent="submit">
-    <ListFilters label="创建取证任务" :columns="2">
+    <ListFilters label="创建取证任务" :columns="4">
       <label
-        ><span>证据来源</span><a-select v-model:value="sourceKind" :options="sourceKinds" aria-label="证据来源"
+        ><span>证据来源</span
+        ><a-select v-model:value="sourceKind" :options="sourceKinds" aria-label="证据来源" @change="sourceID = ''"
       /></label>
       <label
-        ><span>{{ sourceKind === 'archive' ? '归档编号' : '样本编号' }}</span
-        ><a-input v-model:value="sourceID" :maxlength="64" aria-label="证据编号"
+        ><span>{{ sourceKind === 'archive' ? '归档' : '样本' }}</span
+        ><EvidencePicker v-model="sourceID" :api="api" :kind="sourceKind" label="取证对象"
       /></label>
       <label class="analysis-filter"
         ><span>显示过滤器</span
         ><a-input
           v-model:value="expression"
           :maxlength="8192"
-          placeholder="例如 dns 或 ip.addr == 192.0.2.1"
+          placeholder="留空取全部，例如 dns 或 ip.addr == 192.0.2.1"
           aria-label="显示过滤器"
       /></label>
-      <a-checkbox v-model:checked="includeDependencies">ZIP 包含解析器报告的重组依赖</a-checkbox>
       <template #actions
         ><a-button html-type="submit" type="primary" :loading="working" :disabled="!jobs.available || !sourceID.trim()"
-          >创建分析</a-button
+          >开始取证</a-button
+        ><a-checkbox v-model:checked="includeDependencies" title="下载包中附带还原完整报文所需的相邻数据包"
+          >附带重组所需的数据包</a-checkbox
         ></template
       >
     </ListFilters>
@@ -517,12 +533,12 @@ onScopeDispose(() => {
       :loading="jobPending && !jobs.items.length"
       :error="jobError"
       :empty="!jobs.items.length"
-      description="暂无取证任务"
+      description="还没有取证任务。选择一份归档，填写要查找的条件后开始。"
       @retry="loadJobs"
     >
       <ListTable :columns="columns" :data-source="jobs.items" :scroll="{ x: 810 }">
         <template #bodyCell="{ column, record }">
-          <span v-if="column.key === 'source'">{{ record.source.id }}</span>
+          <span v-if="column.key === 'source'" :title="record.source.id">{{ sourceText(record.source) }}</span>
           <StatusTag
             v-else-if="column.key === 'state'"
             :value="states[record.state]"
@@ -864,8 +880,9 @@ onScopeDispose(() => {
 </template>
 
 <style scoped>
-.analysis-filter {
-  grid-column: 1 / -1;
+.filter-grid > .analysis-filter {
+  flex-grow: 2;
+  max-width: 460px;
 }
 .analysis-metadata {
   display: grid;

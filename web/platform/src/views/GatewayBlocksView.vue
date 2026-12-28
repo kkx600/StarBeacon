@@ -5,6 +5,7 @@ import { RouterLink } from 'vue-router';
 import { Button as AButton, Descriptions as ADescriptions, Modal as AModal, Table as ATable } from 'ant-design-vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
+import ScreenTabs from '../components/ScreenTabs.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
@@ -98,8 +99,8 @@ onScopeDispose(() => detailRequest?.abort());
 </script>
 
 <template>
+  <ScreenTabs workspace="actions" label="响应动作功能" />
   <PageHeader title="连接阻断" description="核对采集器观测、执行网关回读、出侧流量观察和后续设备任务。">
-    <RouterLink to="/response/actions">响应动作</RouterLink>
     <RouterLink :to="{ path: '/system/settings', query: { section: 'gateway-block' } }">连接阻断设置</RouterLink>
     <RefreshControl :loading="loading" @refresh="reload" />
   </PageHeader>

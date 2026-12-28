@@ -341,13 +341,12 @@ describe('通知渠道表单和凭据处理', () => {
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
     expect(wrapper.emitted('save')![0]![0]).toMatchObject({ id: channel.id, expected_revision: 3 });
     expect(wrapper.emitted('save')![0]![0]).not.toHaveProperty('connection');
-    await field('input[placeholder^="留空表示不静默"]', 'bad-date');
-    await click('保存渠道');
-    await vi.waitFor(() => expect(document.body.textContent).toContain('静默截止时间无效'));
-    await field('input[placeholder^="留空表示不静默"]', '2026-10-03T18:00:00+08:00');
+    await field('#channel-mute', '2026-10-03T18:00');
     await click('保存渠道');
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(2));
-    expect(wrapper.emitted('save')![1]![0]).toMatchObject({ muted_until: '2026-10-03T10:00:00.000Z' });
+    expect(wrapper.emitted('save')![1]![0]).toMatchObject({
+      muted_until: new Date('2026-10-03T18:00').toISOString(),
+    });
     await wrapper.findAllComponents(Checkbox)[0]!.setValue(true, 'checked');
     await flushPromises();
     expect(document.body.querySelector('input[placeholder="https://example.com/webhook"]')).not.toBeNull();
@@ -380,7 +379,7 @@ describe('通知渠道表单和凭据处理', () => {
     });
     await kind.setValue('syslog_tls', 'value');
     await flushPromises();
-    expect(document.body.textContent).toContain('字节计数');
+    expect(document.body.textContent).toContain('请在日志服务器上确认');
     await field('input[placeholder="logs.example.com:6514"]', 'logs.example.invalid:6514');
     await click('保存渠道');
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(2));
@@ -632,9 +631,12 @@ describe('渠道列表、推送回执与工作区交互', () => {
     await click('下一页');
     expect(request.mock.lastCall?.[0]).toContain('cursor=cursor_owned');
     await click('上一页');
-    await wrapper.get('form').trigger('submit');
+    // 只有一个条件，选择后立即生效。
+    const state = wrapper.findAllComponents(Select).find(item => item.props('id') === 'delivery-state')!;
+    state.vm.$emit('update:value', 'failed');
+    state.vm.$emit('change', 'failed');
     await flushPromises();
-    await click('重置');
+    expect(request.mock.lastCall?.[0]).toContain('state=failed');
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
   });
   it('推送详情确认人工重试后可关闭回执', async () => {
@@ -659,7 +661,7 @@ describe('渠道列表、推送回执与工作区交互', () => {
     const { wrapper } = await workspace();
     expect(wrapper.text()).toContain('通知服务未启用');
     expect(button('创建渠道').disabled).toBe(true);
-    expect(wrapper.text()).toContain('暂无通知渠道');
+    expect(wrapper.text()).toContain('还没有通知渠道');
     request.mockRejectedValueOnce(new Error('渠道读取超时'));
     await click('刷新');
     expect(wrapper.text()).toContain('渠道读取超时');

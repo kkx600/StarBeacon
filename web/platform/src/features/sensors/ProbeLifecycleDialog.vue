@@ -132,7 +132,7 @@ onMounted(() => void request('load'));
       <a-alert
         type="info"
         show-icon
-        message="准备排空将停止当前探针的新采集。待传数据补传给本租户，历史证据继续保留。"
+        message="开始后探针停止采集，未上传的数据会先传完，历史数据保留。"
         class="section-gap"
       />
       <a-form layout="vertical" :disabled="pending">

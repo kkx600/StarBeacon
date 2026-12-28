@@ -11,8 +11,7 @@ const props = withDefaults(
 const grid = ref<HTMLElement>();
 const expanded = ref(false),
   extra = ref(0),
-  chosen = ref(0),
-  inline = ref(false);
+  chosen = ref(0);
 const limit = computed(() => (props.columns && props.columns > 2 ? props.columns - 1 : 0));
 const collapsed = computed(() => extra.value > 0 && !expanded.value);
 
@@ -29,7 +28,6 @@ function arrange() {
   // 时间区间占两列。只多出一列时直接显示，收起它省不出空间。
   const spans = fields.map(field => (field.matches('.time-pair') ? 2 : 1));
   const total = spans.reduce((sum, span) => sum + span, 0);
-  inline.value = total === props.columns;
   if (!limit.value) return;
   let used = 0;
   const hidden = total > limit.value + 1 ? fields.filter((_field, index) => (used += spans[index]!) > limit.value) : [];
@@ -43,14 +41,7 @@ onUpdated(arrange);
 
 <template>
   <section class="panel filter-panel" :aria-label="label" :data-embedded="embedded || undefined" @focusout="arrange">
-    <div
-      ref="grid"
-      class="filter-grid"
-      :class="{ 'filter-grid-wide': wide }"
-      :data-columns="columns"
-      :data-inline="inline || undefined"
-      :data-collapsed="collapsed || undefined"
-    >
+    <div ref="grid" class="filter-grid" :class="{ 'filter-grid-wide': wide }" :data-collapsed="collapsed || undefined">
       <slot />
       <div v-if="$slots.actions" class="filter-buttons">
         <slot name="actions" />

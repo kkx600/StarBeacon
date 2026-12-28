@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
 import { Modal as AModal, Select as ASelect } from 'ant-design-vue';
+import SensorField from '@starbeacon/shared/components/SensorField.vue';
 import TimeRangeField from '@starbeacon/shared/components/TimeRangeField.vue';
 import { datasets, useIntelAction, type Hunt, type Source } from './intelligence';
 
@@ -80,13 +81,8 @@ function close() {
         :disabled="busy"
         required
       />
-      <a-form-item
-        v-if="form.dataset === 'context'"
-        class="wide"
-        label="探针编号（可选）"
-        html-for="intel-history-sensor"
-      >
-        <a-input id="intel-history-sensor" v-model:value="form.sensor" :maxlength="64" :disabled="busy" />
+      <a-form-item v-if="form.dataset === 'context'" class="wide" label="探针（可选）" html-for="intel-history-sensor">
+        <SensorField id="intel-history-sensor" v-model="form.sensor" label="回溯探针" :disabled="busy" />
       </a-form-item>
     </a-form>
     <div class="scope-limit">提交时固定情报版本。每项任务最多扫描 5,000 条已索引记录。</div>

@@ -79,7 +79,7 @@ onScopeDispose(() => controller?.abort());
       :loading="pending"
       :error="error"
       :empty="!rows.length"
-      description="暂无订阅原始日志归档的 Syslog 渠道。"
+      description="还没有渠道订阅原始日志。在通知渠道中新建 Syslog 渠道并勾选“原始日志归档”后，这里显示归档情况。"
       @retry="load"
     >
       <ListTable

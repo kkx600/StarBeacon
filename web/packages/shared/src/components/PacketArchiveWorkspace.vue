@@ -29,6 +29,7 @@ import MetricBar from './MetricBar.vue';
 import PacketArchiveDetail from './PacketArchiveDetail.vue';
 import SessionExportDialog from './SessionExportDialog.vue';
 import PacketInspector from './PacketInspector.vue';
+import SensorField from './SensorField.vue';
 const message = useFeedback();
 const props = defineProps<{ api: ApiClient; local?: boolean; analysis?: boolean; viewer?: boolean }>();
 const emit = defineEmits<{ analyze: [archiveID: string]; open: [archiveID: string] }>();
@@ -155,18 +156,9 @@ function inspect(row: PacketRecord) {
 <template>
   <form v-if="!local" @submit.prevent="filter(sensor)">
     <ListFilters label="原包筛选" :columns="2">
-      <label
-        ><span>接入探针</span
-        ><a-input
-          v-model:value="sensor"
-          placeholder="按探针标识筛选"
-          aria-label="原包探针标识"
-          :maxlength="64"
-          :disabled="pending"
-          allow-clear
-      /></label>
+      <label><span>接入探针</span><SensorField v-model="sensor" label="原包探针标识" :disabled="pending" /></label>
       <template #actions>
-        <a-button type="primary" html-type="submit" :disabled="pending">筛选</a-button
+        <a-button type="primary" html-type="submit" :disabled="pending">查询</a-button
         ><a-button
           :disabled="pending"
           @click="
@@ -217,7 +209,7 @@ function inspect(row: PacketRecord) {
       :loading="pending"
       :error="error"
       :empty="!page.items.length"
-      description="暂无原包归档。请核对网卡、捕获过滤器、暂存额度和平台连接状态。"
+      description="没有找到原包归档。归档按分段上传，刚开始采集时约需几分钟。"
       @retry="refresh"
     />
     <!-- 平台换页时将旧表移出页面；返回空目录或错误即释放。采集器刷新仍重置本机分页。 -->

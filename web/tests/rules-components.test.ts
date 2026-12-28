@@ -106,7 +106,7 @@ describe('规则包编辑', () => {
   it('无数据与读取失败有恢复入口，字段摘要与修订正确显示', async () => {
     request.mockResolvedValue({ items: [] });
     const { wrapper } = await workspace();
-    expect(wrapper.text()).toContain('暂无规则包');
+    expect(wrapper.text()).toContain('还没有规则包');
     request.mockRejectedValueOnce('offline');
     await click('刷新');
     expect(wrapper.text()).toContain('规则包读取失败');

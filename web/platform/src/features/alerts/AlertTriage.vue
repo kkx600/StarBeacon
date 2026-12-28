@@ -124,12 +124,7 @@ onScopeDispose(() => {
 </script>
 <template>
   <div class="triage-content">
-    <a-alert
-      type="info"
-      show-icon
-      message="模型提供待复核建议。自评分未经校准，不能证明攻击成功，也不能单独授权封禁。"
-      class="section-gap"
-    />
+    <a-alert type="info" show-icon message="模型给出的是建议，需要人工复核后再处置。" class="section-gap" />
     <div class="triage-history section-gap">
       <a-select
         :value="recordID"
@@ -166,7 +161,8 @@ onScopeDispose(() => {
       <div class="triage-model-row">
         <a-form-item label="研判模型" required>
           <a-select
-            v-model:value="form.provider_id"
+            :value="form.provider_id || undefined"
+            @update:value="value => (form.provider_id = String(value ?? ''))"
             aria-label="研判模型"
             :disabled="locked || providerPending || !!providerError"
             :loading="providerPending"

@@ -415,7 +415,7 @@ describe('策略表单、详情与评估交互', () => {
     const p = await record();
     request.mockResolvedValue({ items: [], next_cursor: '' });
     const { w } = await workspace();
-    expect(w.text()).toContain('暂无决策策略');
+    expect(w.text()).toContain('还没有决策策略');
     await w.get('input').setValue('missing');
     await w.get('form').trigger('submit');
     await flushPromises();
@@ -475,7 +475,7 @@ describe('策略表单、详情与评估交互', () => {
     await vi.waitFor(() => expect(body().find('.ant-modal').exists(), body().text()).toBe(false));
     await click('评估记录');
     expect(router.currentRoute.value.path).toBe('/response/evaluations');
-    expect(w.text()).not.toContain('暂无决策策略');
+    expect(w.text()).not.toContain('还没有决策策略');
   });
   it('评估核对来源、候选与错误，修改标识清空历史结果', async () => {
     const p = await record(),

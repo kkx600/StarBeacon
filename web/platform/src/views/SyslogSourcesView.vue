@@ -112,7 +112,7 @@ onScopeDispose(() => {
       :loading="pending && !items.length"
       :error="items.length ? undefined : error"
       :empty="!items.length"
-      description="当前条件下没有 Syslog 来源。请调整筛选，或配置采集器来源文件后核对心跳。"
+      description="没有找到 Syslog 来源。来源在采集器上配置，配置后随心跳出现在这里。"
       @retry="refresh"
       ><SyslogSources :items="items"
     /></StatePanel>

@@ -104,6 +104,12 @@ function close() {
   if (props.detail) emit('close');
   else selectedID.value = '';
 }
+// 失败原因和执行说明放在详情最前面。
+function outcome(task: SensorTask) {
+  if (task.receipt.code) return taskCodes[task.receipt.code] ?? task.receipt.code;
+  if (task.state === 'failed') return '执行失败，请核对执行回执';
+  return task.receipt.state ? '无执行异常' : '等待设备回执';
+}
 </script>
 <template>
   <ListTable
@@ -169,12 +175,26 @@ function close() {
       @retry="emit('refreshDetail')"
     />
     <div v-if="selected && !detail?.pending && !detail?.error" class="detail-content">
+      <div class="task-summary">
+        <div>
+          <strong>{{ taskNames[selected.kind] ?? selected.kind }}</strong>
+          <StatusTag
+            :value="taskStates[selected.state] ?? selected.state"
+            :tone="statusTone(taskStateTones, selected.state)"
+          />
+          <span class="muted">提交于 {{ formatTime(selected.created_at) }}</span>
+          <span v-if="selected.receipt.finished_at" class="muted"
+            >结束于 {{ formatTime(selected.receipt.finished_at) }}</span
+          >
+        </div>
+        <p>{{ outcome(selected) }}</p>
+      </div>
       <a-alert
         v-if="local && selected.retention_protected"
         type="info"
         show-icon
         message="任务记录受执行确认保护"
-        description="平台待确认、正在运行或结果未知的记录暂不清理。保留截止是原计划期限，任务结果以独立核验为准。"
+        description="还没有确认结果的任务不会被清理，到期后也会保留。"
         class="section-gap"
       />
       <a-alert
@@ -207,7 +227,7 @@ function close() {
         "
         type="info"
         show-icon
-        message="规则装载检查通过；该回执仅证明规则可加载，不授予发布资格。发布前仍需独立正、反样本验证。"
+        message="规则可以正常装载。发布前还需要用样本验证检测效果。"
         class="section-gap"
       />
       <ReplayResult
@@ -237,7 +257,7 @@ function close() {
         ><a-alert
           type="info"
           show-icon
-          message="以下为已有设备配置回读快照；没有回执时不代表设备已执行。到期及后续变更需再次回读，实际流量阻断效果无观测数据。"
+          message="以下是从设备读回的配置。之后设备上的变化需要再次回读才能看到，实际阻断效果请另行核对。"
           class="section-gap"
         /><a-descriptions bordered :column="1" size="small"
           ><a-descriptions-item label="设备 / 连接器"
@@ -281,15 +301,11 @@ function close() {
         :action="selected.response_action"
         :proof="selected.response_protection"
       />
-      <details :open="selected.kind !== 'rules.replay'" class="section-gap">
-        <summary>任务追溯</summary>
+      <details class="section-gap">
+        <summary>时间与标识</summary>
         <a-descriptions bordered :column="1" size="small">
           <a-descriptions-item label="任务标识"
             ><span class="technical">{{ selected.id }}</span></a-descriptions-item
-          >
-          <a-descriptions-item label="任务 / 状态"
-            >{{ taskNames[selected.kind] ?? selected.kind }} /
-            {{ taskStates[selected.state] ?? selected.state }}</a-descriptions-item
           >
           <a-descriptions-item label="探针标识"
             ><span class="technical">{{ selected.sensor_id }}</span></a-descriptions-item
@@ -304,15 +320,6 @@ function close() {
             >{{ formatTime(selected.receipt.started_at) }} /
             {{ formatTime(selected.receipt.finished_at) }}</a-descriptions-item
           >
-          <a-descriptions-item label="结果说明">{{
-            selected.receipt.code
-              ? (taskCodes[selected.receipt.code] ?? selected.receipt.code)
-              : selected.state === 'failed'
-                ? '执行失败，请核对执行回执'
-                : selected.receipt.state
-                  ? '无执行异常'
-                  : '等待设备回执'
-          }}</a-descriptions-item>
         </a-descriptions>
       </details>
 
@@ -321,7 +328,7 @@ function close() {
         <pre class="raw-data technical">{{ JSON.stringify(selected.receipt.result ?? {}, null, 2) }}</pre>
       </details>
     </div>
-    <div v-if="detail" class="filter-actions section-gap">
+    <div v-if="detail" class="dialog-actions">
       <TaskActions
         v-if="selected && !detail.pending && !detail.error"
         :task="selected"
@@ -371,10 +378,22 @@ function close() {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.detail-content {
-  max-height: 68vh;
-  overflow: auto;
-  padding-right: var(--related-gap);
+.task-summary {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  margin-bottom: var(--section-gap);
+  background: var(--table-header);
+  border-radius: 8px;
+}
+.task-summary > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+}
+.task-summary p {
+  margin: 0;
 }
 .detail-content :deep(.ant-descriptions) {
   margin-bottom: var(--panel-inset);

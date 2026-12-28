@@ -130,59 +130,26 @@ label.required::before {
   border-bottom: 1px solid var(--line);
   border-radius: 0;
 }
+/* 条件从左依次排列，按钮紧跟在最后一个条件之后，减少来回移动。 */
 .filter-grid {
-  display: grid;
-  grid-template-columns: minmax(240px, 1.4fr) minmax(170px, 1fr) minmax(190px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--field-gap);
-}
-.filter-grid-wide {
-  grid-template-columns: minmax(200px, 1.3fr) repeat(3, minmax(140px, 1fr)) auto;
-}
-.filter-grid[data-columns] {
   gap: var(--related-gap) var(--field-gap);
 }
-.filter-grid[data-columns='1'] {
-  grid-template-columns: minmax(0, 1fr);
+.filter-grid > :is(label, .filter-field, .ant-form-item) {
+  flex: 1 1 200px;
+  max-width: 300px;
 }
-.filter-grid[data-columns='2'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.filter-grid > .filter-field.time-pair {
+  flex-basis: 520px;
+  max-width: 600px;
 }
-.filter-grid[data-columns='3'] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.filter-grid[data-columns='4'] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-/* 字段正好排满一行时，按钮仍留在同一行末尾。 */
-.filter-grid[data-inline][data-columns='1'] {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.filter-grid[data-inline][data-columns='2'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
-}
-.filter-grid[data-inline][data-columns='3'] {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-}
-.filter-grid[data-inline][data-columns='4'] {
-  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
-}
-.filter-grid[data-columns] > .filter-buttons {
-  grid-column: -2 / -1;
-  justify-content: flex-end;
-  flex-wrap: wrap;
+.filter-grid > :is(.filter-error, .filter-detail, .ant-alert) {
+  flex-basis: 100%;
 }
 .filter-grid[data-collapsed] > [data-filter-extra] {
   display: none;
-}
-.filter-grid[data-collapsed][data-columns='4'] {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-}
-.filter-grid[data-collapsed][data-columns='3'] {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
-}
-.filter-field.time-pair {
-  grid-column: span 2;
 }
 .filter-field.time-pair > span {
   flex: none;
@@ -243,22 +210,9 @@ label.required::before {
   gap: var(--related-gap);
 }
 .advanced-filters {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
   padding-top: var(--related-gap);
   margin-top: var(--related-gap);
   border-top: 1px solid var(--line);
-}
-@media (max-width: 1180px) {
-  .filter-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .filter-grid[data-columns]:not([data-columns='1']) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .filter-grid[data-columns] > .filter-buttons {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-  }
 }
 .table-panel {
   overflow: hidden;

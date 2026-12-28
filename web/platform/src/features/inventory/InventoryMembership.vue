@@ -124,7 +124,7 @@ watch(
       :loading="pending"
       :error="error"
       :empty="result.items.length === 0"
-      description="当前条件下没有可查的资产归属。"
+      description="没有找到资产归属。给资产指定资产组、组织或业务系统后，可以在这里按时间核对。"
       @retry="refresh"
     >
       <ListTable :columns="columns" :data-source="result.items" :scroll="{ x: 710 }">

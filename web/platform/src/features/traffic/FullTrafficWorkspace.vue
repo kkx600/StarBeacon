@@ -263,7 +263,8 @@ onScopeDispose(stopDownload);
     <label
       ><span>原包留存</span
       ><ASelect
-        v-model:value="fields.retention"
+        :value="fields.retention || undefined"
+        @update:value="value => (fields.retention = (value ?? '') as typeof fields.retention)"
         aria-label="原包留存"
         placeholder="全部"
         :options="retentions"

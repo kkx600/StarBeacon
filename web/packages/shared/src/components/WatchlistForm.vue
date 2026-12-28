@@ -163,7 +163,7 @@ watch(
     <a-alert
       type="info"
       show-icon
-      message="名单保留告警事实。保护与观察的用途分开，任何设备动作仍须独立授权。"
+      message="保护名单中的地址不会被自动封禁，观察名单中的地址出现告警时给出提示。名单不影响告警产生。"
       class="section-gap"
     />
     <a-alert

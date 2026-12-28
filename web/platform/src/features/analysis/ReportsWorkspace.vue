@@ -164,7 +164,7 @@ async function changePublication(row: AnalysisSummary, action: ReportPublication
       :loading="pending && !items.length"
       :error="items.length ? '' : error"
       :empty="items.length === 0"
-      :description="readOnly ? '暂无已发布的报告。' : '暂无报告记录，可按周期或自选时间生成报告。'"
+      :description="readOnly ? '暂无已发布的报告。' : '还没有报告。可以按日、周、月或自选时间生成。'"
       @retry="state.refresh"
     >
       <ListTable :columns="columns" :data-source="[...items]" :scroll="{ x: 1436 }">
