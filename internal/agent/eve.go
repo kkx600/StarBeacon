@@ -189,14 +189,22 @@ func (r *EVEReader) Poll(ctx context.Context) error {
 					return se
 				}
 				if fileID(info) != fileID(current) {
-					if len(line) > 0 {
-						return fmt.Errorf("轮转来源末尾有未完成记录，读取已暂停")
-					}
 					if r.CanSwitch != nil {
 						ready, err := r.CanSwitch(ctx, fileID(current))
 						if err != nil || !ready {
 							return err
 						}
+					}
+					// 读到末尾之后，写端在关闭前还可能追加。以关闭后的大小为准，有新增就先读完再切换。
+					sealed, se := r.file.Stat()
+					if se != nil {
+						return se
+					}
+					if uint64(sealed.Size()) != r.source.Offset+uint64(len(line)) {
+						return nil
+					}
+					if len(line) > 0 {
+						return fmt.Errorf("轮转来源末尾有未完成记录，读取已暂停")
 					}
 					f, se := os.Open(r.Path)
 					if se != nil {

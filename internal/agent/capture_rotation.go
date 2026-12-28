@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -189,8 +190,8 @@ func (s *CaptureSupervisor) rotate(ctx context.Context) error {
 	if source.FileID != fileID(current) || source.Generation == rotation.Source.Generation || drained.FileID != rotation.Source.FileID || drained.Generation != rotation.Source.Generation || drained.PrefixBytes != rotation.Source.PrefixBytes || drained.PrefixSHA256 != rotation.Source.PrefixSHA256 {
 		return errors.New("EVE 排空检查点与轮转记录不一致")
 	}
-	if old != nil && drained.Offset != uint64(old.Size()) {
-		return errors.New("EVE 封存来源仍有未提交字节")
+	if old != nil && drained.Offset > uint64(old.Size()) {
+		return errors.New("EVE 封存文件小于已提交位置")
 	}
 	if rotation.Phase == "prepared" {
 		rotation.Phase, rotation.NextFileID, rotation.NextGeneration, rotation.DrainedBytes = "drained", source.FileID, source.Generation, drained.Offset
@@ -200,7 +201,17 @@ func (s *CaptureSupervisor) rotate(ctx context.Context) error {
 	} else if rotation.NextFileID != source.FileID || rotation.NextGeneration != source.Generation || rotation.DrainedBytes != drained.Offset {
 		return errors.New("EVE 已提交的排空记录发生变化")
 	}
-	if old != nil {
+	if old != nil && drained.Offset < uint64(old.Size()) {
+		// 来源已经切换，剩余字节不会再被读取。改名留存供核对，不因此停止后续采集。
+		kept := strings.Replace(rotation.Name, "segment", "unread", 1)
+		slog.Warn("EVE 封存文件末尾有未读记录，已留存", "file", kept, "unread_bytes", uint64(old.Size())-drained.Offset)
+		if err = os.Rename(oldPath, filepath.Join(s.root, kept)); err != nil {
+			return err
+		}
+		if err = syncCaptureDirectory(s.root); err != nil {
+			return err
+		}
+	} else if old != nil {
 		if err = removeDurable(oldPath); err != nil {
 			return err
 		}

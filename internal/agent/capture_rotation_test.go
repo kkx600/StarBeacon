@@ -103,6 +103,47 @@ func TestCaptureRotationDrainsSourceBeforeReclaimAndRecoversEmptySuccessor(t *te
 	}
 }
 
+// 引擎在读取端读到末尾之后、关闭旧文件之前仍会写入。这些记录必须先读完，来源才能切换。
+func TestEVEReadsRecordsAppendedBeforeWriterClosed(t *testing.T) {
+	s, r := rotationFixture(t)
+	if err := s.rotate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rotation, err := s.readRotation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := filepath.Join(s.root, rotation.Name)
+	pending := []string{eveSample[:20], eveSample[20:] + "\n"}
+	r.CanSwitch = func(ctx context.Context, id string) (bool, error) {
+		if len(pending) > 0 {
+			file, err := os.OpenFile(sealed, os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				return false, err
+			}
+			defer file.Close()
+			_, err = file.WriteString(pending[0])
+			pending = pending[1:]
+			if err != nil {
+				return false, err
+			}
+		}
+		return s.CanSwitchSource(ctx, id)
+	}
+	for range 3 {
+		if err = r.Poll(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drained, err := s.WAL.DrainedSource()
+	if err != nil || drained.Offset != 2*uint64(len(eveSample)+1) {
+		t.Fatal("关闭前追加的记录没有读完就切换了来源", drained, err)
+	}
+	if err = s.rotate(context.Background()); err != nil || s.Snapshot().Rotations != "1" {
+		t.Fatal("读完后的来源没有正常回收", err)
+	}
+}
+
 func TestCaptureRotationInterruptedCleanupOnlyAcceptsCommittedDrain(t *testing.T) {
 	for _, mode := range []string{"prepared_missing", "drained_resume", "drained_changed", "source_prefix", "unread_bytes", "sealed_symlink", "successor_symlink"} {
 		t.Run(mode, func(t *testing.T) {
@@ -155,9 +196,13 @@ func TestCaptureRotationInterruptedCleanupOnlyAcceptsCommittedDrain(t *testing.T
 			}
 			before, _ := s.WAL.Source()
 			err = s.rotate(context.Background())
-			if mode == "drained_resume" {
+			if mode == "drained_resume" || mode == "unread_bytes" {
 				if err != nil || s.Snapshot().Rotations != "1" {
 					t.Fatal("已提交的中断清理不可恢复", err)
+				}
+				kept, err := os.ReadFile(strings.Replace(sealed, "segment", "unread", 1))
+				if mode == "unread_bytes" && (err != nil || !strings.HasSuffix(string(kept), "{}\n")) {
+					t.Fatal("漏读的封存文件没有留存", err)
 				}
 				return
 			}
