@@ -61,7 +61,7 @@ func (e *Engine) reconcile(ctx context.Context, c control.Command) (json.RawMess
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, "local_storage_unavailable", err
 	}
-	if !e.ruleApplyMu.TryLock() {
+	if !e.acquireRules(ctx) {
 		return nil, "rule_operation_in_progress", errors.New("规则安装或核实正在执行")
 	}
 	defer e.ruleApplyMu.Unlock()

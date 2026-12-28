@@ -200,7 +200,7 @@ func (e *Engine) Execute(ctx context.Context, c control.Command) (json.RawMessag
 		if !e.Config.AllowRuleApply || e.Config.SuricataSocket == "" || e.Config.SuricataRulesPath == "" || e.Config.SuricataPIDFile == "" {
 			return nil, "rule_apply_not_authorized", errors.New("设备未授权规则安装")
 		}
-		if !e.ruleApplyMu.TryLock() {
+		if !e.acquireRules(ctx) {
 			return nil, "rule_operation_in_progress", errors.New("规则安装或恢复正在执行")
 		}
 		defer e.ruleApplyMu.Unlock()
@@ -582,11 +582,26 @@ func ruleCount(text string) int {
 	return control.RuleCount(text)
 }
 
+// ruleLockWait 覆盖一次引擎状态观测的最长用时。
+const ruleLockWait = 5 * time.Second
+
+// acquireRules 取得规则写入互斥。状态观测会短暂占用同一把锁，因此稍作等待，真正的并发写入在等待后仍被拒绝。
+func (e *Engine) acquireRules(ctx context.Context) bool {
+	limit, stop := context.WithTimeout(ctx, ruleLockWait)
+	defer stop()
+	for !e.ruleApplyMu.TryLock() {
+		if !pause(limit, 20*time.Millisecond) {
+			return false
+		}
+	}
+	return true
+}
+
 func (e *Engine) Recover(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !e.ruleApplyMu.TryLock() {
+	if !e.acquireRules(ctx) {
 		return errors.New("规则安装或恢复正在执行")
 	}
 	defer e.ruleApplyMu.Unlock()

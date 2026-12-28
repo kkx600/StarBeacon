@@ -163,7 +163,13 @@ func TestReconciliationRejectsUntrustedOriginalAndPreservesFiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, code, err := e.Execute(context.Background(), c); err == nil || code == "" {
+			ctx := context.Background()
+			if name == "并发操作" {
+				limit, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+				defer stop()
+				ctx = limit
+			}
+			if _, code, err := e.Execute(ctx, c); err == nil || code == "" {
 				t.Fatal("未核实的事务被接受", code, err)
 			}
 			after, err := os.ReadFile(e.Config.SuricataRulesPath)

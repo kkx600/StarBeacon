@@ -201,13 +201,19 @@ func TestRuleRecoveryDoesNotFollowSpecialFilesOrOverwritePendingJournal(t *testi
 		t.Fatal("安装改写了恢复依据", err)
 	}
 	e.ruleApplyMu.Lock()
-	if err := e.Recover(context.Background()); err == nil {
+	busy, release := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer release()
+	if err := e.Recover(busy); err == nil {
 		t.Fatal("恢复没有拒绝并发操作")
 	}
-	if _, code, err := e.Execute(context.Background(), control.Command{ID: "task_apply", Kind: "rules.apply"}); err == nil || code != "rule_operation_in_progress" {
+	if _, code, err := e.Execute(busy, control.Command{ID: "task_apply", Kind: "rules.apply"}); err == nil || code != "rule_operation_in_progress" {
 		t.Fatal("安装没有拒绝并发操作", code, err)
 	}
-	e.ruleApplyMu.Unlock()
+	// 状态观测短暂占用同一把锁时，恢复稍作等待而不是让采集器退出。
+	time.AfterFunc(60*time.Millisecond, e.ruleApplyMu.Unlock)
+	if err := e.Recover(context.Background()); err != nil && err.Error() == "规则安装或恢复正在执行" {
+		t.Fatal("短暂占用时没有等待", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := e.Recover(ctx); !errors.Is(err, context.Canceled) {

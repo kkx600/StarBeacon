@@ -175,7 +175,7 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 			_, e := db.SaveInventory(ctx, u, "groups", "group_seed", 1, json.RawMessage(`{"name":"生产资产","active":false}`), "group_save")
 			return e
 		}},
-		{"model_create", []string{lock, "SELECT revision FROM model_providers", "SELECT count(*) FROM model_providers", "INSERT INTO model_providers", "INSERT INTO model_provider_versions", audit}, func(db *store.Postgres) error {
+		{"model_create", []string{lock, "SELECT revision,removed_at", "SELECT count(*) FROM model_providers", "INSERT INTO model_providers", "INSERT INTO model_provider_versions", audit}, func(db *store.Postgres) error {
 			_, e := db.SaveModelProvider(ctx, u, store.ModelChange{ID: "provider_fault", ReplaceKey: true, Config: modelConfig}, vault, policy, "model_save")
 			return e
 		}},
