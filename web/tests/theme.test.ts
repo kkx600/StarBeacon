@@ -42,7 +42,7 @@ describe('共享组件配色', () => {
       colorPrimary: '#2563eb',
       colorSuccess: '#16a34a',
       colorWarning: '#e8890c',
-      colorError: '#e5383b',
+      colorError: '#d92d30',
       colorInfo: '#2563eb',
     });
     expect(palette.action).toBe(tokens.colorPrimary);

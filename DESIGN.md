@@ -15,11 +15,11 @@ colors:
   control-border: "#cdd6e4"
   control-hover: "#4f8af7"
   control-disabled: "#f3f6fa"
-  text-disabled: "#a9b4c5"
+  text-disabled: "#7f8ba0"
   scrollbar: "#cad3e0"
   text: "#162033"
   muted: "#56637a"
-  text-placeholder: "#8591a6"
+  text-placeholder: "#687489"
   field-label: "#4a5770"
   record-text: "#1f2b40"
   table-header: "#f6f9fd"
@@ -33,7 +33,7 @@ colors:
   warning: "#985300"
   warning-dot: "#e8890c"
   danger: "#c62828"
-  danger-dot: "#e5383b"
+  danger-dot: "#d92d30"
   critical: "#b3201b"
   critical-text: "#ffffff"
   low-dot: "#5b8def"
@@ -273,7 +273,7 @@ components:
 
 工程的 [共享主题](web/packages/shared/src/theme.ts)保留同一角色配色，`applyPalette` 将其写入根级 CSS 变量；[共享样式](web/packages/shared/src/styles.css)沿用六项空间变量。[规则编辑器](web/packages/shared/src/components/RuleEditor.vue)由两端工程与原型直接复用，基础诊断依据为[受控规则检查](web/packages/shared/src/utils/ruleSyntax.ts)，数值表示依据为[容量与速率工具](web/packages/shared/src/utils/format.ts)。PCAP 重放依据 [功能与部署边界](docs/PCAP重放与规则验证.md)、[样本工作区](web/packages/shared/src/components/ReplayWorkspace.vue)、[检测结果](web/packages/shared/src/components/ReplayResult.vue)和[任务详情](web/packages/shared/src/components/TaskTable.vue)记录。既有原型导航数量、局部布局与评审数据只适用于原型；工程组件的局部差异不重定义共用 token。
 
-设计依据为用户指定布局、实际组件和代表页评审。配色回归检查覆盖三个入口的颜色变量、局部覆盖和上下文消息，68 组正文、操作、导航、业务标签与规则语法组合至少达到 4.5:1，10 组图表组合至少达到 3:1。控件轮廓与占位提示另行记录实测结果。操作消息通过组件库 App 与 useMessage 上下文继承主题。2026-11-27 完成 12 个代表页评审，正式图库按清单在验收机重拍。[原型图库](prototype/public/screenshots/index.html) [验收范围](docs/开发任务.md)
+设计依据为用户指定布局、实际组件和代表页评审。配色回归检查覆盖三个入口的颜色变量、局部覆盖和上下文消息，71 组正文、操作、导航、业务标签、占位文字与规则语法组合至少达到 4.5:1，12 组图表与停用文字组合至少达到 3:1。控件轮廓另行记录实测结果。操作消息通过组件库 App 与 useMessage 上下文继承主题。2026-11-27 完成 12 个代表页评审，正式图库按清单在验收机重拍。[原型图库](prototype/public/screenshots/index.html) [验收范围](docs/开发任务.md)
 
 ## Colors
 
@@ -463,7 +463,7 @@ PC 宽度区间的布局行为如下。1024px 是最小支持宽度，不再设�
 
 筛选标签与控件的 4px 距离用于关联同一条件；普通表单列间隔为 12px，字段组底部距离取 panel-inset。Ant 表单内部标签、帮助与校验反馈仍由既有组件规则组织，不将筛选区的标签距离推广到全部表单内部。
 
-常态主按钮白字和白底主色链接均为 5.17:1，导航选中文字为 4.55:1，是文字组合中的最低值。这些组合与其余正文、业务文字和规则语法一起执行 4.5:1 检查。普通输入白底占位文字为 3.18:1，控件轮廓为 1.46:1，两项单独记录。禁用控件使用独立语义色。占位提示只补充字段说明。输入、文本区域与可编辑内容的光标使用主色，原生文本选择使用 selection 系列配色。
+常态主按钮白字和白底主色链接均为 5.17:1，导航选中文字为 4.55:1，是文字组合中的最低值。这些组合与其余正文、业务文字和规则语法一起执行 4.5:1 检查。白底占位文字为 4.72:1，危险按钮文字为 4.81:1，停用文字在白底和停用底色上分别为 3.44:1 和 3.17:1。控件轮廓为 1.46:1，单独记录。占位提示只补充字段说明。输入、文本区域与可编辑内容的光标使用主色，原生文本选择使用 selection 系列配色。
 
 开关的未选中、悬停、禁用与已选中状态均使用组件默认算法，保留可读的业务状态名称，不由局部样式重画背景。
 

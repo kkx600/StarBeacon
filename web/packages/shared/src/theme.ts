@@ -7,7 +7,7 @@ export const componentSeeds = {
   colorPrimary: '#2563eb',
   colorSuccess: '#16a34a',
   colorWarning: '#e8890c',
-  colorError: '#e5383b',
+  colorError: '#d92d30',
   colorInfo: '#2563eb',
 } as const;
 export const componentColors = theme.defaultAlgorithm({ ...theme.defaultSeed, ...componentSeeds });
@@ -39,11 +39,11 @@ export const palette = {
   controlBorder: '#cdd6e4',
   controlHover: componentColors.colorPrimaryHover,
   controlDisabled: '#f3f6fa',
-  textDisabled: '#a9b4c5',
+  textDisabled: '#7f8ba0',
   scrollbar: '#cad3e0',
   text: '#162033',
   muted: '#56637a',
-  textPlaceholder: '#8591a6',
+  textPlaceholder: '#687489',
   fieldLabel: '#4a5770',
   recordText: '#1f2b40',
   tableHeader: '#f6f9fd',
@@ -136,6 +136,10 @@ export const appTheme = {
     colorLinkActive: palette.primaryActive,
     colorText: palette.text,
     colorTextSecondary: palette.muted,
+    colorTextDescription: palette.muted,
+    // 关闭状态的开关底色与输入框图标取自这两项，库默认的浅灰难以辨认。
+    colorTextTertiary: palette.muted,
+    colorTextQuaternary: palette.textPlaceholder,
     colorTextPlaceholder: palette.textPlaceholder,
     colorTextDisabled: palette.textDisabled,
     colorBorder: palette.controlBorder,

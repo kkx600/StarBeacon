@@ -142,7 +142,8 @@ onScopeDispose(() => view?.destroy());
 }
 .rule-editor-input .cm-scroller {
   min-height: 180px;
-  max-height: 340px;
+  /* 编辑器自身滚动，高度随窗口收缩，外层弹窗不再出现第二个滚动条。 */
+  max-height: clamp(180px, calc(100vh - 620px), 340px);
   overflow: auto;
 }
 .rule-editor-input .cm-content {

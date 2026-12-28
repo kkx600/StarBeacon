@@ -10,7 +10,7 @@ import {
   screenChartPalette,
 } from '../src/theme.ts';
 
-// 文字类颜色（含按钮白字、链接、语义标签）按 4.5:1 强制核对；控件轮廓与占位提示只记录实测值。
+// 文字类颜色（含按钮白字、链接、语义标签）按 4.5:1 强制核对；控件轮廓只记录实测值。
 function linearRgb(hex) {
   const channels = hex
     .slice(1)
@@ -63,7 +63,7 @@ const expectedSeeds = {
   colorPrimary: '#2563eb',
   colorSuccess: '#16a34a',
   colorWarning: '#e8890c',
-  colorError: '#e5383b',
+  colorError: '#d92d30',
   colorInfo: '#2563eb',
 };
 for (const [key, value] of Object.entries(expectedSeeds)) {
@@ -159,6 +159,9 @@ const textPairs = [
   ['warning', 'warningSurface'],
   ['warning', 'surface'],
   ['danger', 'surface'],
+  // 占位文字与危险按钮文字同样需要阅读。
+  ['textPlaceholder', 'surface'],
+  ['dangerDot', 'surface'],
   ['criticalText', 'critical'],
   ['progressText', 'progressSurface'],
   ...['screenWorkspace', 'screenPanel', 'screenMetric'].flatMap(background =>
@@ -171,6 +174,9 @@ const textPairs = [
 const graphicPairs = [
   ...['primary', 'teal', 'violet', 'chartOrange', 'chartNeutral', 'lowDot'].map(foreground => [foreground, 'surface']),
   ...screenChartColorKeys.map(foreground => [foreground, 'screenPanel']),
+  // 停用控件不要求正文对比度，但仍应能够辨认。
+  ['textDisabled', 'surface'],
+  ['textDisabled', 'controlDisabled'],
 ];
 for (const [pairs, minimum] of [
   [textPairs, 4.5],
@@ -257,7 +263,6 @@ console.log(`大屏系列与面板的最小对比度 ${screenContrast.toFixed(2)
 for (const [label, distance] of visionDistances)
   console.log(`${label}模拟相邻系列最小 Oklab 色差 ${distance.toFixed(3)} ≥ ${minimumDistance}。`);
 for (const [label, foreground, background] of [
-  ['占位提示', 'textPlaceholder', 'surface'],
   ['输入框轮廓', 'controlBorder', 'surface'],
   ['面板与工作区', 'surface', 'workspace'],
 ])

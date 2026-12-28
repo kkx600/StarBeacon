@@ -436,3 +436,9 @@ button.brand {
   font-size: 12px;
   margin-top: 2px;
 }
+/* 组件库把空状态说明和分页省略号当作停用文字，实际需要阅读，改用次要文字颜色。 */
+div.ant-empty .ant-empty-description,
+ul.ant-pagination .ant-pagination-jump-prev .ant-pagination-item-container .ant-pagination-item-ellipsis,
+ul.ant-pagination .ant-pagination-jump-next .ant-pagination-item-container .ant-pagination-item-ellipsis {
+  color: var(--muted);
+}
