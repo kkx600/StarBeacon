@@ -246,10 +246,31 @@ type Job struct {
 	Answer          *Answer    `json:"answer"`
 	Result          llm.Result `json:"result"`
 	ConfidenceKind  string     `json:"confidence_kind"`
-	CreatedAt       time.Time  `json:"created_at"`
-	StartedAt       *time.Time `json:"started_at"`
-	FinishedAt      *time.Time `json:"finished_at"`
-	ExpiresAt       time.Time  `json:"expires_at"`
+	// Calibration 是按人工结论换算后的置信度，样本不足时为空。
+	Calibration *Calibration `json:"calibration,omitempty"`
+	CreatedAt   time.Time    `json:"created_at"`
+	StartedAt   *time.Time   `json:"started_at"`
+	FinishedAt  *time.Time   `json:"finished_at"`
+	ExpiresAt   time.Time    `json:"expires_at"`
+}
+
+// Score 返回用于决策的置信度：有校准结果时使用实际准确率，否则使用模型自报分数。
+func (j Job) Score() float64 {
+	if j.Calibration != nil {
+		return j.Calibration.Score
+	}
+	if j.Answer == nil {
+		return 0
+	}
+	return j.Answer.Confidence
+}
+
+// ValidConfidence 核对置信度来源与校准结果一致。
+func (j Job) ValidConfidence() bool {
+	if j.Calibration == nil {
+		return j.ConfidenceKind == ConfidenceReported
+	}
+	return j.ConfidenceKind == ConfidenceCalibrated && j.Calibration.Valid()
 }
 
 type Args struct {

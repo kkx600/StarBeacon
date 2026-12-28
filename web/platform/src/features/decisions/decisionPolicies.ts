@@ -1,5 +1,5 @@
 import { goJSONDigest } from '@starbeacon/shared/utils/goJSONDigest.ts';
-import { validTriageJob, type TriageJob } from '../alerts/triage';
+import { triageScore, validTriageJob, type ConfidenceKind, type TriageJob } from '../alerts/triage';
 import { isDateText, isID, isLimitations, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
 export const policyActions = {
   investigate: '继续调查',
@@ -136,7 +136,7 @@ export interface PolicyResult {
   evaluated_at: string;
   status: keyof typeof policyStatuses;
   confidence: number | null;
-  confidence_kind: 'self_reported';
+  confidence_kind: ConfidenceKind;
   candidate_action: keyof typeof policyActions;
   target_ip: string;
   execution_authorized: false;
@@ -240,7 +240,7 @@ export function validContinuous(v: unknown, mode: string): v is ContinuousConfig
     Number.isSafeInteger(a.max_hourly_actions) &&
     Number(a.max_hourly_actions) >= 1 &&
     Number(a.max_hourly_actions) <= 100 &&
-    a.accept_uncalibrated_score === true
+    typeof a.accept_uncalibrated_score === 'boolean'
   );
 }
 export function orderedPolicy(d: PolicyDefinition): PolicyDefinition {
@@ -398,7 +398,7 @@ export async function validShadowResult(v: unknown, p: PolicyRecord, j: TriageJo
     v.evidence_sha256 !== j.evidence.sha256 ||
     !isDateText(v.evaluated_at) ||
     !Object.hasOwn(policyStatuses, String(v.status)) ||
-    v.confidence_kind !== 'self_reported' ||
+    v.confidence_kind !== j.confidence_kind ||
     v.execution_authorized !== false ||
     v.candidate_action !== p.definition.candidate_action ||
     typeof v.target_ip !== 'string' ||
@@ -409,7 +409,7 @@ export async function validShadowResult(v: unknown, p: PolicyRecord, j: TriageJo
     !v.reasons.every(r => Object.hasOwn(policyReasons, String(r))) ||
     !isLimitations(v.limitations) ||
     !(v.cost === null || (Number.isSafeInteger(v.cost) && Number(v.cost) >= 0)) ||
-    !(v.confidence === null || (typeof v.confidence === 'number' && v.confidence === j.answer?.confidence))
+    !(v.confidence === null || (typeof v.confidence === 'number' && v.confidence === triageScore(j)))
   )
     return false;
   const e = j.evidence;

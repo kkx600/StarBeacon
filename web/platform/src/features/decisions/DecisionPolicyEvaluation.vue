@@ -5,7 +5,7 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import { ApiError } from '@starbeacon/shared/api.ts';
 import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
-import { validTriageJob, type TriageJob } from '../alerts/triage';
+import { confidenceText, validTriageJob, type TriageJob } from '../alerts/triage';
 import {
   policyID,
   policyActions,
@@ -196,8 +196,8 @@ onScopeDispose(() => {
         <dd>{{ result.reasons.map(r => policyReasons[r]).join('；') }}</dd>
         <dt>候选处置</dt>
         <dd>{{ policyActions[result.candidate_action] }}</dd>
-        <dt>模型自报分数</dt>
-        <dd>{{ result.confidence === null ? '未参与评估' : result.confidence.toFixed(3) }} · 未校准</dd>
+        <dt>置信度</dt>
+        <dd>{{ confidenceText(result.confidence, result.confidence_kind) }}</dd>
         <dt>候选源 IP</dt>
         <dd>{{ result.target_ip || '无' }}</dd>
         <dt>材料观测时间</dt>

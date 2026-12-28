@@ -244,3 +244,29 @@ func TestPolicyDefinitionsVersionsAndDirectoryBounds(t *testing.T) {
 		t.Fatal("有效目录被拒绝")
 	}
 }
+
+func TestCalibratedScoreReplacesReportedScoreInPolicyAndIntent(t *testing.T) {
+	p, job, now := automaticSource(t)
+	job.ConfidenceKind = triage.ConfidenceCalibrated
+	job.Calibration = &triage.Calibration{Score: .4, Lower: .3, Samples: 60, ComputedAt: now.Add(-time.Hour)}
+	result, err := Evaluate(context.Background(), p, job, now)
+	if err != nil || result.Confidence == nil || *result.Confidence != .4 || result.ConfidenceKind != triage.ConfidenceCalibrated ||
+		result.Limitations[len(result.Limitations)-1] != "置信度由本组织的人工结论换算" {
+		t.Fatal("评估没有使用换算后的置信度", result, err)
+	}
+	if _, code, err := AutomaticIntent(context.Background(), p, job, job.Evidence, now); err != nil || code != "score_below_threshold" {
+		t.Fatal("自报分数绕过了实际准确率", code, err)
+	}
+	job.Calibration.Score = .95
+	if result, err = Evaluate(context.Background(), p, job, now); err != nil {
+		t.Fatal(err)
+	}
+	intent, code, err := AutomaticIntent(context.Background(), p, job, job.Evidence, now)
+	if err != nil || code != "policy_authorized" || !strings.Contains(intent.Reason, "人工结论换算") {
+		t.Fatal("达到阈值的换算结果没有生成动作", intent, code, err)
+	}
+	job.Calibration.Samples = 1
+	if _, err := Evaluate(context.Background(), p, job, now); !errors.Is(err, ErrSource) {
+		t.Fatal("无效的换算结果被接受", err)
+	}
+}

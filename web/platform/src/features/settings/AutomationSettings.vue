@@ -8,6 +8,7 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { canManageDecisionPolicies } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
+import TriageCalibration from './TriageCalibration.vue';
 import DecisionPolicyForm from '../decisions/DecisionPolicyForm.vue';
 import {
   automationLevels,
@@ -206,6 +207,7 @@ onScopeDispose(() => {
       </ListTable>
     </StatePanel>
   </section>
+  <TriageCalibration :admin="isAdmin" />
   <DecisionPolicyForm
     v-if="editor"
     :key="editor.id + '/' + editor.revision"

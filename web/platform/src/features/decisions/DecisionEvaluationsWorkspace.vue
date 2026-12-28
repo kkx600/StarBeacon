@@ -32,7 +32,7 @@ const columns = [
   { title: '修订', dataIndex: ['policy', 'revision'], width: 65 },
   { title: '判断结果', key: 'status', width: 150 },
   { title: '处置授权', key: 'authorization', width: 132 },
-  { title: '模型自报分数', key: 'confidence', width: 130 },
+  { title: '置信度', key: 'confidence', width: 130 },
   { title: '研判作业编号', dataIndex: ['result', 'triage_id'], width: 156, className: 'technical', ellipsis: true },
   { title: '评估时间', key: 'time', width: 172 },
   { title: '操作', key: 'actions', width: 68, fixed: 'right' as const },
@@ -106,7 +106,7 @@ onScopeDispose(() => read?.abort());
 <template>
   <PageHeader
     :title="pageTitle"
-    description="按持久提交倒序查看本账号的评估档案。判断与持续决策授权独立留档，详情可核对自动任务或未授权原因。模型自报分数未经校准。"
+    description="按持久提交倒序查看本账号的评估档案。判断与持续决策授权独立留档，详情可核对自动任务或未授权原因。人工结论足够时，置信度按实际准确率换算。"
     notice="记录默认保留 180 天。刷新首屏可读取新记录，游标到期时请重新检索。"
   >
     <RefreshControl :loading="model.pending.value" @refresh="refresh" />

@@ -5,6 +5,7 @@ import { canManageDecisionPolicies, formatTime } from '@starbeacon/shared/types.
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { session } from '../../session';
+import { confidenceText } from '../alerts/triage';
 import { automationLevels } from './decisionPolicies';
 import { validContinuousRecord, type ContinuousRecord } from './continuousDecisions';
 import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
@@ -123,8 +124,8 @@ onScopeDispose(() => controller?.abort());
           </dd>
           <dt>有效级别</dt>
           <dd>{{ automationLevels[run.plan?.level ?? 'approval'] }}</dd>
-          <dt>模型自报分数</dt>
-          <dd>{{ (run.plan?.confidence ?? evaluation.result.confidence)?.toFixed(3) ?? '—' }}</dd>
+          <dt>置信度</dt>
+          <dd>{{ confidenceText(evaluation.result.confidence, evaluation.result.confidence_kind) }}</dd>
           <dt>确认截止</dt>
           <dd>{{ formatTime(deadline) }}</dd>
           <dt>执行通道</dt>

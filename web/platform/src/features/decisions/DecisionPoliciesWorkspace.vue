@@ -49,7 +49,7 @@ const columns = [
   { title: '策略名称', key: 'name', width: 198, ellipsis: true },
   { title: '运行模式', key: 'mode', width: 180 },
   { title: '候选处置', key: 'action', width: 185 },
-  { title: '自报分数阈值', key: 'threshold', width: 110 },
+  { title: '置信度阈值', key: 'threshold', width: 110 },
   { title: '材料时限', key: 'age', width: 100, optional: 3 },
   { title: '修订', dataIndex: 'revision', width: 75 },
   { title: '状态', key: 'active', width: 80 },

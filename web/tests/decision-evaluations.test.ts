@@ -140,7 +140,7 @@ describe('持久评估档案契约', () => {
       { ...e, policy: { ...e.policy, definition_sha256: '0'.repeat(64) } },
       ...[
         { execution_authorized: true },
-        { confidence_kind: 'calibrated' },
+        { confidence_kind: 'human' },
         { policy_revision: 2 },
         { raw_sha256: 'bad' },
         { provider_revision: 0 },
@@ -278,7 +278,7 @@ describe('评估档案读取与交互', () => {
     await click('重试');
     await vi.waitFor(() => expect(body().text()).toContain('档案 SHA-256'));
     expect(body().findAll('.ant-modal')).toHaveLength(1);
-    expect(body().text()).toContain('未校准');
+    expect(body().text()).toContain('模型自报');
     await body().get('.ant-modal-close').trigger('click');
     await flushPromises();
     request.mockRejectedValueOnce(new ApiError(404, 'not_found', '评估记录已到期'));

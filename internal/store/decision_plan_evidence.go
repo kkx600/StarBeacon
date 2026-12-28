@@ -77,7 +77,7 @@ func assessDecisionPlan(ctx context.Context, tx pgx.Tx, u model.Principal, polic
 		return err
 	}
 	if job.Answer != nil {
-		run.Plan = decision.SummarizePlan(level, evaluation.Result.CandidateAction, evaluation.Result.EvidenceSHA256, *job.Answer)
+		run.Plan = decision.SummarizePlan(level, evaluation.Result.CandidateAction, evaluation.Result.EvidenceSHA256, job)
 	}
 	switch {
 	case !bound:

@@ -9,6 +9,7 @@ import { readyConnector, supportsConnector } from '@starbeacon/shared/response.t
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { session } from '../../session';
+import { confidenceText } from '../alerts/triage';
 import { isResponseChannel } from './decisionPolicies';
 import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
 import { validContinuousRecord, type ContinuousRecord } from './continuousDecisions';
@@ -332,7 +333,7 @@ onScopeDispose(() => {
           ? '请核对冻结告警与策略修订。授权回执记录受理时间，实际结果由通道后续回报。'
           : plan
             ? '核对原方案的执行通道、期限与材料。提交后请查看实际设备回读。'
-            : '具备决策策略权限的用户确认后，平台会按策略提交限时任务。模型自报分数未经领域校准。'
+            : '具备决策策略权限的用户确认后，平台会按策略提交限时任务。'
       "
       class="section-gap"
     />
@@ -341,10 +342,10 @@ onScopeDispose(() => {
       <dd class="technical">{{ record.id }}</dd>
       <dt>策略 / 修订</dt>
       <dd>{{ record.policy.name }} / {{ record.policy.revision }}</dd>
-      <dt>{{ isolation ? 'EDR 终端 / 自报分数' : '源 IP / 自报分数' }}</dt>
+      <dt>{{ isolation ? 'EDR 终端 / 置信度' : '源 IP / 置信度' }}</dt>
       <dd>
         {{ isolation?.host_id ?? (record.result.target_ip || '无') }} /
-        {{ record.result.confidence?.toFixed(3) ?? '未参与评估' }}
+        {{ confidenceText(record.result.confidence, record.result.confidence_kind) }}
       </dd>
       <template v-if="isolation">
         <dt>资产 / 修订</dt>

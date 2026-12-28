@@ -258,6 +258,23 @@ func Run(ctx context.Context, role string, c config.Config) error {
 		}
 		group.Go(func() error { return maintainGovernance(run, db, api.AuditArchive) })
 		group.Go(func() error {
+			timer := time.NewTicker(5 * time.Minute)
+			defer timer.Stop()
+			for {
+				select {
+				case <-run.Done():
+					return nil
+				case <-timer.C:
+					call, cancel := context.WithTimeout(run, time.Minute)
+					err := api.SweepTriageCalibrations(call)
+					cancel()
+					if err != nil && run.Err() == nil {
+						slog.Warn("研判准确率没有全部更新", "error", err)
+					}
+				}
+			}
+		})
+		group.Go(func() error {
 			rules := c.BuiltinRules
 			if rules == "" {
 				rules = sharedFile("rules", "builtin.sbrules")

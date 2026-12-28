@@ -139,14 +139,15 @@ type PlanSummary struct {
 	Isolation      *IsolationBinding `json:"isolation,omitempty"`
 }
 
-func SummarizePlan(level Level, action, evidenceSHA256 string, answer triage.Answer) *PlanSummary {
+func SummarizePlan(level Level, action, evidenceSHA256 string, job triage.Job) *PlanSummary {
+	answer := *job.Answer
 	impact := "none"
 	if action == "block_source" || action == IsolateHost {
 		impact = "high"
 	} else if UsesResponseChannel(action) {
 		impact = "small"
 	}
-	return &PlanSummary{Level: level, Impact: impact, Action: action, Confidence: answer.Confidence,
+	return &PlanSummary{Level: level, Impact: impact, Action: action, Confidence: job.Score(),
 		Verdict: answer.Verdict, Outcome: answer.Outcome, References: append([]string{}, answer.References...),
 		Missing: append([]string{}, answer.Missing...), EvidenceSHA256: evidenceSHA256}
 }

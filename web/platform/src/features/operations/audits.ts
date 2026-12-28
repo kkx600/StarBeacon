@@ -78,6 +78,8 @@ export const actionNames: Record<string, string> = {
   'correlation.backtest.read': '查看关联规则回测',
   'decision.automation.pause': '暂停自动处置',
   'decision.automation.save': '保存自动处置设置',
+  'decision.calibration.resume': '恢复模型自动处置',
+  'decision.calibration.suspend': '准确率下降，停用模型自动处置',
   'decision.plan.expired': '自动处置方案到期',
   'decision.plan.reject': '驳回自动处置方案',
   'decision.policy.save': '保存决策策略',

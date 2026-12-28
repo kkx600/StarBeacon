@@ -81,7 +81,7 @@ const metricItems = computed<MetricSpec[]>(() => [
 const planColumns: TableColumnType<PlanRow>[] = [
   { key: 'event', title: '告警 / 场景', width: 211, ellipsis: true },
   { key: 'target', title: '处置对象', width: 166 },
-  { key: 'confidence', title: '模型自报分数', width: 118 },
+  { key: 'confidence', title: '置信度', width: 118 },
   { key: 'level', title: '有效级别', width: 118 },
   { key: 'deadline', title: '确认截止', width: 172 },
   { key: 'action', title: '操作', width: 90, fixed: 'right' },

@@ -1,4 +1,5 @@
 import { goJSONDigest } from '@starbeacon/shared/utils/goJSONDigest.ts';
+import { confidenceKinds } from '../alerts/triage';
 import { orderedIsolation, validIsolationBinding, type IsolationBinding } from './isolation';
 import {
   policyID,
@@ -123,7 +124,7 @@ export async function validEvaluation(v: unknown, tenant: string, owner?: string
     Date.parse(p.created_at) > Date.parse(String(r.evaluated_at)) ||
     !Object.hasOwn(policyStatuses, String(r.status)) ||
     !Object.hasOwn(policyActions, String(r.candidate_action)) ||
-    r.confidence_kind !== 'self_reported' ||
+    !Object.hasOwn(confidenceKinds, String(r.confidence_kind)) ||
     r.execution_authorized !== false ||
     typeof r.target_ip !== 'string' ||
     (r.candidate_action === 'isolate_host' && r.target_ip !== '') ||

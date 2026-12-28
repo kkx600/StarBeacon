@@ -21613,6 +21613,39 @@
         }
       }
     },
+    "/api/v1/decision-calibrations": {
+      "get": {
+        "summary": "读取模型研判准确率",
+        "description": "样本为模型判为真实攻击、随后由人工确认或判为误报的告警，取最近 180 天。样本达到要求后，研判置信度按同一自报分数段的实际准确率换算。",
+        "responses": {
+          "200": {"description": "各模型修订的准确率", "content": {"application/json": {"schema": {"type": "object", "required": ["items", "required_samples", "recent_samples"], "properties": {"items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/ModelCalibration"}}, "required_samples": {"type": "integer"}, "recent_samples": {"type": "integer"}}}}}},
+          "400": {"description": "查询参数无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "账号权限已变化", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "决策存储暂不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/decision-calibrations/{provider}/{revision}/resume": {
+      "post": {
+        "summary": "恢复准确率下降后停用的自动处置",
+        "description": "无请求体。恢复后需要 30 条新的人工结论仍明显变差才会再次停用。",
+        "x-required-role": "admin",
+        "parameters": [
+          {"name": "provider", "in": "path", "required": true, "schema": {"type": "string", "maxLength": 64}},
+          {"name": "revision", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}},
+          {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "已恢复", "content": {"application/json": {"schema": {"type": "object", "required": ["resumed"], "properties": {"resumed": {"const": true}}}}}},
+          "400": {"description": "路径或查询参数无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "管理员或 CSRF 权限不足", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "该模型修订没有停用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "决策存储暂不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/decision-plans": {
       "get": {
         "summary": "读取本人的待确认方案、处置流水或评测样本",
@@ -45182,8 +45215,12 @@
           "confidence_kind": {
             "type": "string",
             "enum": [
-              "self_reported"
+              "self_reported",
+              "calibrated"
             ]
+          },
+          "calibration": {
+            "$ref": "#/components/schemas/TriageCalibration"
           }
         },
         "required": [
@@ -48428,6 +48465,45 @@
         "additionalProperties": false,
         "description": "不同产品均参与冲突判断，最多展示 16 条命中，每条最多 8 条依据。原材料与 ID 排序的规则快照分别绑定 SHA-256；不保存流量归因或模型置信度，不生成告警或网络动作。"
       },
+      "TriageCalibration": {
+        "type": "object",
+        "description": "研判完成时固定的换算结果。score 为同一自报分数段的实际准确率，lower 为 95% 置信区间下限。",
+        "required": ["score", "lower", "samples", "computed_at"],
+        "properties": {
+          "score": {"type": "number", "minimum": 0, "maximum": 1},
+          "lower": {"type": "number", "minimum": 0, "maximum": 1},
+          "samples": {"type": "integer", "minimum": 15},
+          "computed_at": {"type": "string", "format": "date-time"}
+        }
+      },
+      "ModelCalibration": {
+        "type": "object",
+        "required": ["provider_id", "provider_name", "provider_revision", "current", "report", "computed_at", "suspended_at", "resumed_at"],
+        "properties": {
+          "provider_id": {"type": "string"},
+          "provider_name": {"type": "string"},
+          "provider_revision": {"type": "integer", "minimum": 1},
+          "current": {"type": "boolean", "description": "是否为该模型当前使用的修订。"},
+          "report": {
+            "type": "object",
+            "required": ["samples", "correct", "bands", "qualified", "error", "recent_samples", "recent_accuracy", "expected_accuracy", "degraded"],
+            "properties": {
+              "samples": {"type": "integer", "minimum": 0},
+              "correct": {"type": "integer", "minimum": 0},
+              "bands": {"type": "array", "maxItems": 7, "items": {"type": "object", "required": ["from", "to", "samples", "correct", "accuracy", "lower"], "properties": {"from": {"type": "number"}, "to": {"type": "number"}, "samples": {"type": "integer"}, "correct": {"type": "integer"}, "accuracy": {"type": "number"}, "lower": {"type": "number"}}}},
+              "qualified": {"type": "boolean", "description": "人工结论是否足够换算。"},
+              "error": {"type": "number", "description": "自报分数与实际准确率的平均差距。"},
+              "recent_samples": {"type": "integer"},
+              "recent_accuracy": {"type": "number"},
+              "expected_accuracy": {"type": "number"},
+              "degraded": {"type": "boolean", "description": "最近的准确率是否明显低于预期。"}
+            }
+          },
+          "computed_at": {"type": "string", "format": "date-time"},
+          "suspended_at": {"type": ["string", "null"], "format": "date-time", "description": "不为空时，使用该修订的自动处置改为人工确认。"},
+          "resumed_at": {"type": ["string", "null"], "format": "date-time"}
+        }
+      },
       "DecisionAutomationLevel": {
         "type": "string",
         "enum": ["observe", "approval", "conditional", "full"]
@@ -49084,7 +49160,7 @@
             ]
           },
           "confidence_kind": {
-            "const": "self_reported"
+            "enum": ["self_reported", "calibrated"]
           },
           "candidate_action": {
             "enum": ["investigate", "notify", "block_source", "isolate_host", "block_connection"]
@@ -50125,8 +50201,7 @@
           },
           "accept_uncalibrated_score": {
             "type": "boolean",
-            "const": true,
-            "description": "策略维护者授权在固定范围内使用未经校准的模型自报分数。"
+            "description": "人工结论不足以核实准确率时，是否仍按模型自报分数自动执行。为 false 时等待人工确认。"
           }
         },
         "required": [

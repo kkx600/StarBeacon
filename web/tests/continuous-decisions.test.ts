@@ -226,7 +226,7 @@ describe('持续决策配置与独立授权契约', () => {
       { ...c, provider_id: '/' },
       { ...c, provider_revision: 0 },
       { ...c, automatic: undefined },
-      { ...c, automatic: { ...a, accept_uncalibrated_score: false } },
+      { ...c, automatic: { ...a, accept_uncalibrated_score: undefined } },
       { ...c, automatic: { ...a, sensor_id: '/' } },
       { ...c, automatic: { ...a, registration_id: '/' } },
       { ...c, automatic: { ...a, connector_id: '/' } },
@@ -635,7 +635,7 @@ describe('持续决策表单与授权详情交互', () => {
     expect((body().find('input[aria-label="自动研判数据使用许可"]').element as HTMLInputElement).checked).toBe(false);
     w.unmount();
   });
-  it('选择模型、探针、设备后仍须明确授权，并冻结当前注册与配置摘要', async () => {
+  it('结论不足时是否自动执行须明确选择，并冻结当前注册与配置摘要', async () => {
     const s = responseSensor();
     request.mockImplementation(async (path: string) =>
       path === '/models/providers'
@@ -658,11 +658,13 @@ describe('持续决策表单与授权详情交互', () => {
     await flushPromises();
     await w.findComponent(Form).vm.$emit('finish');
     await flushPromises();
-    expect(w.emitted('save')).toBeUndefined();
+    expect(w.emitted('save')?.[0]?.[0]).toMatchObject({
+      definition: { continuous: { automatic: { accept_uncalibrated_score: false } } },
+    });
     await body().find('input[type="checkbox"]').setValue(true);
     await w.findComponent(Form).vm.$emit('finish');
     await flushPromises();
-    expect(w.emitted('save')?.[0]?.[0]).toMatchObject({
+    expect(w.emitted('save')?.[1]?.[0]).toMatchObject({
       definition: {
         mode: 'automatic',
         candidate_action: 'block_source',
@@ -724,11 +726,13 @@ describe('持续决策表单与授权详情交互', () => {
       await flushPromises();
       w.getComponent(Form).vm.$emit('finish');
       await flushPromises();
-      expect(w.emitted('save')).toBeUndefined();
+      expect(w.emitted('save')?.[0]?.[0]).toMatchObject({
+        definition: { continuous: { automatic: { accept_uncalibrated_score: false } } },
+      });
       await body().get('input[type="checkbox"]').setValue(true);
       w.getComponent(Form).vm.$emit('finish');
       await flushPromises();
-      expect(w.emitted('save')?.[0]?.[0]).toMatchObject({
+      expect(w.emitted('save')?.[1]?.[0]).toMatchObject({
         definition: {
           candidate_action: 'block_connection',
           continuous: {

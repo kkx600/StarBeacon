@@ -45,7 +45,7 @@ func ManualPlanReason(policy Record, job triage.Job) string {
 	if job.Answer == nil || job.Answer.Verdict != "confirmed" || job.Answer.Outcome != "attempt" {
 		return "conclusion_not_eligible"
 	}
-	if job.Answer.Confidence < policy.Definition.Threshold {
+	if job.Score() < policy.Definition.Threshold {
 		return "score_below_threshold"
 	}
 	if job.Evidence.Limited {

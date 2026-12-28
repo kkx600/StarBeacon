@@ -18,7 +18,7 @@ import (
 	"github.com/riverqueue/river"
 )
 
-const triageJSON = `jsonb_build_object('id',id,'request',request,'state',state,'cancel_requested',cancel_requested,'template',template,'evidence',evidence,'answer',answer,'result',result,'confidence_kind','self_reported','created_at',created_at,'started_at',started_at,'finished_at',finished_at,'expires_at',expires_at)`
+const triageJSON = `jsonb_build_object('id',id,'request',request,'state',state,'cancel_requested',cancel_requested,'template',template,'evidence',evidence,'answer',answer,'result',result,'confidence_kind',CASE WHEN calibration IS NULL THEN 'self_reported' ELSE 'calibrated' END,'calibration',calibration,'created_at',created_at,'started_at',started_at,'finished_at',finished_at,'expires_at',expires_at)`
 
 func scanTriage(row pgx.Row) (triage.Job, error) {
 	var job triage.Job
@@ -389,10 +389,14 @@ func (p *Postgres) FinishAlertTriage(ctx context.Context, tenant string, lease T
 	rawResult, _ := json.Marshal(result)
 	rawAnswer, _ := json.Marshal(answer)
 	return p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		calibration, err := calibrateAnswer(ctx, tx, tenant, lease.Job.Request.ProviderID, lease.Job.Request.ProviderRevision, answer)
+		if err != nil {
+			return err
+		}
 		var owner string
-		err := tx.QueryRow(ctx, `UPDATE alert_triage_jobs SET state=$4,result=$5,answer=$6,finished_at=clock_timestamp()
+		err = tx.QueryRow(ctx, `UPDATE alert_triage_jobs SET state=$4,result=$5,answer=$6,calibration=$7,finished_at=clock_timestamp()
 		 WHERE tenant_id=$1 AND id=$2 AND state='running' AND lease_token=$3 AND deadline>now() RETURNING created_by`,
-			tenant, lease.Job.ID, lease.Token, result.State, rawResult, rawAnswer).Scan(&owner)
+			tenant, lease.Job.ID, lease.Token, result.State, rawResult, rawAnswer, calibration).Scan(&owner)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrConflict
 		}

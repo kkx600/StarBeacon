@@ -18,6 +18,7 @@ const (
 	ResponseDeviceUnknown        = "device_unknown"
 	ResponseEmergencyStarted     = "emergency_started"
 	ResponseEmergencyResumed     = "emergency_resumed"
+	ResponseCalibrationDegraded  = "calibration_degraded"
 )
 
 // 处置通知仅外发用于平台核对的标识和时间。
@@ -38,7 +39,7 @@ func (e ResponseEvent) Valid() bool {
 		return e.Step == 0 && e.ConfirmUntil != nil && e.ConfirmUntil.After(e.OccurredAt) && e.ConfirmUntil.Year() <= 2100
 	case ResponsePlaybookPending, ResponsePlaybookUnknown, ResponsePlaybookNotification:
 		return e.Step >= 1 && e.Step <= 32 && e.ConfirmUntil == nil
-	case ResponseDecisionNotification, ResponseDeviceFailed, ResponseDeviceUnknown, ResponseEmergencyStarted, ResponseEmergencyResumed:
+	case ResponseDecisionNotification, ResponseDeviceFailed, ResponseDeviceUnknown, ResponseEmergencyStarted, ResponseEmergencyResumed, ResponseCalibrationDegraded:
 		return e.Step == 0 && e.ConfirmUntil == nil
 	default:
 		return false
@@ -67,6 +68,7 @@ func (e ResponseEvent) text(id string) string {
 		ResponseDeviceUnknown:        "设备动作结果未知",
 		ResponseEmergencyStarted:     "应急停止已生效",
 		ResponseEmergencyResumed:     "应急停止已解除",
+		ResponseCalibrationDegraded:  "模型准确率下降，自动处置已改为人工确认",
 	}
 	text := "星烽 StarBeacon " + titles[e.Kind] + "\n记录 " + e.ObjectID
 	if e.Step > 0 {

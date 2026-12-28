@@ -92,8 +92,10 @@ onScopeDispose(() => {
             <dd>{{ item.config.automatic.cooldown_seconds }} 秒</dd>
             <dt>每小时授权上限</dt>
             <dd>{{ item.config.automatic.max_hourly_actions }} 次</dd>
-            <dt>未校准分数授权</dt>
-            <dd>策略维护者已明确确认；仍须满足固定事实条件</dd></template
+            <dt>人工结论不足时</dt>
+            <dd>
+              {{ item.config.automatic.accept_uncalibrated_score ? '按模型自报分数自动执行' : '等待人工确认' }}
+            </dd></template
           >
           <template v-if="item.channel">
             <dt>{{ item.channel.action === 'notify' ? '通知事件' : '网关请求' }}</dt>

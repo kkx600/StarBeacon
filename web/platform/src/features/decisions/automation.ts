@@ -98,6 +98,75 @@ export async function readAutomation(signal: AbortSignal): Promise<AutomationSta
     throw new Error('自动处置设置未完整返回。');
   return { settings: data.settings, scenes: data.scenes };
 }
+export interface CalibrationBand {
+  from: number;
+  to: number;
+  samples: number;
+  correct: number;
+  accuracy: number;
+  lower: number;
+}
+export interface ModelCalibration {
+  provider_id: string;
+  provider_name: string;
+  provider_revision: number;
+  current: boolean;
+  report: {
+    samples: number;
+    correct: number;
+    bands: CalibrationBand[];
+    qualified: boolean;
+    recent_samples: number;
+    recent_accuracy: number;
+    expected_accuracy: number;
+    degraded: boolean;
+  };
+  computed_at: string;
+  suspended_at: string | null;
+  resumed_at: string | null;
+}
+export interface CalibrationDirectory {
+  items: ModelCalibration[];
+  required_samples: number;
+}
+const rate = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1.000001;
+function validCalibration(v: unknown): v is ModelCalibration {
+  if (!isRecord(v) || !isRecord(v.report) || !Array.isArray(v.report.bands)) return false;
+  const r = v.report;
+  return (
+    policyID(v.provider_id) &&
+    typeof v.provider_name === 'string' &&
+    isCount(v.provider_revision) &&
+    typeof v.current === 'boolean' &&
+    isDateText(v.computed_at) &&
+    (v.suspended_at === null || isDateText(v.suspended_at)) &&
+    (v.resumed_at === null || isDateText(v.resumed_at)) &&
+    [r.samples, r.correct, r.recent_samples].every(isCount) &&
+    [r.recent_accuracy, r.expected_accuracy].every(rate) &&
+    typeof r.qualified === 'boolean' &&
+    typeof r.degraded === 'boolean' &&
+    (v.report.bands as unknown[]).every(
+      b => isRecord(b) && [b.from, b.to, b.accuracy, b.lower].every(rate) && isCount(b.samples) && isCount(b.correct),
+    )
+  );
+}
+export async function readCalibrations(signal: AbortSignal): Promise<CalibrationDirectory> {
+  const data = await session.api.request<unknown>('/decision-calibrations', { signal });
+  if (
+    !isRecord(data) ||
+    !isCount(data.required_samples) ||
+    !Array.isArray(data.items) ||
+    !data.items.every(validCalibration)
+  )
+    throw new Error('研判准确率未完整返回。');
+  return { items: data.items, required_samples: data.required_samples };
+}
+export async function resumeCalibration(item: ModelCalibration): Promise<void> {
+  await session.api.request<unknown>(
+    '/decision-calibrations/' + encodeURIComponent(item.provider_id) + '/' + item.provider_revision + '/resume',
+    { method: 'POST' },
+  );
+}
 export function effectiveCeiling(value: AutomationSettings): AutomationLevel {
   return value.paused && (value.ceiling === 'conditional' || value.ceiling === 'full') ? 'approval' : value.ceiling;
 }

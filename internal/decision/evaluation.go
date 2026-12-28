@@ -27,7 +27,7 @@ type Evaluation struct {
 
 func (e Evaluation) Seal() (Evaluation, error) {
 	r := e.Result
-	if e.SchemaVersion != EvaluationSchema || !contract.ValidID(e.ID) || !contract.ValidID(e.TenantID) || !contract.ValidID(e.CreatedBy) || e.Policy.TenantID != e.TenantID || e.Policy.Validate() != nil || !e.ExpiresAt.After(r.EvaluatedAt) || r.EvaluatedAt.IsZero() || r.SchemaVersion != ResultSchema || r.PolicyID != e.Policy.ID || r.PolicyRevision != e.Policy.Revision || r.DefinitionSHA256 != e.Policy.DefinitionSHA256 || r.CandidateAction != e.Policy.Definition.CandidateAction || !contract.ValidID(r.TriageID) || !contract.ValidID(r.ProviderID) || r.ProviderRevision < 1 || r.ProviderRevision > 9007199254740991 || !contract.ValidID(r.EventID) || !assessment.ValidDigest(r.RawSHA256) || !assessment.ValidDigest(r.EvidenceSHA256) || r.ConfidenceKind != "self_reported" || r.ExecutionAuthorized || len(r.Limitations) != 7 || len(r.Reasons) < 1 || len(r.Reasons) > 3 || !slices.Contains([]string{"matched", "not_matched", "protected", "abstained"}, r.Status) {
+	if e.SchemaVersion != EvaluationSchema || !contract.ValidID(e.ID) || !contract.ValidID(e.TenantID) || !contract.ValidID(e.CreatedBy) || e.Policy.TenantID != e.TenantID || e.Policy.Validate() != nil || !e.ExpiresAt.After(r.EvaluatedAt) || r.EvaluatedAt.IsZero() || r.SchemaVersion != ResultSchema || r.PolicyID != e.Policy.ID || r.PolicyRevision != e.Policy.Revision || r.DefinitionSHA256 != e.Policy.DefinitionSHA256 || r.CandidateAction != e.Policy.Definition.CandidateAction || !contract.ValidID(r.TriageID) || !contract.ValidID(r.ProviderID) || r.ProviderRevision < 1 || r.ProviderRevision > 9007199254740991 || !contract.ValidID(r.EventID) || !assessment.ValidDigest(r.RawSHA256) || !assessment.ValidDigest(r.EvidenceSHA256) || confidenceNotes[r.ConfidenceKind] == "" || r.ExecutionAuthorized || len(r.Limitations) != 7 || len(r.Reasons) < 1 || len(r.Reasons) > 3 || !slices.Contains([]string{"matched", "not_matched", "protected", "abstained"}, r.Status) {
 		return Evaluation{}, ErrSource
 	}
 	for _, value := range r.Limitations {
@@ -35,7 +35,7 @@ func (e Evaluation) Seal() (Evaluation, error) {
 			return Evaluation{}, ErrSource
 		}
 	}
-	if e.Policy.CreatedAt.After(r.EvaluatedAt) || r.Limitations[5] != "影子评估不创建通知、研判修改或设备动作" || r.Limitations[6] != "模型自报分数未获得场景校准资格" || r.Cost != nil && *r.Cost > 9007199254740991 {
+	if e.Policy.CreatedAt.After(r.EvaluatedAt) || r.Limitations[5] != "影子评估不创建通知、研判修改或设备动作" || r.Limitations[6] != confidenceNotes[r.ConfidenceKind] || r.Cost != nil && *r.Cost > 9007199254740991 {
 		return Evaluation{}, ErrSource
 	}
 	if e.Isolation != nil && (r.CandidateAction != IsolateHost || r.Status != "matched" || !e.Isolation.Valid()) {

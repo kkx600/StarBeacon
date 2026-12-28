@@ -488,7 +488,7 @@ describe('策略表单、详情与评估交互', () => {
     request.mockResolvedValueOnce(j).mockResolvedValueOnce(await archive(p, j, r));
     await click('执行影子评估');
     await vi.waitFor(() => expect(body().text()).toContain('策略命中 · 未授权执行'));
-    expect(body().text()).toContain('0.870');
+    expect(body().text()).toContain('87.0%（模型自报）');
     expect(request.mock.lastCall?.[1].body).toEqual({ policy_id: p.id, expected_revision: 1, triage_id: j.id });
     await body().find('#policy-triage-id').setValue('triage_other');
     expect(body().find('[aria-label="影子评估结果"]').exists()).toBe(false);

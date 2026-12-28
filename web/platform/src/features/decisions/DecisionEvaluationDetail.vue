@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Modal as AModal } from 'ant-design-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
+import { confidenceText } from '../alerts/triage';
 import { policyActions, policyStatuses, policyReasons } from './decisionPolicies';
 import type { EvaluationRecord } from './decisionEvaluations';
 import ContinuousDecisionPanel from './ContinuousDecisionPanel.vue';
@@ -34,8 +35,8 @@ defineEmits<{ close: []; respond: [record: EvaluationRecord] }>();
         {{ policyActions[record.result.candidate_action] }} /
         {{ record.isolation?.host_id ?? (record.result.target_ip || '无') }}
       </dd>
-      <dt>模型自报分数</dt>
-      <dd>{{ record.result.confidence === null ? '未参与评估' : record.result.confidence.toFixed(3) }} · 未校准</dd>
+      <dt>置信度</dt>
+      <dd>{{ confidenceText(record.result.confidence, record.result.confidence_kind) }}</dd>
       <dt>评估 / 保留截止</dt>
       <dd>{{ formatTime(record.result.evaluated_at) }} / {{ formatTime(record.expires_at) }}</dd>
       <dt>研判作业</dt>

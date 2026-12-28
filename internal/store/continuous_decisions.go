@@ -166,6 +166,15 @@ func (p *Postgres) CompleteContinuousDecision(ctx context.Context, c DecisionCan
 		if decision.Approval.Below(level) && !settings.AllowsAutomatic(decision.Conditional, minTime(job.CreatedAt, job.Evidence.ObservedAt)) {
 			level = decision.Approval
 		}
+		if decision.Approval.Below(level) {
+			allowed, err := automaticScoreAllowed(ctx, tx, u.TenantID, policy, job)
+			if err != nil {
+				return err
+			}
+			if !allowed {
+				level = decision.Approval
+			}
+		}
 		var alert *model.Alert
 		if len(alerts) > 0 {
 			alert = alerts[0]

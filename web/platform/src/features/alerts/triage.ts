@@ -65,6 +65,14 @@ export interface TriageAnswer {
   recommendation: keyof typeof triageRecommendations;
   needs_review: true;
 }
+export const confidenceKinds = { self_reported: '模型自报', calibrated: '按人工结论换算' } as const;
+export type ConfidenceKind = keyof typeof confidenceKinds;
+export interface TriageCalibration {
+  score: number;
+  lower: number;
+  samples: number;
+  computed_at: string;
+}
 export interface TriageJob {
   id: string;
   request: TriageRequest;
@@ -74,7 +82,8 @@ export interface TriageJob {
   evidence: TriageEvidence;
   answer: TriageAnswer | null;
   result: ModelResult;
-  confidence_kind: 'self_reported';
+  confidence_kind: ConfidenceKind;
+  calibration?: TriageCalibration;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -233,6 +242,25 @@ export function validTriageAnswer(v: unknown, e: TriageEvidence): v is TriageAns
       e.facts.some(f => f.id === 'source.ip'))
   );
 }
+const unit = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+function validConfidenceKind(v: Record<string, unknown>) {
+  const c = v.calibration;
+  if (c === undefined) return v.confidence_kind === 'self_reported';
+  return (
+    v.confidence_kind === 'calibrated' &&
+    isRecord(c) &&
+    unit(c.score) &&
+    unit(c.lower) &&
+    Number(c.lower) <= Number(c.score) &&
+    isCount(c.samples) &&
+    c.samples > 0 &&
+    isDateText(c.computed_at)
+  );
+}
+// 用于决策的置信度：有换算结果时使用实际准确率，否则使用模型自报分数。
+export const triageScore = (j: TriageJob) => j.calibration?.score ?? j.answer?.confidence;
+export const confidenceText = (value: number | null | undefined, kind: ConfidenceKind) =>
+  value == null ? '未参与评估' : `${(value * 100).toFixed(1)}%（${confidenceKinds[kind]}）`;
 export function validTriageJob(v: unknown): v is TriageJob {
   if (
     !isRecord(v) ||
@@ -241,7 +269,7 @@ export function validTriageJob(v: unknown): v is TriageJob {
     !state(v.state) ||
     typeof v.cancel_requested !== 'boolean' ||
     v.template !== 'alert-triage/1' ||
-    v.confidence_kind !== 'self_reported' ||
+    !validConfidenceKind(v) ||
     !isDateText(v.created_at) ||
     !isDateText(v.expires_at) ||
     !(v.started_at === null || isDateText(v.started_at)) ||

@@ -10,6 +10,8 @@ import { session } from '../../session';
 import { router } from '../../router';
 import { formatModelCost, resultNames, defaultProvider, type ModelRoute } from '../models/models';
 import {
+  triageScore,
+  confidenceText,
   triageCodes,
   triageVerdicts,
   triageOutcomes,
@@ -304,8 +306,15 @@ onScopeDispose(() => {
             <div class="triage-answer-heading">
               <strong>模型建议 · {{ triageVerdicts[selected.answer.verdict] }}（待复核）</strong
               ><span>{{ triageOutcomes[selected.answer.outcome] }}</span
-              ><StatusTag tone="neutral" :value="`模型自评分 ${(selected.answer.confidence * 100).toFixed(1)}%`" />
+              ><StatusTag
+                tone="neutral"
+                :value="`置信度 ${confidenceText(triageScore(selected), selected.confidence_kind)}`"
+              />
             </div>
+            <p v-if="selected.calibration" class="muted">
+              模型自报 {{ (selected.answer.confidence * 100).toFixed(1) }}%。同一分数段有
+              {{ selected.calibration.samples }} 条人工结论，按实际准确率换算。
+            </p>
             <p class="triage-text">{{ selected.answer.reason }}</p>
             <p>
               <strong>处置建议：</strong

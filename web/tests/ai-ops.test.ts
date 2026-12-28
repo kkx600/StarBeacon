@@ -15,6 +15,7 @@ import CopilotDrawer from '../platform/src/features/copilot/CopilotDrawer.vue';
 import CopilotAnalysis from '../platform/src/features/copilot/CopilotAnalysis.vue';
 import CopilotAlertTriage from '../platform/src/features/copilot/CopilotAlertTriage.vue';
 import AutomationSettings from '../platform/src/features/settings/AutomationSettings.vue';
+import TriageCalibration from '../platform/src/features/settings/TriageCalibration.vue';
 import EmergencySettings from '../platform/src/features/settings/EmergencySettings.vue';
 import { readEmergency, resumeEmergency, stopEmergency } from '../platform/src/features/settings/emergency';
 import DecisionPolicyForm from '../platform/src/features/decisions/DecisionPolicyForm.vue';
@@ -497,6 +498,7 @@ describe('AI 值守和全局助手', () => {
           definition_sha256: await goJSONDigest(orderedPolicy(change.definition)),
         };
       }
+      if (path === '/decision-calibrations') return { items: [], required_samples: 50, recent_samples: 30 };
       if (path === '/models/providers' || path === '/decision-policies/providers')
         return { items: [analysisProvider], available: true };
       throw new Error(path);
@@ -570,5 +572,79 @@ describe('AI 值守和全局助手', () => {
     await expect(readPlans('', 20, signal)).rejects.toThrow('未完整返回');
     request.mockResolvedValueOnce({ items: [], next_cursor: '非法游标' });
     await expect(readActivity('', 20, signal)).rejects.toThrow('未完整返回');
+  });
+
+  it('研判准确率列出换算关系，准确率下降后由管理员恢复', async () => {
+    const report = {
+      samples: 110,
+      correct: 88,
+      bands: [{ from: 0.9, to: 1, samples: 110, correct: 88, accuracy: 0.795, lower: 0.716 }],
+      qualified: true,
+      error: 0.1,
+      recent_samples: 30,
+      recent_accuracy: 0.4,
+      expected_accuracy: 0.94,
+      degraded: true,
+    };
+    const suspended = {
+      provider_id: 'provider_owned',
+      provider_name: '本地模型',
+      provider_revision: 3,
+      current: true,
+      report,
+      computed_at: '2026-12-01T00:00:00Z',
+      suspended_at: '2026-12-01T00:00:00Z' as string | null,
+      resumed_at: null as string | null,
+    };
+    const learning = {
+      ...suspended,
+      provider_revision: 2,
+      current: false,
+      suspended_at: null,
+      report: {
+        ...report,
+        samples: 12,
+        correct: 9,
+        bands: [],
+        qualified: false,
+        recent_samples: 0,
+        recent_accuracy: 0,
+        expected_accuracy: 0,
+        degraded: false,
+      },
+    };
+    let items = [suspended, learning];
+    request.mockImplementation(async (path: string, options: { method?: string } = {}) => {
+      if (path === '/decision-calibrations') return { items, required_samples: 50, recent_samples: 30 };
+      if (path === '/decision-calibrations/provider_owned/3/resume' && options.method === 'POST') {
+        items = [{ ...suspended, suspended_at: null, resumed_at: '2026-12-02T00:00:00Z' }, learning];
+        return { resumed: true };
+      }
+      throw new Error(path);
+    });
+    const wrapper = mount(TriageCalibration, {
+      props: { admin: false },
+      attachTo: document.body,
+      global: { plugins: [registerAnt] },
+    });
+    try {
+      await flushPromises();
+      expect(wrapper.text()).toContain('已改为人工确认');
+      expect(wrapper.text()).toContain('90%–100% → 80%');
+      expect(wrapper.text()).toContain('40%，预期 94%');
+      expect(wrapper.text()).toContain('还差 38 条');
+      expect(wrapper.text()).not.toContain('恢复自动处置');
+      await wrapper.setProps({ admin: true });
+      await click('恢复自动处置');
+      await vi.waitFor(() => expect(document.querySelector('.ant-modal-confirm')).not.toBeNull());
+      document.querySelector<HTMLButtonElement>('.ant-modal-confirm .ant-btn-primary')!.click();
+      await vi.waitFor(() => expect(wrapper.text()).toContain('已按结论换算'));
+      expect(wrapper.text()).not.toContain('已改为人工确认');
+      request.mockResolvedValueOnce({ items: [{ ...suspended, report: {} }], required_samples: 50 });
+      await click('刷新准确率');
+      await vi.waitFor(() => expect(wrapper.text()).toContain('研判准确率未完整返回'));
+    } finally {
+      wrapper.unmount();
+    }
   });
 });

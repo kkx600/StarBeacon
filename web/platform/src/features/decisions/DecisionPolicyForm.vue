@@ -457,9 +457,9 @@ onScopeDispose(() => {
         </template>
         <h3 class="form-section-title">判断条件</h3>
         <a-form-item
-          label="模型自报分数阈值"
+          label="置信度阈值"
           html-for="policy-threshold"
-          extra="取值大于 0 且不超过 1，用于筛选处置候选。"
+          extra="取值大于 0 且不超过 1。人工结论足够时按实际准确率比较，否则按模型自报分数比较。"
           ><a-input-number
             id="policy-threshold"
             v-model:value="form.threshold"
@@ -582,13 +582,15 @@ onScopeDispose(() => {
             show-icon
             :message="
               channel
-                ? '模型分数未经领域校准。触发时核对策略、告警来源、模型修订和事实引用。'
-                : '模型分数未经领域校准。自动执行同时核对策略、告警来源、阈值、处置建议和事实引用。'
+                ? '触发时核对策略、告警来源、模型修订和事实引用。模型准确率明显下降时改为人工确认。'
+                : '自动执行同时核对策略、告警来源、阈值、处置建议和事实引用。模型准确率明显下降时改为人工确认。'
             "
             class="section-gap"
           />
           <a-checkbox v-model:checked="continuous.accept_uncalibrated_score" :disabled="locked"
-            >授权在上述范围内使用模型自报分数自动{{ channel ? '发起所选动作' : '提交限时处置任务' }}</a-checkbox
+            >人工结论不足以核实准确率时，也按模型自报分数自动{{
+              channel ? '发起所选动作' : '提交限时处置任务'
+            }}</a-checkbox
           >
           <div class="section-gap">
             <a-checkbox v-model:checked="trigger.enabled" aria-label="自动提交新告警研判" :disabled="locked"

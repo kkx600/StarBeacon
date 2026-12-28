@@ -50,7 +50,7 @@ func TestIsolationEvidenceRequiresCurrentHighImpactBindingAndReferences(t *testi
 	if code := IsolationEvidence(context.Background(), e, policy, job, job.Evidence, target, now.Add(3*time.Hour)); code != "evidence_changed" {
 		t.Fatal("超过证据窗口仍可隔离", code)
 	}
-	copyPlan := SummarizePlan(Conditional, IsolateHost, job.Evidence.SHA256, *job.Answer)
+	copyPlan := SummarizePlan(Conditional, IsolateHost, job.Evidence.SHA256, job)
 	copyPlan.Isolation = &binding
 	if !copyPlan.valid() {
 		t.Fatal("当前高影响隔离方案无效")

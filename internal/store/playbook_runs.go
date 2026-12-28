@@ -258,7 +258,7 @@ func playbookStepResult(ctx context.Context, tx pgx.Tx, u model.Principal, r pla
 		switch {
 		case job.State != "succeeded" || job.Result.State != "succeeded" || job.Answer == nil || job.CancelRequested:
 			out.Outcome = "triage_failed"
-		case job.Answer.Confidence < step.Model.MinimumConfidence:
+		case job.Score() < step.Model.MinimumConfidence:
 			out.Outcome = "below_threshold"
 		case job.Answer.Verdict == "confirmed":
 			out.Outcome = "triage_confirmed"

@@ -8,6 +8,8 @@ import type { Alert, Principal } from '../packages/shared/src/types';
 import AlertTriage from '../platform/src/features/alerts/AlertTriage.vue';
 import AlertDetail from '../platform/src/features/alerts/AlertDetail.vue';
 import {
+  confidenceText,
+  triageScore,
   validTriageRequest,
   validTriageAnswer,
   validTriageJob,
@@ -154,6 +156,24 @@ describe('模型研判证据契约', () => {
         { ...evidence, facts: evidence.facts.filter(f => f.id !== 'source.ip') },
       ),
     ).toBe(false);
+  });
+  it('置信度来源与换算结果必须一致，展示和决策使用同一数值', () => {
+    const calibration = { score: 0.64, lower: 0.51, samples: 60, computed_at: '2026-10-02T00:00:00Z' };
+    const job = { ...triageJob, confidence_kind: 'calibrated' as const, calibration };
+    expect(validTriageJob(job)).toBe(true);
+    expect(triageScore(job)).toBe(0.64);
+    expect(triageScore(triageJob)).toBe(0.87);
+    expect(confidenceText(triageScore(job), job.confidence_kind)).toBe('64.0%（按人工结论换算）');
+    expect(confidenceText(null, 'self_reported')).toBe('未参与评估');
+    for (const bad of [
+      { ...triageJob, confidence_kind: 'calibrated' },
+      { ...triageJob, calibration },
+      { ...job, calibration: { ...calibration, score: 1.2 } },
+      { ...job, calibration: { ...calibration, lower: 0.9 } },
+      { ...job, calibration: { ...calibration, samples: 0 } },
+      { ...job, calibration: { ...calibration, computed_at: '' } },
+    ])
+      expect(validTriageJob(bad)).toBe(false);
   });
   it('作业状态、冻结材料与调用用量必须互相一致', () => {
     expect(validTriageJob(triageJob)).toBe(true);
@@ -413,7 +433,7 @@ describe('告警模型研判交互', () => {
     await click('提交模型研判');
     expect(request.mock.calls.find(c => c[1]?.method === 'POST')?.[1].body).toEqual(triageInput);
     expect(message.success).toHaveBeenCalledWith('模型研判作业已提交');
-    expect(wrapper.text()).toContain('模型自评分 87.0%');
+    expect(wrapper.text()).toContain('置信度 87.0%（模型自报）');
     expect(wrapper.text()).toContain('需要人工复核');
     expect(wrapper.text()).toContain('/owned-validation');
     expect(wrapper.text()).toContain('1000999');
@@ -501,7 +521,7 @@ describe('告警模型研判交互', () => {
     expect(request.mock.lastCall?.[0]).toBe(detailPath);
     expect(wrapper.text()).toContain('费用可能已产生');
     expect(wrapper.text()).toContain('无数据');
-    expect(wrapper.text()).not.toContain('模型自评分 87');
+    expect(wrapper.text()).not.toContain('置信度 87');
     request.mockResolvedValueOnce({
       ...triageQueued,
       state: 'running',

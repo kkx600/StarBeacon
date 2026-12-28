@@ -423,7 +423,7 @@ func runPlaybookTriage(ctx context.Context, tx pgx.Tx, r *automaticPlaybookRun, 
 		retryPlaybookStep(r, step, result, "triage_failed", next)
 		return nil, nil
 	}
-	result.Verdict, result.Confidence = job.Answer.Verdict, job.Answer.Confidence
+	result.Verdict, result.Confidence = job.Answer.Verdict, job.Score()
 	config := r.Definition.Automation
 	if len(config.Verdicts) > 0 && !slices.Contains(config.Verdicts, result.Verdict) || result.Confidence < config.MinimumConfidence {
 		result.Outcome = "trigger_not_matched"

@@ -2,7 +2,14 @@
 import { computed, shallowRef } from 'vue';
 import { Alert, Button, Checkbox, Select } from 'ant-design-vue';
 import { useAlertTriage } from '../alerts/useAlertTriage';
-import { triageCodes, triageOutcomes, triageVerdicts, triageWorking } from '../alerts/triage';
+import {
+  confidenceText,
+  triageCodes,
+  triageOutcomes,
+  triageScore,
+  triageVerdicts,
+  triageWorking,
+} from '../alerts/triage';
 import { useModels } from '../models/useModels';
 import type { CopilotAlert } from './context';
 
@@ -81,7 +88,9 @@ async function send() {
     </Alert>
     <template v-if="job.answer">
       <h3>{{ triageVerdicts[job.answer.verdict] }}</h3>
-      <p>{{ triageOutcomes[job.answer.outcome] }} · 模型自报分数 {{ job.answer.confidence.toFixed(3) }}</p>
+      <p>
+        {{ triageOutcomes[job.answer.outcome] }} · 置信度 {{ confidenceText(triageScore(job), job.confidence_kind) }}
+      </p>
       <p>{{ job.answer.reason }}</p>
       <dl v-if="job.answer.references.length">
         <template

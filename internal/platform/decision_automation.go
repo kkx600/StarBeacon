@@ -2,14 +2,18 @@ package platform
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
+	"github.com/kkx600/StarBeacon/internal/triage"
 )
 
 func (a *API) registerDecisionAutomation(m *http.ServeMux) {
@@ -19,6 +23,8 @@ func (a *API) registerDecisionAutomation(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/decision-automation/emergency", a.Auth.Require(true, a.responseEmergency))
 	m.HandleFunc("POST /api/v1/decision-automation/emergency", a.Auth.Require(true, a.stopDeviceActions))
 	m.HandleFunc("POST /api/v1/decision-automation/emergency/{id}/resume", a.Auth.Require(true, a.resumeDeviceActions))
+	m.HandleFunc("GET /api/v1/decision-calibrations", a.Auth.Require(false, a.triageCalibrations))
+	m.HandleFunc("POST /api/v1/decision-calibrations/{provider}/{revision}/resume", a.Auth.Require(true, a.resumeTriageCalibration))
 	m.HandleFunc("GET /api/v1/decision-plans", a.Auth.Require(false, a.decisionPlans))
 	m.HandleFunc("GET /api/v1/decision-plans/metrics", a.Auth.Require(false, a.decisionPlanMetrics))
 	m.HandleFunc("GET /api/v1/decision-plans/activity", a.Auth.Require(false, a.decisionPlanActivity))
@@ -169,4 +175,52 @@ func (a *API) decisionPlanActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.JSON(w, 200, out)
+}
+
+// triageCalibrations 返回各模型的自报分数与实际准确率的对照。
+func (a *API) triageCalibrations(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		decisionFailure(w, r, decision.ErrInput)
+		return
+	}
+	if !a.decisionReady(w, r) {
+		return
+	}
+	items, err := a.DB.TriageCalibrations(r.Context(), httpapi.Principal(r))
+	if err != nil {
+		decisionFailure(w, r, err)
+		return
+	}
+	httpapi.JSON(w, 200, map[string]any{"items": items, "required_samples": triage.CalibrationSamples, "recent_samples": triage.RecentSamples})
+}
+
+func (a *API) resumeTriageCalibration(w http.ResponseWriter, r *http.Request) {
+	revision, err := strconv.ParseInt(r.PathValue("revision"), 10, 64)
+	if err != nil || revision < 1 || !contract.ValidID(r.PathValue("provider")) || r.URL.RawQuery != "" {
+		decisionFailure(w, r, decision.ErrInput)
+		return
+	}
+	if !a.decisionReady(w, r) {
+		return
+	}
+	if err := a.DB.ResumeTriageCalibration(r.Context(), httpapi.Principal(r), r.PathValue("provider"), revision, httpapi.RequestID(r)); err != nil {
+		decisionFailure(w, r, err)
+		return
+	}
+	httpapi.JSON(w, 200, map[string]bool{"resumed": true})
+}
+
+// SweepTriageCalibrations 重新计算每个组织的模型准确率。
+func (a *API) SweepTriageCalibrations(ctx context.Context) error {
+	var failures error
+	for after := ""; ; {
+		tenants, err := a.DB.NotificationTenants(ctx, after)
+		if err != nil || len(tenants) == 0 {
+			return errors.Join(failures, err)
+		}
+		for _, tenant := range tenants {
+			after = tenant
+			failures = errors.Join(failures, a.DB.RefreshTriageCalibrations(ctx, tenant))
+		}
+	}
 }

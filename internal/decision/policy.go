@@ -202,15 +202,21 @@ type Result struct {
 	Cost                *uint64   `json:"cost"`
 }
 
+// confidenceNotes 说明评估所用置信度的来源。
+var confidenceNotes = map[string]string{
+	triage.ConfidenceReported:   "模型自报分数未获得场景校准资格",
+	triage.ConfidenceCalibrated: "置信度由本组织的人工结论换算",
+}
+
 func Evaluate(ctx context.Context, policy Record, job triage.Job, now time.Time) (Result, error) {
-	if policy.Validate() != nil || now.IsZero() || !contract.ValidID(job.ID) || job.Request.Validate() != nil || job.Template != triage.TemplateVersion || job.Request.EventID != job.Evidence.EventID || job.Request.RawSHA256 != job.Evidence.RawSHA256 || job.ConfidenceKind != "self_reported" {
+	if policy.Validate() != nil || now.IsZero() || !contract.ValidID(job.ID) || job.Request.Validate() != nil || job.Template != triage.TemplateVersion || job.Request.EventID != job.Evidence.EventID || job.Request.RawSHA256 != job.Evidence.RawSHA256 || !job.ValidConfidence() {
 		return Result{}, ErrSource
 	}
 	sealed, err := triage.Seal(job.Evidence)
 	if err != nil || sealed.SHA256 != job.Evidence.SHA256 {
 		return Result{}, ErrSource
 	}
-	result := Result{SchemaVersion: ResultSchema, PolicyID: policy.ID, PolicyRevision: policy.Revision, DefinitionSHA256: policy.DefinitionSHA256, TriageID: job.ID, ProviderID: job.Request.ProviderID, ProviderRevision: job.Request.ProviderRevision, EventID: job.Request.EventID, RawSHA256: job.Request.RawSHA256, EvidenceSHA256: sealed.SHA256, EvaluatedAt: now.UTC(), Status: "abstained", ConfidenceKind: "self_reported", CandidateAction: policy.Definition.CandidateAction, Reasons: []string{}, Limitations: append(slices.Clone(sealed.Limitations), "影子评估不创建通知、研判修改或设备动作", "模型自报分数未获得场景校准资格")}
+	result := Result{SchemaVersion: ResultSchema, PolicyID: policy.ID, PolicyRevision: policy.Revision, DefinitionSHA256: policy.DefinitionSHA256, TriageID: job.ID, ProviderID: job.Request.ProviderID, ProviderRevision: job.Request.ProviderRevision, EventID: job.Request.EventID, RawSHA256: job.Request.RawSHA256, EvidenceSHA256: sealed.SHA256, EvaluatedAt: now.UTC(), Status: "abstained", ConfidenceKind: job.ConfidenceKind, CandidateAction: policy.Definition.CandidateAction, Reasons: []string{}, Limitations: append(slices.Clone(sealed.Limitations), "影子评估不创建通知、研判修改或设备动作", confidenceNotes[job.ConfidenceKind])}
 	if !policy.Active {
 		result.Reasons = append(result.Reasons, "policy_inactive")
 	}
@@ -230,7 +236,8 @@ func Evaluate(ctx context.Context, policy Record, job triage.Job, now time.Time)
 	if err != nil {
 		return Result{}, ErrSource
 	}
-	result.Confidence = &answer.Confidence
+	score := job.Score()
+	result.Confidence = &score
 	facts := map[string]string{}
 	for _, fact := range sealed.Facts {
 		facts[fact.ID] = fact.Value
@@ -258,7 +265,7 @@ func Evaluate(ctx context.Context, policy Record, job triage.Job, now time.Time)
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	out, details, err := program.ContextEval(ctx, map[string]any{"confidence": answer.Confidence, "threshold": policy.Definition.Threshold, "verdict": answer.Verdict, "outcome": answer.Outcome, "recommendation": answer.Recommendation, "protocol": facts["network.protocol"], "reference_count": int64(len(answer.References)), "missing_count": int64(len(answer.Missing)), "evidence_limited": sealed.Limited, "needs_review": answer.NeedsReview})
+	out, details, err := program.ContextEval(ctx, map[string]any{"confidence": score, "threshold": policy.Definition.Threshold, "verdict": answer.Verdict, "outcome": answer.Outcome, "recommendation": answer.Recommendation, "protocol": facts["network.protocol"], "reference_count": int64(len(answer.References)), "missing_count": int64(len(answer.Missing)), "evidence_limited": sealed.Limited, "needs_review": answer.NeedsReview})
 	if details != nil {
 		result.Cost = details.ActualCost()
 	}

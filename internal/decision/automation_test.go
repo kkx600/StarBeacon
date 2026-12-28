@@ -120,7 +120,7 @@ func TestDecisionAutomationBoundPlanConfirmation(t *testing.T) {
 	request := ResponseRequest{EvaluationSHA256: e.SHA256, SensorID: a.SensorID, RegistrationID: a.RegistrationID,
 		ConnectorID: a.ConnectorID, ConfigSHA256: a.ConfigSHA256, TTLSeconds: a.TTLSeconds, Reason: "管理员核对告警后确认", Confirmed: true}
 	deadline := now.Add(time.Minute)
-	plan := SummarizePlan(Approval, "block_source", job.Evidence.SHA256, *job.Answer)
+	plan := SummarizePlan(Approval, "block_source", job.Evidence.SHA256, job)
 	plan.ConfirmUntil = &deadline
 	run, err := (ContinuousRecord{SchemaVersion: ContinuousSchema, TenantID: p.TenantID, ID: "continuous_owned",
 		CreatedBy: p.CreatedBy, EvaluationID: e.ID, EvaluationSHA256: e.SHA256, PolicyID: p.ID,

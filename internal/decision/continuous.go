@@ -42,14 +42,15 @@ func (t TriageTrigger) Validate() error {
 }
 
 type AutomaticConfig struct {
-	SensorID                string `json:"sensor_id"`
-	RegistrationID          string `json:"registration_id"`
-	ConnectorID             string `json:"connector_id"`
-	ConfigSHA256            string `json:"config_sha256"`
-	TTLSeconds              int    `json:"ttl_seconds"`
-	CooldownSeconds         int    `json:"cooldown_seconds"`
-	MaxHourlyActions        int    `json:"max_hourly_actions"`
-	AcceptUncalibratedScore bool   `json:"accept_uncalibrated_score"`
+	SensorID         string `json:"sensor_id"`
+	RegistrationID   string `json:"registration_id"`
+	ConnectorID      string `json:"connector_id"`
+	ConfigSHA256     string `json:"config_sha256"`
+	TTLSeconds       int    `json:"ttl_seconds"`
+	CooldownSeconds  int    `json:"cooldown_seconds"`
+	MaxHourlyActions int    `json:"max_hourly_actions"`
+	// AcceptUncalibratedScore 允许在校准样本不足时按模型自报分数自动执行，否则等待人工确认。
+	AcceptUncalibratedScore bool `json:"accept_uncalibrated_score"`
 }
 
 func (c ContinuousConfig) Validate(mode string) error {
@@ -66,7 +67,7 @@ func (c ContinuousConfig) Validate(mode string) error {
 		return ErrInput
 	}
 	a := c.Automatic
-	if !contract.ValidID(a.SensorID) || !contract.ValidID(a.RegistrationID) || a.ConnectorID == "" && (a.ConfigSHA256 != "" || a.TTLSeconds != 0) || a.ConnectorID != "" && (!contract.ValidID(a.ConnectorID) || !assessment.ValidDigest(a.ConfigSHA256) || a.TTLSeconds < 30 || a.TTLSeconds > responseapi.MaxTTLSeconds) || a.CooldownSeconds < max(30, a.TTLSeconds) || a.CooldownSeconds > 86400 || a.MaxHourlyActions < 1 || a.MaxHourlyActions > 100 || !a.AcceptUncalibratedScore {
+	if !contract.ValidID(a.SensorID) || !contract.ValidID(a.RegistrationID) || a.ConnectorID == "" && (a.ConfigSHA256 != "" || a.TTLSeconds != 0) || a.ConnectorID != "" && (!contract.ValidID(a.ConnectorID) || !assessment.ValidDigest(a.ConfigSHA256) || a.TTLSeconds < 30 || a.TTLSeconds > responseapi.MaxTTLSeconds) || a.CooldownSeconds < max(30, a.TTLSeconds) || a.CooldownSeconds > 86400 || a.MaxHourlyActions < 1 || a.MaxHourlyActions > 100 {
 		return ErrInput
 	}
 	return nil
@@ -167,7 +168,7 @@ func AutomaticIntent(ctx context.Context, policy Record, job triage.Job, evidenc
 	if err != nil || sealed.SHA256 != evidence.SHA256 || sealed.SHA256 != result.EvidenceSHA256 {
 		return responseapi.Intent{}, "evidence_changed", nil
 	}
-	if job.Answer.Confidence < policy.Definition.Threshold {
+	if job.Score() < policy.Definition.Threshold {
 		return responseapi.Intent{}, "score_below_threshold", nil
 	}
 	if job.Answer.Verdict != "confirmed" || job.Answer.Outcome != "attempt" || job.Answer.Recommendation != "block_source" {
@@ -188,7 +189,7 @@ func AutomaticIntent(ctx context.Context, policy Record, job triage.Job, evidenc
 	if facts["sensor.id"] != a.SensorID || facts["sensor.registration"] != a.RegistrationID {
 		return responseapi.Intent{}, "sensor_binding_changed", nil
 	}
-	intent := responseapi.Intent{ConnectorID: a.ConnectorID, ConfigSHA256: a.ConfigSHA256, TargetIP: result.TargetIP, TTLSeconds: a.TTLSeconds, Reason: "决策策略 " + policy.ID + " 修订自动授权；模型分数未经校准"}
+	intent := responseapi.Intent{ConnectorID: a.ConnectorID, ConfigSHA256: a.ConfigSHA256, TargetIP: result.TargetIP, TTLSeconds: a.TTLSeconds, Reason: "决策策略 " + policy.ID + " 修订自动授权；" + confidenceNotes[job.ConfidenceKind]}
 	if err := intent.Validate("response.block"); err != nil {
 		return responseapi.Intent{}, "", err
 	}
