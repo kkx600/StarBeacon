@@ -28,6 +28,8 @@ export const actionNames: Record<string, string> = {
   'inventory.groups.save': '保存资产组修订',
   'inventory.networks.save': '保存网段修订',
   'notifications.channel.save': '保存通知渠道修订',
+  'notifications.raw.resend': '补发原始日志',
+  'notifications.raw.cancel': '取消补发原始日志',
   'notifications.channel.test': '提交通知渠道测试',
   'notifications.delivery.retry': '提交通知人工重试',
   'models.provider.save': '保存模型配置',

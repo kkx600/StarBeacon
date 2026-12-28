@@ -12,6 +12,7 @@ import {
   type ChannelChange,
   type Delivery,
 } from '../platform/src/features/notifications/notifications';
+import RawArchiveReconcile from '../platform/src/features/notifications/RawArchiveReconcile.vue';
 import NotificationsWorkspace from '../platform/src/features/notifications/NotificationsWorkspace.vue';
 import ChannelForm from '../platform/src/features/notifications/ChannelForm.vue';
 import ChannelTable from '../platform/src/features/notifications/ChannelTable.vue';
@@ -113,7 +114,67 @@ describe('通知列表、请求与幂等操作', () => {
     expect(router.currentRoute.value.path).toBe('/notifications/raw-archives');
     expect(request.mock.calls.map(call => call[0])).toEqual(['/notifications/raw-archives']);
     expect(wrapper.get('tr[data-row-key="archive_owned"]').text()).toContain('9007199254740993');
-    expect(wrapper.text()).toContain('积压可能已超出缓冲范围');
+    expect(wrapper.text()).toContain('积压超出缓冲，正在从平台保存的原文补发');
+    wrapper.unmount();
+  });
+  it('逐小时核对后选中有缺口的时间补发，进行中的补发可以取消', async () => {
+    const hour = (offset: number) => new Date(Math.floor(Date.now() / 3600e3 - offset) * 3600e3).toISOString();
+    const items = [
+      { hour: hour(0), stored: 90, sent: 40, frames: 40, resent: 0 },
+      { hour: hour(1), stored: 100, sent: 100, frames: 130, resent: 0 },
+      { hour: hour(2), stored: 1200, sent: 200, frames: 200, resent: 0 },
+      { hour: hour(3), stored: 50, sent: 0, frames: 0, resent: 50 },
+      { hour: hour(4), stored: 0, sent: 0, frames: 0, resent: 0 },
+    ];
+    const job = {
+      id: 'resend_1',
+      reason: 'manual',
+      start: hour(2),
+      end: hour(1),
+      state: 'running',
+      events: 10,
+      created_at: hour(0),
+      finished_at: null,
+    };
+    let resends: unknown[] = [];
+    request.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (options?.method === 'POST') {
+        resends = path.endsWith('/cancel') ? [{ ...job, state: 'cancelled' }] : [job];
+        return {};
+      }
+      return { items, resends };
+    });
+    const wrapper = mount(RawArchiveReconcile, {
+      attachTo: document.body,
+      global: { plugins: [registerAnt] },
+      props: { channel: { channel_id: 'archive_owned', channel_name: '日志平台' } },
+    });
+    await flushPromises();
+    const rows = () => [...document.body.querySelectorAll('tbody tr[data-row-key]')].map(row => row.textContent);
+    expect(rows().map(text => ['接收中', '一致', '有缺口', '没有数据'].find(label => text!.includes(label)))).toEqual([
+      '接收中',
+      '一致',
+      '有缺口',
+      '一致',
+      '没有数据',
+    ]);
+    await click('选中有缺口的1小时');
+    await click('补发选中的时间');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('重新发送约 1,200 条'));
+    await click('开始补发');
+    await flushPromises();
+    expect(request).toHaveBeenCalledWith('/notifications/raw-archives/archive_owned/resends', {
+      method: 'POST',
+      body: { start: hour(2), end: hour(1) },
+    });
+    expect(document.body.textContent).toContain('人工补发');
+    expect(document.body.textContent).toContain('进行中');
+    await click('取消');
+    await flushPromises();
+    expect(request).toHaveBeenCalledWith('/notifications/raw-archives/archive_owned/resends/resend_1/cancel', {
+      method: 'POST',
+    });
+    expect(document.body.textContent).toContain('已取消');
     wrapper.unmount();
   });
   it('翻页使用服务端游标，查询和页签切换重置条件', async () => {

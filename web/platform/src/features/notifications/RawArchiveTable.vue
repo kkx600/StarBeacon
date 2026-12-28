@@ -10,6 +10,7 @@ import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import { receiptNames } from './notifications';
+import RawArchiveReconcile from './RawArchiveReconcile.vue';
 
 interface Archive {
   channel_id: string;
@@ -25,13 +26,15 @@ interface Archive {
 const pending = shallowRef(false);
 const error = shallowRef('');
 const rows = shallowRef<Archive[]>([]);
+const reconciling = shallowRef<Archive>();
 const columns = [
   { title: '渠道编号', dataIndex: 'channel_id', width: 138, className: 'technical', ellipsis: true },
   { title: '渠道名称', dataIndex: 'channel_name', width: 118, ellipsis: true },
   { title: '归档状态', key: 'state', width: 110 },
   { title: '传输序号', dataIndex: 'last_sequence', width: 100, className: 'technical', ellipsis: true },
   { title: '最近写入时间', key: 'written', width: 160 },
-  { title: '说明', key: 'reason', width: 185, ellipsis: true },
+  { title: '说明', key: 'reason', width: 200, ellipsis: true },
+  { title: '操作', key: 'action', width: 110, fixed: 'right' as const },
 ];
 const labels: Record<string, keyof typeof statusTerms> = {
   pending: '待处理',
@@ -43,7 +46,9 @@ const labels: Record<string, keyof typeof statusTerms> = {
 };
 const label = (item: Archive) => (item.enabled ? (labels[item.state] ?? '无数据') : '停用');
 const reason = (item: Archive) =>
-  item.gap_possible ? '积压可能已超出缓冲范围' : (receiptNames[item.code ?? ''] ?? (item.code ? '归档服务异常' : '—'));
+  item.gap_possible
+    ? '积压超出缓冲，正在从平台保存的原文补发'
+    : (receiptNames[item.code ?? ''] ?? (item.code ? '归档服务异常' : '—'));
 let controller: AbortController | undefined;
 async function load() {
   controller?.abort();
@@ -86,15 +91,23 @@ onScopeDispose(() => controller?.abort());
         :columns="columns"
         :data-source="rows"
         row-key="channel_id"
-        :scroll="{ x: 811 }"
+        :scroll="{ x: 936 }"
         :pagination="tablePagination()"
       >
         <template #bodyCell="{ column, record }">
           <StatusTag v-if="column.key === 'state'" :value="label(record)" :tone="statusTerms[label(record)]" />
           <span v-else-if="column.key === 'written'">{{ formatTime(record.last_written_at) }}</span>
           <span v-else-if="column.key === 'reason'" :title="reason(record)">{{ reason(record) }}</span>
+          <a-button
+            v-else-if="column.key === 'action'"
+            type="link"
+            size="small"
+            @click="reconciling = record as Archive"
+            >核对与补发</a-button
+          >
         </template>
       </ListTable>
     </StatePanel>
+    <RawArchiveReconcile v-if="reconciling" :channel="reconciling" @close="reconciling = undefined" />
   </section>
 </template>

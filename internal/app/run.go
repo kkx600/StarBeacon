@@ -594,7 +594,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			}
 		})
 		if vault != nil {
-			notifier := &worker.Notifier{Bus: queue, DB: db, Vault: vault, Sender: notify.Sender{Policy: policy}}
+			notifier := &worker.Notifier{Bus: queue, DB: db, Vault: vault, Sender: notify.Sender{Policy: policy}, ES: es}
 			group.Go(func() error { return notifier.Run(run) })
 		}
 	default:

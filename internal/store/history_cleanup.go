@@ -84,6 +84,8 @@ var historyCategories = []historyCategory{
 	{"sensor_metrics", "expires_at", "true"},
 	{"tls_key_batches", "expires_at", "true"},
 	{"analysis_attachments", "expires_at", "true"},
+	{"raw_archive_hours", "expires_at", "true"},
+	{"raw_archive_resends", "expires_at", "state IN('completed','cancelled')"},
 }
 
 const historyTableLimit = 256

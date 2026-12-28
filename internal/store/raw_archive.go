@@ -126,15 +126,39 @@ type RawArchiveProgress struct {
 	Next, Written int64
 	State, Code   string
 	GapPossible   bool
+	// GapUntil 是缓冲中最早一条的时间，此前没有发送的内容改从检索库补发。
+	GapUntil time.Time
+	// Events 与 Frames 是本次写出的数量，按 ReceivedAt 所在的小时对账。
+	Events, Frames int64
+	ReceivedAt     time.Time
 }
 
 func (p *Postgres) FinishRawArchive(ctx context.Context, lease RawArchiveLease, result RawArchiveProgress) error {
 	return p.TenantTx(ctx, lease.TenantID, func(tx pgx.Tx) error {
+		var received *time.Time
+		if !result.ReceivedAt.IsZero() {
+			received = &result.ReceivedAt
+		}
+		if result.GapPossible {
+			if _, err := tx.Exec(ctx, `INSERT INTO raw_archive_resends(tenant_id,id,channel_id,reason,window_start,window_end,created_by)
+				SELECT $1,$3,$2,'gap',g.since,$4,'system' FROM (SELECT coalesce(last_received_at,starts_at) AS since FROM raw_archive_cursors WHERE tenant_id=$1 AND channel_id=$2 AND lease=$5) g WHERE g.since<$4`,
+				lease.TenantID, lease.Channel, RandomID("resend_"), result.GapUntil, lease.Token); err != nil {
+				return err
+			}
+		}
+		if result.Events > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO raw_archive_hours AS h(tenant_id,channel_id,hour,events,frames) VALUES($1,$2,$3,$4,$5)
+				ON CONFLICT(tenant_id,channel_id,hour) DO UPDATE SET events=h.events+excluded.events,frames=h.frames+excluded.frames,checkpoint_at=NULL`,
+				lease.TenantID, lease.Channel, result.ReceivedAt.UTC().Truncate(time.Hour), result.Events, result.Frames); err != nil {
+				return err
+			}
+		}
 		tag, err := tx.Exec(ctx, `UPDATE raw_archive_cursors SET next_sequence=$5,last_sequence=$6,state=$7,code=$8,gap_possible=gap_possible OR $9,
+		 last_received_at=coalesce($10,last_received_at),
 		 last_written_at=CASE WHEN last_sequence<$6 THEN now() ELSE last_written_at END,lease=NULL,lease_until=NULL,
 		 next_at=now()+CASE $7 WHEN 'transport_written' THEN interval '0 seconds' WHEN 'idle' THEN interval '2 seconds' ELSE interval '10 seconds' END
 		 WHERE tenant_id=$1 AND channel_id=$2 AND revision=$3 AND lease=$4 AND lease_until>now()`,
-			lease.TenantID, lease.Channel, lease.Revision, lease.Token, result.Next, result.Written, result.State, result.Code, result.GapPossible)
+			lease.TenantID, lease.Channel, lease.Revision, lease.Token, result.Next, result.Written, result.State, result.Code, result.GapPossible, received)
 		if err == nil && tag.RowsAffected() != 1 {
 			return ErrConflict
 		}

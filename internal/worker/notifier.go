@@ -23,6 +23,8 @@ type Notifier struct {
 	DB     *store.Postgres
 	Vault  *secrets.Vault
 	Sender notify.Sender
+	// ES 用于从检索库补发原文，没有配置时不执行补发。
+	ES *store.Elasticsearch
 }
 
 func (n *Notifier) Enqueue(ctx context.Context, data []byte) error {
@@ -170,5 +172,8 @@ func (n *Notifier) Run(ctx context.Context) error {
 	group.Go(func() error { return n.consume(ctx) })
 	group.Go(func() error { return n.deliver(ctx) })
 	group.Go(func() error { return n.archiveRaw(ctx) })
+	if n.ES != nil {
+		group.Go(func() error { return n.resendRaw(ctx) })
+	}
 	return group.Wait()
 }

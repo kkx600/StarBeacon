@@ -20,6 +20,9 @@ func (a *API) registerNotifications(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/notifications/deliveries", a.Auth.Require(true, a.notificationDeliveries))
 	m.HandleFunc("GET /api/v1/notifications/deliveries/{id}/alerts", a.Auth.Require(true, a.deliveryAlerts))
 	m.HandleFunc("GET /api/v1/notifications/raw-archives", a.Auth.Require(true, a.rawArchives))
+	m.HandleFunc("GET /api/v1/notifications/raw-archives/{channel}/hours", a.Auth.Require(true, a.rawArchiveHours))
+	m.HandleFunc("POST /api/v1/notifications/raw-archives/{channel}/resends", a.Auth.Require(true, a.createRawResend))
+	m.HandleFunc("POST /api/v1/notifications/raw-archives/{channel}/resends/{id}/cancel", a.Auth.Require(true, a.cancelRawResend))
 	m.HandleFunc("POST /api/v1/notifications/deliveries/{id}/retry", a.Auth.Require(true, a.retryNotification))
 }
 
