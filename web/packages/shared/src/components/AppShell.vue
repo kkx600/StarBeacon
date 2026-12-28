@@ -29,11 +29,12 @@ const props = withDefaults(
     brandTarget?: string;
     navigationLabel?: string;
     allowPasswordChange?: boolean;
+    exitLabel?: string;
     showAssistant?: boolean;
     activeWorkspace?: ShellWorkspace;
     initialWorkspaces?: ShellWorkspace[];
   }>(),
-  { navigationLabel: '主导航', initialWorkspaces: () => [] },
+  { navigationLabel: '主导航', exitLabel: '退出登录', initialWorkspaces: () => [] },
 );
 const emit = defineEmits<{ navigate: [path: string]; logout: []; password: []; assistant: [] }>();
 const collapsed = shallowRef(false);
@@ -137,7 +138,7 @@ watch(
                 <slot name="account-actions" />
                 <a-menu-item v-if="allowPasswordChange" key="password" @click="emit('password')">修改密码</a-menu-item>
                 <a-menu-item key="logout" @click="emit('logout')"
-                  ><LogoutOutlined aria-hidden="true" /> 退出登录</a-menu-item
+                  ><LogoutOutlined aria-hidden="true" /> {{ exitLabel }}</a-menu-item
                 >
               </a-menu>
             </template>

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build && node ../scripts/complete-licenses.mjs collector",
+    "build:console": "vite build --mode console && node ../scripts/complete-licenses.mjs console",
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {

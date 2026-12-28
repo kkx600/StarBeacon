@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc"
 )
 
-func runCertificateRenewal(ctx context.Context, c config.Config, identity *probepki.Local, base *tls.Config, wal *WAL, data, control, packets *transport.RotatingConn) error {
+func runCertificateRenewal(ctx context.Context, c config.Config, identity *probepki.Local, base *tls.Config, wal *WAL, data, control, packets, consoles *transport.RotatingConn) error {
 	check := func(pair *tls.Certificate) error {
 		for _, target := range []string{c.PlatformAddr, c.IngestAddr} {
 			fresh := base.Clone()
@@ -38,10 +38,12 @@ func runCertificateRenewal(ctx context.Context, c config.Config, identity *probe
 		targets := []string{c.IngestAddr, c.PlatformAddr}
 		connections := []*transport.RotatingConn{data, control}
 		sizes := []int{4 * 1024 * 1024, 4 * 1024 * 1024}
-		if packets != nil {
-			targets = append(targets, c.PlatformAddr)
-			connections = append(connections, packets)
-			sizes = append(sizes, 1024*1024)
+		for _, connection := range []*transport.RotatingConn{packets, consoles} {
+			if connection != nil {
+				targets = append(targets, c.PlatformAddr)
+				connections = append(connections, connection)
+				sizes = append(sizes, 1024*1024)
+			}
 		}
 		fresh := make([]*grpc.ClientConn, 0, len(targets))
 		for i, target := range targets {

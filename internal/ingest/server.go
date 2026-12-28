@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/bus"
+	"github.com/kkx600/StarBeacon/internal/console"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/datasource"
@@ -28,7 +29,9 @@ import (
 	"github.com/kkx600/StarBeacon/internal/transport"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -50,6 +53,19 @@ type Server struct {
 	PacketPool     packetarchive.Pool
 	PacketPressure func()
 	Authority      probepki.Authority
+	Consoles       *console.Hub
+}
+
+// ServeConsole 登记采集器的管理通道。通道内的每个请求另由平台签名授权。
+func (s *Server) ServeConsole(stream grpc.BidiStreamingServer[sensorv1.ConsoleData, sensorv1.ConsoleData]) error {
+	if !s.ControlOnly || s.Consoles == nil || !s.TasksEnabled {
+		return status.Error(codes.Unimplemented, "平台没有启用采集器远程管理")
+	}
+	id, err := s.identity(stream.Context())
+	if err != nil {
+		return err
+	}
+	return s.Consoles.Serve(stream.Context(), id, stream)
 }
 
 // 单进程最多四个样本传输，避免大文件读取挤占控制信号和事件接入。
@@ -297,6 +313,11 @@ func (s *Server) Control(stream grpc.BidiStreamingServer[sensorv1.AgentMessage, 
 	defer cancel()
 	telemetry.ControlConnections.Inc()
 	defer telemetry.ControlConnections.Dec()
+	if p, ok := peer.FromContext(ctx); ok {
+		if info, ok := p.AuthInfo.(credentials.TLSInfo); ok {
+			defer s.Consoles.Connect(id, info.State, p.Addr.String())()
+		}
+	}
 	type received struct {
 		message *sensorv1.AgentMessage
 		err     error

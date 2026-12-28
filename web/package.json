@@ -9,7 +9,7 @@
   "scripts": {
     "format": "prettier --write . --ignore-path ../.prettierignore --ignore-unknown",
     "format:check": "prettier --check . --ignore-path ../.prettierignore --ignore-unknown",
-    "build": "pnpm -r --filter './platform' --filter './collector' run build",
+    "build": "pnpm -r --filter './platform' --filter './collector' run build && pnpm --filter './collector' run build:console",
     "test": "node --test scripts/*.test.mjs && vitest run",
     "test:coverage": "node --test scripts/*.test.mjs && vitest run --coverage",
     "typecheck": "pnpm -r --filter './platform' --filter './collector' run typecheck && vue-tsc --noEmit -p tsconfig.tests.json"

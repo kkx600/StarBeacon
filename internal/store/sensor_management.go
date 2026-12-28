@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/kkx600/StarBeacon/internal/console"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/sensormanagement"
@@ -22,6 +23,9 @@ type SensorPage struct {
 type SensorDirectoryRecord struct {
 	model.Sensor
 	HealthSummary sensormanagement.HealthSummary `json:"health_summary"`
+	// Connection 和 Console 由平台按当前连接填写，不来自数据库。
+	Connection *console.Link `json:"connection,omitempty"`
+	Console    bool          `json:"console"`
 }
 
 // 任务目标通过租户与设备主键读取，不受目录分页或工具结果上限影响。
@@ -36,6 +40,16 @@ func (p *Postgres) Sensor(ctx context.Context, tenant, id string) (model.Sensor,
  FROM sensors s LEFT JOIN sensor_groups g ON g.tenant_id=s.tenant_id AND g.id=s.group_id WHERE s.tenant_id=$1 AND s.id=$2`, tenant, id).Scan(&s.ID, &s.Name, &s.RegistrationID, &s.Active, &s.CreatedAt, &s.LastSeen, &s.Health, &s.MetadataRevision, &s.GroupID, &s.GroupName, &s.Site, &s.Description, &s.MetadataUpdatedAt, &s.LifecycleState, &s.Status)
 	})
 	return s, err
+}
+
+// AuditSensorConsole 记录平台管理员经隧道管理采集器的操作，保存失败时操作不继续。
+func (p *Postgres) AuditSensorConsole(ctx context.Context, u model.Principal, operation, target, request string) error {
+	return p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if err := activePlanOwner(ctx, tx, u.TenantID, u.ID); err != nil {
+			return err
+		}
+		return insertOperationAudit(ctx, tx, u, operation, target, request)
+	})
 }
 
 func sensorManager(ctx context.Context, tx pgx.Tx, u model.Principal) error {

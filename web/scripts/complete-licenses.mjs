@@ -70,7 +70,9 @@ export function completeLicenses(path, sourcesRoot = resolve(webRoot, 'licenses'
   return records.length;
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  if (!['platform', 'collector'].includes(process.argv[2])) throw new Error('必须选择主控平台或采集器制品。');
-  const count = completeLicenses(resolve(webRoot, process.argv[2], 'dist/third-party-licenses.json'));
+  const outputs = { platform: 'platform/dist', collector: 'collector/dist', console: 'platform/dist/console' };
+  const output = Object.hasOwn(outputs, process.argv[2]) && outputs[process.argv[2]];
+  if (!output) throw new Error('必须选择主控平台、采集器或远程管理页面制品。');
+  const count = completeLicenses(resolve(webRoot, output, 'third-party-licenses.json'));
   console.log(`前端制品许可原文校对通过：${count} 个依赖版本。`);
 }

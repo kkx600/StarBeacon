@@ -9,6 +9,8 @@ export interface Principal {
   federated?: boolean;
   access?: { permissions: readonly string[]; asset_group_id?: string };
   csrf_token: string;
+  // 经平台远程管理采集器时，标明当前采集器。
+  sensor?: { id: string; name: string };
 }
 
 export function canManageDecisionPolicies(user: Principal | null | undefined): boolean {
@@ -73,6 +75,16 @@ export interface Sensor {
   site?: string;
   description?: string;
   metadata_updated_at?: string;
+  // 当前控制连接的加密状态，取自实际握手结果。
+  connection?: {
+    tls_version: string;
+    cipher_suite: string;
+    certificate_sha256: string;
+    certificate_expires_at: string;
+    remote_address: string;
+    connected_at: string;
+  };
+  console?: boolean;
 }
 export interface Alert {
   workflow?: AlertWorkflow;

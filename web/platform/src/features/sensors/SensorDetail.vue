@@ -13,6 +13,7 @@ import DetectionQualityDialog from '@starbeacon/shared/components/DetectionQuali
 import EngineHealthSummary from '@starbeacon/shared/components/EngineHealthSummary.vue';
 import SensorMetrics, { type MetricRange } from '@starbeacon/shared/components/SensorMetrics.vue';
 import { mirrorInterfaces } from '@starbeacon/shared/hostMetrics.ts';
+import { consoleHint, openCollector } from './connection';
 import SensorHealthTag from './SensorHealthTag.vue';
 import { basicApplicationState } from '@starbeacon/shared/application.ts';
 import { formatBytes } from '@starbeacon/shared/utils/format.ts';
@@ -141,7 +142,14 @@ onScopeDispose(() => {
         class="section-gap"
       />
       <div class="filter-actions section-gap">
-        <a-button @click="protocolsOpen = true">协议能力</a-button
+        <a-button
+          v-if="session.current.value?.role === 'admin'"
+          type="primary"
+          :disabled="!sensor.console"
+          :title="consoleHint(sensor)"
+          @click="openCollector(sensor)"
+          >进入采集器</a-button
+        ><a-button @click="protocolsOpen = true">协议能力</a-button
         ><a-button @click="qualityOpen = true">检测质量</a-button
         ><a-button v-if="session.current.value?.role === 'admin'" @click="emit('certificates', sensor)"
           >注册与证书</a-button
@@ -154,7 +162,6 @@ onScopeDispose(() => {
           >迁移与退役</a-button
         ><a-button
           v-if="session.current.value?.role === 'admin'"
-          type="primary"
           :loading="pending"
           :disabled="!sensor.active || !sensor.health.task_capabilities?.includes('diagnostics')"
           @click="diagnostics"
@@ -195,6 +202,21 @@ onScopeDispose(() => {
             }}</a-descriptions-item>
             <a-descriptions-item label="部署站点">{{ sensor.site || '未填写' }}</a-descriptions-item>
             <a-descriptions-item label="说明">{{ sensor.description || '未填写' }}</a-descriptions-item>
+            <a-descriptions-item label="通信加密">
+              <template v-if="sensor.connection"
+                >{{ sensor.connection.tls_version }} · {{ sensor.connection.cipher_suite }} · 双向证书验证</template
+              ><template v-else>未连接</template>
+            </a-descriptions-item>
+            <a-descriptions-item v-if="sensor.connection" label="探针证书"
+              >{{ formatTime(sensor.connection.certificate_expires_at) }} 到期，到期前自动续签 · SHA-256
+              <span class="technical"
+                >{{ sensor.connection.certificate_sha256.slice(0, 32) }}…</span
+              ></a-descriptions-item
+            >
+            <a-descriptions-item v-if="sensor.connection" label="连接来源"
+              ><span class="technical">{{ sensor.connection.remote_address }}</span> ·
+              {{ formatTime(sensor.connection.connected_at) }} 建立</a-descriptions-item
+            >
             <a-descriptions-item label="管理信息修订"
               >{{ sensor.metadata_revision ?? '无数据' }} ·
               {{ formatTime(sensor.metadata_updated_at) }}</a-descriptions-item

@@ -63,7 +63,7 @@ type Config struct {
 	HeartbeatInterval                                                         time.Duration
 	CommandSigningKey, CommandPublicKey                                       string
 	SuricataBinary, SuricataConfig, SuricataSocket, SuricataRulesPath         string
-	AllowRuleApply                                                            bool
+	AllowRuleApply, AllowConsole                                              bool
 	SuricataPIDFile                                                           string
 	BPFCompilerBinary                                                         string
 	CaptureManaged                                                            bool
@@ -142,6 +142,7 @@ func Load(role string) (Config, error) {
 		SuricataBinary: env("SURICATA_BINARY", ""), SuricataConfig: env("SURICATA_CONFIG", ""),
 		SuricataSocket: env("SURICATA_SOCKET", ""), SuricataRulesPath: env("SURICATA_RULES_PATH", ""),
 		AllowRuleApply:    env("ALLOW_RULE_APPLY", "false") == "true",
+		AllowConsole:      env("ALLOW_PLATFORM_CONSOLE", "true") == "true",
 		SuricataPIDFile:   env("SURICATA_PID_FILE", ""),
 		BPFCompilerBinary: env("BPF_COMPILER", "/usr/sbin/tcpdump"),
 		CaptureManaged:    env("CAPTURE_MANAGED", "false") == "true",

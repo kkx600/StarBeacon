@@ -28,6 +28,7 @@ const (
 	SensorService_UploadFlowMetrics_FullMethodName    = "/starbeacon.sensor.v1.SensorService/UploadFlowMetrics"
 	SensorService_RenewCertificate_FullMethodName     = "/starbeacon.sensor.v1.SensorService/RenewCertificate"
 	SensorService_CertificateStatus_FullMethodName    = "/starbeacon.sensor.v1.SensorService/CertificateStatus"
+	SensorService_ServeConsole_FullMethodName         = "/starbeacon.sensor.v1.SensorService/ServeConsole"
 )
 
 // SensorServiceClient is the client API for SensorService service.
@@ -43,6 +44,7 @@ type SensorServiceClient interface {
 	UploadFlowMetrics(ctx context.Context, in *FlowMetricWindow, opts ...grpc.CallOption) (*FlowMetricAck, error)
 	RenewCertificate(ctx context.Context, in *CertificateRenewalRequest, opts ...grpc.CallOption) (*CertificateIdentity, error)
 	CertificateStatus(ctx context.Context, in *CertificateStatusRequest, opts ...grpc.CallOption) (*CertificateIdentity, error)
+	ServeConsole(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsoleData, ConsoleData], error)
 }
 
 type sensorServiceClient struct {
@@ -170,6 +172,19 @@ func (c *sensorServiceClient) CertificateStatus(ctx context.Context, in *Certifi
 	return out, nil
 }
 
+func (c *sensorServiceClient) ServeConsole(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsoleData, ConsoleData], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &SensorService_ServiceDesc.Streams[5], SensorService_ServeConsole_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ConsoleData, ConsoleData]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type SensorService_ServeConsoleClient = grpc.BidiStreamingClient[ConsoleData, ConsoleData]
+
 // SensorServiceServer is the server API for SensorService service.
 // All implementations must embed UnimplementedSensorServiceServer
 // for forward compatibility.
@@ -183,6 +198,7 @@ type SensorServiceServer interface {
 	UploadFlowMetrics(context.Context, *FlowMetricWindow) (*FlowMetricAck, error)
 	RenewCertificate(context.Context, *CertificateRenewalRequest) (*CertificateIdentity, error)
 	CertificateStatus(context.Context, *CertificateStatusRequest) (*CertificateIdentity, error)
+	ServeConsole(grpc.BidiStreamingServer[ConsoleData, ConsoleData]) error
 	mustEmbedUnimplementedSensorServiceServer()
 }
 
@@ -219,6 +235,9 @@ func (UnimplementedSensorServiceServer) RenewCertificate(context.Context, *Certi
 }
 func (UnimplementedSensorServiceServer) CertificateStatus(context.Context, *CertificateStatusRequest) (*CertificateIdentity, error) {
 	return nil, status.Error(codes.Unimplemented, "method CertificateStatus not implemented")
+}
+func (UnimplementedSensorServiceServer) ServeConsole(grpc.BidiStreamingServer[ConsoleData, ConsoleData]) error {
+	return status.Error(codes.Unimplemented, "method ServeConsole not implemented")
 }
 func (UnimplementedSensorServiceServer) mustEmbedUnimplementedSensorServiceServer() {}
 func (UnimplementedSensorServiceServer) testEmbeddedByValue()                       {}
@@ -356,6 +375,13 @@ func _SensorService_CertificateStatus_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SensorService_ServeConsole_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(SensorServiceServer).ServeConsole(&grpc.GenericServerStream[ConsoleData, ConsoleData]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type SensorService_ServeConsoleServer = grpc.BidiStreamingServer[ConsoleData, ConsoleData]
+
 // SensorService_ServiceDesc is the grpc.ServiceDesc for SensorService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -406,6 +432,12 @@ var SensorService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "UploadPacketArchive",
 			Handler:       _SensorService_UploadPacketArchive_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "ServeConsole",
+			Handler:       _SensorService_ServeConsole_Handler,
+			ServerStreams: true,
 			ClientStreams: true,
 		},
 	},

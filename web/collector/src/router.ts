@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, type RouterHistory, type RouteRecordRaw } from 'vue-router';
 import { collectorDefaultDestination, collectorMeta } from './navigation';
+import { consoleSensor, returnToPlatform, routeBase } from './console';
 import { session } from './session';
 
 const workspace = () => import('./views/CollectorView.vue');
@@ -7,6 +8,11 @@ function collectorRoutes(): RouteRecordRaw[] {
   return [
     { path: '/', redirect: to => collectorDefaultDestination(to, '/overview/status') },
     { path: '/login', component: () => import('./views/LoginView.vue') },
+    {
+      path: '/unavailable',
+      component: () => import('./views/ConsoleUnavailableView.vue'),
+      meta: { title: '无法连接' },
+    },
     { path: '/access-denied', component: () => import('./views/AccessDeniedView.vue'), meta: { title: '访问受限' } },
     {
       path: '/overview',
@@ -50,16 +56,21 @@ function collectorRoutes(): RouteRecordRaw[] {
   ];
 }
 
-export function createCollectorRouter(history: RouterHistory = createWebHistory(import.meta.env.BASE_URL)) {
+export function createCollectorRouter(history: RouterHistory = createWebHistory(routeBase)) {
   const router = createRouter({ history, scrollBehavior: () => ({ top: 0 }), routes: collectorRoutes() });
   router.beforeEach(async to => {
-    if (to.path === '/login') return;
+    if (to.path === '/login' || to.path === '/unavailable') return;
     try {
       await session.restore();
     } catch {
-      return { path: '/login', query: { redirect: to.fullPath } };
+      return { path: consoleSensor ? '/unavailable' : '/login', query: { redirect: to.fullPath } };
     }
-    if (!session.current.value) return { path: '/login', query: { redirect: to.fullPath } };
+    if (!session.current.value) {
+      if (!consoleSensor) return { path: '/login', query: { redirect: to.fullPath } };
+      // 平台登录已失效，登录后回到探针管理。
+      returnToPlatform('/login?redirect=/sensors/list');
+      return false;
+    }
     if (to.meta.admin && session.current.value.role !== 'admin')
       return { path: '/access-denied', query: { redirect: to.fullPath } };
   });

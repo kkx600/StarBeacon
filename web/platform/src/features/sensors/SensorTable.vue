@@ -7,6 +7,8 @@ import { formatBitRate } from '@starbeacon/shared/utils/format.ts';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { sensorConnectionTones, statusTone } from '@starbeacon/shared/statusTones.ts';
+import { LockOutlined } from '@ant-design/icons-vue';
+import { connectionTitle, consoleHint, openCollector } from './connection';
 import SensorHealthTag from './SensorHealthTag.vue';
 const props = defineProps<{ items: readonly Sensor[]; admin: boolean; saving: boolean }>();
 const emit = defineEmits<{ view: [sensor: Sensor]; toggle: [sensor: Sensor]; edit: [sensor: Sensor] }>();
@@ -31,6 +33,7 @@ const columns = [
   { title: '探针名称', key: 'name', width: 130, ellipsis: true },
   { title: '连接状态', key: 'status', width: 78 },
   { title: '健康状态', key: 'health', width: 100 },
+  { title: '通信加密', key: 'connection', width: 92 },
   { title: '镜像流量', key: 'mirror', width: 106, align: 'right' as const },
   { title: '丢包率', key: 'drop', width: 70, align: 'right' as const },
   { title: 'CPU', key: 'cpu', width: 54, align: 'right' as const },
@@ -40,11 +43,11 @@ const columns = [
   { title: '站点', key: 'site', width: 98, ellipsis: true, optional: 1 },
   { title: '版本', key: 'version', width: 110, ellipsis: true, optional: 1 },
   { title: '最后观测时间', key: 'seen', width: 150 },
-  { title: '操作', key: 'action', width: 148, fixed: 'right' as const },
+  { title: '操作', key: 'action', width: 250, fixed: 'right' as const },
 ];
 </script>
 <template>
-  <ListTable :columns="columns" :data-source="[...items]" :scroll="{ x: 1397 }">
+  <ListTable :columns="columns" :data-source="[...items]" :scroll="{ x: 1591 }">
     <template #bodyCell="{ column, record }">
       <button
         v-if="column.key === 'name'"
@@ -60,6 +63,10 @@ const columns = [
         :tone="statusTone(sensorConnectionTones, record.status)"
         :value="labels[record.status]"
       />
+      <span v-else-if="column.key === 'connection'" :title="connectionTitle(record)">
+        <span v-if="record.connection" class="sensor-secure"><LockOutlined /> {{ record.connection.tls_version }}</span
+        ><template v-else>—</template>
+      </span>
       <strong v-else-if="column.key === 'mirror'" class="sensor-rate">{{ mirrorRate(record) }}</strong>
       <span v-else-if="column.key === 'group'" :title="record.group_name">{{
         record.group_name || (record.group_id ? '分组名称待核查' : '未分组')
@@ -75,7 +82,15 @@ const columns = [
       <SensorHealthTag v-else-if="column.key === 'health'" :summary="record.health_summary" />
       <template v-else-if="column.key === 'seen'">{{ formatTime(record.last_seen) }}</template>
       <div v-else-if="column.key === 'action'" class="table-row-actions">
-        <a-button type="link" size="small" @click="action('view', record.id)">查看</a-button
+        <a-button
+          v-if="admin"
+          type="link"
+          size="small"
+          :disabled="!record.console"
+          :title="consoleHint(record)"
+          @click="openCollector(record)"
+          >进入采集器</a-button
+        ><a-button type="link" size="small" @click="action('view', record.id)">查看</a-button
         ><a-button
           v-if="admin"
           type="link"
@@ -98,6 +113,10 @@ const columns = [
   </ListTable>
 </template>
 <style scoped>
+.sensor-secure {
+  color: var(--success);
+  white-space: nowrap;
+}
 .sensor-rate {
   font-weight: 600;
 }

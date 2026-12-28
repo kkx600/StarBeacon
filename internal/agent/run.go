@@ -338,6 +338,16 @@ func Run(ctx context.Context, c config.Config) error {
 		packetConnection = transport.NewRotatingConn(rawPacket)
 		defer packetConnection.Close()
 	}
+	// 管理通道单独使用一条连接，下载原包等较大的响应不影响心跳和任务。
+	var consoleConnection *transport.RotatingConn
+	if c.AllowConsole && len(publicKey) > 0 {
+		rawConsole, e := transport.Dial(c.PlatformAddr, tlsConfig.Clone(), 1024*1024)
+		if e != nil {
+			return e
+		}
+		consoleConnection = transport.NewRotatingConn(rawConsole)
+		defer consoleConnection.Close()
+	}
 	engine.ReplayClient = sensorv1.NewSensorServiceClient(controlConnection)
 	client := sensorv1.NewSensorServiceClient(data)
 	var meter *flowCapture
@@ -400,7 +410,7 @@ func Run(ctx context.Context, c config.Config) error {
 	}
 	if identity != nil {
 		group.Go(func() error {
-			return runCertificateRenewal(run, c, identity, tlsConfig, wal, data, controlConnection, packetConnection)
+			return runCertificateRenewal(run, c, identity, tlsConfig, wal, data, controlConnection, packetConnection, consoleConnection)
 		})
 	}
 	group.Go(func() error { protocols.Run(run); return nil })
@@ -503,6 +513,11 @@ func Run(ctx context.Context, c config.Config) error {
 	group.Go(func() error {
 		return controlLoop(run, sensorv1.NewSensorServiceClient(controlConnection), wal, tasks, c)
 	})
+	if consoleConnection != nil {
+		group.Go(func() error {
+			return serveConsole(run, sensorv1.NewSensorServiceClient(consoleConnection), ConsoleHandler(wal, publicKey, c.StatePath, tasks))
+		})
+	}
 	group.Go(func() error {
 		cert, key := "", ""
 		if c.Mode == "production" {

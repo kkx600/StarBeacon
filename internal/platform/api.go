@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/assistant"
+	"github.com/kkx600/StarBeacon/internal/console"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/geoip"
 	"github.com/kkx600/StarBeacon/internal/governance"
@@ -61,6 +62,8 @@ type API struct {
 	AuditArchive   *packetarchive.AuditObjects
 	MCPBudgetClock func() time.Time
 	Authority      probepki.Authority
+	// Consoles 保存采集器的连接状态与管理通道。
+	Consoles       *console.Hub
 	overviewFlight singleflight.Group
 	ruleCatalogs   ruleCatalogs
 	// GeoIP 为空时不显示归属地。
@@ -136,6 +139,7 @@ func (a *API) Handler() http.Handler {
 	a.registerPacketArchives(m)
 	a.registerPacketAnalysis(m)
 	a.registerPacketBrowse(m)
+	a.registerSensorConsole(m)
 	a.registerPacketRetention(m)
 	a.registerInventory(m)
 	a.registerDiscovery(m)
@@ -189,6 +193,14 @@ func (a *API) sensors(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		httpapi.Fail(w, r, 503, "storage_unavailable", "暂时无法读取探针")
 		return
+	}
+	for i := range result.Items {
+		item := &result.Items[i]
+		if link := a.Consoles.Link(httpapi.Principal(r).TenantID, item.ID); link != nil && link.RegistrationID == item.RegistrationID {
+			item.Connection = link
+		}
+		tunnel := a.Consoles.Tunnel(httpapi.Principal(r).TenantID, item.ID)
+		item.Console = item.Active && tunnel != nil && tunnel.RegistrationID == item.RegistrationID
 	}
 	httpapi.JSON(w, 200, result)
 }

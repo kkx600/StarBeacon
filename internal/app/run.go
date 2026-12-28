@@ -24,6 +24,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/buildinfo"
 	"github.com/kkx600/StarBeacon/internal/bus"
 	"github.com/kkx600/StarBeacon/internal/config"
+	"github.com/kkx600/StarBeacon/internal/console"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/governance"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
@@ -241,7 +242,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 		wakeup := &control.Wakeup{}
 		packetPool := packetarchive.Pool{FreeBytes: c.PacketFreeBytes, FreePercent: c.PacketFreePercent, LimitBytes: c.PacketPoolBytes}
 		packetPressure := make(chan struct{}, 1)
-		api := &platform.API{Wakeup: wakeup, DB: db, ES: es, Redis: redisClient, Auth: auth, Signer: signer, Samples: samples, SampleQuota: c.ReplayBytes, Vault: vault, Outbound: policy, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketBackend: c.PacketBackend, PacketPool: packetPool, GeoIP: openGeoIP(c.GeoIPDatabase)}
+		api := &platform.API{Wakeup: wakeup, DB: db, ES: es, Redis: redisClient, Auth: auth, Signer: signer, Samples: samples, SampleQuota: c.ReplayBytes, Vault: vault, Outbound: policy, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketBackend: c.PacketBackend, PacketPool: packetPool, GeoIP: openGeoIP(c.GeoIPDatabase), Consoles: console.NewHub()}
 		if c.OIDCConfigFile != "" {
 			api.OIDC, e = governance.LoadOIDC(c.OIDCConfigFile, c.AllowedOrigin, redisClient, c.Mode == "development")
 			if e != nil {
@@ -537,7 +538,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 				default:
 				}
 			}
-			return serveGRPC(run, c, &ingest.Server{DB: db, ControlOnly: true, TasksEnabled: len(signer) > 0, GatewaySigner: signer, Wakeup: wakeup, Samples: samples, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketPool: packetPool, PacketPressure: pressure, Authority: api.Authority})
+			return serveGRPC(run, c, &ingest.Server{DB: db, ControlOnly: true, TasksEnabled: len(signer) > 0, GatewaySigner: signer, Wakeup: wakeup, Samples: samples, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketPool: packetPool, PacketPressure: pressure, Authority: api.Authority, Consoles: api.Consoles})
 		})
 	case "ingest":
 		httpapi.Health(m, func(ctx context.Context) error {

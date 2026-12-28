@@ -14,7 +14,11 @@ service SensorService {
   rpc UploadFlowMetrics(FlowMetricWindow) returns (FlowMetricAck);
   rpc RenewCertificate(CertificateRenewalRequest) returns (CertificateIdentity);
   rpc CertificateStatus(CertificateStatusRequest) returns (CertificateIdentity);
+  rpc ServeConsole(stream ConsoleData) returns (stream ConsoleData);
 }
+
+// 平台经此流访问采集器的本机管理接口。连接由采集器发起，流内承载 HTTP/2，平台为客户端。
+message ConsoleData { bytes data = 1; }
 
 // 五秒计量窗口只包含有界计数和归因维度；已分配身份由接入方从证书读取。
 message FlowMetricWindow { bytes window_json = 1; }
