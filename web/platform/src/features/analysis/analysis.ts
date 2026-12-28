@@ -109,7 +109,7 @@ export const stateNames: Record<string, string> = modelJobStates;
 export const analysisCodes: Record<string, string> = {
   awaiting_execution: '作业等待执行',
   statistics_only: '已生成统计报告，未调用模型',
-  invalid_analysis_output: '模型输出或来源引用校验未通过',
+  invalid_analysis_output: '模型的回答没有通过格式与来源核对，已丢弃。可以重新提问或更换模型',
   authorization_revoked: '作业所有者已失去执行权限',
   provider_revision_changed: '模型配置修订已改变，调用未执行',
   provider_disabled: '模型提供方处于停用状态，调用未执行',

@@ -414,11 +414,13 @@ describe('智能助手交互', () => {
     const { global } = await context();
     const wrapper = mount(AssistantWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    expect(wrapper.text()).toContain('开始调查对话');
-    expect(button('发送问题').disabled).toBe(true);
-    await wrapper.findAllComponents(Select)[0]!.setValue(analysisProvider.id, 'value');
-    await wrapper.get('textarea[aria-label="调查问题"]').setValue('请解释当前统计。');
-    await wrapper.findComponent(Checkbox).setValue(true, 'checked');
+    expect(wrapper.text()).toContain('想了解什么？');
+    expect(button('发送').disabled).toBe(true);
+    // 只有一个可用模型时直接选用，示例问题填入输入框。
+    expect(wrapper.findAllComponents(Select)[0]!.props('value')).toBe(analysisProvider.id);
+    await wrapper.get('.assistant-examples button').trigger('click');
+    expect(wrapper.get<HTMLTextAreaElement>('textarea[aria-label="问题"]').element.value).toContain('规则');
+    await wrapper.get('textarea[aria-label="问题"]').setValue('请解释当前统计。');
     request.mockImplementation((path: string) =>
       Promise.resolve(
         path === '/analysis/jobs'
@@ -443,7 +445,13 @@ describe('智能助手交互', () => {
                 : { items: [analysisProvider], available: true },
       ),
     );
-    await click('发送问题');
+    // 输入法选词的回车不发送，首次使用模型先确认发送范围。
+    await wrapper.get('textarea').trigger('keydown', { key: 'Enter', keyCode: 229 });
+    expect(document.body.textContent).not.toContain('同意并发送');
+    await wrapper.get('textarea').trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(request.mock.calls.some(c => c[0] === '/analysis/jobs')).toBe(false);
+    await click('同意并发送');
     expect(request.mock.calls.find(c => c[0] === '/analysis/jobs')?.[1].body).toMatchObject({
       kind: 'chat',
       allow_context: true,
@@ -452,27 +460,26 @@ describe('智能助手交互', () => {
     });
     expect(wrapper.text()).toContain(chatJob.answer!.summary);
     expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('');
-    await click('统计与来源');
+    await click('查看依据');
     expect(document.body.textContent).toContain('统计来源');
     (document.body.querySelector('.ant-modal-close') as HTMLButtonElement).click();
     await flushPromises();
-    await click('对话记录');
-    await click('查看');
-    expect(wrapper.text()).toContain(conversation.title);
-    await click('刷新对话');
-    await click('创建对话');
-    expect(wrapper.text()).toContain('开始调查对话');
+    await click('新建对话');
+    expect(wrapper.text()).toContain('想了解什么？');
+    await wrapper.get('.assistant-history nav button').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('.assistant-history [aria-current]').text()).toContain(conversation.title);
+    expect(wrapper.get('.assistant-question').text()).toBe(chatJob.request.question);
   });
   it('连接中断后确认原请求，等待与取消结果保留实际状态', async () => {
     const { global } = await context();
     const wrapper = mount(AssistantWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    await wrapper.findAllComponents(Select)[0]!.setValue(analysisProvider.id, 'value');
+    // 同一模型在页面会话内只确认一次，上一条用例已经同意。
     await wrapper.get('textarea').setValue('调查问题');
-    await wrapper.findComponent(Checkbox).setValue(true, 'checked');
     request.mockRejectedValueOnce(new Error('提交连接中断'));
-    await click('发送问题');
-    expect(wrapper.text()).toContain('请确认原请求');
+    await click('发送');
+    expect(wrapper.text()).toContain('请先核对，避免重复提问');
     request.mockImplementation((path: string) =>
       Promise.resolve(
         path === '/analysis/jobs'
@@ -488,10 +495,10 @@ describe('智能助手交互', () => {
                   : analysisJob,
       ),
     );
-    await click('确认提交结果');
-    expect(wrapper.text()).toContain('分析正在处理');
-    expect(button('创建对话').disabled).toBe(true);
-    await click('取消分析');
+    await click('核对提交结果');
+    expect(wrapper.text()).toContain('正在分析');
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.disabled).toBe(true);
+    await click('取消');
     expect(message.info).toHaveBeenCalledWith('取消请求已提交，请以运行结果为准');
     expect(wrapper.text()).toContain('请求可能已执行');
   });
@@ -506,14 +513,11 @@ describe('智能助手交互', () => {
     const { router, global } = await context();
     const wrapper = mount(AssistantWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    expect(wrapper.text()).toContain('暂无启用的模型提供方');
-    expect(wrapper.text()).toContain('模型分析执行服务异常');
-    await click('模型配置');
+    expect(wrapper.text()).toContain('还没有可用的模型');
+    expect(wrapper.text()).toContain('模型执行服务没有运行');
+    expect(wrapper.text()).toContain('暂无对话记录');
+    await click('配置模型');
     expect(router.currentRoute.value.path).toBe('/ai/models');
-    await click('对话记录');
-    expect(document.body.textContent).toContain('暂无对话记录');
-    (document.body.querySelector('.ant-modal-close') as HTMLButtonElement).click();
-    await flushPromises();
   });
 });
 
