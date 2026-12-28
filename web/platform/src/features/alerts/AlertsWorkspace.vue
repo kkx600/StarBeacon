@@ -111,7 +111,7 @@ watch(
   <section v-if="view === 'groups' && workflow" class="panel table-panel alert-workspace">
     <AlertGroups :query="appliedQuery"
       ><template #switch
-        ><RadioGroup v-if="workflow" v-model:value="view" aria-label="告警视图">
+        ><RadioGroup button-style="solid" v-if="workflow" v-model:value="view" aria-label="告警视图">
           <RadioButton value="list">告警列表</RadioButton>
           <RadioButton value="groups">告警聚合</RadioButton>
         </RadioGroup></template
@@ -121,7 +121,7 @@ watch(
   <section v-else class="panel table-panel alert-workspace">
     <div class="table-toolbar">
       <div>
-        <RadioGroup v-if="workflow" v-model:value="view" aria-label="告警视图">
+        <RadioGroup button-style="solid" v-if="workflow" v-model:value="view" aria-label="告警视图">
           <RadioButton value="list">告警列表</RadioButton>
           <RadioButton value="groups">告警聚合</RadioButton>
         </RadioGroup>

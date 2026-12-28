@@ -49,7 +49,7 @@ const missing = computed(() => props.items.find(item => !item.protocol)?.count ?
 }
 .protocol-distribution h2 {
   margin: 0 var(--related-gap) 0 0;
-  font-size: 14px;
+  font-size: 15px;
 }
 .protocol-distribution button {
   display: inline-flex;

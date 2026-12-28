@@ -147,10 +147,10 @@ describe('显示和安全回跳', () => {
   });
   it('浅色配色覆盖根节点与弹窗，背景与边界保持正式主题值', () => {
     applyPalette();
-    expect(document.documentElement.style.getPropertyValue('--workspace')).toBe('#f3f6fb');
+    expect(document.documentElement.style.getPropertyValue('--workspace')).toBe('#eef2f8');
     expect(document.documentElement.style.getPropertyValue('--syntax-variable')).toBe(palette.syntaxVariable);
     expect(appTheme.token.colorBgContainer).toBe('#ffffff');
-    expect(appTheme.components.Table.colorFillAlter).toBe('#f6f9fd');
+    expect(appTheme.components.Table.colorFillAlter).toBe('#f2f6fc');
   });
 });
 
@@ -264,7 +264,7 @@ describe('应用入口、路由和登录', () => {
     ['/notifications/channels', '通知渠道'],
     ['/notifications/raw-archives', '原始日志归档'],
     ['/sensors/releases', '版本发布'],
-    ['/ai/models', '模型提供方'],
+    ['/ai/models', '模型配置'],
     ['/ai/assistant', '智能助手'],
     ['/reports/records', '报告记录'],
     ['/system/governance/retention', '数据留存'],

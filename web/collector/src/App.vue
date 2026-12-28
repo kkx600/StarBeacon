@@ -61,7 +61,7 @@ async function logout() {
 }
 </script>
 <template>
-  <a-config-provider :theme="appTheme" :locale="zhCN"
+  <a-config-provider :theme="appTheme" :locale="zhCN" :auto-insert-space-in-button="false"
     ><AApp
       ><MessageContextHolder /><RouterView v-if="route.path === '/login' || route.path === '/unavailable'" /><AppShell
         v-else-if="user"

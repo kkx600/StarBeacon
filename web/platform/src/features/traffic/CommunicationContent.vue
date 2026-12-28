@@ -112,6 +112,7 @@ watch(identity, () => (filter.value = ''));
     <header>
       <h2>通信内容</h2>
       <RadioGroup
+        button-style="solid"
         v-if="options.length > 1"
         :value="view"
         size="small"

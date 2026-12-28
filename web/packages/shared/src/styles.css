@@ -46,6 +46,10 @@ h2 {
   font-size: 15px;
   font-weight: 600;
 }
+h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
 .page-description {
   margin: 0;
   color: var(--muted);
@@ -60,7 +64,7 @@ h2 {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 10px;
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 4%, transparent);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 7%, transparent);
   min-width: 0;
   overflow: hidden;
   margin-bottom: var(--section-gap);
@@ -149,7 +153,9 @@ h2 {
   display: grid;
   place-items: center;
   padding: var(--page-inset);
-  background: linear-gradient(180deg, var(--nav-selected), var(--workspace) 55%);
+  background:
+    radial-gradient(60% 70% at 50% 38%, color-mix(in srgb, var(--primary) 42%, transparent), transparent 70%),
+    var(--side-deep);
 }
 .login-panel {
   width: 100%;
@@ -158,7 +164,7 @@ h2 {
   border-radius: 12px;
   padding: 32px;
   background: var(--surface);
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: 0 24px 64px color-mix(in srgb, var(--side-deep) 60%, transparent);
 }
 .login-panel .brand-symbol {
   width: 40px;

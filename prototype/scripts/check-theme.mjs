@@ -61,9 +61,9 @@ const failures = [];
 const derived = { ...theme.defaultAlgorithm({ ...theme.defaultSeed, ...appTheme.token }), ...appTheme.token };
 const expectedSeeds = {
   colorPrimary: '#2563eb',
-  colorSuccess: '#16a34a',
-  colorWarning: '#e8890c',
-  colorError: '#d92d30',
+  colorSuccess: '#22a55b',
+  colorWarning: '#f0982b',
+  colorError: '#ec6262',
   colorInfo: '#2563eb',
 };
 for (const [key, value] of Object.entries(expectedSeeds)) {
@@ -73,9 +73,9 @@ for (const [key, value] of Object.entries(expectedSeeds)) {
 for (const [key, expected] of Object.entries({
   colorInfoBg: '#eff5ff',
   colorInfoBorder: '#cfdffc',
-  colorSuccessBg: '#e8f7ee',
-  colorWarningBg: '#fff5e0',
-  colorErrorBg: '#fdecec',
+  colorSuccessBg: '#eafaf0',
+  colorWarningBg: '#fff6e5',
+  colorErrorBg: '#fff1f1',
 })) {
   if (derived[key] !== expected || componentSurfaces[key] !== expected)
     failures.push(`提示表面与设计规范不一致：${key}`);
@@ -116,7 +116,7 @@ for (const name of [
     failures.push(`控件单独覆盖组件颜色：${name}`);
 }
 if (
-  palette.workspace !== '#f3f6fb' ||
+  palette.workspace !== '#eef2f8' ||
   palette.surface !== '#ffffff' ||
   appTheme.token.colorBgLayout !== palette.workspace ||
   appTheme.token.colorBgContainer !== palette.surface
@@ -160,11 +160,16 @@ const textPairs = [
   ['warning', 'warningSurface'],
   ['warning', 'surface'],
   ['danger', 'surface'],
-  // 占位文字与危险按钮文字同样需要阅读。
+  // 占位文字同样需要阅读。危险按钮的文字使用 danger，已在上面核对。
   ['textPlaceholder', 'surface'],
-  ['dangerDot', 'surface'],
   ['criticalText', 'critical'],
   ['progressText', 'progressSurface'],
+  // 深色侧栏的普通、选中与悬停文字。
+  ...['sideSurface', 'sideDeep', 'sideHover'].flatMap(background => [
+    ['sideText', background],
+    ['sideStrong', background],
+  ]),
+  ['sideStrong', 'action'],
   ...['screenWorkspace', 'screenPanel', 'screenMetric'].flatMap(background =>
     ['screenText', 'screenMuted', 'screenNumber', 'screenLink', 'screenAmber', 'screenDanger'].map(foreground => [
       foreground,

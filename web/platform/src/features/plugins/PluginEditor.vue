@@ -121,7 +121,7 @@ onScopeDispose(() => controller?.abort());
         /></a-form-item>
       </div>
       <a-form-item label="形式">
-        <a-radio-group v-model:value="form.kind">
+        <a-radio-group button-style="solid" v-model:value="form.kind">
           <a-radio-button value="template">模板</a-radio-button>
           <a-radio-button value="script">脚本</a-radio-button>
         </a-radio-group>

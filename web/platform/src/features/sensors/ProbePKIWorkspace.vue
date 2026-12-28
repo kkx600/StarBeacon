@@ -91,6 +91,7 @@ function showCertificates(sensor: string) {
 </script>
 <template>
   <RadioGroup
+    button-style="solid"
     :value="mode"
     class="section-gap"
     aria-label="凭据与证书"

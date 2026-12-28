@@ -141,7 +141,12 @@ const notes = {
         {{ source === 'syslog' ? 'Syslog 原始消息字节' : evidence.kind === 'packet' ? '数据包字节' : '应用载荷字节' }} ·
         {{ formatNumber(bytes.length) }} B
       </span>
-      <a-radio-group v-if="evidence.state === 'available'" v-model:value="mode" size="small" aria-label="字节展示方式"
+      <a-radio-group
+        button-style="solid"
+        v-if="evidence.state === 'available'"
+        v-model:value="mode"
+        size="small"
+        aria-label="字节展示方式"
         ><a-radio-button value="hex">HEX</a-radio-button
         ><a-radio-button value="utf8">文本</a-radio-button></a-radio-group
       ><a-button v-if="evidence.state === 'available' && (mode === 'hex' || text.valid)" size="small" @click="copy"
@@ -171,7 +176,7 @@ const notes = {
         :show-total="(total: number) => `${formatNumber(total)} B · 每页 ${pageBytes} B`"
       />
       <form class="byte-search" aria-label="字节查找" @submit.prevent="submitSearch">
-        <a-radio-group v-model:value="searchKind" size="small" aria-label="字节查找方式"
+        <a-radio-group button-style="solid" v-model:value="searchKind" size="small" aria-label="字节查找方式"
           ><a-radio-button value="utf8">文本</a-radio-button
           ><a-radio-button value="hex">HEX</a-radio-button></a-radio-group
         >

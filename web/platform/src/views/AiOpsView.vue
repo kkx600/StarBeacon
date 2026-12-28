@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue';
-import { Alert, Button, Segmented, type TableColumnType } from 'ant-design-vue';
+import { Alert, Button, RadioGroup, type TableColumnType } from 'ant-design-vue';
 import { PauseCircleOutlined } from '@ant-design/icons-vue';
 import { RouterLink } from 'vue-router';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
@@ -251,7 +251,13 @@ onScopeDispose(() => {
   <MetricBar :items="metricItems" />
   <section class="panel table-panel">
     <div class="table-toolbar">
-      <Segmented v-model:value="view" :options="options" aria-label="值守记录类型" />
+      <RadioGroup
+        v-model:value="view"
+        :options="options"
+        option-type="button"
+        button-style="solid"
+        aria-label="值守记录类型"
+      />
       <span v-if="metrics" class="muted">今日统计时区 {{ metrics.timezone }}</span>
     </div>
     <StatePanel

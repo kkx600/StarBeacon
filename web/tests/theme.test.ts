@@ -29,9 +29,9 @@ describe('共享组件配色', () => {
         .match(/../g)!
         .map(value => parseInt(value, 16));
       expect(getComputedStyle(alert.element).backgroundColor).toBe(`rgb(${rgb.join(', ')})`);
-      expect(getComputedStyle(alert.element.querySelector('.ant-alert-message')!).color).toBe('rgb(22, 32, 51)');
+      expect(getComputedStyle(alert.element.querySelector('.ant-alert-message')!).color).toBe('rgb(13, 21, 38)');
     }
-    expect(appTheme.token.colorBgLayout).toBe('#f3f6fb');
+    expect(appTheme.token.colorBgLayout).toBe('#eef2f8');
     expect(appTheme.token.colorBgContainer).toBe('#ffffff');
     expect(getComputedStyle(wrapper.get('.ant-btn-link').element).color).toBe('rgb(37, 99, 235)');
   });
@@ -40,9 +40,9 @@ describe('共享组件配色', () => {
     const tokens = theme.defaultAlgorithm({ ...theme.defaultSeed, ...appTheme.token });
     expect(componentSeeds).toEqual({
       colorPrimary: '#2563eb',
-      colorSuccess: '#16a34a',
-      colorWarning: '#e8890c',
-      colorError: '#d92d30',
+      colorSuccess: '#22a55b',
+      colorWarning: '#f0982b',
+      colorError: '#ec6262',
       colorInfo: '#2563eb',
     });
     expect(palette.action).toBe(tokens.colorPrimary);
@@ -81,7 +81,7 @@ describe('共享组件配色', () => {
     await flushPromises();
     const icon = document.querySelector('.ant-message-success .anticon')!;
     expect(icon).not.toBeNull();
-    expect(getComputedStyle(icon).color).toBe('rgb(22, 163, 74)');
+    expect(getComputedStyle(icon).color).toBe('rgb(34, 165, 91)');
     expect(document.querySelector('.ant-message-notice-content')?.textContent).toContain('主题消息');
     wrapper.unmount();
   });

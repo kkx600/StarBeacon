@@ -109,11 +109,11 @@ function hex(bytes: Uint8Array) {
           ><b class="stream-server">服务端</b> {{ data.server.address }}:{{ data.server.port }} ·
           {{ formatBytes(data.server.bytes) }}</span
         >
-        <a-radio-group v-model:value="side" size="small" aria-label="显示方向"
+        <a-radio-group button-style="solid" v-model:value="side" size="small" aria-label="显示方向"
           ><a-radio-button value="all">双向</a-radio-button><a-radio-button value="client">客户端</a-radio-button
           ><a-radio-button value="server">服务端</a-radio-button></a-radio-group
         >
-        <a-radio-group v-model:value="mode" size="small" aria-label="内容格式"
+        <a-radio-group button-style="solid" v-model:value="mode" size="small" aria-label="内容格式"
           ><a-radio-button value="text">文本</a-radio-button
           ><a-radio-button value="hex">HEX</a-radio-button></a-radio-group
         >

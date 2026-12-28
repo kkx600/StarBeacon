@@ -38,7 +38,7 @@ const title = computed(() => [text.value, note.value].filter(Boolean).join('\n')
 }
 .ip-address small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .ip-address[data-inline] .technical {
   flex: none;

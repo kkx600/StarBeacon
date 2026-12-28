@@ -28,6 +28,6 @@ const title = computed(() => {
 }
 .application-missing small {
   margin-inline-start: 6px;
-  font-size: 11px;
+  font-size: 12px;
 }
 </style>

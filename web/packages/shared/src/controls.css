@@ -17,6 +17,16 @@ strong {
   background: var(--action-hover);
   color: var(--surface);
 }
+/* 组件的红色取柔和的图形色，直接作文字偏浅，文字统一用略深一档的红色。 */
+.ant-btn.ant-btn-dangerous:not(.ant-btn-primary, .ant-btn-disabled, :disabled),
+.ant-form-item .ant-form-item-explain-error,
+.ant-dropdown-menu .ant-dropdown-menu-item-danger:not(.ant-dropdown-menu-item-disabled, :hover),
+.ant-menu .ant-menu-item-danger:not(.ant-menu-item-disabled, :hover) {
+  color: var(--danger);
+}
+.ant-btn.ant-btn-primary.ant-btn-dangerous:not(.ant-btn-disabled, :disabled) {
+  background: var(--critical);
+}
 .ant-form-vertical .ant-form-item-label > label {
   font-size: 14px;
   font-weight: 400;
@@ -44,6 +54,10 @@ label.required::before {
 }
 .ant-input-number-input {
   font-variant-numeric: tabular-nums;
+}
+/* 浏览器自带的日期控件比组件高两像素。 */
+input.ant-input:is([type='date'], [type='datetime-local'], [type='time'], [type='month']) {
+  height: 32px;
 }
 .ant-alert {
   padding: 10px 12px;
@@ -305,7 +319,7 @@ label.required::before {
 }
 .form-section-title {
   grid-column: 1 / -1;
-  margin: 4px 0 12px;
+  margin: 16px 0 12px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
   color: var(--text);
@@ -314,6 +328,7 @@ label.required::before {
   line-height: 1.5;
 }
 .form-section-title:first-child {
+  margin-top: 0;
   padding-top: 0;
   border-top: 0;
 }

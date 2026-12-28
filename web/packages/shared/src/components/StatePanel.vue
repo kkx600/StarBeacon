@@ -7,6 +7,7 @@ const props = defineProps<{
   loading?: boolean;
   error?: string | boolean;
   empty?: boolean;
+  // 标题和说明只用于空状态，读取失败时不能显示成“没有记录”。
   title?: string;
   description?: string;
   // 空状态下的下一步操作，读取失败时始终提供重试。
@@ -32,7 +33,7 @@ const waiting = computed(() => props.loading && !(refreshing.value && settled.va
     <p>正在读取数据</p>
   </div>
   <div v-else-if="error" v-bind="$attrs" class="state-panel" role="alert">
-    <h3>{{ title ?? '暂时无法读取数据' }}</h3>
+    <h3>暂时无法读取数据</h3>
     <p>{{ typeof error === 'string' ? error : '服务异常，请稍后重试。' }}</p>
     <a-button @click="emit('retry')">重试</a-button>
   </div>
