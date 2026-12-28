@@ -5,6 +5,7 @@ import { enableAutoUnmount } from '@vue/test-utils';
 vi.mock('../platform/src/addressInfo', () => ({
   addressInfo: () => undefined,
   addressNote: () => '',
+  countryName: (code?: string, fallback?: string) => fallback ?? code ?? '',
   requestAddress: () => {},
 }));
 // 默认关闭列表自动刷新，使计时用例只观察页面自身的轮询；自动刷新由专门用例开启。

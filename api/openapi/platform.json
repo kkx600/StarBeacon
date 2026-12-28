@@ -651,6 +651,101 @@
         }
       }
     },
+    "/api/v1/overview/attacks": {
+      "post": {
+        "summary": "读取攻击态势",
+        "description": "汇总外部地址参与的告警的地区分布与进出数量，并列出最近的告警。位置在本机查询，只到国家或国内省级。",
+        "operationId": "overviewAttacks",
+        "x-required-role": "viewer",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "start": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "end": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "start",
+                  "end"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttackView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/packet-files/{kind}/{id}/conversation": {
       "get": {
         "summary": "还原告警或流量记录所在会话的双向内容",
@@ -33958,6 +34053,127 @@
       }
     },
     "schemas": {
+      "AttackView": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "window": {
+            "$ref": "#/components/schemas/AnalysisWindow"
+          },
+          "observed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "inbound": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "时间范围内由外部地址发往内网的告警数。"
+          },
+          "outbound": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "时间范围内由内网发往外部地址的告警数。"
+          },
+          "located": {
+            "type": "boolean",
+            "description": "平台是否安装了归属地库。"
+          },
+          "origins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "country": {
+                  "type": "string"
+                },
+                "province": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "position": {
+                  "$ref": "#/components/schemas/GeoPosition"
+                }
+              },
+              "required": [
+                "count",
+                "position"
+              ]
+            }
+          },
+          "events": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "event_id": {
+                  "type": "string"
+                },
+                "raw_sha256": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "rule": {
+                  "type": "string"
+                },
+                "source": {
+                  "$ref": "#/components/schemas/AttackEndpoint"
+                },
+                "target": {
+                  "$ref": "#/components/schemas/AttackEndpoint"
+                }
+              },
+              "required": [
+                "event_id",
+                "raw_sha256",
+                "at",
+                "severity",
+                "rule",
+                "source",
+                "target"
+              ]
+            }
+          }
+        },
+        "required": [
+          "window",
+          "observed_at",
+          "inbound",
+          "outbound",
+          "located",
+          "origins",
+          "events"
+        ]
+      },
+      "AttackEndpoint": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AddressInfo"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "position": {
+                "$ref": "#/components/schemas/GeoPosition"
+              }
+            }
+          }
+        ]
+      },
       "GeoPosition": {
         "type": "object",
         "additionalProperties": false,

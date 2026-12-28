@@ -3,6 +3,14 @@ import { refreshing } from '@starbeacon/shared/refresh.ts';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, defineAsyncComponent, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import {
+  ApartmentOutlined,
+  CheckCircleOutlined,
+  ClusterOutlined,
+  DesktopOutlined,
+  DisconnectOutlined,
+  StopOutlined,
+} from '@ant-design/icons-vue';
 import { Modal as AModal, Select as ASelect } from 'ant-design-vue';
 import type { EChartsCoreOption } from 'echarts/core';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
@@ -16,6 +24,7 @@ import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import OverviewPriorities from './OverviewPriorities.vue';
 import AlertSourceProgress from './AlertSourceProgress.vue';
 import AlertOrigins from './AlertOrigins.vue';
+import AttackSituation from './AttackSituation.vue';
 import RankList from './RankList.vue';
 import CaptureOutage from './CaptureOutage.vue';
 const GroupAssetImpact = defineAsyncComponent(() => import('./GroupAssetImpact.vue'));
@@ -30,17 +39,23 @@ const state = useOverview(),
 const scope = computed(() =>
   data.value
     ? [
-        { label: '在线探针', value: data.value.inventory.online, path: '/sensors' },
-        { label: '离线探针', value: data.value.inventory.offline, path: '/sensors', attention: true },
-        { label: '停用探针', value: data.value.inventory.disabled, path: '/sensors' },
-        { label: '登记资产', value: data.value.inventory.assets, path: '/inventory/list' },
-        { label: '资产组', value: data.value.inventory.groups, path: '/inventory/groups' },
-        { label: '网段', value: data.value.inventory.networks, path: '/inventory/networks' },
+        { label: '在线探针', value: data.value.inventory.online, path: '/sensors', icon: CheckCircleOutlined },
+        {
+          label: '离线探针',
+          value: data.value.inventory.offline,
+          path: '/sensors',
+          icon: DisconnectOutlined,
+          attention: true,
+        },
+        { label: '停用探针', value: data.value.inventory.disabled, path: '/sensors', icon: StopOutlined },
+        { label: '登记资产', value: data.value.inventory.assets, path: '/inventory/list', icon: DesktopOutlined },
+        { label: '资产组', value: data.value.inventory.groups, path: '/inventory/groups', icon: ClusterOutlined },
+        { label: '网段', value: data.value.inventory.networks, path: '/inventory/networks', icon: ApartmentOutlined },
       ]
     : [],
 );
 const trend = computed<EChartsCoreOption>(() => ({
-  grid: { left: 52, right: 20, top: 16, bottom: 28 },
+  grid: { left: 16, right: 24, top: 16, bottom: 12, containLabel: true },
   tooltip: { trigger: 'axis' },
   xAxis: {
     type: 'category',
@@ -59,7 +74,19 @@ const trend = computed<EChartsCoreOption>(() => ({
       showSymbol: data.value?.events.trend.length === 1,
       lineStyle: { color: palette.primary, width: 2 },
       itemStyle: { color: palette.primary },
-      areaStyle: { color: palette.primary, opacity: 0.08 },
+      areaStyle: {
+        color: {
+          type: 'linear',
+          x: 0,
+          y: 0,
+          x2: 0,
+          y2: 1,
+          colorStops: [
+            { offset: 0, color: palette.primary + '52' },
+            { offset: 1, color: palette.primary + '05' },
+          ],
+        },
+      },
     },
   ],
 }));
@@ -147,6 +174,7 @@ function alerts() {
       <template v-if="data">
         <CaptureOutage :observed="data.observed_at" />
         <OverviewPriorities :window="data.window" />
+        <AttackSituation :hours="hours" />
         <a-alert
           v-if="data.events.total === '0'"
           type="info"
@@ -154,19 +182,19 @@ function alerts() {
           show-icon
           class="section-gap"
         />
-        <AlertSourceProgress :progress="data.alert_progress" />
         <div class="overview-grid">
           <section class="panel overview-wide">
             <div class="panel-header">
-              <h2>告警趋势</h2>
+              <button class="overview-total" type="button" title="查看告警列表" @click="alerts">
+                <h2>告警趋势</h2>
+                <strong :title="data.events.total">{{ countText(data.events.total) }}</strong>
+                <span
+                  >{{ formatTime(data.window.start).slice(5, 16) }} 至
+                  {{ formatTime(data.window.end).slice(5, 16) }}</span
+                >
+              </button>
               <span class="muted">{{ trendInterval }}</span>
             </div>
-            <button class="overview-total" type="button" title="查看告警列表" @click="alerts">
-              <strong :title="data.events.total">{{ countText(data.events.total) }}</strong><span
-                >条告警 · {{ formatTime(data.window.start).slice(5, 16) }} 至
-                {{ formatTime(data.window.end).slice(5, 16) }}</span
-              >
-            </button>
             <ChartView
               v-if="data.events.total !== '0' && data.events.trend.length"
               :option="trend"
@@ -174,13 +202,29 @@ function alerts() {
             />
             <p v-else class="muted overview-empty">暂无告警趋势数据</p>
           </section>
-          <section class="panel">
+          <section class="panel overview-side">
             <div class="panel-header">
               <h2>告警级别</h2>
               <a-button type="link" size="small" @click="show('告警级别', data.events.severity)">查看分布</a-button>
             </div>
             <RankList :rows="severities" :scale="Number(data.events.total)" empty="暂无告警级别数据" />
-            <div class="panel-header overview-subhead">
+          </section>
+          <section class="panel">
+            <div class="panel-header">
+              <h2>规则命中</h2>
+              <a-button type="link" size="small" @click="show('规则命中分布', data.events.rules)">查看分布</a-button>
+            </div>
+            <RankList :rows="rules" empty="暂无规则命中数据" />
+          </section>
+          <section class="panel">
+            <div class="panel-header">
+              <h2>应用协议</h2>
+              <a-button type="link" size="small" @click="show('协议分布', protocolDistribution)">查看分布</a-button>
+            </div>
+            <RankList :rows="protocols" empty="暂无协议数据" />
+          </section>
+          <section class="panel">
+            <div class="panel-header">
               <h2>监测范围</h2>
               <a-button type="link" size="small" @click="show('探针告警分布', data.events.sensors)"
                 >探针告警分布</a-button
@@ -188,27 +232,17 @@ function alerts() {
             </div>
             <div class="overview-scope">
               <button v-for="item in scope" :key="item.label" type="button" @click="router.push(item.path)">
-                <strong :data-attention="(item.attention && item.value !== '0') || undefined" :title="item.value">{{
-                  countText(item.value)
-                }}</strong><span>{{ item.label }}</span>
+                <component :is="item.icon" aria-hidden="true" />
+                <span>{{ item.label }}</span><strong
+                  :data-attention="(item.attention && item.value !== '0') || undefined"
+                  :title="item.value"
+                  >{{ countText(item.value) }}</strong
+                >
               </button>
             </div>
           </section>
-          <section class="panel overview-wide">
-            <div class="panel-header">
-              <h2>规则命中分布</h2>
-              <a-button type="link" size="small" @click="show('规则命中分布', data.events.rules)">查看分布</a-button>
-            </div>
-            <RankList :rows="rules" empty="暂无规则命中数据" />
-          </section>
-          <section class="panel">
-            <div class="panel-header">
-              <h2>协议分布</h2>
-              <a-button type="link" size="small" @click="show('协议分布', protocolDistribution)">查看分布</a-button>
-            </div>
-            <RankList :rows="protocols" empty="暂无协议数据" />
-          </section>
         </div>
+        <AlertSourceProgress :progress="data.alert_progress" />
         <AlertOrigins :window="data.window" />
         <MonitoringCoverage :window="data.window" />
         <section class="panel overview-group" aria-label="集团汇总与统计口径">
@@ -266,54 +300,67 @@ function alerts() {
   margin: 0;
 }
 .overview-wide :deep(.chart-view) {
-  height: 262px;
+  height: 240px;
+}
+.overview-side {
+  display: flex;
+  flex-direction: column;
+}
+.overview-side > :last-child {
+  flex: 1;
+  align-content: space-evenly;
 }
 .overview-total {
   display: flex;
-  gap: var(--related-gap);
+  gap: 12px;
   align-items: baseline;
-  padding: 0 var(--panel-inset);
-  border: 0;
-  background: none;
-  color: var(--muted);
+  padding: 0;
   font-size: 13px;
+  color: var(--muted);
   cursor: pointer;
+  background: none;
+  border: 0;
 }
+.overview-total h2,
 .overview-total strong {
   color: var(--text);
-  font-size: 28px;
-  line-height: 1.25;
+}
+.overview-total strong {
+  font-size: 24px;
+  line-height: 1.2;
 }
 .overview-total:hover strong {
   color: var(--link);
 }
-.overview-subhead {
-  border-top: 1px solid var(--line);
-}
 .overview-scope {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--field-gap) 0;
-  padding: 0 var(--panel-inset) var(--panel-inset);
+  padding: 0 var(--panel-inset) 10px;
 }
 .overview-scope button {
-  display: grid;
-  gap: 2px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: 13px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 2px;
+  font-size: 14px;
+  color: var(--record-text);
   text-align: left;
   cursor: pointer;
+  background: none;
+  border: 0;
+}
+.overview-scope button + button {
+  border-top: 1px solid var(--line);
+}
+.overview-scope :deep(.anticon) {
+  font-size: 16px;
+  color: var(--primary);
 }
 .overview-scope strong {
-  color: var(--text);
-  font-size: 20px;
-  line-height: 1.3;
+  margin-left: auto;
+  font-size: 16px;
   font-variant-numeric: tabular-nums;
 }
-.overview-scope button:hover strong {
+.overview-scope button:hover {
   color: var(--link);
 }
 .overview-scope strong[data-attention] {

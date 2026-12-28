@@ -4,6 +4,7 @@ import { interfaceTotal, mirrorInterfaces, validHostTrend } from '@starbeacon/sh
 import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import type { Alert, SearchResult, Sensor } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
+import { readAttacks, type AttackView } from './attacks';
 import { readOrigins, type AlertOrigins } from './origins';
 import { defaultTrafficFilters, validTrafficResult, type TrafficQuery } from '../traffic/traffic';
 import { overviewWindow, validOverview, type Overview } from './overview';
@@ -93,6 +94,9 @@ export function useScreen() {
   const origins = source<AlertOrigins>(60, async signal =>
     readOrigins(await post<unknown>('/overview/origins', overviewWindow(24), signal)),
   );
+  const attacks = source<AttackView>(10, async signal =>
+    readAttacks(await post<unknown>('/overview/attacks', recent(24), signal)),
+  );
   const sessions = source(60, async signal => {
     const query: TrafficQuery = { ...defaultTrafficFilters(), ...overviewWindow(1), page: 1, page_size: 10 };
     const value = await post<unknown>('/traffic/search', { ...query, with_protocols: true }, signal);
@@ -130,5 +134,5 @@ export function useScreen() {
     });
     return rates.length ? rates.reduce((sum, rate) => sum + rate, 0) : null;
   });
-  return { sensors, alerts, overview, origins, sessions, traffic, online, currentRate };
+  return { sensors, alerts, overview, origins, attacks, sessions, traffic, online, currentRate };
 }

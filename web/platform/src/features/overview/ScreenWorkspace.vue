@@ -13,10 +13,15 @@ import { formatBitRate, formatNumber } from '@starbeacon/shared/utils/format.ts'
 import { countryName, locationName, type AddressInfo } from '../../addressInfo';
 import { groupAlerts, useScreen } from './useScreen';
 import { severityName } from './overview';
+import AttackMap from './AttackMap.vue';
+import { flightOf, homePosition, savedHome } from './attacks';
 
 const message = useFeedback();
 const router = useRouter();
-const { sensors, alerts, overview, origins, sessions, traffic, online, currentRate } = useScreen();
+const { sensors, alerts, overview, origins, attacks, sessions, traffic, online, currentRate } = useScreen();
+const homeName = savedHome(),
+  home = homePosition(homeName);
+const flights = computed(() => attacks.data.value?.events.flatMap(item => flightOf(item, home) ?? []) ?? []);
 const root = ref<HTMLElement>();
 const now = shallowRef(new Date());
 const scale = ref(1);
@@ -182,13 +187,13 @@ const targets = computed<Rank[]>(
 );
 const regions = computed<Rank[]>(
   () =>
-    origins.data.value?.regions.slice(0, 7).map(row => {
+    origins.data.value?.regions.slice(0, 5).map(row => {
       const title = row.province || countryName(row.code, row.country) || '未知地区';
       return { key: `${row.code}/${title}`, title, count: row.count };
     }) ?? [],
 );
 const protocols = computed<Rank[]>(() => {
-  const rows = [...(sessions.data.value?.protocols ?? [])].sort((a, b) => b.count - a.count).slice(0, 7);
+  const rows = [...(sessions.data.value?.protocols ?? [])].sort((a, b) => b.count - a.count).slice(0, 5);
   return rows.map(row => ({
     key: row.protocol || 'none',
     title: protocolGroupName(row.protocol) || '无应用协议',
@@ -224,6 +229,7 @@ const failures = computed(() =>
     实时告警: alerts,
     态势统计: overview,
     来源统计: origins,
+    攻击态势: attacks,
     会话: sessions,
     镜像流量: traffic,
   })
@@ -302,18 +308,29 @@ const failures = computed(() =>
       </div>
 
       <div class="screen-column">
-        <section class="screen-panel screen-grow screen-main">
-          <h2>镜像流量 <small>近 1 小时，全部在线探针合计</small></h2>
-          <ChartView v-if="traffic.data.value?.length" :option="trafficOption" label="近 1 小时镜像流量曲线" />
-          <p v-else class="screen-empty">
-            {{ traffic.error.value || (traffic.data.value ? '尚未收到镜像流量样本' : '正在读取') }}
-          </p>
+        <section class="screen-panel screen-attack">
+          <h2>攻击态势 <small>近 24 小时外部地址参与的告警</small></h2>
+          <AttackMap
+            :origins="attacks.data.value?.origins ?? []"
+            :flights="flights"
+            :home="home"
+            :home-name="homeName"
+          />
         </section>
-        <section class="screen-panel screen-grow">
-          <h2>告警趋势 <small>近 24 小时，按小时</small></h2>
-          <ChartView v-if="overview.data.value" :option="trendOption" label="近 24 小时告警趋势" />
-          <p v-else class="screen-empty">{{ overview.error.value || '正在读取' }}</p>
-        </section>
+        <div class="screen-pair screen-grow">
+          <section class="screen-panel">
+            <h2>镜像流量 <small>近 1 小时，在线探针合计</small></h2>
+            <ChartView v-if="traffic.data.value?.length" :option="trafficOption" label="近 1 小时镜像流量曲线" />
+            <p v-else class="screen-empty">
+              {{ traffic.error.value || (traffic.data.value ? '尚未收到镜像流量样本' : '正在读取') }}
+            </p>
+          </section>
+          <section class="screen-panel">
+            <h2>告警趋势 <small>近 24 小时，按小时</small></h2>
+            <ChartView v-if="overview.data.value" :option="trendOption" label="近 24 小时告警趋势" />
+            <p v-else class="screen-empty">{{ overview.error.value || '正在读取' }}</p>
+          </section>
+        </div>
         <div class="screen-pair">
           <section
             v-for="panel in [
@@ -506,8 +523,11 @@ const failures = computed(() =>
 .screen-grow {
   flex: 1 1 0;
 }
-.screen-main {
-  flex-grow: 1.35;
+/* 地图保持比例，背景略亮以突出中心位置。 */
+.screen-attack {
+  background:
+    radial-gradient(60% 80% at 50% 50%, color-mix(in srgb, var(--screen-chart-blue) 22%, transparent), transparent 75%),
+    var(--screen-panel);
 }
 .screen-panel h2 {
   margin: 0 0 0.6em;
@@ -521,7 +541,7 @@ const failures = computed(() =>
   font-weight: 400;
 }
 .screen-panel :deep(.chart-view) {
-  min-height: 11em;
+  min-height: 8.4em;
   flex: 1;
   height: auto;
 }

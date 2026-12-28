@@ -13,7 +13,7 @@ const sections = [
 </script>
 
 <template>
-  <section class="panel overview-priorities" aria-label="优先处理">
+  <section class="overview-priorities" aria-label="优先处理">
     <component
       :is="item.view"
       v-for="item in restricted ? sections.slice(0, 2) : sections"
@@ -27,14 +27,13 @@ const sections = [
 
 <style scoped>
 .overview-priorities {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1px;
-  background: var(--line);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--section-gap);
+  margin-bottom: var(--section-gap);
 }
 @media (max-width: 1180px) {
   .overview-priorities {
-    display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

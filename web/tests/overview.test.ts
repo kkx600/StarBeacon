@@ -185,7 +185,7 @@ describe('态势数据范围与交互', () => {
       xAxis: { data: overview.events.trend.map(bucket => formatTime(bucket.key)) },
     });
     expect(charts[0]!.props('label')).toContain(formatTime(overview.window.start));
-    const protocols = wrapper.findAll('.overview-grid .panel').find(panel => panel.text().includes('协议分布'))!;
+    const protocols = wrapper.findAll('.overview-grid .panel').find(panel => panel.text().includes('应用协议'))!;
     expect(protocols.get('.rank-list li').text()).toMatch(/^HTTP\s*10$/);
     const buttons = wrapper.findAll('button').filter(b => b.text().includes('查看分布'));
     await buttons[0]!.trigger('click');

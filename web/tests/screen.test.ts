@@ -105,6 +105,14 @@ function respond(path: string, options?: { body?: { page: number; page_size: num
   const values: Record<string, unknown> = {
     '/overview': overview,
     '/overview/origins': origins,
+    '/overview/attacks': {
+      observed_at: '2026-12-27T10:00:00Z',
+      located: true,
+      inbound: 12,
+      outbound: 900,
+      origins: [{ code: 'US', country: '美国', count: 900, position: { longitude: -97, latitude: 39 } }],
+      events: [],
+    },
     '/alerts/search': {
       items: [
         alert('a', '1', '8.8.8.8', '2026-12-27T10:00:03Z', 'high'),
