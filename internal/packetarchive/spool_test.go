@@ -208,22 +208,44 @@ func TestSpoolQuotasAbortsAndEncodingFailuresDoNotDiscardEvidence(t *testing.T) 
 	if err != nil || len(rows) != 2 {
 		t.Fatal(err)
 	}
-	for i := 0; i < 2; i++ {
+	begin := func() (*PendingCapture, error) {
 		h := captureHeader()
 		h.ID = ""
-		active, e := s.Begin(h)
+		return s.Begin(h)
+	}
+	// 反复中断只占用已经写入的字节，不能耗尽后续抓包的额度。
+	before, _ = s.Reserved()
+	for i := 0; i < 20; i++ {
+		active, e := begin()
 		if e != nil {
-			t.Fatal(e)
+			t.Fatal("中断的原包仍按整段占用额度", i, e)
 		}
 		if e = active.Abort("capture_failure"); e != nil {
 			t.Fatal(e)
 		}
 	}
-	h := captureHeader()
-	h.ID = "packet_quota"
-	if _, err = s.Begin(h); !errors.Is(err, ErrQuota) {
+	if after, _ = s.Reserved(); after <= before || after-before > 20*(8<<10) {
+		t.Fatal("中断原包的占用不符", before, after)
+	}
+	for err = nil; err == nil; {
+		var active *PendingCapture
+		if active, err = begin(); err == nil {
+			defer active.File.Close()
+		}
+	}
+	if !errors.Is(err, ErrQuota) {
 		t.Fatal("容量不足未阻止新切片", err)
 	}
+	reopened, err := NewSpool(s.DB, s.Dir, s.TenantID, s.SensorID, s.RegistrationID, s.Quota, s.SegmentBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = reopened
+	active, err := begin()
+	if err != nil {
+		t.Fatal("异常退出后重新启动不能继续抓包", err)
+	}
+	_ = active.Abort("capture_failure")
 	if _, err = s.Record("../outside"); err == nil {
 		t.Fatal("路径穿越被接受")
 	}

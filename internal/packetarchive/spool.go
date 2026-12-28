@@ -198,6 +198,10 @@ func NewSpool(db *bolt.DB, dir, tenant, sensor, registration string, quota, segm
 		return nil, ErrIntegrity
 	}
 	s := &Spool{DB: db, Dir: dir, Quota: quota, SegmentBytes: segmentBytes, TenantID: tenant, SensorID: sensor, RegistrationID: registration}
+	held, err := heldFiles(dir)
+	if err != nil {
+		return nil, err
+	}
 	err = db.Update(func(tx *bolt.Tx) error {
 		b, err := tx.CreateBucketIfNotExists(spoolBucket)
 		if err != nil {
@@ -229,6 +233,9 @@ func NewSpool(db *bolt.DB, dir, tenant, sensor, registration string, quota, segm
 			}
 			if row.State == "capturing" {
 				row.State, row.Code = "quarantined", "capture_interrupted"
+			}
+			if row.State == "quarantined" {
+				row.ReservedBytes = interruptedBytes(row, held[row.ID])
 			}
 			if row.Sequence == 0 {
 				row.Sequence, err = b.NextSequence()
@@ -577,18 +584,61 @@ func (s *Spool) updateTx(id string, apply func(*bolt.Tx, *LocalRecord) error) er
 	})
 }
 func (s *Spool) fail(id, code string) error {
-	return s.update(id, func(r *LocalRecord) error { r.State, r.Code = "quarantined", code; return nil })
+	return s.update(id, func(r *LocalRecord) error {
+		names, err := filepath.Glob(filepath.Join(s.Dir, id+".*"))
+		if err != nil {
+			return err
+		}
+		r.State, r.Code, r.ReservedBytes = "quarantined", code, interruptedBytes(*r, names)
+		return nil
+	})
+}
+
+// heldFiles 按原包编号列出目录中的文件。
+func heldFiles(dir string) (map[string][]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, entry := range entries {
+		id, _, _ := strings.Cut(entry.Name(), ".")
+		out[id] = append(out[id], filepath.Join(dir, entry.Name()))
+	}
+	return out, nil
+}
+
+// interruptedBytes 返回隔离的原包段实际占用的空间。这段不会再写入，也不生成压缩制品，继续按整段预留会让几次中断就占满额度。
+// 已写入的字节原样保留，只归还文件末尾之后预先分配的空间。无法核对时维持原来的预留。
+func interruptedBytes(row LocalRecord, names []string) int64 {
+	const margin = 4096
+	total := int64(margin)
+	for _, name := range names {
+		info, err := os.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			return row.ReservedBytes
+		}
+		if strings.HasSuffix(name, ".part") {
+			_ = os.Truncate(name, info.Size())
+		}
+		total += info.Size()
+	}
+	return min(row.ReservedBytes, total)
 }
 
 func (s *Spool) Quarantine(id, code string) error {
 	if !contract.ValidID(code) {
 		return ErrIntegrity
 	}
+	names, err := filepath.Glob(filepath.Join(s.Dir, id+".*"))
+	if err != nil {
+		return err
+	}
 	return s.update(id, func(row *LocalRecord) error {
 		if row.State != "sealed" && row.State != "ready" {
 			return ErrIntegrity
 		}
-		row.State, row.Code = "quarantined", code
+		row.State, row.Code, row.ReservedBytes = "quarantined", code, interruptedBytes(*row, names)
 		return nil
 	})
 }

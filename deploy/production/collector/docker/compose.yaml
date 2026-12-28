@@ -10,7 +10,8 @@ services:
     command: [/usr/bin/setpriv, "--reuid=${SB_UID:?}", "--regid=${SB_GID:?}", --clear-groups, "--inh-caps=-all,+net_raw", "--ambient-caps=-all,+net_raw",
       "--bounding-set=-all,+net_raw", --no-new-privs, --, /opt/starbeacon/collector/current/bin/starbeacon-agent]
     cap_drop: [ALL]
-    cap_add: [NET_RAW, SETUID, SETGID, SETPCAP]
+    # KILL 只供容器的 init 进程把停止信号转给采集器账号。没有它时停止会等到超时被强制结束，正在写的原包来不及封存。
+    cap_add: [NET_RAW, SETUID, SETGID, SETPCAP, KILL]
     # 规则检查、重放和脚本动作在 bubblewrap 中运行，需要允许建立非特权命名空间。
     security_opt:
       - seccomp=${SB_RELEASE:?}/docker/bubblewrap-seccomp.json
