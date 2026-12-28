@@ -59,7 +59,9 @@ watch(
         `/rules/${props.alert.rule.id}?` + new URLSearchParams({ revision: props.alert.rule.revision ?? '0' }),
         { signal: current.signal },
       );
-      if (!current.signal.aborted) rule.value = value;
+      if (current.signal.aborted) return;
+      if (typeof value?.rule?.text !== 'string') throw new Error('规则原文响应不完整');
+      rule.value = value;
     } catch (cause) {
       if (!current.signal.aborted) ruleError.value = cause instanceof Error ? cause.message : '规则原文读取失败';
     }
