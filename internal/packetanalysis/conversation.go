@@ -74,7 +74,8 @@ func (s *BrowseSession) Conversation(ctx context.Context, at time.Time) (Convers
 		return len(followOrder)
 	}
 	slices.SortStableFunc(frame.Streams, func(a, b BrowseStream) int { return rank(a) - rank(b) })
-	for _, stream := range frame.Streams {
+	order := httpSources(frame.Streams)
+	for index, stream := range order {
 		// 没有密钥时 TLS 拼不出内容，QUIC 则直接报告数据流不存在，都改用下一层。
 		follow, err := s.Follow(ctx, stream)
 		if errors.Is(err, ErrBrowseStream) || err == nil && len(follow.Segments) == 0 {
@@ -83,13 +84,37 @@ func (s *BrowseSession) Conversation(ctx context.Context, at time.Time) (Convers
 		if err != nil {
 			return out, err
 		}
+		protocol := stream.Protocol
+		if protocol == "TLS" || protocol == "TCP" {
+			if messages, ok := httpMessages(follow); ok {
+				follow, protocol = messages, "HTTP"
+			} else if slices.ContainsFunc(order[index+1:], func(next BrowseStream) bool { return next.Protocol == "HTTP" }) {
+				continue
+			}
+		}
 		for i := range follow.Segments {
 			follow.Segments[i].Time = times[follow.Segments[i].Number]
 		}
-		out.BrowseFollow, out.Protocol = follow, stream.Protocol
+		out.BrowseFollow, out.Protocol = follow, protocol
 		break
 	}
 	return out, nil
+}
+
+// httpSources 让 HTTP/1 先从解密后的 TLS 或 TCP 内容拆分报文，拆不出时依次使用解析器自己的结果和原始内容。
+func httpSources(streams []BrowseStream) []BrowseStream {
+	if len(streams) == 0 || streams[0].Protocol != "HTTP" {
+		return streams
+	}
+	var carriers, rest []BrowseStream
+	for _, stream := range streams {
+		if stream.Protocol == "TLS" || stream.Protocol == "TCP" {
+			carriers = append(carriers, stream)
+		} else {
+			rest = append(rest, stream)
+		}
+	}
+	return slices.Concat(carriers, rest, carriers)
 }
 
 // decodePorts 把检测引擎的协议标识对应到解析器的端口设置，用于非标准端口上的已知协议。

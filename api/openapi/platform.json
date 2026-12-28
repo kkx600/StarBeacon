@@ -35429,6 +35429,62 @@
                 "bytes": {
                   "type": "string",
                   "contentEncoding": "base64"
+                },
+                "http": {
+                  "type": "object",
+                  "description": "会话为 HTTP/1 时提供，此时一个分段是一条完整报文，bytes 为头部加上去除分块并解压后的正文。",
+                  "required": [
+                    "head",
+                    "body"
+                  ],
+                  "properties": {
+                    "head": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "起始行与头部的字节数，其后为正文。"
+                    },
+                    "body": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "complete",
+                        "partial",
+                        "missing"
+                      ],
+                      "description": "没有正文、完整、只抓到一部分、完全没有抓到。"
+                    },
+                    "declared": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "头部声明的正文长度。"
+                    },
+                    "captured": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "抓到的正文长度，解压前计算。"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "charset": {
+                      "type": "string"
+                    },
+                    "encoding": {
+                      "type": "string"
+                    },
+                    "packed": {
+                      "type": "boolean",
+                      "description": "正文没能解压，仍是压缩数据。"
+                    },
+                    "limited": {
+                      "type": "boolean",
+                      "description": "解压后过长，只保留开头。"
+                    },
+                    "request": {
+                      "type": "string",
+                      "description": "响应对应的请求，无法确定时不提供。"
+                    }
+                  }
                 }
               }
             }

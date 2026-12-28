@@ -289,7 +289,17 @@ func (a *API) alertConversation(ctx context.Context, user model.Principal, input
 		if segment.Server {
 			side = "服务端返回"
 		}
-		out.WriteString("--- " + side + " ---\n" + attachment.Payload(segment.Bytes) + "\n")
+		out.WriteString("--- " + side + " ---\n")
+		if message := segment.HTTP; message != nil && message.Head <= len(segment.Bytes) {
+			// 头部与正文分开判断是否可读，正文是二进制时仍能看到头部。
+			out.WriteString(attachment.Payload(segment.Bytes[:message.Head]))
+			if body := segment.Bytes[message.Head:]; len(body) > 0 {
+				out.WriteString(attachment.Payload(body))
+			}
+		} else {
+			out.WriteString(attachment.Payload(segment.Bytes))
+		}
+		out.WriteString("\n")
 		if out.Len() > attachment.MaxText/2 {
 			out.WriteString("（其余内容过长，没有附上）\n")
 			break

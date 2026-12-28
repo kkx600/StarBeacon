@@ -34,6 +34,10 @@ const event = computed<Record<string, unknown>>(() => {
     return {};
   }
 });
+const path = computed(() => {
+  const http = event.value.http as { url?: unknown } | undefined;
+  return typeof http?.url === 'string' ? http.url : undefined;
+});
 const available = (kind: 'payload' | 'packet') => {
   if (!event.value[kind]) return;
   const value = eveBytes(props.original, kind);
@@ -139,6 +143,7 @@ watch(identity, () => (filter.value = ''));
       :at="at"
       :rule="rule"
       :flow="flow"
+      :path="path"
       @located="located"
       @failed="failed"
     />

@@ -138,7 +138,7 @@ export function markedHex(bytes: Uint8Array, start: number, limit: number, marks
 }
 
 // 按标记切开后逐段解码；标记落在多字节字符中间时，该处显示替换字符。
-export function markedText(bytes: Uint8Array, marks: readonly ByteMark[]): ByteFragment[] {
+export function markedText(bytes: Uint8Array, marks: readonly ByteMark[], charset = 'utf-8'): ByteFragment[] {
   const edges = new Set([0, bytes.length]);
   const valid = marks.filter(validMark);
   for (const mark of valid) {
@@ -146,7 +146,7 @@ export function markedText(bytes: Uint8Array, marks: readonly ByteMark[]): ByteF
     edges.add(Math.min(bytes.length, mark.offset + mark.length));
   }
   const points = [...edges].sort((a, b) => a - b),
-    decoder = new TextDecoder();
+    decoder = new TextDecoder(charset);
   return points.slice(1).map((end, index) => {
     const start = points[index]!,
       kind = valid.filter(mark => mark.offset <= start && mark.offset + mark.length >= end).at(-1)?.kind,

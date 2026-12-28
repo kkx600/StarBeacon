@@ -7,8 +7,16 @@ import type { Principal } from '../packages/shared/src/types';
 import { protocolSections } from '../platform/src/features/alerts/protocolFields';
 import { readRule } from '../platform/src/features/alerts/ruleMatch';
 import CommunicationContent from '../platform/src/features/traffic/CommunicationContent.vue';
-import type { SessionConversation } from '../platform/src/features/traffic/packetView';
-import { hitMarks, locateSession, readableEnd, sessionParts } from '../platform/src/features/traffic/sessionParts';
+import {
+  binaryKind,
+  bodyNotes,
+  indentJSON,
+  readableBody,
+  readableStrings,
+  textCharset,
+} from '../platform/src/features/traffic/httpBody';
+import type { HttpMessage, SessionConversation } from '../platform/src/features/traffic/packetView';
+import { hitMarks, locateSession, sessionParts } from '../platform/src/features/traffic/sessionParts';
 import { session } from '../platform/src/session';
 import { principal } from './fixtures';
 
@@ -51,13 +59,23 @@ describe('会话还原的数据处理', () => {
     ]);
     expect(new TextDecoder().decode(parts[2]!.bytes)).toBe(post);
   });
-  it('头部可读而正文是二进制时，在正文处分开', () => {
+  it('每条 HTTP 报文单独成段，正文是二进制时在正文处分开', () => {
     const head = 'HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\n',
-      image = Uint8Array.from({ length: 200 }, (_, index) => (index * 37) % 256);
-    expect(readableEnd(Uint8Array.from([...bytes(head), ...image]))).toBe(head.length);
-    expect(readableEnd(image)).toBe(0);
-    expect(readableEnd(bytes(post))).toBe(post.length);
-    expect(readableEnd(bytes('中文内容'.repeat(600)))).toBe(12 * 600);
+      image = Uint8Array.from({ length: 200 }, (_, index) => (index * 37) % 256),
+      http: HttpMessage = { head: head.length, body: 'complete', type: 'image/png' };
+    const parts = sessionParts({
+      segments: [
+        { number: 1, server: true, bytes: base64(Uint8Array.from([...bytes(head), ...image])), http },
+        { number: 1, server: true, bytes: base64(head), http: { ...http, body: 'missing' } },
+        { number: 2, server: true, bytes: base64(image) },
+        { number: 3, server: true, bytes: base64('后续') },
+      ],
+    });
+    expect(parts.map(part => [part.number, part.textEnd])).toEqual([
+      [1, head.length],
+      [1, head.length],
+      [2, 0],
+    ]);
   });
   it('在条件最集中的报文里标出命中位置，没有命中时不标记', () => {
     const parts = sessionParts(conversation),
@@ -68,6 +86,78 @@ describe('会话还原的数据处理', () => {
     expect(text).toEqual(['/shell.php', 'cmd=']);
     expect(locateSession(rule, parts.slice(0, 2), 1, flow)).toBeUndefined();
     expect(locateSession(undefined, parts, 1, flow)).toBeUndefined();
+  });
+  it('多个请求同时满足条件时，选中告警所指路径的报文', () => {
+    const agent = readRule(
+        'alert http any any -> any any (msg:"工具"; http.user_agent; content:"curl/"; sid:1; rev:1;)',
+      )!,
+      flow = { source: '', destination: '' };
+    const get = (number: number, path: string) => {
+      const text = `GET ${path} HTTP/1.1\r\nUser-Agent: curl/8\r\n\r\n`;
+      return {
+        number,
+        server: false,
+        time: String(number),
+        bytes: base64(text),
+        http: { head: text.length, body: 'none' as const },
+      };
+    };
+    const parts = sessionParts({ segments: [get(1, '/a'), get(2, '/b'), get(3, '/c')] });
+    expect(locateSession(agent, parts, 3, flow, '/b')!.part).toBe(1);
+    expect(locateSession(agent, parts, 3, flow, '/没有')!.part).toBe(2);
+    expect(locateSession(agent, parts, 3, flow)!.part).toBe(2);
+  });
+});
+
+describe('HTTP 正文', () => {
+  const gbk = Uint8Array.from([0xd6, 0xd0, 0xce, 0xc4, 0xc4, 0xda, 0xc8, 0xdd]);
+  it('识别字符集，取样切断多字节字符时不误判', () => {
+    expect(textCharset(bytes('中文内容'.repeat(600)))).toBe('utf-8');
+    expect(textCharset(gbk)).toBe('gb18030');
+    expect(textCharset(gbk, 'gbk')).toBe('gbk');
+    expect(textCharset(bytes('正文'), 'utf-9')).toBe('utf-8');
+    expect(textCharset(Uint8Array.from([0xe9, 0x20]), 'iso-8859-1')).toBe('iso-8859-1');
+    expect(textCharset(Uint8Array.from({ length: 200 }, (_, index) => (index * 37) % 256))).toBeUndefined();
+  });
+  it('由开头字节说明二进制内容，加密数据不列出无意义的文字', () => {
+    expect(binaryKind(bytes('!<arch>\ndebian-binary')).label).toContain('Debian');
+    expect(binaryKind(Uint8Array.from([0x89, 0x50, 0x4e, 0x47])).image).toBe('image/png');
+    expect(binaryKind(Uint8Array.from([0x19, 0xf1, 0x04, 0x00])).label).toContain('mmtls');
+    let seed = 7;
+    const noise = Uint8Array.from({ length: 4096 }, () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) >> 16);
+    expect(binaryKind(noise)).toMatchObject({ sealed: true });
+    expect(binaryKind(new Uint8Array(4096))).toEqual({ label: '二进制内容' });
+    expect(
+      readableStrings(Uint8Array.from([0, ...bytes('/bin/sh'), 0, ...bytes('ab'), 0, ...bytes('whoami')])),
+    ).toEqual(['/bin/sh', 'whoami']);
+  });
+  it('整理 JSON 时保持数字、重复字段和转义原样', () => {
+    expect(indentJSON('{"id":12345678901234567890,"a":1.0,"a":"x\\u0041,{","b":[],"c":[1,{}]}')).toBe(
+      '{\n  "id": 12345678901234567890,\n  "a": 1.0,\n  "a": "x\\u0041,{",\n  "b": [],\n  "c": [\n    1,\n    {}\n  ]\n}',
+    );
+    expect(indentJSON('[1,2')).toBeUndefined();
+    expect(indentJSON('"文字"')).toBeUndefined();
+    expect(indentJSON('['.repeat(100) + '1' + ']'.repeat(100))).toBeUndefined();
+    expect(readableBody('cmd=cat+%2Fetc%2Fpasswd&bad=%zz&flag', 'application/x-www-form-urlencoded')).toBe(
+      'cmd = cat /etc/passwd\nbad = %zz\nflag',
+    );
+    expect(readableBody('<html></html>', 'text/html')).toBeUndefined();
+  });
+  it('没有正文、只抓到一部分和没能解压时分别说明', () => {
+    const response = 'HTTP/1.1 200 OK',
+      note = (value: Partial<HttpMessage>, head = response) =>
+        bodyNotes({ head: 1, body: 'complete', ...value }, head, 2048);
+    expect(note({ type: 'text/html', encoding: 'br' }).title).toBe('正文 · text/html · Brotli 已解压 · 2.05 KB');
+    expect(note({ body: 'none' }, 'HTTP/1.1 304 Not Modified').title).toContain('本地缓存');
+    expect(note({ body: 'none', request: 'HEAD /a' }).title).toContain('HEAD');
+    expect(note({ body: 'none' }, 'GET / HTTP/1.1')).toEqual({ title: '', warning: '' });
+    expect(note({ body: 'missing', declared: 5000 }).warning).toContain('没有这条报文的正文，头部声明 5 KB');
+    expect(note({ body: 'partial', captured: 1000, declared: 5000 }).warning).toContain('只抓到 1 KB，头部声明 5 KB');
+    expect(note({ packed: true, encoding: 'gzip' })).toMatchObject({
+      title: '正文 · 2.05 KB',
+      warning: expect.stringContaining('没能解开'),
+    });
+    expect(note({ limited: true, encoding: 'gzip' }).warning).toContain('只保留开头');
   });
 });
 
@@ -130,6 +220,51 @@ describe('通信内容', () => {
     expect(conditions.map(item => item.place)).toEqual(['session', 'session']);
     expect(wrapper.get('.record-link').attributes('href')).toContain('alert=event_1');
     wrapper.unmount();
+  });
+  it('正文按类型整理显示，说明压缩、缺失和对应的请求', async () => {
+    const message = (number: number, server: boolean, head: string, body: string | Uint8Array, http = {}) => ({
+      number,
+      server,
+      time: '0.1',
+      bytes: base64(Uint8Array.from([...bytes(head), ...(typeof body === 'string' ? bytes(body) : body)])),
+      http: { head: bytes(head).length, body: 'complete', ...http } as HttpMessage,
+    });
+    const ok = 'HTTP/1.1 200 OK\r\n\r\n',
+      image = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]);
+    URL.createObjectURL = vi.fn(() => 'blob:图片');
+    URL.revokeObjectURL = vi.fn();
+    const wrapper = await open(
+      () => ({
+        ...conversation,
+        segments: [
+          message(1, false, 'GET /api HTTP/1.1\r\n\r\n', '', { body: 'none' }),
+          message(2, true, ok, '{"a":[1]}', { type: 'application/json', encoding: 'gzip', request: 'GET /api' }),
+          message(3, true, ok, image, { type: 'image/png' }),
+          message(4, true, ok, '', { body: 'missing', declared: 9000 }),
+          message(5, true, ok, 'x'.repeat(100_000), { type: 'text/plain' }),
+        ],
+      }),
+      { rule: undefined },
+    );
+    const parts = wrapper.findAll('.session-part');
+    expect(parts).toHaveLength(5);
+    expect(parts[0]!.find('.session-title').exists()).toBe(false);
+    expect(parts[1]!.text()).toContain('响应 GET /api');
+    expect(parts[1]!.text()).toContain('gzip 已解压');
+    expect(parts[1]!.findAll('pre')[1]!.element.textContent).toBe('{\n  "a": [\n    1\n  ]\n}');
+    expect(parts[2]!.text()).toContain('PNG 图片');
+    expect(parts[2]!.find('img').exists()).toBe(false);
+    await parts[2]!.get('button').trigger('click');
+    expect(parts[2]!.get('img').attributes('src')).toBe('blob:图片');
+    expect(parts[3]!.text()).toContain('没有这条报文的正文，头部声明 9 KB');
+    const more = parts[4]!.get('button');
+    expect(more.text()).toContain('剩余 83.62 KB');
+    await more.trigger('click');
+    expect(parts[4]!.get('button').text()).toContain('剩余 18.08 KB');
+    await wrapper.get('.session-bar input[type="checkbox"]').setValue(false);
+    expect(parts[1]!.findAll('pre')[1]!.element.textContent).toBe('{"a":[1]}');
+    wrapper.unmount();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:图片');
   });
   it('找不到原包时改看告警载荷并说明原因，命中同样标红', async () => {
     const wrapper = await open(() => {

@@ -108,6 +108,8 @@ type BrowseSegment struct {
 	Bytes  []byte `json:"bytes"`
 	// Time 为相对首包的秒数，只在会话还原中提供。
 	Time string `json:"time,omitempty"`
+	// HTTP 只在会话还原中提供，此时一个分段是一条完整的报文。
+	HTTP *HTTPMessage `json:"http,omitempty"`
 }
 
 type BrowseFollow struct {

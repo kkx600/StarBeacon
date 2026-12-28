@@ -46,10 +46,23 @@ export type PacketFrame = {
   streams: PacketStream[];
 };
 type Endpoint = { address: string; port: string; bytes: number };
+// 一条 HTTP 报文的组成。内容的前 head 字节是起始行和头部，其余是去除分块并解压后的正文。
+export type HttpMessage = {
+  head: number;
+  body: 'none' | 'complete' | 'partial' | 'missing';
+  declared?: number;
+  captured?: number;
+  type?: string;
+  charset?: string;
+  encoding?: string;
+  packed?: boolean;
+  limited?: boolean;
+  request?: string;
+};
 export type PacketConversation = {
   client: Endpoint;
   server: Endpoint;
-  segments: { number: number; server: boolean; bytes: string; time?: string }[];
+  segments: { number: number; server: boolean; bytes: string; time?: string; http?: HttpMessage }[];
   truncated?: boolean;
 };
 // 一条告警或流量记录所在会话的双向内容。

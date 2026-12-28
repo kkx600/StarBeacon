@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue';
-import { Radio } from 'ant-design-vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { Checkbox, Radio } from 'ant-design-vue';
 import type { ApiClient } from '@starbeacon/shared/api.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
-import { markedHex, markedText, type ByteMark } from '@starbeacon/shared/evidence.ts';
+import { markedHex, markedText, type ByteFragment, type ByteMark } from '@starbeacon/shared/evidence.ts';
 import { formatBytes, formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import type { LocatedCondition, RuleReading } from '../alerts/ruleMatch';
+import { binaryKind, bodyNotes, readableBody, readableStrings } from './httpBody';
 import { readPacketFile, type PacketTarget, type SessionConversation } from './packetView';
-import { hitMarks, locateSession, sessionParts, type SessionPart } from './sessionParts';
+import { closest, hitMarks, locateSession, sessionParts, type SessionPart } from './sessionParts';
 
 // 从原包还原一条会话的双向内容。规则命中的部分标红，并滚动到所在的报文。
 const props = defineProps<{
@@ -17,9 +18,11 @@ const props = defineProps<{
   at?: string;
   rule?: RuleReading;
   flow?: { source: string; destination: string };
+  path?: string;
 }>();
 const emit = defineEmits<{ located: [conditions: LocatedCondition[] | undefined]; failed: [message: string] }>();
-const ARadioGroup = Radio.Group,
+const ACheckbox = Checkbox,
+  ARadioGroup = Radio.Group,
   ARadioButton = Radio.Button;
 const data = shallowRef<SessionConversation | null>(null),
   pending = shallowRef(true),
@@ -27,10 +30,15 @@ const data = shallowRef<SessionConversation | null>(null),
   attempt = shallowRef(0),
   side = shallowRef<'all' | 'client' | 'server'>('all'),
   mode = shallowRef<'text' | 'hex'>('text'),
-  opened = shallowRef<ReadonlySet<number>>(new Set());
+  formatted = shallowRef(true),
+  images = shallowRef<Readonly<Record<number, string>>>({}),
+  opened = shallowRef<Readonly<Record<number, number>>>({});
 const body = ref<HTMLElement>();
-const partLimit = 16 * 1024,
-  binaryPreview = 256,
+// 大段内容分次展开，一次全部写入页面会使浏览器停顿。
+const textStep = 64 * 1024,
+  partLimit = 16 * 1024,
+  hexStep = 16 * 1024,
+  binaryPreview = 512,
   visibleParts = 40;
 
 watch(
@@ -41,7 +49,8 @@ watch(
     data.value = null;
     error.value = '';
     pending.value = true;
-    opened.value = new Set();
+    opened.value = {};
+    clearImages();
     // 连续切换记录时不为一闪而过的记录启动解析。
     await new Promise(resolve => setTimeout(resolve, 250));
     if (controller.signal.aborted) return;
@@ -73,14 +82,14 @@ const seconds = computed(() =>
   props.at && data.value?.started_at ? (Date.parse(props.at) - Date.parse(data.value.started_at)) / 1000 : 0,
 );
 const located = computed(() =>
-  locateSession(props.rule, parts.value, seconds.value, props.flow ?? { source: '', destination: '' }),
+  locateSession(props.rule, parts.value, seconds.value, props.flow ?? { source: '', destination: '' }, props.path),
 );
 const nearest = computed(() => {
   if (located.value) return located.value.part;
+  const closer = closest(seconds.value, props.path);
   let best = 0;
   parts.value.forEach((part, index) => {
-    const distance = (item: SessionPart) => Math.abs(Number(item.time ?? 0) - seconds.value);
-    if (distance(part) < distance(parts.value[best]!)) best = index;
+    if (closer(part, parts.value[best]!)) best = index;
   });
   return best;
 });
@@ -97,36 +106,100 @@ const shown = computed(() =>
 );
 const marks = computed<ByteMark[]>(() => hitMarks(located.value?.conditions ?? []));
 
+// 说明不属于任何报文的内容从何而来。
+function fragmentNote(index: number) {
+  const { server } = parts.value[index]!,
+    before = parts.value
+      .slice(0, index)
+      .filter(part => part.server === server)
+      .at(-1)?.http;
+  if (!before) return '抓取开始时这条报文已经在传输，没有抓到头部，以下为原始内容';
+  if (before.body === 'partial' || before.body === 'missing') return '上一条报文没有抓全，这是它的后续内容';
+  return '跟在上一条报文之后，但不符合 HTTP 格式，可能是协议升级后的数据、隧道或伪装成 HTTP 的流量';
+}
+const visible = (text: string) => text.replaceAll('\r\n', '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '·');
 function render({ part, index }: { part: SessionPart; index: number }) {
   const own = index === located.value?.part ? marks.value : [],
-    all = opened.value.has(index),
-    lastMark = Math.max(0, ...own.map(mark => mark.offset + mark.length));
+    more = opened.value[index] ?? 0,
+    lastMark = Math.max(0, ...own.map(mark => mark.offset + mark.length)),
+    head = Math.min(part.http?.head ?? 0, part.bytes.length),
+    size = part.bytes.length - head;
+  const block = {
+    head: [] as ByteFragment[],
+    body: [] as ByteFragment[],
+    hex: [] as ByteFragment[],
+    title: '',
+    warning: '',
+    binary: '',
+    image: '',
+    strings: [] as string[],
+    hidden: 0,
+  };
   if (mode.value === 'hex') {
-    const limit = all ? part.bytes.length : Math.max(2048, Math.ceil(lastMark / 16) * 16);
+    const limit = Math.max(2048 + more * hexStep, Math.ceil(lastMark / 16) * 16);
     return {
-      text: [],
-      binary: markedHex(part.bytes, 0, limit, own),
+      ...block,
+      hex: markedHex(part.bytes, 0, limit, own),
       hidden: Math.max(0, part.bytes.length - limit),
     };
   }
-  const textEnd = Math.min(part.textEnd, all ? part.textEnd : Math.max(partLimit, lastMark));
-  const text = markedText(
-    part.bytes.subarray(0, textEnd),
-    own.filter(mark => mark.offset < textEnd),
-  ).map(item => ({
-    ...item,
-    // 控制字符换成可见占位。
-    text: item.text.replaceAll('\r\n', '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '·'),
-  }));
-  const binaryBytes = part.bytes.length - part.textEnd,
-    binaryLimit = all ? binaryBytes : Math.max(binaryPreview, lastMark - part.textEnd);
-  return {
-    text,
-    binary: binaryBytes ? markedHex(part.bytes, part.textEnd, binaryLimit, own) : [],
-    hidden: part.textEnd - textEnd + Math.max(0, binaryBytes - binaryLimit),
-  };
+  const slice = (start: number, end: number, charset?: string) =>
+    markedText(
+      part.bytes.subarray(start, end),
+      own
+        .filter(mark => mark.offset < end && mark.offset + mark.length > start)
+        .map(mark => {
+          const from = Math.max(mark.offset, start);
+          return { ...mark, offset: from - start, length: mark.offset + mark.length - from };
+        }),
+      charset,
+    ).map(item => ({ ...item, text: visible(item.text) }));
+  if (part.http) {
+    block.head = slice(0, head);
+    const last = block.head.at(-1);
+    if (last) last.text = last.text.trimEnd();
+    Object.assign(block, bodyNotes(part.http, new TextDecoder().decode(part.bytes.subarray(0, 64)), size));
+  } else if (data.value?.protocol === 'HTTP') block.warning = fragmentNote(index);
+  if (!size) return block;
+  if (part.textEnd > head) {
+    const end = Math.min(part.bytes.length, head + Math.max(partLimit + more * textStep, lastMark - head));
+    // 整理后的文字与原始位置不再对应，正文中有命中时保持原样。
+    const tidy =
+      part.http && formatted.value && lastMark <= head
+        ? readableBody(new TextDecoder(part.charset).decode(part.bytes.subarray(head)), part.http.type)
+        : undefined;
+    if (tidy === undefined) block.body = slice(head, end, part.charset);
+    else {
+      const limit = partLimit + more * textStep;
+      block.body = [{ text: visible(tidy.slice(0, limit)) }];
+      block.hidden = Math.max(0, tidy.length - limit);
+      return block;
+    }
+    block.hidden = part.bytes.length - end;
+    return block;
+  }
+  const bytes = part.bytes.subarray(head),
+    kind = binaryKind(bytes),
+    limit = Math.max(binaryPreview + more * hexStep, Math.ceil((lastMark - head) / 16) * 16);
+  block.binary = kind.label;
+  if (kind.image && part.http?.body === 'complete') block.image = kind.image;
+  if (!kind.sealed && !kind.image) block.strings = readableStrings(bytes);
+  block.hex = markedHex(part.bytes, head, limit, own);
+  block.hidden = Math.max(0, size - limit);
+  return block;
 }
 const blocks = computed(() => shown.value.map(item => ({ ...item, ...render(item) })));
+// 图片来自被检测的流量，由使用者决定是否显示。
+function showImage(index: number, type: string) {
+  const part = parts.value[index]!;
+  const url = URL.createObjectURL(new Blob([part.bytes.slice(part.http?.head ?? 0)], { type }));
+  images.value = { ...images.value, [index]: url };
+}
+function clearImages() {
+  for (const url of Object.values(images.value)) URL.revokeObjectURL(url);
+  images.value = {};
+}
+onBeforeUnmount(clearImages);
 const stamp = (part: SessionPart) =>
   part.time && data.value?.started_at
     ? formatTime(new Date(Date.parse(data.value.started_at) + Number(part.time) * 1000).toISOString(), {
@@ -134,7 +207,7 @@ const stamp = (part: SessionPart) =>
       })
     : '';
 function open(index: number) {
-  opened.value = new Set([...opened.value, index]);
+  opened.value = { ...opened.value, [index]: (opened.value[index] ?? 0) + 1 };
 }
 async function reveal() {
   side.value = 'all';
@@ -191,6 +264,9 @@ defineExpose({ align, packet, reveal });
             ></span
           ></span
         >
+        <a-checkbox v-if="mode === 'text' && data.protocol === 'HTTP'" v-model:checked="formatted"
+          >整理正文格式</a-checkbox
+        >
         <a-radio-group button-style="solid" v-model:value="side" size="small" aria-label="显示方向"
           ><a-radio-button value="all">双向</a-radio-button><a-radio-button value="client">客户端</a-radio-button
           ><a-radio-button value="server">服务端</a-radio-button></a-radio-group
@@ -214,21 +290,41 @@ defineExpose({ align, packet, reveal });
           <header>
             <strong>{{ block.part.server ? '服务端 → 客户端' : '客户端 → 服务端' }}</strong>
             <span class="muted">{{ stamp(block.part) }} · {{ formatBytes(block.part.bytes.length) }}</span>
+            <span v-if="block.part.http?.request" class="session-request muted" :title="block.part.http.request"
+              >响应 {{ block.part.http.request }}</span
+            >
           </header>
           <pre
-            v-if="block.text.length"
-          ><template v-for="(item, at) in block.text" :key="at"><mark v-if="item.kind">{{ item.text }}</mark><template v-else>{{ item.text }}</template></template></pre>
-          <template v-if="block.binary.length">
-            <p v-if="mode === 'text'" class="muted">
-              {{ block.text.length ? '正文为二进制内容' : '二进制内容' }}，共
-              {{ formatBytes(block.part.bytes.length - block.part.textEnd) }}
-            </p>
+            v-if="block.head.length"
+          ><template v-for="(item, at) in block.head" :key="at"><mark v-if="item.kind">{{ item.text }}</mark><template v-else>{{ item.text }}</template></template></pre>
+          <p v-if="block.title" class="session-title muted">
+            {{ block.title }}<template v-if="block.binary"> · {{ block.binary }}</template>
+          </p>
+          <p v-else-if="block.binary" class="session-title muted">{{ block.binary }}</p>
+          <p v-if="block.warning" class="session-warning">{{ block.warning }}</p>
+          <pre
+            v-if="block.body.length"
+          ><template v-for="(item, at) in block.body" :key="at"><mark v-if="item.kind">{{ item.text }}</mark><template v-else>{{ item.text }}</template></template></pre>
+          <img v-if="images[block.index]" :src="images[block.index]" alt="响应正文中的图片" />
+          <a-button
+            v-else-if="block.image"
+            size="small"
+            class="session-image"
+            @click="showImage(block.index, block.image)"
+            >显示图片</a-button
+          >
+          <template v-if="block.strings.length">
+            <p class="muted">其中的可读内容</p>
+            <pre class="session-strings">{{ block.strings.join('\n') }}</pre>
+          </template>
+          <template v-if="block.hex.length">
+            <p v-if="block.strings.length" class="muted">十六进制</p>
             <pre
               class="session-hex"
-            ><template v-for="(item, at) in block.binary" :key="at"><mark v-if="item.kind">{{ item.text }}</mark><template v-else>{{ item.text }}</template></template></pre>
+            ><template v-for="(item, at) in block.hex" :key="at"><mark v-if="item.kind">{{ item.text }}</mark><template v-else>{{ item.text }}</template></template></pre>
           </template>
           <a-button v-if="block.hidden" type="link" size="small" @click="open(block.index)"
-            >显示其余 {{ formatBytes(block.hidden) }}</a-button
+            >继续显示，剩余 {{ formatBytes(block.hidden) }}</a-button
           >
         </section>
       </div>
@@ -298,6 +394,33 @@ defineExpose({ align, packet, reveal });
 .session-part p {
   margin: 6px 0 4px;
   font-size: 12px;
+}
+.session-part header strong {
+  flex: none;
+}
+.session-part header .session-request {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-part .session-title {
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+.session-part .session-warning {
+  color: var(--warning);
+}
+.session-part .session-strings {
+  max-height: 180px;
+  overflow: auto;
+}
+.session-part img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
 }
 .session-part mark {
   padding: 1px 2px;
