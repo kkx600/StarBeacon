@@ -275,6 +275,10 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			}
 		})
 		group.Go(func() error {
+			api.RunUpgradeRollouts(run, 3*time.Second)
+			return nil
+		})
+		group.Go(func() error {
 			rules := c.BuiltinRules
 			if rules == "" {
 				rules = sharedFile("rules", "builtin.sbrules")

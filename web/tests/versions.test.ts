@@ -1,4 +1,4 @@
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shallowRef } from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
@@ -26,7 +26,6 @@ vi.mock('../packages/shared/src/composables/useFeedback', () => ({
   useConfirm: () => ({ confirm }),
   useFeedback: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
-vi.mock('vue-router', async original => ({ ...(await original<object>()), onBeforeRouteLeave: vi.fn() }));
 
 const release = (version: string) => ({ label: version, version, commit: 'a'.repeat(40), database_schema: 119 });
 const operation = (phase: string, extra: Partial<UpgradeOperation> = {}): UpgradeOperation => ({
@@ -170,6 +169,30 @@ describe('平台升级', () => {
     const calls = request.mock.calls.length;
     await vi.advanceTimersByTimeAsync(10_000);
     expect(request.mock.calls.length).toBe(calls);
+  });
+
+  it('采集器可以升级和回退检测引擎，记录中显示引擎版本', async () => {
+    const history = [
+      operation('done', { id: 'req_engine', kind: 'engine', engine_from: '8.0.7', engine_to: '8.0.10' }),
+    ];
+    request.mockResolvedValue(view());
+    wrapper = mount(UpgradePanel, {
+      props: { api: { request, upload }, path: '/upgrade', product: '采集器' },
+      global: { plugins: [registerAnt] },
+    });
+    await flushPromises();
+    expect(button('回退到')).toBeUndefined();
+    await button('升级检测引擎')!.trigger('click');
+    request
+      .mockResolvedValueOnce({ id: 'req_engine', version: 'latest' })
+      .mockResolvedValue(view({ engine: { version: '8.0.10', previous: '8.0.7' }, history }));
+    await accept();
+    expect(request).toHaveBeenCalledWith('/upgrade/engine', { method: 'POST', body: { version: 'latest' } });
+    expect(wrapper.text()).toContain('检测引擎已经是 8.0.10');
+    expect(wrapper.text()).toContain('8.0.7 → 8.0.10');
+    await button('回退到 8.0.7')!.trigger('click');
+    await accept();
+    expect(request).toHaveBeenCalledWith('/upgrade/engine-rollback', { method: 'POST', body: { version: '8.0.7' } });
   });
 
   it('读取失败或内容不完整时可以重试', async () => {
@@ -387,76 +410,158 @@ describe('探针升级', () => {
     ...extra,
   });
   const target = { ...pack, product: 'collector' as const };
-  const states: Record<string, (UpgradeView | ApiError)[]> = {};
-  const applied: string[] = [];
   const fleet = [
     sensor('a'),
     sensor('b'),
-    sensor('c'),
     sensor('d', { console: false }),
     sensor('e', { health: { version: 'v1.1.0' } }),
     sensor('f', { health: { version: 'v0.9.0' } }),
   ];
+  const step = (ordinal: number, id: string, state: string, extra: object = {}) => ({
+    ordinal,
+    batch: ordinal,
+    sensor_id: id,
+    sensor_name: '探针 ' + id,
+    registration_id: 'registration_' + id,
+    state,
+    code: '',
+    message: '',
+    from_version: 'v1.0.0',
+    to_version: 'v1.1.0',
+    started_at: null,
+    upgraded_at: null,
+    finished_at: null,
+    ...extra,
+  });
+  const body = () => new DOMWrapper(document.body);
+  let rollouts: Record<string, any>[] = [];
+  let submitted: Record<string, any>[] = [];
   beforeEach(async () => {
-    applied.length = 0;
-    for (const id of ['a', 'b', 'c']) states[id] = [];
-    request.mockImplementation(async (path: string, options?: { method?: string }) => {
+    rollouts = [];
+    submitted = [];
+    request.mockImplementation(async (path: string, options?: { method?: string; body?: any }) => {
       if (path === '/upgrade/collectors') return { enabled: true, package: target };
       if (path.startsWith('/sensors?')) return { items: fleet };
-      const tracked = path.match(/^\/sensors\/(\w)\/console\/upgrade$/);
-      if (tracked) {
-        const next = states[tracked[1]!]!.shift()!;
-        if (next instanceof ApiError) throw next;
-        return next;
+      if (path === '/upgrade-rollouts' && options?.method === 'POST') {
+        submitted.push(options.body);
+        if (submitted.length === 1) throw new ApiError(409, 'upgrade_target_unavailable', '探针 b：正在另一项升级中');
+        const { id, spec } = options.body;
+        rollouts = [
+          {
+            id,
+            spec,
+            creator_name: 'admin',
+            state: 'running',
+            code: '',
+            current_batch: 0,
+            created_at: '2026-12-28T01:00:00Z',
+            deadline: '2026-12-28T02:00:00Z',
+            observation_started_at: null,
+            finished_at: null,
+            stop_reason: '',
+            targets: spec.sensors.map((name: string, index: number) =>
+              step(index, name, index ? 'queued' : 'running', index ? {} : { message: 'starting' }),
+            ),
+          },
+        ];
+        return rollouts[0];
       }
-      if (options?.method === 'POST') {
-        applied.push(path.split('/').at(-1)!);
-        return { sensor_id: 'a', version: 'v1.1.0' };
+      if (path.startsWith('/upgrade-rollouts?')) return { items: [...rollouts], next_cursor: '' };
+      if (path.endsWith('/stop')) {
+        rollouts[0] = {
+          ...rollouts[0],
+          state: 'stopping',
+          code: 'operator_stopped',
+          stop_reason: options!.body.reason,
+        };
+        return rollouts[0];
       }
-      return {};
+      if (path.startsWith('/upgrade-rollouts/')) return rollouts[0];
+      throw new Error(path);
     });
-    wrapper = mount(CollectorUpgrade, { global: { plugins: [registerAnt] } });
+    wrapper = mount(CollectorUpgrade, { attachTo: document.body, global: { plugins: [registerAnt] } });
     await flushPromises();
   });
   const row = (name: string) => wrapper.findAll('tbody tr').find(item => item.text().includes('探针 ' + name))!;
-  async function selectAll() {
-    await wrapper.get('thead input[type="checkbox"]').setValue(true);
+  async function press(label: string) {
+    const compact = (text: string) => text.replace(/\s/g, '');
+    await body()
+      .findAll('button')
+      .find(item => compact(item.text()) === compact(label))!
+      .trigger('click');
     await flushPromises();
   }
 
-  it('说明不能升级的原因，逐台升级并在重启期间等待', async () => {
+  it('说明不能升级的原因，提交后由平台分批执行，离开页面不影响进度', async () => {
     expect(row('d').text()).toContain('没有建立管理通道');
     expect(row('e').text()).toContain('已是目标版本');
     expect(row('f').text()).toContain('增量包只能用于 v1.0.0');
-    await selectAll();
-    expect(button('升级所选')!.text()).toContain('3');
-    await button('升级所选')!.trigger('click');
-    const done = view({ version: 'v1.1.0', history: [operation('done')] });
-    states.a = [view({ active: operation('starting') }), new ApiError(503, 'console_disconnected', '断开'), done];
-    states.b = [done];
-    states.c = [done];
-    await accept();
-    expect(applied).toEqual(['a']);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(row('a').text()).toContain('启动新版本');
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(row('a').text()).toContain('等待重新连接');
-    expect(row('b').text()).toContain('等待');
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(row('a').text()).toContain('已升级到 v1.1.0');
-    expect(applied).toEqual(['a', 'b']);
-    await vi.advanceTimersByTimeAsync(6000);
-    expect(applied).toEqual(['a', 'b', 'c']);
+    expect(wrapper.text()).toContain('还没有升级任务');
+    await wrapper.get('thead input[type="checkbox"]').setValue(true);
+    await flushPromises();
+    expect(button('升级采集器')!.text()).toContain('2');
+    expect(button('升级检测引擎')!.text()).toContain('4');
+    await button('升级采集器')!.trigger('click');
+    await flushPromises();
+    expect(body().text()).toContain('目标版本 v1.1.0');
+    await body().get('.ant-modal form').trigger('submit');
+    await flushPromises();
+    expect(body().text()).toContain('正在另一项升级中');
+    await body().get('.ant-modal form').trigger('submit');
+    await flushPromises();
+    expect(submitted[1]).toEqual(submitted[0]);
+    expect(submitted[1]!.spec).toEqual({
+      name: '升级采集器到 v1.1.0',
+      product: 'collector',
+      version: 'v1.1.0',
+      sensors: ['a', 'b'],
+      auto_rollback: true,
+      canary_count: 1,
+      batch_size: 1,
+      observation_seconds: 120,
+      timeout_seconds: 3600,
+    });
+    expect(body().text()).toContain('0 / 2 台已完成');
+    expect(body().text()).toContain('启动新版本');
+    rollouts[0] = {
+      ...rollouts[0],
+      state: 'blocked',
+      code: 'target_anomaly',
+      finished_at: '2026-12-28T01:10:00Z',
+      targets: [step(0, 'a', 'reverted', { code: 'engine_health_failed' }), step(1, 'b', 'stopped')],
+    };
+    const reads = () => request.mock.calls.filter(([path]) => String(path).startsWith('/sensors?')).length;
+    const before = reads();
+    await vi.advanceTimersByTimeAsync(4000);
+    await flushPromises();
+    expect(body().text()).toContain('检测引擎没有正常检测');
+    expect(body().text()).toContain('后面的批次没有开始');
+    expect(body().text()).not.toContain('停止后面的批次');
+    expect(reads()).toBe(before + 1);
+    const calls = request.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(request.mock.calls.length).toBe(calls);
   });
 
-  it('一台失败后停止，不影响其余采集器', async () => {
-    await selectAll();
-    await button('升级所选')!.trigger('click');
-    states.a = [view({ history: [operation('restored', { message: '启动服务失败' })] })];
-    await accept();
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(row('a').text()).toContain('启动服务失败');
-    expect(row('b').text()).toContain('前一台没有成功，已停止');
-    expect(applied).toEqual(['a']);
+  it('检测引擎不填写版本，执行中可以说明原因后停止', async () => {
+    submitted.push({});
+    await wrapper.get('thead input[type="checkbox"]').setValue(true);
+    await flushPromises();
+    await button('升级检测引擎')!.trigger('click');
+    await flushPromises();
+    expect(body().text()).toContain('自己的软件源');
+    await body().get('.ant-modal form').trigger('submit');
+    await flushPromises();
+    expect(submitted[1]!.spec).toMatchObject({ product: 'engine', sensors: ['a', 'b', 'e', 'f'], batch_size: 3 });
+    expect(submitted[1]!.spec.version).toBeUndefined();
+    await body().get('input[aria-label="停止原因"]').setValue('改到维护窗口');
+    await body().get('.rollout-stop').trigger('submit');
+    await flushPromises();
+    expect(body().text()).toContain('正在停止');
+    expect(body().text()).toContain('原因：改到维护窗口');
+    await body().get('.ant-modal-close').trigger('click');
+    await flushPromises();
+    await press('查看');
+    expect(body().text()).toContain('0 / 4 台已完成');
   });
 });

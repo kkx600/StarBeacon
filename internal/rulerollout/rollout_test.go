@@ -4,11 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kkx600/StarBeacon/internal/rollout"
 	"github.com/kkx600/StarBeacon/internal/rulesync"
 )
 
 func valid() Create {
-	return Create{ID: "rollout_test", Spec: Spec{Name: "办公探针规则发布", Plans: []Selection{{"sync_a", 1}, {"sync_b", 2}, {"sync_c", 1}, {"sync_d", 1}}, CanaryCount: 1, BatchSize: 2, ObservationSeconds: 30, TimeoutSeconds: 300}}
+	return Create{ID: "rollout_test", Spec: Spec{Name: "办公探针规则发布", Plans: []Selection{{"sync_a", 1}, {"sync_b", 2}, {"sync_c", 1}, {"sync_d", 1}}, Schedule: rollout.Schedule{CanaryCount: 1, BatchSize: 2, ObservationSeconds: 30, TimeoutSeconds: 300}}}
 }
 func TestFrozenSelectionAndBounds(t *testing.T) {
 	c := valid()
@@ -39,11 +40,11 @@ func TestFrozenSelectionAndBounds(t *testing.T) {
 		t.Fatal("非法批次大小未拒绝")
 	}
 	for _, reason := range []string{"", " 需要停止", "停止\n发布", strings.Repeat("停", 513), string([]byte{0xff})} {
-		if (Stop{reason}).Validate() == nil {
+		if (Stop{Reason: reason}).Validate() == nil {
 			t.Fatal("停止原因未校验")
 		}
 	}
-	if (Stop{"现场维护，停止后续发布"}).Validate() != nil {
+	if (Stop{Reason: "现场维护，停止后续发布"}).Validate() != nil {
 		t.Fatal("有效原因未接受")
 	}
 	for _, s := range []string{"succeeded", "stopped", "blocked"} {

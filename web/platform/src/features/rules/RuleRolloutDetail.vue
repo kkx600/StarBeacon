@@ -62,7 +62,7 @@ function inspect(ordinal: number) {
     <a-descriptions-item label="发布规则摘要" :span="2"
       ><span class="technical">{{ rollout.package_sha256 }}</span></a-descriptions-item
     >
-    <a-descriptions-item v-if="rollout.spec.quality" label="持续丢包自动回退" :span="2">{{
+    <a-descriptions-item v-if="rollout.spec.quality" label="自动回退" :span="2">{{
       policySummary(rollout.spec.quality)
     }}</a-descriptions-item>
     <a-descriptions-item label="批次设置"
@@ -126,7 +126,7 @@ function inspect(ordinal: number) {
         ><span v-else class="field-hint">尚未提交</span>
       </li>
       <li v-if="target.run?.quality?.rollback_task_id">
-        <span>持续丢包回退</span
+        <span>自动回退</span
         ><RouterLink :to="{ path: taskPath ?? '/sensors/tasks', query: { task: target.run.quality.rollback_task_id } }"
           >查看独立任务</RouterLink
         >

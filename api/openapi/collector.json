@@ -104,6 +104,18 @@
                         }
                       }
                     },
+                    "engine": {
+                      "type": "object",
+                      "description": "最近一次升级检测引擎后的版本，没有升级过时不返回。",
+                      "properties": {
+                        "version": {
+                          "type": "string"
+                        },
+                        "previous": {
+                          "type": "string"
+                        }
+                      }
+                    },
                     "pending": {
                       "type": "boolean"
                     },
@@ -127,7 +139,9 @@
                           "enum": [
                             "install",
                             "upgrade",
-                            "rollback"
+                            "rollback",
+                            "engine",
+                            "engine_rollback"
                           ]
                         },
                         "phase": {
@@ -286,7 +300,9 @@
                             "enum": [
                               "install",
                               "upgrade",
-                              "rollback"
+                              "rollback",
+                              "engine",
+                              "engine_rollback"
                             ]
                           },
                           "phase": {
@@ -567,6 +583,131 @@
     "/api/local/v1/upgrade/rollback": {
       "post": {
         "summary": "回退采集器到上一个版本",
+        "x-required-role": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "确认时看到的目标版本，与实际不一致时拒绝执行。"
+                  },
+                  "skip_backup": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "请求已提交，由主机上的升级服务执行，进度见状态接口。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          },
+          "409": {
+            "description": "没有可以回退的版本，或已有升级正在进行"
+          }
+        }
+      }
+    },
+    "/api/local/v1/upgrade/engine": {
+      "post": {
+        "summary": "升级检测引擎",
+        "description": "由主机上的升级服务从本机的软件源取得最新的 Suricata。没有更新的版本时不改动，新版本没有正常检测时恢复原来的版本。",
+        "x-required-role": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "version"
+                ],
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "description": "固定为 latest，实际版本写入升级记录。"
+                  },
+                  "skip_backup": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "请求已提交，由主机上的升级服务执行，进度见状态接口。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录"
+          },
+          "403": {
+            "description": "需要管理员角色和有效的 CSRF 令牌"
+          },
+          "409": {
+            "description": "已有升级正在进行，或本机不能在页面上升级"
+          }
+        }
+      }
+    },
+    "/api/local/v1/upgrade/engine-rollback": {
+      "post": {
+        "summary": "回退到升级前的检测引擎",
         "x-required-role": "admin",
         "requestBody": {
           "required": true,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { Select, InputNumber, Switch } from 'ant-design-vue';
+import { CheckboxGroup, Select, InputNumber, Switch } from 'ant-design-vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { registerAnt } from '../packages/shared/src/ant';
 import RulePublicationsDialog from '../platform/src/features/rules/RulePublicationsDialog.vue';
@@ -103,12 +103,22 @@ describe('规则一次发布到全部采集器', () => {
     expect(button('发布到全部采集器')?.disabled).toBe(true);
     fields[2]!.vm.$emit('update:value', 20);
     await flushPromises();
+    expect(button('发布到全部采集器')?.disabled).toBe(false);
+    wrapper.getComponent(CheckboxGroup).vm.$emit('update:value', ['resources', 'alerts']);
+    await flushPromises();
+    expect(button('发布到全部采集器')?.disabled).toBe(true);
+    const extra = wrapper.findAllComponents(InputNumber).slice(-2);
+    [5, 600].forEach((value, i) => extra[i]!.vm.$emit('update:value', value));
+    await flushPromises();
     const quality = {
       drop_bps: 210,
       increase_bps: 115,
       duration_seconds: 20,
       min_packets: 1000,
       observation_seconds: 60,
+      triggers: ['resources', 'alerts'],
+      alert_ratio: 5,
+      min_alerts: 600,
     };
     const release = { ...publication, quality };
     request.mockResolvedValueOnce(release).mockResolvedValueOnce({
@@ -130,6 +140,7 @@ describe('规则一次发布到全部采集器', () => {
             packets: '3000',
             drops: '100',
             sustained_packets: '2500',
+            decision: 'quality_alert_surge',
             rollback_task_id: 'restore_a',
           },
         },
@@ -142,6 +153,8 @@ describe('规则一次发布到全部采集器', () => {
     (document.querySelector('button.record-link') as HTMLButtonElement).click();
     await flushPromises();
     expect(document.body.textContent).toContain('基线丢包 1／2000');
+    expect(document.body.textContent).toContain('告警量达到基线 5 倍且每分钟不少于 600 条');
+    expect(document.body.textContent).toContain('回退原因：告警量激增');
     for (const task of ['apply_a', 'restore_a'])
       expect(document.querySelector('a[href="/sensors/tasks?task=' + task + '"]')).not.toBeNull();
     wrapper.unmount();

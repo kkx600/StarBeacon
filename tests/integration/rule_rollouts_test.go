@@ -19,6 +19,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/enginehealth"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/replay"
+	"github.com/kkx600/StarBeacon/internal/rollout"
 	"github.com/kkx600/StarBeacon/internal/rulerollout"
 	"github.com/kkx600/StarBeacon/internal/rulesync"
 	"github.com/kkx600/StarBeacon/internal/store"
@@ -51,7 +52,7 @@ func newRolloutFixture(t *testing.T, ctx context.Context) *rolloutFixture {
 }
 func (f *rolloutFixture) create(t *testing.T, ctx context.Context, prefix string, count int) rulerollout.Create {
 	t.Helper()
-	c := rulerollout.Create{ID: "rollout_" + prefix, Spec: rulerollout.Spec{Name: "办公探针规则分批发布", CanaryCount: 1, BatchSize: 2, ObservationSeconds: 30, TimeoutSeconds: 600}}
+	c := rulerollout.Create{ID: "rollout_" + prefix, Spec: rulerollout.Spec{Name: "办公探针规则分批发布", Schedule: rollout.Schedule{CanaryCount: 1, BatchSize: 2, ObservationSeconds: 30, TimeoutSeconds: 600}}}
 	for i := 0; i < count; i++ {
 		name := fmt.Sprintf("%s_%d", prefix, i)
 		s := rulesync.Spec{Name: "探针同步 " + name, SensorID: "sensor_" + name, RegistrationID: "registration_" + name, PackageID: f.rule.ID, PackageRevision: f.rule.Revision, PositiveSampleID: "rollout_sample_0", NegativeSampleID: "rollout_sample_1", IntervalSeconds: 30}

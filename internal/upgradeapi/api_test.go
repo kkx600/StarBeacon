@@ -16,6 +16,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/clientip"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/upgrade"
 )
 
@@ -227,5 +228,44 @@ func TestUnavailableHostsExplainWhy(t *testing.T) {
 		if code, out := b.call(method, target, strings.NewReader("{}")); code != 409 || out["code"] != "upgrade_unavailable" {
 			t.Errorf("%s：%d %v", path, code, out)
 		}
+	}
+}
+
+func TestEngineRequestsUseLatestAndRecordedPreviousVersion(t *testing.T) {
+	b := newBench(t)
+	handler := Handler{Desk: b.desk, Product: upgrade.ProductCollector, Audit: func(_ *http.Request, action, target string) error {
+		b.audits = append(b.audits, action+" "+target)
+		return nil
+	}}
+	call := func(serve http.HandlerFunc, version string) int {
+		t.Helper()
+		request := httptest.NewRequest("POST", "/engine", strings.NewReader(`{"version":"`+version+`"}`))
+		request.Header.Set("Content-Type", "application/json")
+		// 平台经管理通道提交时，升级记录沿用平台的请求编号。
+		request = request.WithContext(model.WithRequestMetadata(request.Context(), model.RequestMetadata{RequestID: "upgrade_from_platform"}))
+		response := httptest.NewRecorder()
+		serve(response, request)
+		return response.Code
+	}
+	if code := call(handler.EngineRollback(), "8.0.7"); code != 409 {
+		t.Fatal("没有上一版本时接受了回退", code)
+	}
+	b.publish(upgrade.State{Engine: &upgrade.EngineState{Version: "8.0.10", Previous: "8.0.7"}})
+	if code := call(handler.EngineRollback(), "8.0.6"); code != 409 {
+		t.Fatal("接受了与记录不符的版本", code)
+	}
+	if code := call(handler.Engine(), "latest"); code != 202 {
+		t.Fatal("没有提交引擎升级", code)
+	}
+	raw, err := os.ReadFile(filepath.Join(b.desk.Inbox, "request.json"))
+	var request upgrade.Request
+	if err != nil || json.Unmarshal(raw, &request) != nil || request.Action != upgrade.ActionEngine || request.ID != "upgrade_from_platform" {
+		t.Fatal("升级请求不符", request, err)
+	}
+	if code := call(handler.EngineRollback(), "8.0.7"); code != 409 {
+		t.Fatal("升级进行中接受了回退", code)
+	}
+	if last := b.audits[len(b.audits)-1]; last != "engine latest" {
+		t.Fatal("没有记录审计", b.audits)
 	}
 }

@@ -75,19 +75,25 @@ type Operation struct {
 	Migrated bool   `json:"migrated,omitempty"`
 	Backup   string `json:"backup,omitempty"`
 	Message  string `json:"message,omitempty"`
+	// EngineFrom 与 EngineTo 只用于检测引擎的升级。Detecting 表示开始前引擎正在检测，完成后也必须在检测。
+	EngineFrom string `json:"engine_from,omitempty"`
+	EngineTo   string `json:"engine_to,omitempty"`
+	Detecting  bool   `json:"detecting,omitempty"`
 }
 
 // State 保存在程序目录旁边，由部署管理员所有；页面读取它的副本。
 type State struct {
-	SchemaVersion int         `json:"schema_version"`
-	Product       string      `json:"product"`
-	Mode          string      `json:"mode"`
-	Current       *Release    `json:"current,omitempty"`
-	Previous      *Release    `json:"previous,omitempty"`
-	Operation     *Operation  `json:"operation,omitempty"`
-	History       []Operation `json:"history,omitempty"`
-	KeyID         string      `json:"key_id,omitempty"`
-	UpdatedAt     time.Time   `json:"updated_at"`
+	SchemaVersion int      `json:"schema_version"`
+	Product       string   `json:"product"`
+	Mode          string   `json:"mode"`
+	Current       *Release `json:"current,omitempty"`
+	Previous      *Release `json:"previous,omitempty"`
+	// Engine 在升级过检测引擎之后才有内容。
+	Engine    *EngineState `json:"engine,omitempty"`
+	Operation *Operation   `json:"operation,omitempty"`
+	History   []Operation  `json:"history,omitempty"`
+	KeyID     string       `json:"key_id,omitempty"`
+	UpdatedAt time.Time    `json:"updated_at"`
 }
 
 // Runtime 负责实际的服务。directory 总是某个版本的程序目录。
@@ -110,6 +116,9 @@ type Manager struct {
 	Root    string
 	KeyID   string
 	Runtime Runtime
+	// Engine 只在采集器上提供。EngineWait 是等待引擎装载规则并开始检测的最长时间。
+	Engine     Engine
+	EngineWait time.Duration
 	// Report 在状态变化后调用，用来更新页面可以读取的副本。
 	Report func(State)
 	// Now 只影响记录中的时间。
@@ -460,7 +469,14 @@ func (m *Manager) Recover(ctx context.Context) (State, error) {
 		s, _ = m.abandon(s, errors.New("升级在准备阶段中断，服务没有变化"))
 		return s, nil
 	}
-	s, _ = m.restore(ctx, s, errors.New("升级过程被中断"))
+	if s.Operation.Kind == KindEngine || s.Operation.Kind == KindEngineRollback {
+		if m.Engine == nil {
+			return s, ErrInterrupted
+		}
+		s, _ = m.restoreEngine(ctx, s, errors.New("升级过程被中断"))
+	} else {
+		s, _ = m.restore(ctx, s, errors.New("升级过程被中断"))
+	}
 	if s.Operation.Phase == PhaseStuck {
 		return s, errors.New(s.Operation.Message)
 	}

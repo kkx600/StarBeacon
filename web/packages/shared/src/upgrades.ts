@@ -6,7 +6,7 @@ export interface ReleaseRef {
 }
 export interface UpgradeOperation {
   id: string;
-  kind: 'install' | 'upgrade' | 'rollback';
+  kind: 'install' | 'upgrade' | 'rollback' | 'engine' | 'engine_rollback';
   phase: string;
   from?: ReleaseRef;
   to?: ReleaseRef;
@@ -14,6 +14,8 @@ export interface UpgradeOperation {
   started: string;
   finished?: string;
   message?: string;
+  engine_from?: string;
+  engine_to?: string;
 }
 export interface UpgradePackage {
   product: 'platform' | 'collector';
@@ -36,6 +38,7 @@ export interface UpgradeView {
   key_id?: string;
   current: ReleaseRef | null;
   previous: ReleaseRef | null;
+  engine?: { version: string; previous?: string };
   pending: boolean;
   active: UpgradeOperation | null;
   package: UpgradePackage | null;
@@ -78,7 +81,13 @@ export function validUpgradeView(value: unknown): value is UpgradeView {
   );
 }
 
-export const upgradeKinds: Record<string, string> = { install: '安装', upgrade: '升级', rollback: '回退' };
+export const upgradeKinds: Record<string, string> = {
+  install: '安装',
+  upgrade: '升级',
+  rollback: '回退',
+  engine: '升级检测引擎',
+  engine_rollback: '回退检测引擎',
+};
 export const packageKinds = { full: '全量包', update: '增量包' } as const;
 // 与升级程序的阶段顺序一致，采集器没有备份和数据库步骤。
 export const upgradeSteps = [
@@ -89,6 +98,13 @@ export const upgradeSteps = [
   { phase: 'starting', title: '启动新版本' },
   { phase: 'checking', title: '核对运行' },
 ] as const;
+// 升级记录中的版本变化。检测引擎与程序的版本分别记录。
+export function upgradeVersions(item: UpgradeOperation): string {
+  const engine = item.kind.startsWith('engine');
+  const from = engine ? item.engine_from : item.from?.version;
+  const to = engine ? item.engine_to : item.to?.version;
+  return (from ? from + ' → ' : '') + (to ?? '—');
+}
 export function upgradeResult(item: UpgradeOperation): {
   text: string;
   tone: 'success' | 'warning' | 'danger' | 'info';

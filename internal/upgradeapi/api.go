@@ -4,6 +4,7 @@
 package upgradeapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/buildinfo"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/upgrade"
 )
 
@@ -32,16 +34,18 @@ type View struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`
 	// Enabled 表示本机可以在页面上升级。Reason 说明不可用的原因。
-	Enabled  bool                `json:"enabled"`
-	Reason   string              `json:"reason,omitempty"`
-	Mode     string              `json:"mode,omitempty"`
-	KeyID    string              `json:"key_id,omitempty"`
-	Current  *upgrade.Release    `json:"current"`
-	Previous *upgrade.Release    `json:"previous"`
-	Pending  bool                `json:"pending"`
-	Active   *upgrade.Operation  `json:"active"`
-	Package  *upgrade.Summary    `json:"package"`
-	History  []upgrade.Operation `json:"history"`
+	Enabled  bool             `json:"enabled"`
+	Reason   string           `json:"reason,omitempty"`
+	Mode     string           `json:"mode,omitempty"`
+	KeyID    string           `json:"key_id,omitempty"`
+	Current  *upgrade.Release `json:"current"`
+	Previous *upgrade.Release `json:"previous"`
+	// Engine 是最近一次升级检测引擎后的版本，没有升级过时为空。只有采集器提供。
+	Engine  *upgrade.EngineState `json:"engine,omitempty"`
+	Pending bool                 `json:"pending"`
+	Active  *upgrade.Operation   `json:"active"`
+	Package *upgrade.Summary     `json:"package"`
+	History []upgrade.Operation  `json:"history"`
 }
 
 // Available 返回页面升级不可用的原因，可用时为空。
@@ -66,7 +70,7 @@ func (h Handler) view() (View, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Mode, out.Current, out.Previous, out.Pending = state.Mode, state.Current, state.Previous, pending
+	out.Mode, out.Current, out.Previous, out.Engine, out.Pending = state.Mode, state.Current, state.Previous, state.Engine, pending
 	for i, item := range state.History {
 		// 备份位置和内部编号不需要显示在页面上。
 		item.Backup = ""
@@ -95,6 +99,10 @@ func (h Handler) Register(m *http.ServeMux, prefix string, require func(bool, ht
 	m.HandleFunc("POST "+prefix+"/apply", require(true, h.submit(upgrade.ActionApply)))
 	m.HandleFunc("POST "+prefix+"/rollback", require(true, h.submit(upgrade.ActionRollback)))
 }
+
+// Engine 与 EngineRollback 只用于采集器：升级或回退检测引擎。
+func (h Handler) Engine() http.HandlerFunc         { return h.submit(upgrade.ActionEngine) }
+func (h Handler) EngineRollback() http.HandlerFunc { return h.submit(upgrade.ActionEngineRollback) }
 
 func (h Handler) status(w http.ResponseWriter, r *http.Request) {
 	view, err := h.view()
@@ -177,10 +185,16 @@ func (h Handler) submit(action string) http.HandlerFunc {
 		}
 		// 确认框中看到的版本必须与实际要执行的一致，避免期间换了升级包。
 		target := ""
-		if action == upgrade.ActionRollback && view.Previous != nil {
+		switch {
+		case action == upgrade.ActionRollback && view.Previous != nil:
 			target = view.Previous.Version
-		} else if action == upgrade.ActionApply && view.Package != nil {
+		case action == upgrade.ActionApply && view.Package != nil:
 			target = view.Package.Version
+		case action == upgrade.ActionEngine:
+			// 可用版本由主机从软件源取得后才知道，升级记录中会写明。
+			target = "latest"
+		case action == upgrade.ActionEngineRollback && view.Engine != nil:
+			target = view.Engine.Previous
 		}
 		if target == "" || target != input.Version {
 			httpapi.Fail(w, r, 409, "upgrade_target_changed", "目标版本已经变化，请刷新后重新确认")
@@ -189,7 +203,9 @@ func (h Handler) submit(action string) http.HandlerFunc {
 		if !h.audit(w, r, action, target) {
 			return
 		}
-		request := upgrade.Request{ID: httpapi.RequestID(r), Action: action, Actor: httpapi.Principal(r).Username, SkipBackup: input.SkipBackup, Requested: time.Now().UTC()}
+		// 平台经管理通道提交时沿用平台的请求编号，平台据此核对结果。
+		id := cmp.Or(model.RequestMetadataFrom(r.Context()).RequestID, httpapi.RequestID(r))
+		request := upgrade.Request{ID: id, Action: action, Actor: httpapi.Principal(r).Username, SkipBackup: input.SkipBackup, Requested: time.Now().UTC()}
 		if err := h.Desk.Submit(request); err != nil {
 			Reject(w, r, err)
 			return

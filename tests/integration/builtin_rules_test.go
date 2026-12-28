@@ -44,7 +44,7 @@ func TestBuiltinRulesStaySealedWhileRemainingPublishable(t *testing.T) {
 	require(t, err)
 	db.Runtime.RuleVault = vault
 	keys := t.TempDir()
-	require(t, upgrade.Main(ctx, []string{"keys", "--dir", keys}, new(bytes.Buffer), nil))
+	require(t, upgrade.Main(ctx, []string{"keys", "--dir", keys}, new(bytes.Buffer), upgrade.Collector{}))
 	private, err := upgrade.LoadPrivateKey(filepath.Join(keys, "release.key"))
 	require(t, err)
 	samples, err := replay.NewLocal(filepath.Join(t.TempDir(), "samples"), 100<<20)

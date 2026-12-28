@@ -78,6 +78,9 @@ func issueQualityRollback(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, 
 		return err
 	}
 	if !qualityHealth(health, v, signer, now) {
+		if r.Quality.Decision == rulesync.QualityEngine {
+			return waitRuleQuality(ctx, tx, u.TenantID, p.ID, r, "quality_waiting_engine")
+		}
 		return hold("rules_digest_changed")
 	}
 	pub := signer.Public().(ed25519.PublicKey)
@@ -163,7 +166,7 @@ func issueQualityRollback(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, 
 		return err
 	}
 	r.Quality.RollbackTaskID = task
-	if err := insertOperationAuditReason(ctx, tx, u, "rules.release.rollback", task, r.ID, rulesync.QualityLoss); err != nil {
+	if err := insertOperationAuditReason(ctx, tx, u, "rules.release.rollback", task, r.ID, r.Quality.Decision); err != nil {
 		return err
 	}
 	if err := queueDeviceNotice(ctx, tx, u.TenantID, r.ID, "failed", now); err != nil {

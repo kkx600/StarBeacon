@@ -8,6 +8,7 @@ import {
   upgradeKinds,
   upgradeResult,
   upgradeSteps,
+  upgradeVersions,
   validUpgradeView,
   type UpgradePackage,
   type UpgradeView,
@@ -27,7 +28,8 @@ const error = shallowRef('');
 const submitting = shallowRef(false);
 const problem = shallowRef('');
 // 升级期间服务会重启，这段时间读取失败属于正常情况。
-const watching = shallowRef<{ version: string; from: string }>();
+type Action = 'apply' | 'rollback' | 'engine' | 'engine-rollback';
+const watching = shallowRef<{ action: Action; version: string }>();
 const reconnecting = shallowRef(false);
 const finished = shallowRef<{ ok: boolean; text: string }>();
 let controller: AbortController | undefined;
@@ -49,7 +51,7 @@ const running = computed(() => !!watching.value || !!view.value?.pending || !!vi
 const stuck = computed(() => view.value?.active?.phase === 'stuck');
 const columns = computed(() => [
   { title: '时间', key: 'started', width: 158 },
-  { title: '操作', key: 'kind', width: 72 },
+  { title: '操作', key: 'kind', width: props.product === '采集器' ? 120 : 72 },
   { title: '版本变化', key: 'versions', width: 220 },
   { title: '操作人', dataIndex: 'actor', width: 120, ellipsis: true },
   { title: '结果', key: 'result', width: 130 },
@@ -87,18 +89,24 @@ function settle(value: UpgradeView) {
   if (!target || value.pending || (value.active && value.active.phase !== 'stuck')) return;
   watching.value = undefined;
   const last = value.active ?? value.history[0];
+  const engine = target.action.startsWith('engine');
   finished.value =
-    value.version === target.version && last?.phase === 'done'
-      ? { ok: true, text: `${props.product}已经是 ${value.version}。刷新页面后使用新版本的界面。` }
+    last?.phase === 'done' && (engine || value.version === target.version)
+      ? {
+          ok: true,
+          text: engine
+            ? `检测引擎已经是 ${last.engine_to}。`
+            : `${props.product}已经是 ${value.version}。刷新页面后使用新版本的界面。`,
+        }
       : { ok: false, text: last?.message || '没有完成，请查看下面的记录。' };
 }
-async function submit(action: 'apply' | 'rollback', version: string) {
+async function submit(action: Action, version: string) {
   submitting.value = true;
   problem.value = '';
   finished.value = undefined;
   try {
     await props.api.request(`${props.path}/${action}`, { method: 'POST', body: { version } });
-    watching.value = { version, from: view.value?.version ?? '' };
+    watching.value = { action, version };
     await load(true);
   } catch (cause) {
     problem.value = cause instanceof Error ? cause.message : '提交失败，请重试。';
@@ -106,6 +114,17 @@ async function submit(action: 'apply' | 'rollback', version: string) {
   } finally {
     submitting.value = false;
   }
+}
+function confirmEngine(action: 'engine' | 'engine-rollback', version: string) {
+  dialogs.confirm({
+    title: action === 'engine' ? '升级检测引擎' : `检测引擎回退到 ${version}`,
+    content:
+      (action === 'engine' ? '从本机的软件源取得最新的 Suricata，没有更新的版本时不改动。' : '') +
+      '检测会中断一到几分钟，新版本没有正常检测时自动恢复。',
+    okText: action === 'engine' ? '开始升级' : '开始回退',
+    cancelText: '取消',
+    onOk: () => submit(action, version),
+  });
 }
 function confirm(action: 'apply' | 'rollback', version: string) {
   const backup = props.product === '平台' ? '开始前自动备份业务数据库，' : '';
@@ -207,6 +226,20 @@ defineExpose({ refresh: () => load(true) });
           <PackageUpload v-else :api="api" :path="path + '/package'" :product="product" @uploaded="uploaded" />
         </div>
       </section>
+      <section v-if="product === '采集器' && view.enabled && !running" class="panel">
+        <div class="panel-header">
+          <h2>检测引擎</h2>
+          <div class="filter-actions">
+            <a-button
+              v-if="view.engine?.previous"
+              :disabled="submitting"
+              @click="confirmEngine('engine-rollback', view.engine.previous)"
+              >回退到 {{ view.engine.previous }}</a-button
+            >
+            <a-button :disabled="submitting" @click="confirmEngine('engine', 'latest')">升级检测引擎</a-button>
+          </div>
+        </div>
+      </section>
       <section class="panel table-panel">
         <div class="panel-header"><h2>升级记录</h2></div>
         <StatePanel :empty="!view.history.length" description="还没有升级记录。">
@@ -214,9 +247,7 @@ defineExpose({ refresh: () => load(true) });
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'started'">{{ formatTime(record.started) }}</template>
               <template v-else-if="column.key === 'kind'">{{ upgradeKinds[record.kind] ?? '其他' }}</template>
-              <span v-else-if="column.key === 'versions'" class="technical"
-                >{{ record.from ? record.from.version + ' → ' : '' }}{{ record.to?.version ?? '—' }}</span
-              >
+              <span v-else-if="column.key === 'versions'" class="technical">{{ upgradeVersions(record) }}</span>
               <StatusTag
                 v-else-if="column.key === 'result'"
                 :value="upgradeResult(record).text"

@@ -32,6 +32,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/platform"
 	"github.com/kkx600/StarBeacon/internal/replay"
+	"github.com/kkx600/StarBeacon/internal/rollout"
 	"github.com/kkx600/StarBeacon/internal/rulerollout"
 	"github.com/kkx600/StarBeacon/internal/rulesync"
 	"github.com/kkx600/StarBeacon/internal/store"
@@ -175,7 +176,7 @@ func TestRuleRolloutTwoNativeProbesMTLSAndRealObservation(t *testing.T) {
 	require(t, err)
 	h := &liveHTTP{t: t, ctx: ctx, origin: web.URL, prefix: "/api/v1", client: &http.Client{Jar: jar, Timeout: 5 * time.Second}}
 	h.login(tenant, password)
-	c := rulerollout.Create{ID: "rollout_native", Spec: rulerollout.Spec{Name: "两个探针分批发布", CanaryCount: 1, BatchSize: 1, ObservationSeconds: 30, TimeoutSeconds: 600}}
+	c := rulerollout.Create{ID: "rollout_native", Spec: rulerollout.Spec{Name: "两个探针分批发布", Schedule: rollout.Schedule{CanaryCount: 1, BatchSize: 1, ObservationSeconds: 30, TimeoutSeconds: 600}}}
 	for i, p := range probes {
 		s := rulesync.Spec{Name: "原生同步 " + p.id.SensorID, SensorID: p.id.SensorID, RegistrationID: p.id.RegistrationID, PackageID: rule.ID, PackageRevision: rule.Revision, PositiveSampleID: samples[0], NegativeSampleID: samples[1], IntervalSeconds: 30}
 		var plan rulesync.Plan

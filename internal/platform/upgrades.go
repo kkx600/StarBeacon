@@ -1,17 +1,10 @@
 package platform
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"io"
 	"net/http"
 	"path/filepath"
-	"time"
 
-	"github.com/kkx600/StarBeacon/internal/console"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
-	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/upgrade"
 	"github.com/kkx600/StarBeacon/internal/upgradeapi"
 )
@@ -32,7 +25,10 @@ func (a *API) registerUpgrades(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/upgrade/collectors", a.Auth.Require(true, a.collectorPackage))
 	m.HandleFunc("PUT /api/v1/upgrade/collectors/package", a.Auth.Require(true, a.receiveCollectorPackage))
 	m.HandleFunc("DELETE /api/v1/upgrade/collectors/package", a.Auth.Require(true, a.discardCollectorPackage))
-	m.HandleFunc("POST /api/v1/upgrade/collectors/{id}", a.Auth.Require(true, a.upgradeCollector))
+	m.HandleFunc("GET /api/v1/upgrade-rollouts", a.Auth.Require(true, a.upgradeRollouts))
+	m.HandleFunc("GET /api/v1/upgrade-rollouts/{id}", a.Auth.Require(true, a.upgradeRollout))
+	m.HandleFunc("POST /api/v1/upgrade-rollouts", a.Auth.Require(true, a.createUpgradeRollout))
+	m.HandleFunc("POST /api/v1/upgrade-rollouts/{id}/stop", a.Auth.Require(true, a.stopUpgradeRollout))
 }
 
 func (a *API) collectorPackage(w http.ResponseWriter, r *http.Request) {
@@ -73,78 +69,4 @@ func (a *API) discardCollectorPackage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// upgradeCollector 把升级包经加密管理通道交给一台采集器并提交升级。采集器用自己保存的公钥再次核对，平台被控制也不能换包。
-func (a *API) upgradeCollector(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Version string `json:"version"`
-	}
-	if err := httpapi.Decode(w, r, &input); err != nil {
-		httpapi.Fail(w, r, 400, "invalid_request", err.Error())
-		return
-	}
-	file, summary, err := a.collectorDesk().OpenUploaded()
-	if err != nil || summary.Version != input.Version {
-		if err == nil {
-			file.Close()
-		}
-		httpapi.Fail(w, r, 409, "upgrade_target_changed", "升级包已经变化，请刷新后重新确认")
-		return
-	}
-	defer file.Close()
-	tunnel, sensor, ok := a.consoleTarget(w, r)
-	if !ok || !a.auditCollectorPackage(w, r, "apply", sensor.ID+"/"+summary.Version) {
-		return
-	}
-	control, deadline := http.NewResponseController(w), time.Now().Add(sensorConsoleTimeout)
-	_ = control.SetWriteDeadline(deadline)
-	ctx, cancel := context.WithDeadline(r.Context(), deadline)
-	defer cancel()
-	body, err := json.Marshal(map[string]string{"version": summary.Version})
-	if err != nil {
-		httpapi.Fail(w, r, 500, "internal_error", "服务异常，请稍后重试")
-		return
-	}
-	for _, step := range []struct {
-		method, path, media string
-		body                io.Reader
-		size                int64
-	}{{"PUT", "upgrade/package", "application/octet-stream", file, summary.Size}, {"POST", "upgrade/apply", "application/json", bytes.NewReader(body), int64(len(body))}} {
-		if code, message := a.callCollector(ctx, tunnel, sensor, r, step.method, step.path, step.media, step.body, step.size); code != "" {
-			httpapi.Fail(w, r, 502, code, message)
-			return
-		}
-	}
-	httpapi.JSON(w, 202, map[string]string{"sensor_id": sensor.ID, "version": summary.Version})
-}
-
-// callCollector 返回失败的编号和说明，成功时为空。
-func (a *API) callCollector(ctx context.Context, tunnel *console.Tunnel, sensor model.Sensor, r *http.Request, method, path, media string, body io.Reader, size int64) (string, string) {
-	const unreachable = "与采集器的管理通道中断，请重试"
-	out, err := a.signedConsoleRequest(ctx, sensor, r, method, path, body)
-	if err != nil {
-		return "console_unreachable", unreachable
-	}
-	out.ContentLength = size
-	out.Header.Set("Content-Type", media)
-	response, err := tunnel.RoundTrip(out)
-	if err != nil {
-		return "console_unreachable", unreachable
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
-		return "", ""
-	}
-	if response.StatusCode == http.StatusNotFound {
-		return "upgrade_unsupported", "采集器的版本较旧，不支持远程升级，请在采集器主机上使用部署脚本"
-	}
-	var problem struct {
-		Message string `json:"message"`
-	}
-	if json.NewDecoder(io.LimitReader(response.Body, 16<<10)).Decode(&problem) != nil || problem.Message == "" || len(problem.Message) > 512 {
-		problem.Message = "采集器没有接受升级包"
-	}
-	return "collector_rejected", problem.Message
 }

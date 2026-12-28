@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,12 @@ import (
 )
 
 // PG 和签名、回执、心跳均走正式入口。原生计数和设备命令执行结果使用受控夹具。
-func TestRuleQualityRollbackAndBatchPause(t *testing.T) {
+func TestRuleQualityRollbackAndBatchPause(t *testing.T) { ruleQualityScenario(t, false) }
+
+// 批准了引擎重启和资源超限后，两台设备分别因这两种异常恢复原规则。
+func TestRuleQualityApprovedAnomaliesRollBack(t *testing.T) { ruleQualityScenario(t, true) }
+
+func ruleQualityScenario(t *testing.T, approved bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	f := newRolloutFixture(t, ctx)
@@ -31,12 +37,18 @@ func TestRuleQualityRollbackAndBatchPause(t *testing.T) {
 	cfg := control.Digest([]byte("受管引擎"))
 	profile := control.Digest([]byte("原生剖面"))
 	policy := rulesync.QualityPolicy{DropBPS: 200, IncreaseBPS: 150, DurationSeconds: 2, MinPackets: 1000, ObservationSeconds: 30}
+	reasons := []string{rulesync.QualityLoss, rulesync.QualityWarning}
+	if approved {
+		policy.Triggers = []string{rulesync.TriggerEngine, rulesync.TriggerResources}
+		reasons = []string{rulesync.QualityEngine, rulesync.QualityResources}
+	}
+	runs := []string{"engine_quality", "engine_quality"}
 	input := store.RuleReleaseRequest{PackageID: f.rule.ID, PackageRevision: 1, PositiveSampleID: "rollout_sample_0", NegativeSampleID: "rollout_sample_1"}
 	ids := []transport.SensorIdentity{{TenantID: tenant, SensorID: "sensor_quality_0", RegistrationID: "registration_quality_0"}, {TenantID: tenant, SensorID: "sensor_quality_1", RegistrationID: "registration_quality_1"}}
 	beat := func(i int, sha string, at time.Time, loss int, hot bool) {
 		t.Helper()
 		var tr detectionquality.Tracker
-		tr.Start("engine_quality", cfg, at.Add(-time.Hour))
+		tr.Start(runs[i], cfg, at.Add(-time.Hour))
 		for j := 0; j < 2; j++ {
 			ts := at.Add(time.Duration(j-1) * 2 * time.Second)
 			raw, err := json.Marshal(map[string]any{"event_type": "stats", "timestamp": ts.Format("2006-01-02T15:04:05.000000-0700"), "stats": map[string]any{"capture": map[string]int{"kernel_packets": 1000 + j*1000, "kernel_drops": 10 + j*loss, "errors": 0}}})
@@ -151,6 +163,9 @@ func TestRuleQualityRollbackAndBatchPause(t *testing.T) {
 		execute(1, stage)
 	}
 	pulse()
+	if approved {
+		runs[0] = "engine_restarted"
+	}
 	at := time.Now().UTC().Add(2500 * time.Millisecond)
 	for i := range ids {
 		beat(i, target.SHA256, at, 20, i == 1)
@@ -161,16 +176,22 @@ func TestRuleQualityRollbackAndBatchPause(t *testing.T) {
 		t.Helper()
 		page, err := db.RuleReleaseDeployments(ctx, f.u, release.ID, "", 20)
 		require(t, err)
-		if page.Release.Quality == nil || *page.Release.Quality != policy || len(page.Items) != 2 {
+		if !reflect.DeepEqual(page.Release.Quality, &policy) || len(page.Items) != 2 {
 			t.Fatal("未返回批准的原始条件")
 		}
 		return page.Items
 	}
 	items := detail()
-	if items[0].Code != "quality_reverting" || items[0].Tasks[3] != applied.ID || items[0].Quality == nil || items[0].Quality.RollbackTaskID == "" || items[1].Code != rulesync.QualityWarning {
+	if items[0].Code != "quality_reverting" || items[0].Tasks[3] != applied.ID || items[0].Quality == nil || items[0].Quality.RollbackTaskID == "" || items[0].Quality.Decision != reasons[0] || items[1].Quality == nil || items[1].Quality.Decision != reasons[1] || (items[1].Quality.RollbackTaskID != "") != approved {
 		t.Fatal("单台回退和其他异常未分开处理", items)
 	}
-	if other, err := db.NextTask(ctx, ids[1]); err != nil || other != nil {
+	kept, rollbacks := int64(2), 1
+	if approved {
+		kept, rollbacks = 1, 2
+		if _, pkg := execute(1, 3); pkg.SHA256 != f.rule.SHA256 {
+			t.Fatal("资源超限后没有恢复原规则")
+		}
+	} else if other, err := db.NextTask(ctx, ids[1]); err != nil || other != nil {
 		t.Fatal("其他异常也触发了回退", err)
 	}
 	restore, pkg := execute(0, 3)
@@ -178,16 +199,22 @@ func TestRuleQualityRollbackAndBatchPause(t *testing.T) {
 		t.Fatal("回退没有绑定本机原包、独立序号与当前版本")
 	}
 	beat(0, f.rule.SHA256, at.Add(time.Second), 0, false)
+	if approved {
+		beat(1, f.rule.SHA256, at.Add(time.Second), 0, false)
+	}
 	pulse()
 	pulse()
 	items = detail()
-	if items[0].Code != "quality_rollback_confirmed" || !items[0].Current || items[0].LastVerified.Revision != 1 || !items[1].Current || items[1].LastVerified.Revision != 2 {
+	if items[0].Code != "quality_rollback_confirmed" || !items[0].Current || items[0].LastVerified.Revision != 1 || !items[1].Current || items[1].LastVerified.Revision != kept {
 		t.Fatal("实际版本或回读错误", items)
 	}
 	var audits, notices int
 	require(t, f.f.Owner.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM operation_audits WHERE tenant_id=$1 AND action='rules.release.rollback'),(SELECT count(*) FROM response_notification_outbox WHERE tenant_id=$1 AND kind='device_failed')`, tenant).Scan(&audits, &notices))
-	if audits != 1 || notices != 2 {
+	if audits != rollbacks || notices != 2 {
 		t.Fatal("重复签发或重复通知", audits, notices)
+	}
+	if approved {
+		return
 	}
 	// 分批发布时样本门槛同样来自批准的修订。基线不足不能越过首批。
 	policy.MinPackets = 1001
@@ -201,7 +228,7 @@ func TestRuleQualityRollbackAndBatchPause(t *testing.T) {
 	}
 	pulse()
 	r := f.pulse(t, ctx, batch.ID)
-	if r.Targets[0].Run == nil || r.Targets[0].Run.Code != rulesync.QualityInsufficient || r.Targets[1].ExecutionRevision != 0 || r.Spec.Quality == nil || *r.Spec.Quality != policy {
+	if r.Targets[0].Run == nil || r.Targets[0].Run.Code != rulesync.QualityInsufficient || r.Targets[1].ExecutionRevision != 0 || !reflect.DeepEqual(r.Spec.Quality, &policy) {
 		t.Fatal("首批样本不足仍然推进", r)
 	}
 }

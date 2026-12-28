@@ -844,82 +844,71 @@
         }
       }
     },
-    "/api/v1/upgrade/collectors/{id}": {
-      "post": {
-        "summary": "升级一台采集器",
-        "description": "把已上传的升级包经加密管理通道交给采集器并提交升级。采集器用自己保存的发布公钥再次核对。进度从采集器的升级状态接口读取。",
+    "/api/v1/upgrade-rollouts": {
+      "get": {
+        "summary": "分批升级任务目录",
+        "description": "按创建时间倒序，不含逐台明细。",
         "x-required-role": "admin",
         "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
-            }
-          }
+          {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 64}},
+          {"$ref": "#/components/parameters/ListPageLimit"}
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "version"
-                ],
-                "properties": {
-                  "version": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
         "responses": {
-          "202": {
-            "description": "采集器已接受升级请求",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "sensor_id",
-                    "version"
-                  ],
-                  "properties": {
-                    "sensor_id": {
-                      "type": "string"
-                    },
-                    "version": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录"
-          },
-          "403": {
-            "description": "需要管理员角色和有效的 CSRF 令牌"
-          },
-          "404": {
-            "description": "探针不存在"
-          },
-          "409": {
-            "description": "升级包已经变化，或采集器已停用"
-          },
-          "502": {
-            "description": "采集器没有接受升级包，或管理通道中断"
-          },
-          "503": {
-            "description": "采集器没有建立管理通道"
-          }
+          "200": {"description": "升级任务", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpgradeRolloutPage"}}}},
+          "400": {"description": "分页参数无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要管理员角色", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "升级任务暂时无法读取", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "post": {
+        "summary": "创建分批升级",
+        "description": "固定目标、版本和批次，由平台在后台执行，进度保存在数据库中，页面关闭或平台重启后继续。编号由调用方生成，相同编号和内容重复提交返回原任务。每台采集器用自己保存的发布公钥再次核对升级包；检测引擎由各主机从自己的软件源取得最新版本。单台失败或出现异常时停止后面的批次，选择自动回退时该台恢复升级前的版本。",
+        "x-required-role": "admin",
+        "parameters": [{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["id", "spec"], "properties": {"id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}, "spec": {"$ref": "#/components/schemas/UpgradeRolloutSpec"}}}}}},
+        "responses": {
+          "200": {"description": "已创建的任务", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpgradeRollout"}}}},
+          "400": {"description": "目标、批次或时间无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要管理员角色和有效的 CSRF 令牌", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "探针不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "升级包已经变化，或有采集器不能升级", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {"description": "升级任务数量已达到上限", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "平台没有配置签名密钥", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/upgrade-rollouts/{id}": {
+      "get": {
+        "summary": "分批升级任务明细",
+        "x-required-role": "admin",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}],
+        "responses": {
+          "200": {"description": "任务与逐台结果", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpgradeRollout"}}}},
+          "400": {"description": "任务编号无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要管理员角色", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "任务不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "升级任务暂时无法读取", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/upgrade-rollouts/{id}/stop": {
+      "post": {
+        "summary": "停止后面的批次",
+        "description": "正在升级的采集器继续到得出结果，尚未开始的不再执行。同一管理员以相同原因重复提交返回原结果。",
+        "x-required-role": "admin",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "minLength": 1, "maxLength": 512}}}}}},
+        "responses": {
+          "200": {"description": "停止后的任务", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpgradeRollout"}}}},
+          "400": {"description": "任务编号或停止原因无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要管理员角色和有效的 CSRF 令牌", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "任务不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "任务已经结束或正在停止", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "升级任务暂时无法读取", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -48465,6 +48454,70 @@
         "additionalProperties": false,
         "description": "不同产品均参与冲突判断，最多展示 16 条命中，每条最多 8 条依据。原材料与 ID 排序的规则快照分别绑定 SHA-256；不保存流量归因或模型置信度，不生成告警或网络动作。"
       },
+      "UpgradeRolloutSpec": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "product", "sensors", "auto_rollback", "canary_count", "batch_size", "observation_seconds", "timeout_seconds"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 128},
+          "product": {"type": "string", "enum": ["collector", "engine"], "description": "采集器程序或检测引擎。"},
+          "version": {"type": "string", "maxLength": 64, "description": "只用于采集器程序，须与已上传的升级包一致。"},
+          "sensors": {"type": "array", "minItems": 1, "maxItems": 200, "uniqueItems": true, "items": {"type": "string"}, "description": "顺序决定批次。"},
+          "auto_rollback": {"type": "boolean", "description": "升级后运行异常持续 1 分钟时，该台恢复升级前的版本。"},
+          "canary_count": {"type": "integer", "minimum": 1, "maximum": 20},
+          "batch_size": {"type": "integer", "minimum": 1, "maximum": 20},
+          "observation_seconds": {"type": "integer", "minimum": 30, "maximum": 3600},
+          "timeout_seconds": {"type": "integer", "minimum": 300, "maximum": 86400}
+        }
+      },
+      "UpgradeRolloutTarget": {
+        "type": "object",
+        "required": ["ordinal", "batch", "sensor_id", "sensor_name", "registration_id", "state", "code", "message", "from_version", "to_version", "started_at", "upgraded_at", "finished_at"],
+        "properties": {
+          "ordinal": {"type": "integer"},
+          "batch": {"type": "integer"},
+          "sensor_id": {"type": "string"},
+          "sensor_name": {"type": "string"},
+          "registration_id": {"type": "string"},
+          "state": {"type": "string", "enum": ["queued", "active", "sending", "running", "observing", "reverting", "succeeded", "failed", "reverted", "revert_failed", "stopped"]},
+          "code": {"type": "string", "description": "失败、异常或停止的原因代码。"},
+          "message": {"type": "string", "description": "采集器返回的阶段或失败说明。"},
+          "from_version": {"type": "string"},
+          "to_version": {"type": "string"},
+          "started_at": {"type": ["string", "null"], "format": "date-time"},
+          "upgraded_at": {"type": ["string", "null"], "format": "date-time"},
+          "finished_at": {"type": ["string", "null"], "format": "date-time"}
+        }
+      },
+      "UpgradeRollout": {
+        "type": "object",
+        "required": ["id", "spec", "created_by", "creator_name", "state", "code", "current_batch", "created_at", "deadline", "observation_started_at", "finished_at", "expires_at", "stop_reason", "stopped_by"],
+        "properties": {
+          "id": {"type": "string"},
+          "spec": {"$ref": "#/components/schemas/UpgradeRolloutSpec"},
+          "created_by": {"type": "string"},
+          "creator_name": {"type": "string"},
+          "state": {"type": "string", "enum": ["running", "observing", "stopping", "succeeded", "stopped", "blocked"]},
+          "code": {"type": "string"},
+          "current_batch": {"type": "integer"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "deadline": {"type": "string", "format": "date-time"},
+          "observation_started_at": {"type": ["string", "null"], "format": "date-time"},
+          "finished_at": {"type": ["string", "null"], "format": "date-time"},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "stop_reason": {"type": "string"},
+          "stopped_by": {"type": "string"},
+          "targets": {"type": "array", "items": {"$ref": "#/components/schemas/UpgradeRolloutTarget"}, "description": "只在明细中返回。"}
+        }
+      },
+      "UpgradeRolloutPage": {
+        "type": "object",
+        "required": ["items", "next_cursor"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/UpgradeRollout"}},
+          "next_cursor": {"type": "string"}
+        }
+      },
       "TriageCalibration": {
         "type": "object",
         "description": "研判完成时固定的换算结果。score 为同一自报分数段的实际准确率，lower 为 95% 置信区间下限。",
@@ -52993,7 +53046,10 @@
           "increase_bps": {"type": "integer", "minimum": 1, "maximum": 10000},
           "duration_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
           "min_packets": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
-          "observation_seconds": {"type": "integer", "minimum": 30, "maximum": 3600}
+          "observation_seconds": {"type": "integer", "minimum": 30, "maximum": 3600},
+          "triggers": {"type": "array", "uniqueItems": true, "maxItems": 4, "items": {"type": "string", "enum": ["engine", "resources", "inspection", "alerts"]}, "description": "持续丢包之外同样允许自动回退的异常：检测引擎退出或重启、内存或处理器持续超过告警线、检测内存不足或告警队列已满、告警量激增。没有列出的异常只停止发布。"},
+          "alert_ratio": {"type": "integer", "minimum": 2, "maximum": 1000, "description": "告警量达到发布前的倍数，仅在 triggers 含 alerts 时填写。"},
+          "min_alerts": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "每分钟最少告警数，仅在 triggers 含 alerts 时填写。"}
         },
         "required": ["drop_bps", "increase_bps", "duration_seconds", "min_packets", "observation_seconds"]
       },
@@ -53027,8 +53083,11 @@
           "drops": {"type": "string", "pattern": "^[0-9]{1,20}$"},
           "sustained_packets": {"type": "string", "pattern": "^[0-9]{1,20}$"},
           "warning": {"type": "boolean"},
-          "decision": {"type": "string", "enum": ["quality_insufficient", "quality_warning", "quality_sustained_loss", "quality_passed"]},
-          "rollback_task_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+          "decision": {"type": "string", "enum": ["quality_insufficient", "quality_warning", "quality_sustained_loss", "quality_passed", "quality_engine_restarted", "quality_resources", "quality_inspection", "quality_alert_surge"]},
+          "rollback_task_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+          "baseline_alerts": {"type": "number", "description": "发布前每分钟的告警数。"},
+          "signals": {"type": "object", "additionalProperties": {"type": "string", "format": "date-time"}, "description": "仍在持续的异常及其开始时间。"},
+          "decided_at": {"type": "string", "format": "date-time"}
         },
         "required": ["policy", "engine_run_id", "config_sha256", "memory_limit", "cpu_limit", "baseline", "packets", "drops", "sustained_packets", "warning"]
       },

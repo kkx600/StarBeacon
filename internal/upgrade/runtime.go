@@ -162,6 +162,8 @@ type Services struct {
 	Config Config
 	// Inspect 在采集器停止后核对本地任务和租约。
 	Inspect func(context.Context, string) error
+	// Detecting 返回数据目录对应的检测引擎正在运行的版本，以及引擎进程是否存在。
+	Detecting func(context.Context, string) (version string, alive bool)
 	// Wait 是等待新版本就绪的最长时间。
 	Wait time.Duration
 	run  runner

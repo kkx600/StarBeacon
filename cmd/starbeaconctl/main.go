@@ -38,7 +38,7 @@ func run() error {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 		if command == upgrade.Command {
-			return upgrade.Main(ctx, os.Args[2:], os.Stdout, nil)
+			return upgrade.Main(ctx, os.Args[2:], os.Stdout, upgrade.Collector{})
 		}
 		// 依赖服务首次启动较慢，五分钟内没有就绪时报错，修正后可以重新执行。
 		ctx, stop := context.WithTimeout(ctx, 5*time.Minute)

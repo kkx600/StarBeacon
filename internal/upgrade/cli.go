@@ -29,14 +29,24 @@ const usage = `用法：
   upgrade inspect  --package 文件 [--key 公钥]        查看升级包内容
   upgrade apply    --config 文件 --package 文件       安装或升级，失败时自动还原
   upgrade rollback --config 文件                    回到上一个版本
+  upgrade engine   --config 文件                    升级检测引擎，失败时自动还原（仅采集器）
+  upgrade engine-rollback --config 文件             回到上一个检测引擎版本（仅采集器）
   upgrade recover  --config 文件                    恢复被中断的升级
   upgrade serve    --config 文件                    处理页面提交的升级请求
   upgrade keys     --dir 目录                       生成发布密钥
   upgrade seal     --dir 目录 --product 产品 --version 版本 --commit 提交 --built 秒 [--schema 编号] [--key 私钥] --output 文件
   upgrade delta    --from 旧全量包 --to 新全量包 [--key 私钥] --output 文件`
 
-// Main 执行升级命令。inspect 是采集器停止后的数据核对，平台传 nil。
-func Main(ctx context.Context, arguments []string, output io.Writer, inspect func(context.Context, string) error) error {
+// Collector 是采集器程序提供的检查，平台传空值。
+type Collector struct {
+	// Inspect 在采集器停止后核对本地数据。
+	Inspect func(context.Context, string) error
+	// Detecting 返回检测引擎正在运行的版本，以及引擎进程是否存在。
+	Detecting func(context.Context, string) (version string, alive bool)
+}
+
+// Main 执行升级命令。
+func Main(ctx context.Context, arguments []string, output io.Writer, collector Collector) error {
 	if len(arguments) == 0 {
 		return errors.New(usage)
 	}
@@ -116,8 +126,11 @@ func Main(ctx context.Context, arguments []string, output io.Writer, inspect fun
 	if err != nil {
 		return err
 	}
-	services := &Services{Config: c, Inspect: inspect}
+	services := &Services{Config: c, Inspect: collector.Inspect, Detecting: collector.Detecting}
 	m := &Manager{Product: c.Product, Mode: c.Mode, Root: c.Root, Runtime: services, Report: func(s State) { _ = Publish(c.Report, s) }}
+	if c.Product == ProductCollector && collector.Detecting != nil {
+		m.Engine = services
+	}
 	key, keyErr := LoadPublicKey(c.PublicKey)
 	if keyErr == nil {
 		m.KeyID = KeyID(key)
@@ -170,6 +183,10 @@ func Main(ctx context.Context, arguments []string, output io.Writer, inspect fun
 		return err
 	case "rollback":
 		s, err = m.Rollback(ctx, options)
+	case ActionEngine:
+		s, err = m.UpgradeEngine(ctx, options)
+	case ActionEngineRollback:
+		s, err = m.RollbackEngine(ctx, options)
 	case "apply":
 		if keyErr != nil && !*unsigned {
 			return fmt.Errorf("读取发布公钥：%w", keyErr)
@@ -192,7 +209,7 @@ func Main(ctx context.Context, arguments []string, output io.Writer, inspect fun
 	}
 	if err != nil {
 		if s.Operation != nil && s.Operation.Phase == PhaseRestored {
-			return fmt.Errorf("%w。已还原到 %s", err, s.Operation.From.Version)
+			return fmt.Errorf("%w。已还原到 %s", err, cmp.Or(s.Operation.EngineFrom, s.Operation.From.Version))
 		}
 		return err
 	}
@@ -210,7 +227,7 @@ func health(ctx context.Context, output io.Writer, c Config, s State) error {
 	}
 	if o := s.Operation; o != nil {
 		result := map[string]string{PhaseDone: "成功", PhaseRestored: "失败，已还原", PhaseFailed: "失败，服务没有变化", PhaseStuck: "失败，需要人工处理", PhaseRestoring: "正在还原"}[o.Phase]
-		fmt.Fprintf(output, "最近操作  %s %s %s\n", o.Started.Local().Format("2006-01-02 15:04"), map[string]string{KindInstall: "安装", KindUpgrade: "升级", KindRollback: "回退"}[o.Kind], cmp.Or(result, "进行中"))
+		fmt.Fprintf(output, "最近操作  %s %s %s\n", o.Started.Local().Format("2006-01-02 15:04"), map[string]string{KindInstall: "安装", KindUpgrade: "升级", KindRollback: "回退", KindEngine: "升级检测引擎", KindEngineRollback: "回退检测引擎"}[o.Kind], cmp.Or(result, "进行中"))
 		if o.Message != "" {
 			fmt.Fprintf(output, "          %s\n", o.Message)
 		}

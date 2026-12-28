@@ -66,9 +66,10 @@ export const syncStateTones = {
   paused: 'neutral',
 } as const;
 export const syncCodes: Record<string, string> = {
-  quality_observing: '已装载，正在观察丢包情况',
-  quality_reverting: '持续丢包，正在核实回退结果',
-  quality_rollback_confirmed: '持续丢包，已重新装载并核实原包',
+  quality_observing: '已装载，正在观察运行情况',
+  quality_reverting: '出现批准回退的异常，正在恢复原规则',
+  quality_rollback_confirmed: '出现批准回退的异常，已恢复并核实原规则',
+  quality_waiting_engine: '检测引擎异常，恢复运行后装载原规则',
   quality_rollback_unverified: '回退结果待核实，请查看独立任务回执',
   quality_insufficient: '基线或观察样本不足，请核实采集状态',
   quality_warning: '质量异常，请核实后再发布',

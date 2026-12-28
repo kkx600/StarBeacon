@@ -49,7 +49,9 @@ EOF
   parser 文件             安装数据包解析组件
 EOF
   else cat <<'EOF'
-  engine                 更新检测引擎后刷新配置模板并重启；Docker 方式同时重新构建运行镜像
+  engine                 升级检测引擎，没有正常检测时自动还原
+  engine rollback        回到升级前的检测引擎
+  engine refresh         自行用 apt 更新 Suricata 之后，刷新配置模板并重启
 EOF
   fi
   cat <<'EOF'
@@ -201,12 +203,13 @@ EOF
 # ---------- 镜像 ----------
 image_names() { compose config --images 2>/dev/null | sort -u; }
 build_image() { # 镜像名 构建目标
-  local arguments=(--tag "$1") registry
+  local arguments=(--tag "$1") registry mirror
   [ -n "${2:-}" ] && arguments+=(--target "$2")
   [ -n "$REFRESH" ] && arguments+=(--no-cache --pull)
   registry=$(get_env SB_REGISTRY)
   [ -n "$registry" ] && arguments+=(--build-arg "SB_REGISTRY=$registry")
-  [ -n "$APT_MIRROR" ] && arguments+=(--build-arg "SB_APT_MIRROR=$APT_MIRROR")
+  mirror=${APT_MIRROR:-$(get_env SB_APT_MIRROR)}
+  [ -n "$mirror" ] && arguments+=(--build-arg "SB_APT_MIRROR=$mirror")
   [ -n "$GO_PROXY" ] && [[ "${2:-}" = minio || "${2:-}" = step-ca ]] && arguments+=(--build-arg "SB_GOPROXY=$GO_PROXY")
   step "构建镜像 $1"
   local log; log=$(mktemp)
@@ -240,6 +243,7 @@ images() {
     save)
       [ -f "$COMPOSE_ENV" ] || { set_env "$COMPOSE_ENV" SB_UID 1; set_env "$COMPOSE_ENV" SB_GID 1; set_env "$COMPOSE_ENV" SB_DATA /nonexistent; }
       set_env "$COMPOSE_ENV" SB_REGISTRY "$REGISTRY"
+      set_env "$COMPOSE_ENV" SB_APT_MIRROR "$APT_MIRROR"
       local all; mapfile -t all < <(compose config --services)
       prepare_images "${all[@]}"
       step "导出镜像到 $file"
@@ -342,6 +346,7 @@ install_platform() {
   install_key
   if [ -n "$use_docker" ]; then
     set_env "$COMPOSE_ENV" SB_REGISTRY "$REGISTRY"
+    set_env "$COMPOSE_ENV" SB_APT_MIRROR "$APT_MIRROR"
     set_env "$COMPOSE_ENV" SB_UID "$uid"; set_env "$COMPOSE_ENV" SB_GID "$gid"; set_env "$COMPOSE_ENV" SB_DATA "$DATA"
   fi
   if [ "$DEPENDENCIES" = bundled ]; then
@@ -418,13 +423,75 @@ do_engine() {
   need_root; need_installed
   [ "$PRODUCT" = collector ] || die "只有采集器使用检测引擎"
   MODE=$(mode_of)
-  if [ "$MODE" = docker ]; then
-    REFRESH=1 # 不使用缓存，否则仍是原来的引擎版本
-    build_image "$(compose config --images collector | grep collector-runtime | head -1)"
-  fi
-  step "更新检测引擎的配置模板"
-  copy_engine_template
-  control restart
+  case ${1:-} in
+    '')
+      local before after; before=$(engine_step version)
+      step "升级检测引擎，当前为 $before"; tool upgrade engine --config "$UPGRADE_CONFIG" >/dev/null
+      after=$(engine_step version)
+      if [ "$before" = "$after" ]; then ok "已经是软件源中的最新版本"; else ok "检测引擎已升级到 $after"; fi ;;
+    rollback) step "回到升级前的检测引擎"; tool upgrade engine-rollback --config "$UPGRADE_CONFIG" >/dev/null; ok "检测引擎已回到 $(engine_step version)" ;;
+    refresh) step "刷新检测引擎的配置模板"; copy_engine_template; control restart ;;
+    *) die "engine 只支持 rollback 和 refresh" ;;
+  esac
+}
+# 以下由升级程序逐步调用，服务的停止、启动和还原由升级程序负责。最后一行输出是版本号。
+ENGINE_KEEP=$ROOT/engine
+engine_version() { sed -n 's/.*ersion \([0-9][0-9.]*[0-9]\).*/\1/p' | head -1; }
+image_engine() { docker run --rm --network none --entrypoint suricata "$1" -V | engine_version; }
+engine_save() { # 目录。把已安装的软件包重新打包，软件源不再提供旧版本时也能恢复
+  rm -rf "$1"; install -d -m 0700 "$1"
+  (cd "$1" && dpkg-repack suricata >/dev/null 2>&1) && ls "$1"/suricata_*.deb >/dev/null 2>&1 || die "无法保存当前版本的软件包"
+}
+engine_unit_off() { systemctl disable --quiet --now suricata 2>/dev/null || true; }
+engine_step() {
+  need_root; need_installed
+  [ "$PRODUCT" = collector ] || die "只有采集器使用检测引擎"
+  MODE=$(mode_of)
+  local image=''
+  [ "$MODE" = docker ] && image=$(compose config --images collector | grep collector-runtime | head -1)
+  # 升级服务不能访问管理员的主目录，构建镜像的缓存改放在程序目录。
+  [ -w "${HOME:-/root}" ] || { export DOCKER_CONFIG=$ENGINE_KEEP/docker; install -d -m 0700 "$DOCKER_CONFIG"; }
+  case "$MODE:$1" in
+    docker:version) image_engine "$image" ;;
+    docker:prepare)
+      REFRESH=1 # 不使用缓存，否则仍是原来的引擎版本
+      build_image "$image-next"
+      image_engine "$image-next" ;;
+    docker:switch)
+      docker tag "$image" "$image-previous"
+      docker tag "$image-next" "$image"
+      docker rmi "$image-next" >/dev/null
+      copy_engine_template ;;
+    docker:swap)
+      docker image inspect "$image-previous" >/dev/null 2>&1 || die "没有保存上一版本的运行镜像"
+      docker tag "$image" "$image-swap"
+      docker tag "$image-previous" "$image"
+      docker tag "$image-swap" "$image-previous"
+      docker rmi "$image-swap" >/dev/null
+      copy_engine_template ;;
+    systemd:version) suricata -V | engine_version ;;
+    systemd:prepare)
+      packages dpkg-repack
+      apt-get update -qq || die "无法读取软件源，请检查网络"
+      apt-get install -y -qq --only-upgrade --download-only suricata >/dev/null
+      apt-cache policy suricata | sed -n 's/^ *Candidate: \([0-9]*:\)\{0,1\}\([0-9][0-9.]*[0-9]\).*/\2/p' ;;
+    systemd:switch)
+      dpkg --configure -a >/dev/null
+      engine_save "$ENGINE_KEEP"
+      apt-get install -y -qq --only-upgrade -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold suricata >/dev/null
+      engine_unit_off
+      copy_engine_template ;;
+    systemd:swap)
+      dpkg --configure -a >/dev/null 2>&1 || true
+      ls "$ENGINE_KEEP"/suricata_*.deb >/dev/null 2>&1 || die "没有保存上一版本的软件包"
+      # 当前版本已经损坏时保存不了，仍然恢复上一版本。
+      (engine_save "$ENGINE_KEEP.swap") || rm -rf "$ENGINE_KEEP.swap"
+      dpkg --install --force-confdef --force-confold "$ENGINE_KEEP"/suricata_*.deb >/dev/null 2>&1 || die "上一版本的软件包无法安装"
+      rm -rf "$ENGINE_KEEP"; [ ! -d "$ENGINE_KEEP.swap" ] || mv "$ENGINE_KEEP.swap" "$ENGINE_KEEP"
+      engine_unit_off
+      copy_engine_template ;;
+    *) die "未知的步骤 $1" ;;
+  esac
 }
 install_collector() {
   if [ -z "$KIT" ]; then ask "平台导出的接入文件" ./starbeacon-probe.json; KIT=$REPLY; fi
@@ -460,6 +527,7 @@ install_collector() {
     need_docker
     packages ethtool iproute2
     set_env "$COMPOSE_ENV" SB_REGISTRY "$REGISTRY"
+    set_env "$COMPOSE_ENV" SB_APT_MIRROR "$APT_MIRROR"
     set_env "$COMPOSE_ENV" SB_UID "$uid"; set_env "$COMPOSE_ENV" SB_GID "$gid"; set_env "$COMPOSE_ENV" SB_DATA "$state"
     [ -e "$CONFIG/collector.env" ] || install -m 0640 "$HERE/config/collector.env" "$CONFIG/collector.env"
     prepare_images collector web
@@ -676,7 +744,7 @@ menu() {
     printf '\n%s星烽 StarBeacon %s部署工具%s  %s\n' "$BOLD" "$TITLE" "$PLAIN" "$("$HERE/bin/$PROGRAM" --version 2>/dev/null | awk '{print $3}')"
     if installed; then
       printf '  1) 查看状态      2) 升级          3) 回退到上一版本\n  4) 启动          5) 停止          6) 重启\n  7) 备份          8) 查看日志      9) 收集诊断信息\n 10) 更换证书     11) 卸载'
-      if [ "$PRODUCT" = platform ]; then printf '         12) 导出采集器接入文件\n 13) 安装数据包解析组件'; else printf '         12) 刷新检测引擎模板'; fi
+      if [ "$PRODUCT" = platform ]; then printf '         12) 导出采集器接入文件\n 13) 安装数据包解析组件'; else printf '         12) 升级检测引擎\n 13) 回到升级前的检测引擎'; fi
       printf '\n  0) 退出\n'
       read -r -p "请选择：" REPLY || exit 0
       # 每一项在子进程中执行，出错后回到菜单。
@@ -684,7 +752,7 @@ menu() {
         1) (status) ;; 2) (do_upgrade) ;; 3) (do_rollback) ;; 4) (control start) ;; 5) (control stop) ;; 6) (control restart) ;; 7) (do_backup) ;; 8) (do_logs) ;; 9) (diagnose) ;;
         10) (do_certs) ;; 11) (uninstall) ;;
         12) if [ "$PRODUCT" = collector ]; then (do_engine); else ask 保存到 ./starbeacon-probe.json; (tool deploy kit --output "$REPLY" && ok "$REPLY"); fi ;;
-        13) [ "$PRODUCT" = platform ] && { ask 解析组件文件 ''; (parser "$REPLY"); } ;;
+        13) if [ "$PRODUCT" = collector ]; then (do_engine rollback); else ask 解析组件文件 ''; (parser "$REPLY"); fi ;;
         0) exit 0 ;; *) warn "没有这个选项" ;;
       esac || true
     else
@@ -726,7 +794,8 @@ main() {
     images) images "${operands[@]:-}" ;;
     kit) need_root; need_installed; tool deploy kit --output "${operands[0]:?请指定保存位置}"; ok "${operands[0]}" ;;
     parser) parser "${operands[@]:-}" ;;
-    engine) do_engine ;;
+    engine) do_engine "${operands[@]:-}" ;;
+    engine-step) engine_step "${operands[@]:-}" ;;
     uninstall) uninstall ;;
     *) die "不认识的命令 $command，用 --help 查看用法" ;;
   esac

@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue';
-import { onBeforeRouteLeave } from 'vue-router';
+import { computed, onMounted, onScopeDispose, shallowRef } from 'vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
@@ -8,59 +7,60 @@ import PackageSummary from '@starbeacon/shared/components/PackageSummary.vue';
 import PackageUpload from '@starbeacon/shared/components/PackageUpload.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
-import { useConfirm } from '@starbeacon/shared/composables/useFeedback.ts';
 import { sensorConnectionTones } from '@starbeacon/shared/statusTones.ts';
 import { formatTime, type Sensor } from '@starbeacon/shared/types.ts';
 import { validUpgradePackage, type UpgradePackage } from '@starbeacon/shared/upgrades.ts';
 import { session } from '../../session';
 import { useSensors } from '../sensors/useSensors';
-import { useCollectorUpgrades, type CollectorProgress } from './useCollectorUpgrades';
+import UpgradeRolloutForm from './UpgradeRolloutForm.vue';
+import UpgradeRollouts from './UpgradeRollouts.vue';
+import type { UpgradeProduct, UpgradeRollout } from './upgradeRollout';
 
 const labels = { online: '在线', offline: '离线', disabled: '停用' } as const;
-const tones: Record<CollectorProgress['state'], 'neutral' | 'info' | 'success' | 'danger'> = {
-  waiting: 'neutral',
-  sending: 'info',
-  running: 'info',
-  done: 'success',
-  failed: 'danger',
-};
-const dialogs = useConfirm();
 const keyword = shallowRef('');
 const { items, pending, error, cursors, pageSize, nextCursor, refresh, search, previous, next, changePageSize } =
   useSensors();
-const { progress, running, start } = useCollectorUpgrades();
 const ready = shallowRef(false);
 const reason = shallowRef('');
 const item = shallowRef<UpgradePackage | null>(null);
 const problem = shallowRef('');
-const selected = shallowRef<string[]>([]);
+// 选择跨页保留，提交时由平台再次核对每一台。
+const selected = shallowRef<Sensor[]>([]);
+const creating = shallowRef<UpgradeProduct>();
+const rollouts = shallowRef<InstanceType<typeof UpgradeRollouts>>();
 let controller: AbortController | undefined;
 
 const version = (sensor: Sensor) => sensor.health.version || '—';
-// 只有在线、已建立管理通道且版本不同的采集器可以升级。
+const engine = (sensor: Sensor) => sensor.health.protocol_capabilities?.engine_version || '—';
+// 在线并已建立管理通道的采集器才能远程升级，程序升级还要求版本不同。
+const unreachable = (sensor: Sensor) => (!sensor.active ? '采集器已停用' : !sensor.console ? '没有建立管理通道' : '');
 function blocked(sensor: Sensor) {
+  if (unreachable(sensor)) return unreachable(sensor);
   if (!item.value) return '请先上传升级包';
   if (version(sensor) === item.value.version) return '已是目标版本';
-  if (!sensor.active) return '采集器已停用';
-  if (!sensor.console) return '没有建立管理通道';
   if (item.value.kind === 'update' && version(sensor) !== item.value.base_version)
     return `增量包只能用于 ${item.value.base_version}`;
   return '';
 }
-const targets = computed(() => items.value.filter(sensor => selected.value.includes(sensor.id) && !blocked(sensor)));
+const programs = computed(() => selected.value.filter(sensor => !blocked(sensor)));
+const targets = computed(() => (creating.value === 'collector' ? programs.value : selected.value));
 const columns = [
   { title: '探针名称', dataIndex: 'name', width: 170, ellipsis: true },
   { title: '探针编号', dataIndex: 'id', width: 150, className: 'technical', ellipsis: true },
   { title: '连接状态', key: 'status', width: 90 },
-  { title: '当前版本', key: 'version', width: 130 },
-  { title: '升级状态', key: 'progress' },
+  { title: '采集器版本', key: 'version', width: 130 },
+  { title: '检测引擎', key: 'engine', width: 100 },
+  { title: '程序升级', key: 'progress' },
   { title: '最近心跳', key: 'observed', width: 158 },
 ];
 const selection = computed(() => ({
-  selectedRowKeys: selected.value,
-  onChange: (keys: (string | number)[]) => (selected.value = keys.map(String)),
+  selectedRowKeys: selected.value.map(sensor => sensor.id),
+  onChange: (keys: (string | number)[]) => {
+    const known = [...selected.value.filter(sensor => !items.value.some(row => row.id === sensor.id)), ...items.value];
+    selected.value = known.filter(sensor => keys.includes(sensor.id)).slice(0, 200);
+  },
   getCheckboxProps: (sensor: Sensor) => ({
-    disabled: running.value || !!blocked(sensor),
+    disabled: !!unreachable(sensor),
     'aria-label': '选择 ' + sensor.name,
   }),
 }));
@@ -92,33 +92,18 @@ async function discard() {
   try {
     await session.api.request('/upgrade/collectors/package', { method: 'DELETE' });
     item.value = null;
-    selected.value = [];
   } catch (cause) {
     problem.value = cause instanceof Error ? cause.message : '删除失败，请重试。';
   }
 }
-function confirm() {
-  const target = item.value;
-  if (!target) return;
-  const sensors = targets.value;
-  dialogs.confirm({
-    title: `升级 ${sensors.length} 台采集器到 ${target.version}`,
-    content: '逐台进行，一台正常运行后才开始下一台，失败时停止。升级中的采集器会暂停采集一到几分钟，请保持本页面打开。',
-    okText: '开始升级',
-    cancelText: '取消',
-    onOk: () => {
-      void start(sensors, target.version).then(refresh);
-    },
-  });
+function created(value: UpgradeRollout) {
+  creating.value = undefined;
+  selected.value = [];
+  rollouts.value?.show(value);
 }
-watch(items, value => (selected.value = selected.value.filter(id => value.some(sensor => sensor.id === id))));
-// 未开始的采集器由本页面依次提交，离开后不会继续。
-onBeforeRouteLeave(
-  () => !running.value || window.confirm('升级还在进行，离开后未开始的采集器不会继续升级。确定离开吗？'),
-);
 onMounted(load);
 onScopeDispose(() => controller?.abort());
-defineExpose({ refresh: () => Promise.all([load(), refresh()]) });
+defineExpose({ refresh: () => Promise.all([load(), refresh(), rollouts.value?.refresh()]) });
 </script>
 
 <template>
@@ -127,7 +112,7 @@ defineExpose({ refresh: () => Promise.all([load(), refresh()]) });
   <section v-if="ready && !reason" class="panel">
     <div class="panel-header">
       <h2>采集器升级包</h2>
-      <a-button v-if="item" :disabled="running" @click="discard">更换升级包</a-button>
+      <a-button v-if="item" @click="discard">更换升级包</a-button>
     </div>
     <div class="panel-body">
       <PackageSummary v-if="item" :item="item" />
@@ -148,8 +133,11 @@ defineExpose({ refresh: () => Promise.all([load(), refresh()]) });
         </a-form-item>
         <template #actions>
           <a-button html-type="submit" :loading="pending">查询</a-button>
-          <a-button type="primary" :disabled="!targets.length || running" :loading="running" @click="confirm"
-            >升级所选{{ targets.length ? `（${targets.length}）` : '' }}</a-button
+          <a-button type="primary" :disabled="!programs.length" @click="creating = 'collector'"
+            >升级采集器{{ programs.length ? `（${programs.length}）` : '' }}</a-button
+          >
+          <a-button :disabled="!selected.length" @click="creating = 'engine'"
+            >升级检测引擎{{ selected.length ? `（${selected.length}）` : '' }}</a-button
           >
         </template>
       </ListFilters>
@@ -166,7 +154,7 @@ defineExpose({ refresh: () => Promise.all([load(), refresh()]) });
         :data-source="[...items]"
         row-key="id"
         :row-selection="selection"
-        :scroll="{ x: 900 }"
+        :scroll="{ x: 1000 }"
       >
         <template #bodyCell="{ column, record }">
           <StatusTag
@@ -175,14 +163,10 @@ defineExpose({ refresh: () => Promise.all([load(), refresh()]) });
             :tone="sensorConnectionTones[record.status as Sensor['status']]"
           />
           <span v-else-if="column.key === 'version'" class="technical">{{ version(record as Sensor) }}</span>
-          <template v-else-if="column.key === 'progress'">
-            <StatusTag
-              v-if="progress[record.id]"
-              :value="progress[record.id]!.text"
-              :tone="tones[progress[record.id]!.state]"
-            />
-            <span v-else class="upgrade-note">{{ blocked(record as Sensor) || '可以升级' }}</span>
-          </template>
+          <span v-else-if="column.key === 'engine'" class="technical">{{ engine(record as Sensor) }}</span>
+          <span v-else-if="column.key === 'progress'" class="upgrade-note">{{
+            blocked(record as Sensor) || '可以升级'
+          }}</span>
           <template v-else-if="column.key === 'observed'">{{ formatTime(record.health.observed_at) }}</template>
         </template>
       </ListTable>
@@ -193,13 +177,22 @@ defineExpose({ refresh: () => Promise.all([load(), refresh()]) });
         :count="items.length"
         :has-previous="cursors.length > 1"
         :has-next="!!nextCursor"
-        :disabled="pending || running"
+        :disabled="pending"
         @previous="previous"
         @next="next"
         @update:page-size="changePageSize"
       />
     </StatePanel>
   </section>
+  <UpgradeRollouts ref="rollouts" @finished="refresh" />
+  <UpgradeRolloutForm
+    v-if="creating"
+    :product="creating"
+    :version="item?.version ?? ''"
+    :sensors="targets"
+    @created="created"
+    @close="creating = undefined"
+  />
 </template>
 
 <style scoped>

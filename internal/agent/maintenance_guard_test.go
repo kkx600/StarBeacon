@@ -77,3 +77,20 @@ func TestMaintenanceGuardDataCorruptionDoesNotRewriteState(t *testing.T) {
 		t.Fatal("维护检查改写了损坏状态")
 	}
 }
+
+func TestDetectingVersionFallsBackToEngineProcess(t *testing.T) {
+	if version, alive := DetectingVersion(t.Context(), t.TempDir()); version != "" || alive {
+		t.Fatal("没有引擎时报告正在检测", version, alive)
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "42"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	command := "/usr/bin/suricata\x00-c\x00/data/capture/engine.yaml\x00--af-packet\x00"
+	if err := os.WriteFile(filepath.Join(root, "42", "cmdline"), []byte(command), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !engineProcess(root, "/data/capture/engine.yaml") || engineProcess(root, "/data/capture/engine.yam") || engineProcess(root, "/other/engine.yaml") {
+		t.Fatal("没有按配置文件识别引擎进程")
+	}
+}

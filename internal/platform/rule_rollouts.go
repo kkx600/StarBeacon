@@ -69,7 +69,7 @@ func (a *API) createRuleRollout(w http.ResponseWriter, r *http.Request) {
 	var input rulerollout.Create
 	var raw bytes.Buffer
 	r.Body = io.NopCloser(io.TeeReader(r.Body, &raw))
-	if httpapi.Decode(w, r, &input) != nil || r.URL.RawQuery != "" || contract.JSONFields(raw.String(), []string{"id", "spec", "name", "plans", "plan_id", "revision", "canary_count", "batch_size", "observation_seconds", "timeout_seconds", "quality", "drop_bps", "increase_bps", "duration_seconds", "min_packets"}, 32768) != nil || input.Validate() != nil {
+	if httpapi.Decode(w, r, &input) != nil || r.URL.RawQuery != "" || contract.JSONFields(raw.String(), []string{"id", "spec", "name", "plans", "plan_id", "revision", "canary_count", "batch_size", "observation_seconds", "timeout_seconds", "quality", "drop_bps", "increase_bps", "duration_seconds", "min_packets", "triggers", "alert_ratio", "min_alerts"}, 32768) != nil || input.Validate() != nil {
 		rolloutFailure(w, r, rulerollout.ErrInput)
 		return
 	}

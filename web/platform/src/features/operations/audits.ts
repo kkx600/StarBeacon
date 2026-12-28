@@ -14,6 +14,8 @@ export const actionNames: Record<string, string> = {
   'sensor.upgrade.upload': '上传采集器升级包',
   'sensor.upgrade.discard': '删除采集器升级包',
   'sensor.upgrade.apply': '升级采集器',
+  'sensor.upgrade.rollout.create': '创建分批升级',
+  'sensor.upgrade.rollout.stop': '停止分批升级',
   'sensor.lifecycle.begin': '准备探针排空',
   'sensor.lifecycle.finish': '停用探针原身份',
   'rule.package.save': '保存规则包修订',

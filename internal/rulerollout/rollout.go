@@ -2,18 +2,14 @@
 package rulerollout
 
 import (
-	"errors"
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/rollout"
 	"github.com/kkx600/StarBeacon/internal/rulesync"
 )
 
-var ErrInput = errors.New("分批发布参数无效，请核对计划修订、批次和观察时间")
-var ErrQuota = errors.New("分批发布数量或操作频率已达到上限")
+var ErrInput, ErrQuota = rollout.ErrInput, rollout.ErrQuota
 
 type Selection struct {
 	PlanID   string `json:"plan_id"`
@@ -21,20 +17,18 @@ type Selection struct {
 }
 
 type Spec struct {
-	Quality            *rulesync.QualityPolicy `json:"quality,omitempty"`
-	Name               string                  `json:"name"`
-	Plans              []Selection             `json:"plans"`
-	CanaryCount        int                     `json:"canary_count"`
-	BatchSize          int                     `json:"batch_size"`
-	ObservationSeconds int                     `json:"observation_seconds"`
-	TimeoutSeconds     int                     `json:"timeout_seconds"`
+	Quality *rulesync.QualityPolicy `json:"quality,omitempty"`
+	Name    string                  `json:"name"`
+	Plans   []Selection             `json:"plans"`
+	rollout.Schedule
 }
 
 func (s Spec) Validate() error {
 	if s.Quality != nil && (!s.Quality.Valid() || s.Quality.ObservationSeconds != s.ObservationSeconds) {
 		return ErrInput
 	}
-	if !utf8.ValidString(s.Name) || s.Name != strings.TrimSpace(s.Name) || utf8.RuneCountInString(s.Name) < 1 || utf8.RuneCountInString(s.Name) > 128 || strings.ContainsFunc(s.Name, unicode.IsControl) || len(s.Plans) < 2 || len(s.Plans) > 200 || s.CanaryCount < 1 || s.CanaryCount > 20 || s.CanaryCount >= len(s.Plans) || s.BatchSize < 1 || s.BatchSize > 20 || s.ObservationSeconds < 30 || s.ObservationSeconds > 3600 || s.TimeoutSeconds < 300 || s.TimeoutSeconds > 86400 || s.TimeoutSeconds <= s.ObservationSeconds {
+	// 至少留一个目标在首批之后，否则不需要分批。
+	if !rollout.ValidName(s.Name) || !s.Valid(len(s.Plans)) || s.CanaryCount >= len(s.Plans) {
 		return ErrInput
 	}
 	seen := map[string]bool{}
@@ -47,16 +41,7 @@ func (s Spec) Validate() error {
 	return nil
 }
 
-// 请求顺序决定目标批次；不按在线状态或后来的分组成员扩展范围。
-func (s Spec) Batch(index int) int {
-	if index < 0 || index >= len(s.Plans) || s.BatchSize < 1 {
-		return -1
-	}
-	if index < s.CanaryCount {
-		return 0
-	}
-	return 1 + (index-s.CanaryCount)/s.BatchSize
-}
+func (s Spec) Batch(index int) int { return s.Schedule.Batch(index, len(s.Plans)) }
 
 type Create struct {
 	ID   string `json:"id"`
@@ -101,20 +86,10 @@ type Rollout struct {
 	Targets              []Target   `json:"targets,omitempty"`
 }
 
-type Stop struct {
-	Reason string `json:"reason"`
-}
+// Stop 与终态判断和其他编排相同。
+type Stop = rollout.Stop
 
-func (s Stop) Validate() error {
-	if !utf8.ValidString(s.Reason) || s.Reason != strings.TrimSpace(s.Reason) || utf8.RuneCountInString(s.Reason) < 1 || utf8.RuneCountInString(s.Reason) > 512 || strings.ContainsFunc(s.Reason, unicode.IsControl) {
-		return ErrInput
-	}
-	return nil
-}
-
-func Terminal(state string) bool {
-	return state == "succeeded" || state == "stopped" || state == "blocked"
-}
+func Terminal(state string) bool { return rollout.Terminal(state) }
 
 // 成功终态不能显示等待原因；历史阶段码按终态解释，不改写设备回执。
 func RecordCode(state, code string) string {

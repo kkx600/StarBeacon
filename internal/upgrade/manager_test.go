@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -472,4 +473,160 @@ func TestCompromisedInboxCannotEscalate(t *testing.T) {
 		t.Fatal("其他文件被改动", err)
 	}
 	i.expect("v1.0.0", 119)
+}
+
+// fakeEngine 模拟由软件源提供的检测引擎。installed 是已安装的版本，running 是启动后实际检测的版本。
+type fakeEngine struct {
+	runtime                    *fakeRuntime
+	installed, kept, candidate string
+	broken                     map[string]bool
+	idle, damaged, loading     bool
+	fail                       map[string]error
+}
+
+func (f *fakeEngine) Installed(context.Context) (string, error) {
+	if f.damaged {
+		return "", errors.New("无法执行")
+	}
+	return f.installed, nil
+}
+func (f *fakeEngine) Running(context.Context) (string, bool) {
+	if f.idle || f.broken[f.installed] || f.runtime.running == "" {
+		return "", f.loading
+	}
+	return f.installed, true
+}
+func (f *fakeEngine) Prepare(context.Context) (string, error) { return f.candidate, f.fail["取得"] }
+func (f *fakeEngine) Switch(context.Context) error {
+	if err := f.fail["安装"]; err != nil {
+		return err
+	}
+	f.kept, f.installed = f.installed, f.candidate
+	return f.fail["安装后"]
+}
+func (f *fakeEngine) Swap(context.Context) error {
+	if err := f.fail["交换"]; err != nil {
+		return err
+	}
+	f.kept, f.installed, f.damaged = f.installed, f.kept, false
+	return nil
+}
+
+func TestEngineUpgradeVerifiesDetectionAndRestoresPreviousVersion(t *testing.T) {
+	ctx := context.Background()
+	prepare := func(t *testing.T) (*installation, *fakeEngine) {
+		i := install(t)
+		release, err := i.manager.Lock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(release)
+		if _, err := i.apply(i.build("v1.0.0", 3)); err != nil {
+			t.Fatal(err)
+		}
+		engine := &fakeEngine{runtime: i.runtime, installed: "8.0.7", candidate: "8.0.10", broken: map[string]bool{}, fail: map[string]error{}}
+		i.manager.Engine, i.manager.EngineWait = engine, 50*time.Millisecond
+		return i, engine
+	}
+	options := func(name string) Options { return Options{ID: "engine_" + name + "_request", Actor: "admin"} }
+
+	i, engine := prepare(t)
+	s, err := i.manager.UpgradeEngine(ctx, options("first"))
+	if err != nil || s.Operation.Phase != PhaseDone || engine.installed != "8.0.10" || s.Engine == nil || *s.Engine != (EngineState{Version: "8.0.10", Previous: "8.0.7"}) || s.Current.Version != "v1.0.0" {
+		t.Fatal("升级没有完成或影响了程序版本", s, err)
+	}
+	if s, err = i.manager.UpgradeEngine(ctx, options("again")); err != nil || s.Operation.EngineTo != "8.0.10" || !strings.Contains(s.Operation.Message, "没有更新的版本") || s.Engine.Previous != "8.0.7" {
+		t.Fatal("没有更新的版本时仍然升级，或丢失了可以回退的版本", s, err)
+	}
+	if s, err = i.manager.RollbackEngine(ctx, options("rollback")); err != nil || engine.installed != "8.0.7" || *s.Engine != (EngineState{Version: "8.0.7"}) {
+		t.Fatal("没有回到升级前的版本", s, err)
+	}
+	if _, err = i.manager.RollbackEngine(ctx, options("empty")); err == nil {
+		t.Fatal("没有可以回退的版本时仍然执行")
+	}
+
+	for name, damage := range map[string]func(*installation, *fakeEngine){
+		"新版本无法启动":    func(_ *installation, e *fakeEngine) { e.broken["8.0.10"] = true },
+		"新版本一直没有装载完": func(_ *installation, e *fakeEngine) { e.broken["8.0.10"], e.loading = true, true },
+		"安装之前失败":     func(_ *installation, e *fakeEngine) { e.fail["安装"] = errors.New("磁盘已满") },
+		"安装之后失败":     func(_ *installation, e *fakeEngine) { e.fail["安装后"] = errors.New("模板无法复制") },
+		"存在未完成的规则事务": func(i *installation, _ *fakeEngine) {
+			i.runtime.fail["核对数据"] = errors.New("禁止切换程序")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			i, engine := prepare(t)
+			damage(i, engine)
+			s, err := i.manager.UpgradeEngine(ctx, options("broken"))
+			if err == nil || s.Operation.Phase != PhaseRestored || engine.installed != "8.0.7" || s.Engine.Previous != "" || i.runtime.running != "v1.0.0" {
+				t.Fatal("没有还原到原来的版本", s.Operation, engine.installed, err)
+			}
+		})
+	}
+
+	i, engine = prepare(t)
+	if _, err = i.manager.UpgradeEngine(ctx, options("damaged")); err != nil {
+		t.Fatal(err)
+	}
+	engine.damaged = true
+	if s, err = i.manager.RollbackEngine(ctx, options("damaged_rollback")); err != nil || engine.installed != "8.0.7" {
+		t.Fatal("引擎损坏后不能回退", s.Operation, err)
+	}
+
+	i, engine = prepare(t)
+	engine.idle = true
+	if s, err = i.manager.UpgradeEngine(ctx, options("idle")); err != nil || s.Operation.Phase != PhaseDone {
+		t.Fatal("没有启动采集的主机不能升级", err)
+	}
+	i, engine = prepare(t)
+	engine.broken["8.0.10"], engine.fail["交换"] = true, errors.New("软件包损坏")
+	if s, err = i.manager.UpgradeEngine(ctx, options("stuck")); err == nil || s.Operation.Phase != PhaseStuck {
+		t.Fatal("还原失败时仍报告已恢复", s.Operation, err)
+	}
+	// 主机断电后重新运行：以实际安装的版本决定是否换回。
+	engine.fail["交换"] = nil
+	if s, err = i.manager.Recover(ctx); err != nil || engine.installed != "8.0.7" || s.Operation.Phase != PhaseRestored {
+		t.Fatal("中断后没有恢复", s.Operation, err)
+	}
+	i.manager.Engine = nil
+	if _, err = i.manager.UpgradeEngine(ctx, options("platform")); err == nil {
+		t.Fatal("平台主机接受了检测引擎升级")
+	}
+}
+
+func TestEngineStepReportsScriptReasonAndRejectsUnknownVersion(t *testing.T) {
+	reply, failure := "8.0.10\n", error(nil)
+	var arguments []string
+	services := &Services{Config: Config{Root: "/opt/collector", DataDir: "/data"}, run: func(_ context.Context, output io.Writer, _ []string, name string, rest ...string) error {
+		arguments = append([]string{name}, rest...)
+		_, _ = io.WriteString(output, reply)
+		return failure
+	}}
+	if version, err := services.Prepare(t.Context()); err != nil || version != "8.0.10" || strings.Join(arguments, " ") != "bash /opt/collector/current/install.sh engine-step prepare" {
+		t.Fatal("没有调用部署脚本", version, arguments, err)
+	}
+	reply = "==> 构建镜像\n未知\n"
+	if _, err := services.Installed(t.Context()); err == nil {
+		t.Fatal("无法识别的版本被接受")
+	}
+	for text, want := range map[string]string{
+		"bash：E: 无法连接\n 失败 无法读取软件源，请检查网络":          "无法读取软件源，请检查网络",
+		"bash：E: 磁盘已满\n 失败 第 460 行的命令没有成功：apt-get": "bash：E: 磁盘已满\n 失败 第 460 行的命令没有成功：apt-get",
+		"bash：exit status 1": "bash：exit status 1",
+	} {
+		failure = errors.New(text)
+		if err := services.Switch(t.Context()); err == nil || err.Error() != want {
+			t.Fatal("失败说明不符", err)
+		}
+	}
+	version, _ := services.Running(t.Context())
+	if err := services.Swap(t.Context()); err == nil || version != "" {
+		t.Fatal("没有检查函数时仍报告正在检测", err)
+	}
+	services.Detecting = func(_ context.Context, directory string) (string, bool) {
+		return map[string]string{"/data": "8.0.10"}[directory], true
+	}
+	if version, alive := services.Running(t.Context()); version != "8.0.10" || !alive {
+		t.Fatal("没有读取正在运行的版本")
+	}
 }

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -14,6 +15,29 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 	bolt "go.etcd.io/bbolt"
 )
+
+// DetectingVersion 经控制接口读取正在检测的引擎版本。装载规则期间接口还不可用，只能确认进程存在。
+func DetectingVersion(ctx context.Context, directory string) (version string, alive bool) {
+	capture := filepath.Join(directory, "capture")
+	raw, err := socketCommandWithin(ctx, 5*time.Second, filepath.Join(capture, "engine.sock"), "version", nil)
+	var text string
+	if err == nil && json.Unmarshal(raw, &text) == nil && text != "" {
+		version, _, _ = strings.Cut(text, " ")
+		return version, true
+	}
+	return "", engineProcess("/proc", filepath.Join(capture, "engine.yaml"))
+}
+
+// engineProcess 判断是否有进程正在使用这份检测配置。
+func engineProcess(root, configuration string) bool {
+	names, _ := filepath.Glob(filepath.Join(root, "[0-9]*", "cmdline"))
+	for _, name := range names {
+		if raw, err := os.ReadFile(name); err == nil && bytes.Contains(raw, append([]byte(configuration), 0)) {
+			return true
+		}
+	}
+	return false
+}
 
 // InspectStoppedForUpdate 只能在确认原进程停止后调用；只读检查不迁移、不复制或清空 WAL。
 // 未决动作即使已超过本机时钟期限也不能当成已解封，须先由原版本回读设备。

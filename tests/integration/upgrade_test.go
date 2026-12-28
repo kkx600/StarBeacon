@@ -19,7 +19,10 @@ import (
 	"github.com/kkx600/StarBeacon/internal/admin"
 	"github.com/kkx600/StarBeacon/internal/agent"
 	"github.com/kkx600/StarBeacon/internal/console"
+	"github.com/kkx600/StarBeacon/internal/enginehealth"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/platform"
+	"github.com/kkx600/StarBeacon/internal/rollout"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/transport"
 	"github.com/kkx600/StarBeacon/internal/upgrade"
@@ -37,9 +40,37 @@ func collectorPackage(t *testing.T, version string, key ed25519.PrivateKey) []by
 	return raw
 }
 
-// 平台只负责转交升级包，采集器用自己保存的公钥再次核对，之后由主机上的升级服务执行。
-func TestCollectorUpgradeTravelsThroughTunnelAndIsVerifiedTwice(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+// 主机上的升级服务由用例扮演：取走请求，核对后写出结果。
+type upgradeHost struct {
+	t    *testing.T
+	desk upgrade.Desk
+}
+
+func (h upgradeHost) take(ctx context.Context, action string) upgrade.Request {
+	h.t.Helper()
+	var request upgrade.Request
+	eventually(h.t, ctx, "采集器没有收到"+action+"请求", func() bool {
+		raw, err := os.ReadFile(h.desk.Inbox + "/request.json")
+		return err == nil && json.Unmarshal(raw, &request) == nil
+	})
+	if request.Action != action {
+		h.t.Fatal("采集器收到的操作不符", request)
+	}
+	return request
+}
+
+func (h upgradeHost) finish(request upgrade.Request, state upgrade.State, phase, message string) {
+	h.t.Helper()
+	now := time.Now().UTC()
+	state.SchemaVersion, state.Product, state.Mode = 1, upgrade.ProductCollector, upgrade.ModeSystemd
+	state.History = []upgrade.Operation{{ID: request.ID, Kind: request.Action, Phase: phase, Message: message, Started: now, Finished: &now}}
+	require(h.t, upgrade.Publish(h.desk.Report, state))
+	require(h.t, os.Remove(h.desk.Inbox+"/request.json"))
+}
+
+// 平台转交升级包并按批次推进，采集器用自己保存的公钥再次核对。异常的采集器回到原版本，后续批次不再开始。
+func TestUpgradeRolloutObservesCanaryRevertsAnomalyAndStopsLaterBatches(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	f := newIsolatedDatabase(t, ctx)
 	tenant, other, password := store.RandomID("it_upgrade_"), store.RandomID("it_upgrade_b_"), store.Token()
@@ -47,8 +78,25 @@ func TestCollectorUpgradeTravelsThroughTunnelAndIsVerifiedTwice(t *testing.T) {
 		require(t, admin.Bootstrap(ctx, f.Owner, name, "升级验收", name, password, "admin"))
 	}
 	identity := transport.SensorIdentity{TenantID: tenant, SensorID: "sensor_owned", RegistrationID: "registration_1"}
-	_, err := f.Owner.Pool.Exec(ctx, `INSERT INTO sensors(tenant_id,id,name,registration_id,active,last_seen) VALUES($1,$2,'机房探针',$3,true,now())`, tenant, identity.SensorID, identity.RegistrationID)
-	require(t, err)
+	exec := func(sql string, arguments ...any) {
+		t.Helper()
+		_, err := f.Owner.Pool.Exec(ctx, sql, append([]any{tenant}, arguments...)...)
+		require(t, err)
+	}
+	for id, registration := range map[string]string{"sensor_owned": identity.RegistrationID, "sensor_remote": "registration_2"} {
+		exec(`INSERT INTO sensors(tenant_id,id,name,registration_id,active,last_seen,health) VALUES($1,$2,$2,$3,true,now(),'{"version":"v1.0.0"}')`, id, registration)
+	}
+	// beat 写入一次心跳。engine 为假时检测引擎异常。
+	beat := func(version string, engine bool) {
+		t.Helper()
+		health := model.HostHealth{Version: version, ObservedAt: time.Now().UTC(), EngineHealth: &enginehealth.Report{SchemaVersion: enginehealth.Schema, State: "observed"}}
+		if !engine {
+			health.EngineHealth.State = "unavailable"
+		}
+		raw, err := json.Marshal(health)
+		require(t, err)
+		exec(`UPDATE sensors SET health=$2,last_seen=now() WHERE tenant_id=$1 AND id='sensor_owned'`, raw)
+	}
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	require(t, err)
 	keys, state := t.TempDir(), t.TempDir()
@@ -67,52 +115,142 @@ func TestCollectorUpgradeTravelsThroughTunnelAndIsVerifiedTwice(t *testing.T) {
 	wal, err := agent.OpenWAL(path, tenant, identity.SensorID, identity.RegistrationID, 4<<20)
 	require(t, err)
 	defer wal.Close()
-	collector := upgrade.Desk{Inbox: state + "/collector/upgrade", Report: state + "/collector/status", PublicKey: keys + "/release.pub"}
-	wal.EnableUpgrades(collector)
+	host := upgradeHost{t, upgrade.Desk{Inbox: state + "/collector/upgrade", Report: state + "/collector/status", PublicKey: keys + "/release.pub"}}
+	wal.EnableUpgrades(host.desk)
 	up, down := make(chan []byte), make(chan []byte)
 	link, stop := context.WithCancel(ctx)
 	defer stop()
 
-	input := map[string]string{"version": "v1.1.0"}
-	client.request("POST", "/upgrade/collectors/sensor_owned", "", input, nil, 409)
+	input := rollout.UpgradeCreate{ID: "upgrade_first", Spec: rollout.UpgradeSpec{Name: "升级到 v1.1.0", Product: rollout.ProductCollector, Version: "v1.1.0", Sensors: []string{"sensor_owned", "sensor_remote"}, AutoRollback: true,
+		Schedule: rollout.Schedule{CanaryCount: 1, BatchSize: 1, ObservationSeconds: 30, TimeoutSeconds: 3600}}}
+	client.request("POST", "/upgrade-rollouts", "", input, nil, 409)
 	client.request("PUT", "/upgrade/collectors/package", "", collectorPackage(t, "v1.1.0", nil), nil, 422)
 	client.request("PUT", "/upgrade/collectors/package", "", collectorPackage(t, "v1.1.0", signer), nil, 200)
-	client.request("POST", "/upgrade/collectors/sensor_owned", "", input, nil, 503)
+	foreign.request("POST", "/upgrade-rollouts", "", input, nil, 404)
+	wrong := input
+	wrong.Spec.Version = "v9.9.9"
+	client.request("POST", "/upgrade-rollouts", "", wrong, nil, 409)
 
 	go func() {
 		_ = console.Serve(link, consolePipe{link, up, down}, agent.ConsoleHandler(wal, public, path, nil))
 	}()
 	go func() { _ = hub.Serve(link, identity, consolePipe{link, down, up}) }()
-	for hub.Tunnel(tenant, identity.SensorID) == nil && ctx.Err() == nil {
-		time.Sleep(5 * time.Millisecond)
+	eventually(t, ctx, "管理通道没有建立", func() bool { return hub.Tunnel(tenant, identity.SensorID) != nil })
+	beat("v1.0.0", true)
+	client.request("POST", "/upgrade-rollouts", "", input, nil, 200)
+	client.request("POST", "/upgrade-rollouts", "", input, nil, 200)
+	repeated := input
+	repeated.ID = "upgrade_overlap"
+	client.request("POST", "/upgrade-rollouts", "", repeated, nil, 409)
+	foreign.request("GET", "/upgrade-rollouts/upgrade_first", "", nil, nil, 404)
+	run, halt := context.WithCancel(ctx)
+	defer halt()
+	go api().RunUpgradeRollouts(run, 50*time.Millisecond)
+	detail := func(id string) (out rollout.Upgrade) {
+		t.Helper()
+		client.request("GET", "/upgrade-rollouts/"+id, "", nil, &out, 200)
+		return out
 	}
-	var listed struct {
-		Enabled bool             `json:"enabled"`
-		Package *upgrade.Summary `json:"package"`
+	// hurry 让调度立即再次核对，并把计时起点提前。
+	hurry := func(assignment string) {
+		t.Helper()
+		if assignment != "" {
+			exec(assignment)
+		}
+		exec(`UPDATE upgrade_rollouts SET next_at=now() WHERE tenant_id=$1 AND finished_at IS NULL`)
 	}
-	client.request("GET", "/upgrade/collectors", "", nil, &listed, 200)
-	if !listed.Enabled || listed.Package == nil || listed.Package.Version != "v1.1.0" {
-		t.Fatal("平台没有保存采集器升级包", listed)
+	reach := func(id string, problem string, done func(rollout.Upgrade) bool) rollout.Upgrade {
+		t.Helper()
+		var out rollout.Upgrade
+		eventually(t, ctx, problem, func() bool { hurry(""); out = detail(id); return done(out) })
+		return out
 	}
-	client.request("POST", "/upgrade/collectors/sensor_owned", "", map[string]string{"version": "v9.9.9"}, nil, 409)
-	foreign.request("POST", "/upgrade/collectors/sensor_owned", "", input, nil, 404)
 
-	var status struct {
-		Pending bool             `json:"pending"`
-		Package *upgrade.Summary `json:"package"`
-	}
-	client.request("POST", "/upgrade/collectors/sensor_owned", "", input, nil, 202)
-	client.request("GET", "/sensors/sensor_owned/console/upgrade", "", nil, &status, 200)
-	if !status.Pending || status.Package == nil || status.Package.Version != "v1.1.0" {
-		t.Fatal("采集器没有收到升级请求", status)
-	}
-	raw, err := os.ReadFile(collector.Inbox + "/request.json")
-	require(t, err)
-	var request upgrade.Request
-	require(t, json.Unmarshal(raw, &request))
-	if request.Action != upgrade.ActionApply || request.Actor != "平台："+tenant {
+	request := host.take(ctx, upgrade.ActionApply)
+	if request.Actor != "平台："+tenant || !strings.HasPrefix(request.ID, "upgrade_") {
 		t.Fatal("升级请求没有记录实际操作人", request)
 	}
+	if summary, err := host.desk.Uploaded(); err != nil || summary.Version != "v1.1.0" {
+		t.Fatal("采集器没有收到升级包", err)
+	}
+	if current := detail("upgrade_first"); current.Targets[1].State != "queued" {
+		t.Fatal("首批完成之前开始了后续批次", current.Targets)
+	}
+	upgraded := upgrade.State{Current: &upgrade.Release{Version: "v1.1.0"}, Previous: &upgrade.Release{Version: "v1.0.0"}}
+	host.finish(request, upgraded, upgrade.PhaseDone, "")
+	reach("upgrade_first", "没有读到升级结果", func(u rollout.Upgrade) bool { return u.Targets[0].State == "observing" })
+	if current := detail("upgrade_first"); current.State != "running" || current.ObservationStartedAt != nil {
+		t.Fatal("没有新心跳时开始了观察", current)
+	}
+	beat("v1.1.0", true)
+	reach("upgrade_first", "没有开始观察", func(u rollout.Upgrade) bool { return u.State == "observing" })
+	hurry(`UPDATE upgrade_rollouts SET observation_started_at=now()-interval '31 seconds' WHERE tenant_id=$1`)
+	reach("upgrade_first", "观察通过后没有进入下一批", func(u rollout.Upgrade) bool { return u.CurrentBatch == 1 && u.Targets[1].State == "active" })
+	hurry(`UPDATE upgrade_rollout_targets SET step_at=now()-interval '3 minutes' WHERE tenant_id=$1 AND state='active'`)
+	first := reach("upgrade_first", "没有通道的采集器没有结束", func(u rollout.Upgrade) bool { return u.FinishedAt != nil })
+	if first.State != "blocked" || first.Targets[0].State != "succeeded" || first.Targets[1].Code != "console_disconnected" {
+		t.Fatal("升级结论不符", first)
+	}
+
+	// 升级后检测引擎异常：只有这一台回到原版本，其余目标不再开始。
+	beat("v1.0.0", true)
+	exec(`UPDATE sensors SET health='{"version":"v1.0.0"}' WHERE tenant_id=$1 AND id='sensor_remote'`)
+	second := input
+	second.ID = "upgrade_second"
+	client.request("POST", "/upgrade-rollouts", "", second, nil, 200)
+	host.finish(host.take(ctx, upgrade.ActionApply), upgraded, upgrade.PhaseDone, "")
+	reach("upgrade_second", "没有读到升级结果", func(u rollout.Upgrade) bool { return u.Targets[0].State == "observing" })
+	beat("v1.1.0", false)
+	eventually(t, ctx, "没有记录异常", func() bool {
+		hurry("")
+		var anomaly string
+		require(t, f.Owner.Pool.QueryRow(ctx, `SELECT anomaly FROM upgrade_rollout_targets WHERE tenant_id=$1 AND rollout_id='upgrade_second' AND ordinal=0`, tenant).Scan(&anomaly))
+		return anomaly == "engine_health_failed"
+	})
+	if current := detail("upgrade_second"); current.Targets[0].State != "observing" {
+		t.Fatal("短暂异常立即触发了回退", current.Targets[0])
+	}
+	hurry(`UPDATE upgrade_rollout_targets SET anomaly_since=now()-interval '2 minutes' WHERE tenant_id=$1 AND anomaly<>''`)
+	host.finish(host.take(ctx, upgrade.ActionRollback), upgrade.State{Current: &upgrade.Release{Version: "v1.0.0"}}, upgrade.PhaseDone, "")
+	reverted := reach("upgrade_second", "回退没有完成", func(u rollout.Upgrade) bool { return u.FinishedAt != nil })
+	if reverted.State != "blocked" || reverted.Code != "target_anomaly" || reverted.Targets[0].State != "reverted" || reverted.Targets[0].Code != "engine_health_failed" || reverted.Targets[1].State != "stopped" {
+		t.Fatal("异常处理不符", reverted)
+	}
+
+	// 检测引擎升级使用同一套编排。采集器自行还原时如实记录原因，管理员停止后不再开始新的目标。
+	beat("v1.1.0", true)
+	engine := input
+	engine.ID, engine.Spec.Product, engine.Spec.Version = "upgrade_engine", rollout.ProductEngine, ""
+	client.request("POST", "/upgrade-rollouts", "", engine, nil, 200)
+	request = host.take(ctx, upgrade.ActionEngine)
+	client.request("POST", "/upgrade-rollouts/upgrade_engine/stop", "", rollout.Stop{Reason: "改到维护窗口"}, nil, 200)
+	client.request("POST", "/upgrade-rollouts/upgrade_engine/stop", "", rollout.Stop{Reason: "改到维护窗口"}, nil, 200)
+	client.request("POST", "/upgrade-rollouts/upgrade_engine/stop", "", rollout.Stop{Reason: "其他原因"}, nil, 409)
+	if current := detail("upgrade_engine"); current.FinishedAt != nil {
+		t.Fatal("正在升级的采集器还没有结果就结束了", current)
+	}
+	host.finish(request, upgraded, upgrade.PhaseRestored, "检测引擎 8.0.10 没有开始检测")
+	stopped := reach("upgrade_engine", "停止没有完成", func(u rollout.Upgrade) bool { return u.FinishedAt != nil })
+	if stopped.State != "stopped" || stopped.Targets[0].State != "failed" || !strings.Contains(stopped.Targets[0].Message, "没有开始检测") || stopped.Targets[1].State != "stopped" {
+		t.Fatal("停止后的记录不符", stopped)
+	}
+
+	var page store.UpgradeRolloutPage
+	client.request("GET", "/upgrade-rollouts?limit=10", "", nil, &page, 200)
+	if len(page.Items) != 3 || page.Items[0].ID != "upgrade_engine" || page.Items[2].ID != "upgrade_first" || page.NextCursor != "" {
+		t.Fatal("升级记录没有按时间倒序", page)
+	}
+	require(t, f.Runtime.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		var uploads, created, notices int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action='sensor.upgrade.upload'), count(*) FILTER (WHERE action='sensor.upgrade.rollout.create'),
+			(SELECT count(*) FROM response_notification_outbox WHERE object_id IN ('upgrade_first','upgrade_second')) FROM operation_audits`).Scan(&uploads, &created, &notices); err != nil {
+			return err
+		}
+		if uploads != 2 || created != 3 || notices != 2 {
+			t.Error("审计或通知数量不符", uploads, created, notices)
+		}
+		return nil
+	}))
 	// 采集器只信任自己保存的公钥。平台换了签名来源时，采集器拒绝安装。
 	untrusted := t.TempDir()
 	_, err = upgrade.GenerateKeys(untrusted)
@@ -120,18 +258,6 @@ func TestCollectorUpgradeTravelsThroughTunnelAndIsVerifiedTwice(t *testing.T) {
 	if _, err := (upgrade.Desk{Inbox: t.TempDir(), Report: t.TempDir(), PublicKey: untrusted + "/release.pub"}).Receive(ctx, upgrade.ProductCollector, bytes.NewReader(collectorPackage(t, "v1.1.0", signer))); !errors.Is(err, upgrade.ErrSignature) {
 		t.Fatal("采集器接受了其他来源签名的升级包", err)
 	}
-	// 请求被取走之前不能重复提交。
-	client.request("POST", "/upgrade/collectors/sensor_owned", "", input, nil, 502)
-	require(t, f.Runtime.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		var uploads, applies int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action='sensor.upgrade.upload'), count(*) FILTER (WHERE action='sensor.upgrade.apply' AND object_id='sensor_owned/v1.1.0') FROM operation_audits`).Scan(&uploads, &applies); err != nil {
-			return err
-		}
-		if uploads != 2 || applies != 2 {
-			t.Error("平台没有记录探针升级操作", uploads, applies)
-		}
-		return nil
-	}))
 }
 
 // 升级失败或回退时由较新的程序退回结构，之后再次升级必须得到可用的数据库。

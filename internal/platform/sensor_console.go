@@ -155,19 +155,25 @@ func (a *API) consoleRequest(ctx context.Context, tunnel *console.Tunnel, sensor
 // signedConsoleRequest 生成带有平台授权的请求。授权只对这台采集器的当前注册编号有效，并记录实际操作人和来源。
 func (a *API) signedConsoleRequest(ctx context.Context, sensor model.Sensor, r *http.Request, method, path string, body io.Reader) (*http.Request, error) {
 	u, meta := httpapi.Principal(r), model.RequestMetadataFrom(r.Context())
-	request := httpapi.RequestID(r)
-	if !contract.ValidID(request) {
+	out, err := a.grantedRequest(ctx, console.Grant{TenantID: u.TenantID, SensorID: sensor.ID, RegistrationID: sensor.RegistrationID, Username: u.Username, SourceIP: meta.SourceIP, RequestID: httpapi.RequestID(r)}, method, path, body)
+	if err == nil {
+		out.Header.Set("User-Agent", meta.UserAgent)
+	}
+	return out, err
+}
+
+func (a *API) grantedRequest(ctx context.Context, grant console.Grant, method, path string, body io.Reader) (*http.Request, error) {
+	if !contract.ValidID(grant.RequestID) {
 		return nil, console.ErrGrant
 	}
-	token, err := console.Grant{TenantID: u.TenantID, SensorID: sensor.ID, RegistrationID: sensor.RegistrationID, Username: u.Username, SourceIP: meta.SourceIP, RequestID: request, ExpiresAt: time.Now().UTC().Add(console.GrantLifetime)}.Sign(a.Signer)
+	grant.ExpiresAt = time.Now().UTC().Add(console.GrantLifetime)
+	token, err := grant.Sign(a.Signer)
 	if err != nil {
 		return nil, err
 	}
 	out, err := http.NewRequestWithContext(ctx, method, "http://collector/api/local/v1/"+path, body)
-	if err != nil {
-		return nil, err
+	if err == nil {
+		out.Header.Set(console.GrantHeader, token)
 	}
-	out.Header.Set("User-Agent", meta.UserAgent)
-	out.Header.Set(console.GrantHeader, token)
-	return out, nil
+	return out, err
 }

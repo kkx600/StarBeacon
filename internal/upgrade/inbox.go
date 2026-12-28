@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -24,7 +25,12 @@ const (
 
 	ActionApply    = "apply"
 	ActionRollback = "rollback"
+	// 检测引擎的升级和回退只用于采集器。
+	ActionEngine         = "engine"
+	ActionEngineRollback = "engine-rollback"
 )
+
+var actions = []string{ActionApply, ActionRollback, ActionEngine, ActionEngineRollback}
 
 type Request struct {
 	ID         string    `json:"id"`
@@ -35,7 +41,7 @@ type Request struct {
 }
 
 func (r Request) valid() bool {
-	return operationID.MatchString(r.ID) && (r.Action == ActionApply || r.Action == ActionRollback) && len(r.Actor) <= 128
+	return operationID.MatchString(r.ID) && slices.Contains(actions, r.Action) && len(r.Actor) <= 128
 }
 
 // Summary 是上传后、升级前显示给管理员核对的内容。
@@ -167,6 +173,10 @@ func (d Desk) Submit(request Request) error {
 	if !request.valid() {
 		return errors.New("升级请求无效")
 	}
+	// 升级检测引擎和回退不需要先上传，目录可能还没有建立。
+	if err := os.MkdirAll(d.Inbox, 0700); err != nil {
+		return err
+	}
 	if pending, err := d.pending(); err != nil || pending {
 		return errors.Join(err, ErrBusy)
 	}
@@ -220,8 +230,15 @@ func (m *Manager) Serve(ctx context.Context, c Config) error {
 		return err
 	}
 	options := Options{ID: request.ID, Actor: request.Actor, SkipBackup: request.SkipBackup}
-	if request.Action == ActionRollback {
+	switch request.Action {
+	case ActionRollback:
 		_, err = m.Rollback(ctx, options)
+		return m.explain(err)
+	case ActionEngine:
+		_, err = m.UpgradeEngine(ctx, options)
+		return m.explain(err)
+	case ActionEngineRollback:
+		_, err = m.RollbackEngine(ctx, options)
 		return m.explain(err)
 	}
 	// 升级包在读取期间仍可能被改写，因此先复制到只有部署管理员可写的目录，再核对和使用这一份。

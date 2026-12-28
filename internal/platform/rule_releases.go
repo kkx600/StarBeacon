@@ -78,7 +78,7 @@ func (a *API) createRuleRelease(w http.ResponseWriter, r *http.Request) {
 	var raw bytes.Buffer
 	r.Body = io.NopCloser(io.TeeReader(r.Body, &raw))
 	if httpapi.Decode(w, r, &input) != nil || r.URL.RawQuery != "" ||
-		contract.JSONFields(raw.String(), []string{"package_id", "package_revision", "positive_sample_id", "negative_sample_id", "quality", "drop_bps", "increase_bps", "duration_seconds", "min_packets", "observation_seconds"}, 8192) != nil || input.Quality != nil && !input.Quality.Valid() {
+		contract.JSONFields(raw.String(), []string{"package_id", "package_revision", "positive_sample_id", "negative_sample_id", "quality", "drop_bps", "increase_bps", "duration_seconds", "min_packets", "observation_seconds", "triggers", "alert_ratio", "min_alerts"}, 8192) != nil || input.Quality != nil && !input.Quality.Valid() {
 		ruleReleaseFailure(w, r, rulesync.ErrInput)
 		return
 	}

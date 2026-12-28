@@ -13,7 +13,7 @@ import (
 func TestRulesPackLeavesOutCopyleftRulesAndText(t *testing.T) {
 	directory := t.TempDir()
 	at := func(name string) string { return filepath.Join(directory, name) }
-	if err := upgrade.Main(t.Context(), []string{"keys", "--dir", directory}, new(bytes.Buffer), nil); err != nil {
+	if err := upgrade.Main(t.Context(), []string{"keys", "--dir", directory}, new(bytes.Buffer), upgrade.Collector{}); err != nil {
 		t.Fatal(err)
 	}
 	const source = `alert tcp any any -> any any (msg:"ET 夹具"; content:"secret-a"; sid:2000001; rev:1;)

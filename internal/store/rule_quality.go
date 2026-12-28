@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -61,24 +62,28 @@ func freezeRuleQuality(ctx context.Context, tx pgx.Tx, tenant string, run *rules
 		return "", err
 	}
 	run.Quality.MemoryLimit, run.Quality.CPULimit = settings.Memory, settings.CPU
+	if !rulesync.QualityBaselineClear(policy, ruleQualityAnomalies(run.Quality, h, report)) {
+		run.Quality = nil
+		return rulesync.QualityInsufficient, nil
+	}
 	return "", nil
 }
 
-func ruleQualityWarning(q *rulesync.QualityObservation, h model.HostHealth, r *detectionquality.Report) bool {
-	if len(h.Errors) > 0 || h.MemoryPercent != nil && *h.MemoryPercent >= float64(q.MemoryLimit) || h.CPUPercent != nil && *h.CPUPercent >= float64(q.CPULimit) {
-		return true
+// 返回丢包之外的异常。前两类可以在发布前批准回退，其余只停止发布。
+func ruleQualityAnomalies(q *rulesync.QualityObservation, h model.HostHealth, r *detectionquality.Report) (out []string) {
+	if h.MemoryPercent != nil && *h.MemoryPercent >= float64(q.MemoryLimit) || h.CPUPercent != nil && *h.CPUPercent >= float64(q.CPULimit) {
+		out = append(out, rulesync.TriggerResources)
 	}
-	if r != nil {
-		if r.Alerting.State == "limited" || r.Inspection.State == "limited" {
-			return true
-		}
-		for _, key := range r.Capture.Reasons {
-			if key != "capture.kernel_drops" {
-				return true
-			}
-		}
+	if r != nil && (r.Alerting.State == "limited" || r.Inspection.State == "limited") {
+		out = append(out, rulesync.TriggerInspection)
 	}
-	return false
+	if len(h.Errors) > 0 {
+		out = append(out, "reported")
+	}
+	if r != nil && slices.ContainsFunc(r.Capture.Reasons, func(key string) bool { return key != "capture.kernel_drops" }) {
+		out = append(out, "capture")
+	}
+	return out
 }
 
 // 在心跳事务中消费可比区间。只锁当前设备正在观察的运行，签发和通知由调度器统一完成。
@@ -103,10 +108,13 @@ func recordRuleQuality(ctx context.Context, tx pgx.Tx, id transport.SensorIdenti
 	if gate == "waiting_for_engine" && q.Last == nil && now.Sub(version.AppliedAt) <= detectionquality.MaxSampleGap {
 		return nil
 	}
-	if gate != "" || h.RegisteredRulesSHA256 != version.SHA256 {
+	switch {
+	case h.RegisteredRulesSHA256 != version.SHA256:
 		q.Decision = rulesync.QualityWarning
-	} else {
-		q.Observe(report, version.AppliedAt, now, ruleQualityWarning(&q, h, report))
+	case gate != "":
+		q.Engine(now)
+	default:
+		q.Observe(report, version.AppliedAt, now, ruleQualityAnomalies(&q, h, report))
 	}
 	_, err = tx.Exec(ctx, `UPDATE rule_sync_runs SET quality=$3,code='quality_observing' WHERE tenant_id=$1 AND id=$2`, id.TenantID, run, q)
 	return err
@@ -121,7 +129,7 @@ func qualityDeliveryReady(ctx context.Context, tx pgx.Tx, id transport.SensorIde
  AND (p.release_id IS NOT NULL OR (b.state IN ('running','observing') AND b.deadline>now() AND NOT t.released))
  AND CASE WHEN r.tasks->>3=$4 THEN (r.quality#>>'{baseline,at}')::timestamptz>=now()-interval '20 seconds'
  AND s.health->>'registered_rules_sha256'=r.expected_sha256
- ELSE r.quality->>'decision'='quality_sustained_loss' AND
+ ELSE r.quality->>'decision'=ANY($7) AND
  s.health->>'registered_rules_sha256'=(SELECT a.rule_version->>'sha256' FROM sensor_tasks a
  WHERE a.tenant_id=r.tenant_id AND a.id=r.tasks->>3) END,false)
  FROM rule_sync_runs r JOIN rule_sync_plans p ON p.tenant_id=r.tenant_id AND p.id=r.plan_id
@@ -130,7 +138,7 @@ func qualityDeliveryReady(ctx context.Context, tx pgx.Tx, id transport.SensorIde
  LEFT JOIN rule_rollouts b ON b.tenant_id=t.tenant_id AND b.id=t.rollout_id
  WHERE r.tenant_id=$1 AND p.sensor_id=$2 AND p.registration_id=$3 AND r.quality IS NOT NULL
  AND ((r.tasks ? $4 AND r.tasks->>3=$4) OR r.quality->>'rollback_task_id'=$4)`,
-		id.TenantID, id.SensorID, id.RegistrationID, task, control.RuleQualityCapability, control.RuleRollbackCapability).Scan(&ready)
+		id.TenantID, id.SensorID, id.RegistrationID, task, control.RuleQualityCapability, control.RuleRollbackCapability, rulesync.RollbackDecisions).Scan(&ready)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return true, nil
 	}
@@ -171,14 +179,28 @@ func advanceRuleQuality(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, u 
 		return waitRuleQuality(ctx, tx, u.TenantID, p.ID, r, "quality_observing")
 	case rulesync.QualityPassed:
 		return finishRuleSync(ctx, tx, u.TenantID, p, r, "succeeded", rulesync.QualityPassed)
-	case rulesync.QualityLoss:
-		if q.Last == nil || now.Sub(q.Last.At) > detectionquality.MaxSampleGap || v.SHA256 != pkg.SHA256 {
-			return stopRuleQuality(ctx, tx, u, p, r, rulesync.QualityInsufficient)
+	case rulesync.QualityLoss, rulesync.QualityResources, rulesync.QualityInspection, rulesync.QualityAlerts, rulesync.QualityEngine:
+		stale := q.Last == nil || now.Sub(q.Last.At) > detectionquality.MaxSampleGap
+		if q.Decision == rulesync.QualityEngine {
+			// 引擎重启后统计重新开始。规则只能装入正在运行的引擎，恢复之前等待，超时由管理员处理。
+			stale = q.DecidedAt == nil || now.Sub(*q.DecidedAt) > engineRecoveryWait
+		}
+		if stale || v.SHA256 != pkg.SHA256 {
+			return stopRuleQuality(ctx, tx, u, p, r, cmp.Or(engineStopCode(q.Decision), rulesync.QualityInsufficient))
 		}
 		return issueQualityRollback(ctx, tx, vault, u, p, r, v, signer)
 	default:
 		return stopRuleQuality(ctx, tx, u, p, r, q.Decision)
 	}
+}
+
+const engineRecoveryWait = 5 * time.Minute
+
+func engineStopCode(decision string) string {
+	if decision == rulesync.QualityEngine {
+		return "engine_health_failed"
+	}
+	return ""
 }
 
 func waitRuleQuality(ctx context.Context, tx pgx.Tx, tenant, plan string, r *rulesync.Run, code string) error {
