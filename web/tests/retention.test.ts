@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
-import { Checkbox, InputNumber, Modal, message } from 'ant-design-vue';
+import { Checkbox, InputNumber, Modal, Radio, message } from 'ant-design-vue';
 import { ApiError } from '../packages/shared/src/api';
 import { registerAnt } from '../packages/shared/src/ant';
 import {
@@ -238,6 +238,47 @@ describe('分类留存策略与交互', () => {
     expect(wrapper.getComponent(Modal).props('open')).toBe(false);
     expect(message.success).toHaveBeenCalledWith('留存策略已发布');
     expect(wrapper.text()).toContain('210 天');
+  });
+  it('同时调整已有数据时说明将删除的数量，并显示执行情况', async () => {
+    const existing = { ...candidate, days: 60, apply_mode: 'existing' as const };
+    const impact = { records: 1200, expiring_records: 30, expiring_events: 4500 };
+    const answer = { ...preview, candidate: existing, existing_unmodified: false, impact };
+    expect(validPreview(answer, existing)).toBe(true);
+    expect(validPreview({ ...answer, impact: undefined }, existing)).toBe(false);
+    expect(validPreview({ ...answer, existing_unmodified: true }, existing)).toBe(false);
+    const recompute = {
+      days: 60,
+      state: 'running' as const,
+      applied_at: '2026-10-03T00:00:00Z',
+      records: 0,
+      events: 0,
+    };
+    expect(validPolicy({ ...saved, recompute })).toBe(true);
+    expect(validPolicy({ ...saved, recompute: { ...recompute, state: 'unknown' } })).toBe(false);
+    const wrapper = mount(RetentionWorkspace, { global: { plugins: [registerAnt] }, attachTo: document.body });
+    await flushPromises();
+    expect(wrapper.text()).toContain('保持写入时的期限');
+    await click('配置');
+    wrapper.getComponent(InputNumber).vm.$emit('update:value', 60);
+    wrapper.getComponent(Radio.Group).vm.$emit('update:value', 'existing');
+    wrapper.getComponent(Radio.Group).vm.$emit('change');
+    await flushPromises();
+    request.mockResolvedValueOnce(answer);
+    await click('计算影响预览');
+    expect(request.mock.calls.at(-1)![1].body).toEqual(existing);
+    expect(document.body.textContent).toContain('重新计算 1,200 条业务记录');
+    expect(document.body.textContent).toContain('将删除 30 条业务记录和 4,500 条事件，无法恢复');
+    expect(document.body.textContent).toContain('已确认删除超期数据');
+    wrapper.getComponent(Checkbox).vm.$emit('update:checked', true);
+    await flushPromises();
+    const running = { ...saved, days: 60, recompute };
+    request
+      .mockResolvedValueOnce(running)
+      .mockResolvedValueOnce({ ...page, items: page.items.map(p => (p.category === 'alerts' ? running : p)) });
+    await click('发布策略');
+    expect(message.success).toHaveBeenCalledWith('留存策略已发布，正在调整已有数据');
+    expect(wrapper.text()).toContain('正在调整为 60 天');
+    wrapper.unmount();
   });
   it('关闭未知结果弹窗后可确认原提交，冲突刷新保留用户草稿', async () => {
     const wrapper = mount(RetentionWorkspace, { global: { plugins: [registerAnt] }, attachTo: document.body });

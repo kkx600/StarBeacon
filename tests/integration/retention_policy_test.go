@@ -169,7 +169,7 @@ func TestRetentionPoliciesPreviewIsolationFutureExpiryAndESPartition(t *testing.
 		a.request("POST", "/retention-policies/preview", "", candidate, nil, 400)
 	}
 	candidate.Days = 365
-	candidate.ApplyMode = "recompute"
+	candidate.ApplyMode = "rewrite"
 	a.request("POST", "/retention-policies/preview", "", candidate, nil, 400)
 	// 路由创建时按租户当前保留期冻结共享索引；策略变更只影响此后新建的路由，既有路由与索引保持原期限。
 	probes := []transport.SensorIdentity{{TenantID: tenants[0], SensorID: "probe_before", RegistrationID: store.RandomID("reg_")}, {TenantID: tenants[0], SensorID: "probe_after", RegistrationID: store.RandomID("reg_")}}

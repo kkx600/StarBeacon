@@ -41764,7 +41764,9 @@
               "reports",
               "files",
               "asset_history",
-              "models"
+              "models",
+              "incidents",
+              "security_logs"
             ]
           },
           "days": {
@@ -41780,6 +41782,20 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "recompute": {
+            "type": "object",
+            "description": "最近一次同时调整已有数据的执行情况，没有执行过时不提供。",
+            "additionalProperties": false,
+            "properties": {
+              "days": {"type": "integer", "minimum": 1, "maximum": 3650},
+              "state": {"type": "string", "enum": ["running", "completed"]},
+              "applied_at": {"type": "string", "format": "date-time"},
+              "records": {"type": "integer", "minimum": 0, "description": "改变了到期时间的业务记录数。"},
+              "events": {"type": "integer", "minimum": 0, "description": "按新期限删除的事件数。"},
+              "finished_at": {"type": "string", "format": "date-time"}
+            },
+            "required": ["days", "state", "applied_at", "records", "events"]
           }
         },
         "required": [
@@ -41805,7 +41821,9 @@
               "reports",
               "files",
               "asset_history",
-              "models"
+              "models",
+              "incidents",
+              "security_logs"
             ]
           },
           "name": {
@@ -41877,7 +41895,9 @@
               "reports",
               "files",
               "asset_history",
-              "models"
+              "models",
+              "incidents",
+              "security_logs"
             ]
           },
           "days": {
@@ -41891,7 +41911,9 @@
             "maximum": 9007199254740991
           },
           "apply_mode": {
-            "const": "future"
+            "type": "string",
+            "enum": ["future", "existing"],
+            "description": "future 只影响之后写入的数据，existing 同时调整已有数据。"
           }
         },
         "required": [
@@ -41931,7 +41953,18 @@
             "type": "string"
           },
           "existing_unmodified": {
-            "const": true
+            "type": "boolean"
+          },
+          "impact": {
+            "type": "object",
+            "description": "调整已有数据的影响，apply_mode 为 existing 时提供。",
+            "additionalProperties": false,
+            "properties": {
+              "records": {"type": "integer", "minimum": 0, "description": "到期时间会改变的业务记录数。"},
+              "expiring_records": {"type": "integer", "minimum": 0, "description": "发布后随即到期的业务记录数。"},
+              "expiring_events": {"type": "integer", "minimum": 0, "description": "发布后随即删除的事件数。"}
+            },
+            "required": ["records", "expiring_records", "expiring_events"]
           },
           "expires_at": {
             "type": "string",

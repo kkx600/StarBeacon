@@ -128,6 +128,7 @@ export const actionNames: Record<string, string> = {
   'response.emergency.resume': '解除应急停止',
   'response.plugin.draft.save': '保存联动插件草稿',
   'response.plugin.generation.create': '生成联动插件',
+  'retention.recompute': '发布留存策略并调整已有数据',
   'retention.change': '变更留存策略',
   'rule.exception.save': '保存规则例外',
   'rule.generation.create': '提交规则生成',

@@ -579,6 +579,20 @@ func Run(ctx context.Context, role string, c config.Config) error {
 		}
 		indexer := &worker.Indexer{Bus: queue, ES: es, DB: db, Concurrency: c.IndexConcurrency}
 		group.Go(func() error { return indexer.Run(run) })
+		group.Go(func() error {
+			timer := time.NewTicker(time.Minute)
+			defer timer.Stop()
+			for {
+				select {
+				case <-run.Done():
+					return nil
+				case <-timer.C:
+					if err := db.AdvanceRetention(run, es, 40*time.Second); err != nil && run.Err() == nil {
+						slog.Warn("已有数据的留存调整未完成，下一轮继续", "error", err)
+					}
+				}
+			}
+		})
 		if vault != nil {
 			notifier := &worker.Notifier{Bus: queue, DB: db, Vault: vault, Sender: notify.Sender{Policy: policy}}
 			group.Go(func() error { return notifier.Run(run) })

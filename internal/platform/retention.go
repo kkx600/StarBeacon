@@ -34,7 +34,11 @@ func (a *API) retentionPreview(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 400, "invalid_retention", err.Error())
 		return
 	}
-	result, err := a.DB.PreviewRetention(r.Context(), httpapi.Principal(r), input)
+	user := httpapi.Principal(r)
+	result, err := a.DB.PreviewRetention(r.Context(), user, input)
+	if err == nil && result.Impact != nil && a.ES != nil {
+		result.Impact.ExpiringEvents, err = a.ES.ExpiringEvents(r.Context(), user.TenantID, input.Category, input.Days)
+	}
 	if err != nil {
 		retentionFailure(w, r, err)
 		return

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strconv"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
@@ -64,6 +65,16 @@ func (s *Elasticsearch) BulkLogs(ctx context.Context, index string, items []sysl
 }
 
 // verifyIndex 核对同名既有索引具有固定映射、分区起点和生命周期，禁止在未知索引上继续写入。
+// policyCovers 判断索引的删除时间不早于约定期限。有组织延长已有数据时，共享索引会放宽到更长的期限。
+func policyCovers(name string, days int) bool {
+	match := policyPattern.FindStringSubmatch(name)
+	if match == nil {
+		return false
+	}
+	actual, _ := strconv.Atoi(match[1])
+	return actual >= days
+}
+
 func (s *Elasticsearch) verifyIndex(ctx context.Context, index string, template sharedTemplate, origin time.Time, days int) error {
 	var body map[string]struct {
 		Mappings json.RawMessage `json:"mappings"`
@@ -88,9 +99,16 @@ func (s *Elasticsearch) verifyIndex(ctx context.Context, index string, template 
 	if template.sortTime != "" {
 		var settings map[string]any
 		expected := template.settings()
-		expected["index.lifecycle.name"] = retentionPolicyName(days)
 		expected["index.lifecycle.origination_date"] = fmt.Sprint(origin.UnixMilli())
-		if json.Unmarshal(v.Settings, &settings) != nil || !sameIndexSettings(settings, expected, false) {
+		if json.Unmarshal(v.Settings, &settings) != nil {
+			return fmt.Errorf("LogsDB 索引静态设置或生命周期无法核对")
+		}
+		name, _ := settings["index.lifecycle.name"].(string)
+		if !policyCovers(name, days) {
+			return fmt.Errorf("既有索引生命周期无法核对")
+		}
+		expected["index.lifecycle.name"] = name
+		if !sameIndexSettings(settings, expected, false) {
 			return fmt.Errorf("LogsDB 索引静态设置或生命周期无法核对")
 		}
 	} else {
@@ -106,7 +124,7 @@ func (s *Elasticsearch) verifyIndex(ctx context.Context, index string, template 
 			return fmt.Errorf("既有索引生命周期格式无效")
 		}
 		actualOrigin, originErr := settings.Index.Lifecycle.OriginationDate.Int64()
-		if settings.Index.Lifecycle.Name != retentionPolicyName(days) || originErr != nil || actualOrigin != origin.UnixMilli() {
+		if !policyCovers(settings.Index.Lifecycle.Name, days) || originErr != nil || actualOrigin != origin.UnixMilli() {
 			return fmt.Errorf("既有索引生命周期无法核对")
 		}
 	}

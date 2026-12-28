@@ -26,7 +26,18 @@ func (p *Postgres) RetentionPolicies(ctx context.Context, tenant string) ([]rete
 			}
 			result = append(result, item)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		recomputes, err := readRecomputes(ctx, tx, tenant)
+		for i := range recomputes {
+			for n := range result {
+				if result[n].Category == recomputes[i].Category {
+					result[n].Recompute = &recomputes[i]
+				}
+			}
+		}
+		return err
 	})
 	return result, err
 }
@@ -35,7 +46,7 @@ func (p *Postgres) PreviewRetention(ctx context.Context, user model.Principal, c
 		return retention.Preview{}, err
 	}
 	category, _ := retention.Lookup(candidate.Category)
-	result := retention.Preview{ID: RandomID("retprev_"), Candidate: candidate, Scope: category.Scope, Boundary: category.Boundary, ExistingUnmodified: true}
+	result := retention.Preview{ID: RandomID("retprev_"), Candidate: candidate, Scope: category.Scope, Boundary: category.Boundary, ExistingUnmodified: candidate.ApplyMode == retention.ApplyFuture}
 	err := p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", user.TenantID+"/retention"); err != nil {
 			return err
@@ -50,6 +61,12 @@ func (p *Postgres) PreviewRetention(ctx context.Context, user model.Principal, c
 		// 预览是短期确认凭据，不承载业务历史；每名管理员最多保留十份有效预览。
 		if _, err := tx.Exec(ctx, "DELETE FROM retention_previews WHERE tenant_id=$1 AND (expires_at<=now() OR (created_by=$2 AND id IN(SELECT id FROM retention_previews WHERE tenant_id=$1 AND created_by=$2 ORDER BY created_at DESC,id DESC OFFSET 9)))", user.TenantID, user.ID); err != nil {
 			return err
+		}
+		if candidate.ApplyMode == retention.ApplyExisting {
+			result.Impact = &retention.Impact{}
+			if err := tx.QueryRow(ctx, "SELECT records,expiring FROM public.retention_impact($1,$2)", candidate.Category, candidate.Days).Scan(&result.Impact.Records, &result.Impact.ExpiringRecords); err != nil {
+				return err
+			}
 		}
 		raw, err := json.Marshal(candidate)
 		if err != nil {
@@ -101,6 +118,11 @@ func (p *Postgres) SaveRetention(ctx context.Context, user model.Principal, inpu
 		} else if err != nil {
 			return err
 		}
+		if input.Candidate.ApplyMode == retention.ApplyExisting {
+			if err := startRecompute(ctx, tx, user.TenantID, user.ID, result); err != nil {
+				return err
+			}
+		}
 		changeID := RandomID("retchange_")
 		if _, err := tx.Exec(ctx, "INSERT INTO retention_changes(tenant_id,id,created_by,category,days,revision,request_hash,idempotency_key_hash,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9::timestamptz+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='operations'),180)))", user.TenantID, changeID, user.ID, result.Category, result.Days, result.Revision, fingerprint, Hash(key), result.UpdatedAt); err != nil {
 			return err
@@ -108,7 +130,11 @@ func (p *Postgres) SaveRetention(ctx context.Context, user model.Principal, inpu
 		if _, err := tx.Exec(ctx, "DELETE FROM retention_previews WHERE tenant_id=$1 AND id=$2", user.TenantID, input.PreviewID); err != nil {
 			return err
 		}
-		return insertOperationAudit(ctx, tx, user, "retention.change", input.Candidate.Category, key)
+		action := "retention.change"
+		if input.Candidate.ApplyMode == retention.ApplyExisting {
+			action = "retention.recompute"
+		}
+		return insertOperationAudit(ctx, tx, user, action, input.Candidate.Category, key)
 	})
 	return result, duplicate, err
 }
