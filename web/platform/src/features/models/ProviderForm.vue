@@ -36,6 +36,8 @@ const model = reactive({
   key: '',
   enabled: props.record?.enabled ?? true,
   external: props.record?.allow_external ?? false,
+  // 新建时默认不验证，便于接入使用自签名证书的内网服务；已有模型保持原设置。
+  verify: props.record ? !props.record.skip_tls_verify : false,
   context: props.record ? props.record.context_tokens || defaultContext : 131072,
   tokens: props.record?.max_output_tokens ?? 8192,
   vision: props.record?.vision ?? false,
@@ -66,6 +68,7 @@ const generative = computed(() => generativeKind(model.kind)),
       label: [item.name ?? item.id, item.context_tokens && tokenSize(item.context_tokens)].filter(Boolean).join(' · '),
     })),
   ),
+  plain = computed(() => /^http:/i.test(model.baseURL.trim())),
   searchOptions = computed(() => searchChoices(model.kind).map(value => ({ value, label: searchStyles[value] })));
 
 function choose(item: ModelPreset) {
@@ -113,6 +116,7 @@ async function readCatalog() {
         base_url: model.baseURL.trim(),
         api_key: keep ? '' : model.key,
         allow_external: model.external,
+        skip_tls_verify: !model.verify,
       },
     });
     if (request.signal.aborted) return;
@@ -147,14 +151,19 @@ function save() {
     return;
   }
   if (
-    url.protocol !== 'https:' ||
+    !['https:', 'http:'].includes(url.protocol) ||
     url.username ||
     url.password ||
     url.search ||
     url.hash ||
     url.pathname.includes('..')
   ) {
-    formError.value = 'API 地址需使用 HTTPS，且不能包含账号、查询参数或片段。';
+    formError.value = 'API 地址以 https:// 或 http:// 开头，不能包含账号、查询参数或片段。';
+    return;
+  }
+  const known = presetFor(url.href, model.external);
+  if (plain.value && known.base_url) {
+    formError.value = `${known.name} 是公网服务，需要使用 https://。http:// 只能用于内网地址。`;
     return;
   }
   if (
@@ -198,6 +207,7 @@ function save() {
       api_key: credential.value === 'replace' ? model.key.trim() : '',
       enabled: model.enabled,
       allow_external: model.external,
+      skip_tls_verify: !model.verify,
       max_output_tokens: model.tokens,
       timeout_seconds: model.timeout,
       daily_requests: model.daily,
@@ -279,7 +289,11 @@ function save() {
             v-model:value="model.baseURL"
             :maxlength="4096"
             :placeholder="
-              model.kind === 'anthropic_messages' ? 'https://api.anthropic.com' : 'https://models.example.com/v1'
+              preset === 'private'
+                ? 'http://192.168.1.20:11434/v1'
+                : model.kind === 'anthropic_messages'
+                  ? 'https://api.anthropic.com'
+                  : 'https://models.example.com/v1'
             "
             autocomplete="off" /></a-form-item
         ><a-form-item v-if="credential === 'replace'" label="API Key" html-for="provider-key"
@@ -307,6 +321,14 @@ function save() {
         <Switch v-model:checked="model.external" size="small" aria-label="允许连接公网" />
         <span>允许连接公网</span>
         <small>关闭时只能访问部署时授权的内网地址</small>
+      </label>
+      <p v-if="plain" class="provider-plain">http:// 只能连接内网地址，API Key 和提问内容在网络中不加密。</p>
+      <label v-else class="provider-switch">
+        <Switch v-model:checked="model.verify" size="small" aria-label="验证证书" />
+        <span>验证证书</span>
+        <small>{{
+          model.verify ? '只接受受信任机构签发的证书' : '可以连接自签名服务，但识别不出冒充的服务。公网服务商建议开启'
+        }}</small>
       </label>
 
       <h3 class="form-section-title">模型</h3>
@@ -536,6 +558,11 @@ function save() {
   align-items: center;
   min-height: 28px;
   cursor: pointer;
+}
+.provider-plain {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--warning);
 }
 .provider-switch small {
   font-size: 12px;

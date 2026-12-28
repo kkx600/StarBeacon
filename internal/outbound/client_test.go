@@ -42,6 +42,16 @@ func TestTargetPolicyAndExplicitPrivateRanges(t *testing.T) {
 	if _, err := policy.URL("https://example.com/hook?key=secret"); err != nil {
 		t.Fatal(err)
 	}
+	policy.PlainHTTP = true
+	if _, err := policy.URL("http://model.example/v1"); err != nil {
+		t.Fatal("明确允许后仍拒绝 http", err)
+	}
+	if _, err := policy.URL("ftp://model.example"); err != ErrTarget {
+		t.Fatal("接受了其他协议")
+	}
+	if (Policy{}).TLSConfig("").InsecureSkipVerify || !(Policy{SkipVerify: true}).TLSConfig("").InsecureSkipVerify {
+		t.Fatal("证书验证设置没有生效")
+	}
 }
 
 func TestDNSMixedTargetsAndDialRestrictions(t *testing.T) {

@@ -22,8 +22,12 @@ type Policy struct {
 	PinnedIP        netip.Addr
 	Development     bool
 	PrivateOnly     bool
-	Roots           *x509.CertPool
-	lookup          func(context.Context, string) ([]netip.Addr, error)
+	// PlainHTTP 允许 http 地址，由调用方同时把目标限制在内网。
+	PlainHTTP bool
+	// SkipVerify 不核对服务端证书，用于内网自签名服务。连接仍然加密，但无法识别冒充的服务。
+	SkipVerify bool
+	Roots      *x509.CertPool
+	lookup     func(context.Context, string) ([]netip.Addr, error)
 }
 
 func ParseNetworks(value string) ([]netip.Prefix, error) {
@@ -66,7 +70,7 @@ func (p Policy) Allowed(ip netip.Addr) bool {
 
 func (p Policy) URL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
-	if err != nil || len(raw) > 4096 || u.User != nil || u.Opaque != "" || u.Fragment != "" || u.Hostname() == "" || strings.ContainsAny(raw, "\x00\r\n") || (u.Scheme != "https" && !(p.Development && u.Scheme == "http")) {
+	if err != nil || len(raw) > 4096 || u.User != nil || u.Opaque != "" || u.Fragment != "" || u.Hostname() == "" || strings.ContainsAny(raw, "\x00\r\n") || (u.Scheme != "https" && !((p.Development || p.PlainHTTP) && u.Scheme == "http")) {
 		return nil, ErrTarget
 	}
 	if u.Port() != "" {
@@ -133,7 +137,7 @@ func (p Policy) DialContext(ctx context.Context, network, address string) (net.C
 }
 
 func (p Policy) TLSConfig(host string) *tls.Config {
-	return &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host, RootCAs: p.Roots}
+	return &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host, RootCAs: p.Roots, InsecureSkipVerify: p.SkipVerify}
 }
 
 func (p Policy) HTTPClient() *http.Client {

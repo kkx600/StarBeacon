@@ -199,7 +199,13 @@ describe('模型配置表单', () => {
     expect(change).toMatchObject({
       expected_revision: 0,
       replace_key: true,
-      config: { name: '模型 owned-model', api_key: 'owned-key', allow_external: false, context_tokens: 131072 },
+      config: {
+        name: '模型 owned-model',
+        api_key: 'owned-key',
+        allow_external: false,
+        skip_tls_verify: true,
+        context_tokens: 131072,
+      },
     });
     expect(change.config).not.toHaveProperty('web_search');
     await wrapper.setProps({ error: '修订冲突' });
@@ -280,6 +286,7 @@ describe('模型配置表单', () => {
           base_url: provider.base_url,
           api_key: '',
           allow_external: false,
+          skip_tls_verify: false,
         },
       }),
     );
@@ -305,13 +312,13 @@ describe('模型配置表单', () => {
     await fillProvider();
     for (const target of [
       'bad-address',
-      'http://models.example.invalid/v1',
+      'ftp://models.example.invalid/v1',
       'https://key@models.example.invalid/v1',
       'https://models.example.invalid/v1?key=secret',
     ]) {
       await field('#provider-url', target);
       await click('保存');
-      await vi.waitFor(() => expect(document.body.textContent).toMatch(/请输入完整|需使用 HTTPS/));
+      await vi.waitFor(() => expect(document.body.textContent).toMatch(/请输入完整|以 https:\/\/ 或 http:\/\/ 开头/));
       expect(wrapper.emitted('save')).toBeUndefined();
     }
     await field('#provider-url', provider.base_url);
@@ -332,6 +339,26 @@ describe('模型配置表单', () => {
       config: { allow_external: true, context_tokens: 65536 },
     });
   });
+  it('内网可以使用 http，公网服务商必须使用 https，证书验证可单独开启', async () => {
+    const wrapper = open(null);
+    await flushPromises();
+    await fillProvider();
+    await field('#provider-url', 'http://api.openai.com/v1');
+    expect(document.body.textContent).toContain('在网络中不加密');
+    expect(document.body.querySelector('[aria-label="验证证书"]')).toBeNull();
+    await click('保存');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('OpenAI 是公网服务，需要使用 https://'));
+    await field('#provider-url', 'http://10.0.0.8:11434/v1');
+    await click('保存');
+    await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
+    expect(wrapper.emitted('save')![0]![0]).toMatchObject({ config: { base_url: 'http://10.0.0.8:11434/v1' } });
+    await field('#provider-url', 'https://10.0.0.8/v1');
+    expect(document.body.textContent).toContain('识别不出冒充的服务');
+    await toggle(wrapper, '验证证书').setValue(true, 'checked');
+    await click('保存');
+    await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(2));
+    expect(wrapper.emitted('save')![1]![0]).toMatchObject({ config: { skip_tls_verify: false } });
+  });
   it('编辑保留凭据，改变目标时明确要求重新填写', async () => {
     const wrapper = open(provider);
     await flushPromises();
@@ -343,7 +370,7 @@ describe('模型配置表单', () => {
       id: provider.id,
       expected_revision: 2,
       replace_key: false,
-      config: { api_key: '', context_tokens: 32768, max_output_tokens: 2048 },
+      config: { api_key: '', skip_tls_verify: false, context_tokens: 32768, max_output_tokens: 2048 },
     });
     await field('#provider-url', 'https://other.example.invalid/v1');
     await click('保存');

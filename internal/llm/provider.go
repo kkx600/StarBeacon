@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -56,6 +57,7 @@ type Config struct {
 	APIKey          string `json:"api_key"`
 	Enabled         bool   `json:"enabled"`
 	AllowExternal   bool   `json:"allow_external"`
+	SkipTLSVerify   bool   `json:"skip_tls_verify,omitempty"`
 	MaxOutputTokens int64  `json:"max_output_tokens"`
 	TimeoutSeconds  int    `json:"timeout_seconds"`
 	DailyRequests   int    `json:"daily_requests"`
@@ -118,9 +120,14 @@ func clean(value string, limit int) bool {
 }
 
 func (c Config) Validate(policy outbound.Policy) error {
+	policy.PlainHTTP = true
 	u, err := policy.URL(c.BaseURL)
 	if err != nil {
 		return err
+	}
+	// 域名在连接时解析后再核对，直接填写的公网 IP 现在就拒绝。
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && u.Scheme == "http" && !ip.Unmap().IsPrivate() && !ip.Unmap().IsLoopback() {
+		return outbound.ErrTarget
 	}
 	if u.RawQuery != "" || u.RawPath != "" || strings.Contains(u.Path, "..") || !clean(c.Name, 128) || c.Name == "" || !clean(c.Model, 128) || c.Model == "" || !clean(c.APIKey, 4096) || c.MaxOutputTokens < 64 || c.MaxOutputTokens > maximumOutputTokens || c.TimeoutSeconds < 5 || c.TimeoutSeconds > int(MaxTimeout/time.Second) || c.DailyRequests < 1 || c.DailyRequests > 10000 {
 		return ErrConfig
@@ -146,6 +153,7 @@ type Provider struct {
 	Model           string `json:"model"`
 	Enabled         bool   `json:"enabled"`
 	AllowExternal   bool   `json:"allow_external"`
+	SkipTLSVerify   bool   `json:"skip_tls_verify,omitempty"`
 	MaxOutputTokens int64  `json:"max_output_tokens"`
 	TimeoutSeconds  int    `json:"timeout_seconds"`
 	DailyRequests   int    `json:"daily_requests"`
@@ -161,7 +169,7 @@ type Provider struct {
 
 func (c Config) Public() Provider {
 	return Provider{Name: c.Name, Kind: c.Kind, BaseURL: c.BaseURL, Model: c.Model, Enabled: c.Enabled,
-		AllowExternal: c.AllowExternal, MaxOutputTokens: c.MaxOutputTokens, TimeoutSeconds: c.TimeoutSeconds,
+		AllowExternal: c.AllowExternal, SkipTLSVerify: c.SkipTLSVerify, MaxOutputTokens: c.MaxOutputTokens, TimeoutSeconds: c.TimeoutSeconds,
 		DailyRequests: c.DailyRequests, Price: c.Price, TriageJobMicros: c.TriageJobMicros, TriageDayMicros: c.TriageDayMicros, Capabilities: c.Capabilities, HasKey: c.APIKey != ""}
 }
 
@@ -237,6 +245,8 @@ func (b *boundedBody) Read(buffer []byte) (int, error) {
 type boundedTransport struct {
 	base  http.RoundTripper
 	limit int64
+	// bearer 只用于内网 http 地址，见 plainHTTP。
+	bearer string
 }
 
 type redirectError struct{ status int }
@@ -244,6 +254,10 @@ type redirectError struct{ status int }
 func (redirectError) Error() string { return "模型提供方返回重定向" }
 
 func (b boundedTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if b.bearer != "" {
+		request = request.Clone(request.Context())
+		request.Header.Set("Authorization", "Bearer "+b.bearer)
+	}
 	response, err := b.base.RoundTrip(request)
 	if err == nil {
 		if response.StatusCode >= 300 && response.StatusCode < 400 {
@@ -256,5 +270,19 @@ func (b boundedTransport) RoundTrip(request *http.Request) (*http.Response, erro
 }
 
 type Client struct{ Policy outbound.Policy }
+
+// plainHTTP 判断是否使用明文 http。OpenAI 官方 SDK 拒绝经 http 发送密钥，此时改由本包在发送前附上；
+// 目标由 outbound 限定为已授权的内网地址，密钥不会经明文到达公网。
+func plainHTTP(baseURL string) bool {
+	return !strings.HasPrefix(strings.ToLower(baseURL), "https://")
+}
+
+// outbound 返回该模型的连接策略。明文 HTTP 只能到达内网，即使允许连接公网也不例外。
+func (c Client) outbound(config Config) outbound.Policy {
+	policy := c.Policy
+	policy.PrivateOnly = !config.AllowExternal || plainHTTP(config.BaseURL)
+	policy.SkipVerify = config.SkipTLSVerify
+	return policy
+}
 
 func Encode(config Config) ([]byte, error) { return json.Marshal(config) }

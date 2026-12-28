@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue';
-import { Dropdown, Menu, MenuItem, Modal, Popconfirm } from 'ant-design-vue';
+import { Dropdown, Menu, MenuItem, Popconfirm } from 'ant-design-vue';
 import { DownOutlined, PlusOutlined } from '@ant-design/icons-vue';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
-import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
+import { useConfirm, useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { statusTone } from '@starbeacon/shared/statusTones.ts';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -32,7 +32,8 @@ import CheckDetail from './CheckDetail.vue';
 import ModelRoutes from './ModelRoutes.vue';
 
 const pageTitle = usePageTitle('模型配置');
-const message = useFeedback();
+const message = useFeedback(),
+  dialogs = useConfirm();
 const state = useModels();
 const { items, routes, available, pending, error, busy, actionError } = state;
 const editing = shallowRef<ModelProvider | null>(null),
@@ -53,6 +54,7 @@ function traits(record: ModelProvider) {
     `输出 ${tokenSize(record.max_output_tokens)}`,
     record.vision && '图片识别',
     record.web_search && (record.search_by_default ? '默认联网' : '可联网'),
+    /^http:/i.test(record.base_url) ? '未加密连接' : record.skip_tls_verify && '不验证证书',
   ].filter((item): item is string => !!item);
 }
 function verdict(record: ModelProvider) {
@@ -85,7 +87,7 @@ async function test(record: ModelProvider, purpose: ModelProbe = 'connection', e
   if (result.state === 'succeeded') message.success(purpose === 'connection' ? '模型连接已验证' : '模型验证已通过');
 }
 function remove(record: ModelProvider) {
-  Modal.confirm({
+  dialogs.confirm({
     title: `删除 ${record.name}？`,
     content: '删除后需要重新填写密钥才能恢复。已有调用记录的模型不能删除，可以改为停用。',
     okText: '删除',

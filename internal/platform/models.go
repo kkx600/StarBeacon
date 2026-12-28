@@ -117,6 +117,7 @@ func (a *API) modelCatalog(w http.ResponseWriter, r *http.Request) {
 		BaseURL       string `json:"base_url"`
 		APIKey        string `json:"api_key"`
 		AllowExternal bool   `json:"allow_external"`
+		SkipTLSVerify bool   `json:"skip_tls_verify"`
 	}
 	if httpapi.Decode(w, r, &input) != nil {
 		httpapi.Fail(w, r, 400, "invalid_request", "模型列表参数无效")
@@ -124,14 +125,14 @@ func (a *API) modelCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	// 读取列表时还没有选定模型，名称和用量限制用占位值通过同一套校验。
 	config, err := a.DB.ModelCatalogConfig(r.Context(), httpapi.Principal(r).TenantID, input.ProviderID, llm.Config{Name: "catalog", Model: "catalog", Kind: input.Kind, BaseURL: input.BaseURL,
-		APIKey: input.APIKey, AllowExternal: input.AllowExternal, MaxOutputTokens: 1024, TimeoutSeconds: 15, DailyRequests: 1}, a.Vault)
+		APIKey: input.APIKey, AllowExternal: input.AllowExternal, SkipTLSVerify: input.SkipTLSVerify, MaxOutputTokens: 1024, TimeoutSeconds: 15, DailyRequests: 1}, a.Vault)
 	if err != nil {
 		modelFailure(w, r, err)
 		return
 	}
 	models, result := (llm.Client{Policy: a.Outbound}).Catalog(r.Context(), config)
 	if result.State != "succeeded" {
-		message := map[string]string{"invalid_config": "请先填写有效的 API 地址", "target_denied": "地址不在允许的网络范围内。公网地址需要开启“允许连接公网”", "provider_rejected": "提供方拒绝了请求，请核对 API Key 和地址",
+		message := map[string]string{"invalid_config": "请先填写有效的 API 地址", "target_denied": "平台没有获准访问这个地址。内网地址需要由部署管理员加入 SB_OUTBOUND_PRIVATE_NETWORKS，公网地址需要开启“允许连接公网”并使用 https://", "certificate_untrusted": "服务端证书不受信任，自签名证书需要关闭“验证证书”", "provider_rejected": "提供方拒绝了请求，请核对 API Key 和地址",
 			"invalid_response": "这个接口没有提供模型列表，请手动填写模型名称"}[result.Code]
 		if message == "" {
 			message = "暂时读不到模型列表，请手动填写模型名称"

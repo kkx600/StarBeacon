@@ -80,9 +80,7 @@ func (c Client) Decide(ctx context.Context, cfg Config, state string, question C
 	if cfg.APIKey != "" {
 		request.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
-	policy := c.Policy
-	policy.PrivateOnly = !cfg.AllowExternal
-	client := policy.HTTPClient()
+	client := c.outbound(cfg).HTTPClient()
 	client.Timeout = timeout
 	defer client.CloseIdleConnections()
 	response, err := client.Do(request)

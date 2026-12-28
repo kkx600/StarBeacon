@@ -61,6 +61,7 @@ export interface ModelProvider extends ModelCapabilities {
   model: string;
   enabled: boolean;
   allow_external: boolean;
+  skip_tls_verify?: boolean;
   max_output_tokens: number;
   timeout_seconds: number;
   daily_requests: number;
@@ -84,6 +85,7 @@ export interface ModelChange {
     api_key: string;
     enabled: boolean;
     allow_external: boolean;
+    skip_tls_verify?: boolean;
     max_output_tokens: number;
     timeout_seconds: number;
     daily_requests: number;
@@ -188,7 +190,8 @@ export const resultNames: Record<string, string> = {
   invalid_config: '模型配置或请求参数无效',
   context_exceeded: '内容超出模型的上下文大小，请求没有发送',
   search_source_missing: '接口返回了回答，但没有给出联网来源',
-  target_denied: '目标不在允许的网络范围内',
+  target_denied: '平台没有获准访问这个地址，内网地址需要部署管理员授权',
+  certificate_untrusted: '服务端证书不受信任',
   response_too_large: '响应超过读取上限',
   provider_redirect: '提供方返回重定向，调用已停止',
   provider_rejected: '提供方拒绝请求',

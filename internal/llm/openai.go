@@ -17,7 +17,11 @@ import (
 var errStreamEnded = errors.New("模型流式响应没有正常结束")
 
 func openaiClient(client *http.Client, config Config) openai.Client {
-	return openai.NewClient(option.WithAPIKey(config.APIKey), option.WithOrganization(""), option.WithProject(""),
+	key := config.APIKey
+	if plainHTTP(config.BaseURL) {
+		key = "" // 由 boundedTransport 附上。
+	}
+	return openai.NewClient(option.WithAPIKey(key), option.WithOrganization(""), option.WithProject(""),
 		option.WithBaseURL(strings.TrimRight(config.BaseURL, "/")+"/"), option.WithHTTPClient(client), option.WithMaxRetries(0))
 }
 

@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -172,13 +173,15 @@ func (c Client) Converse(ctx context.Context, config Config, input Conversation)
 }
 
 func (c Client) httpClient(config Config, limit int64) *http.Client {
-	policy := c.Policy
-	policy.PrivateOnly = !config.AllowExternal
-	client := policy.HTTPClient()
+	client := c.outbound(config).HTTPClient()
 	transport := client.Transport.(*http.Transport)
 	transport.ResponseHeaderTimeout = time.Duration(config.TimeoutSeconds) * time.Second
 	client.Timeout = time.Duration(config.TimeoutSeconds) * time.Second
-	client.Transport = boundedTransport{base: transport, limit: limit}
+	bounded := boundedTransport{base: transport, limit: limit}
+	if plainHTTP(config.BaseURL) && config.Kind != KindClaude {
+		bounded.bearer = config.APIKey
+	}
+	client.Transport = bounded
 	return client
 }
 
@@ -192,9 +195,12 @@ func (b boundedTransport) CloseIdleConnections() {
 func classify(failure error, status int, sent, cancelled bool) Result {
 	out := Result{State: "failed", Code: "provider_unavailable"}
 	var redirect redirectError
+	var certificate *tls.CertificateVerificationError
 	switch {
 	case errors.Is(failure, outbound.ErrTarget):
 		out.Code = "target_denied"
+	case errors.As(failure, &certificate):
+		out.Code = "certificate_untrusted"
 	case errors.Is(failure, ErrResponseLimit):
 		out.Code = "response_too_large"
 	case errors.As(failure, &redirect):

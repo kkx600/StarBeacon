@@ -15,7 +15,7 @@ import {
 import { useRoute, useRouter } from 'vue-router';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
-import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
+import { useConfirm, useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { useFillHeight } from '@starbeacon/shared/composables/useFillHeight.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
@@ -40,7 +40,8 @@ import { agreedProviders } from './consent';
 import { useAnalysis } from './useAnalysis';
 
 const pageTitle = usePageTitle('智能对话');
-const message = useFeedback();
+const message = useFeedback(),
+  dialogs = useConfirm();
 const router = useRouter(),
   route = useRoute(),
   models = useModels(),
@@ -157,7 +158,7 @@ async function rename() {
   }
 }
 function remove(thread: AnalysisThread) {
-  Modal.confirm({
+  dialogs.confirm({
     title: '删除这个对话？',
     content: '问答和附件会一起删除，不能恢复。',
     okText: '删除',

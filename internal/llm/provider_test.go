@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -259,7 +260,7 @@ func TestResponseLimitsAndCancellation(t *testing.T) {
 
 func TestConfigAndOutboundRestrictions(t *testing.T) {
 	config := fixtureConfig("openai_chat", "https://models.example")
-	for _, mutate := range []func(*Config){func(c *Config) { c.Kind = "unknown" }, func(c *Config) { c.Name = "" }, func(c *Config) { c.Model = "\n" }, func(c *Config) { c.MaxOutputTokens = 63 }, func(c *Config) { c.MaxOutputTokens = 131073 }, func(c *Config) { c.MaxOutputTokens = 31000 }, func(c *Config) { c.TimeoutSeconds = 4 }, func(c *Config) { c.TimeoutSeconds = 601 }, func(c *Config) { c.DailyRequests = 0 }, func(c *Config) { c.DailyRequests = 10001 }, func(c *Config) { c.BaseURL = "https://model.example?key=secret" }, func(c *Config) { c.BaseURL = "http://model.example" }, func(c *Config) { c.BaseURL = "https://model.example/a/../v1" }, func(c *Config) { c.APIKey = " key" }} {
+	for _, mutate := range []func(*Config){func(c *Config) { c.Kind = "unknown" }, func(c *Config) { c.Name = "" }, func(c *Config) { c.Model = "\n" }, func(c *Config) { c.MaxOutputTokens = 63 }, func(c *Config) { c.MaxOutputTokens = 131073 }, func(c *Config) { c.MaxOutputTokens = 31000 }, func(c *Config) { c.TimeoutSeconds = 4 }, func(c *Config) { c.TimeoutSeconds = 601 }, func(c *Config) { c.DailyRequests = 0 }, func(c *Config) { c.DailyRequests = 10001 }, func(c *Config) { c.BaseURL = "https://model.example?key=secret" }, func(c *Config) { c.BaseURL = "http://8.8.8.8/v1" }, func(c *Config) { c.BaseURL = "ftp://model.example" }, func(c *Config) { c.BaseURL = "https://model.example/a/../v1" }, func(c *Config) { c.APIKey = " key" }} {
 		invalid := config
 		mutate(&invalid)
 		if invalid.Validate(outbound.Policy{}) == nil {
@@ -292,6 +293,60 @@ func TestConfigAndOutboundRestrictions(t *testing.T) {
 		result := (Client{}).Generate(context.Background(), config, test.instructions, test.prompt, test.tokens)
 		if result.Code != "invalid_config" {
 			t.Fatal("无效生成请求被接受", result)
+		}
+	}
+}
+
+// 内网服务可以使用 http 或自签名证书；http 不能访问公网，关闭验证只影响所在的模型。
+func TestPrivatePlainHTTPAndCertificateVerification(t *testing.T) {
+	handler := func(kind string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+fixtureKey {
+				http.Error(w, "缺少密钥", http.StatusUnauthorized)
+				return
+			}
+			if kind == KindClaude {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, claudeEvents("end_turn", claudeText("连接成功。")))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(fixtureResponse(kind))
+		})
+	}
+	networks, _ := outbound.ParseNetworks("127.0.0.0/8")
+	client := Client{Policy: outbound.Policy{PrivateNetworks: networks}}
+	for _, kind := range []string{KindResponses, KindChat, KindClaude} {
+		plain := httptest.NewServer(handler(kind))
+		defer plain.Close()
+		config := fixtureConfig(kind, plain.URL)
+		if err := config.Validate(outbound.Policy{}); err != nil {
+			t.Fatal("内网 http 地址不能保存", err)
+		}
+		for _, external := range []bool{false, true} {
+			config.AllowExternal = external
+			if result := client.Generate(t.Context(), config, "连接验证", "连接验证", 64); result.State != "succeeded" {
+				t.Fatal("内网 http 服务无法连接", kind, external, result)
+			}
+		}
+		if result := (Client{}).Generate(t.Context(), config, "连接验证", "连接验证", 64); result.Code != "target_denied" {
+			t.Fatal("没有授权的内网地址被连接", result)
+		}
+		signed := httptest.NewTLSServer(handler(kind))
+		defer signed.Close()
+		config = fixtureConfig(kind, signed.URL)
+		if result := client.Generate(t.Context(), config, "连接验证", "连接验证", 64); result.State != "failed" || result.Code != "certificate_untrusted" {
+			t.Fatal("开启验证时接受了自签名证书", result)
+		}
+		config.SkipTLSVerify = true
+		if result := client.Generate(t.Context(), config, "连接验证", "连接验证", 64); result.State != "succeeded" || !config.Public().SkipTLSVerify {
+			t.Fatal("关闭验证后仍无法连接", result)
+		}
+	}
+	// 域名解析到公网时同样拒绝，不依赖保存时的检查。
+	for target, denied := range map[string]bool{"http://model.example/v1": true, "HTTP://model.example/v1": true, "https://model.example/v1": false} {
+		if policy := client.outbound(Config{BaseURL: target, AllowExternal: true}); policy.Allowed(netip.MustParseAddr("8.8.8.8")) == denied {
+			t.Fatal("明文请求可以到达公网", target)
 		}
 	}
 }

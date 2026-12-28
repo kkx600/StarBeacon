@@ -153,9 +153,7 @@ func (c Client) probeTransport(ctx context.Context, cfg Config, purpose string) 
 	if cfg.APIKey != "" {
 		request.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 	}
-	policy := c.Policy
-	policy.PrivateOnly = !cfg.AllowExternal
-	client := policy.HTTPClient()
+	client := c.outbound(cfg).HTTPClient()
 	defer client.CloseIdleConnections()
 	response, err := client.Do(request)
 	if err != nil {

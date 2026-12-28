@@ -554,6 +554,10 @@
                   },
                   "allow_external": {
                     "type": "boolean"
+                  },
+                  "skip_tls_verify": {
+                    "type": "boolean",
+                    "description": "不核对服务端证书，默认核对。"
                   }
                 },
                 "required": [
@@ -38251,7 +38255,7 @@
             "type": "string",
             "format": "uri",
             "maxLength": 4096,
-            "description": "生产仅 HTTPS，不含用户信息、查询、片段、原始转义路径或 ..。地址与协议改变时必须重新配置凭据。"
+            "description": "HTTPS，或指向已授权内网地址的 HTTP。不含用户信息、查询、片段、原始转义路径或 ..。地址与协议改变时必须重新配置凭据。"
           },
           "model": {
             "type": "string",
@@ -38263,6 +38267,10 @@
           },
           "allow_external": {
             "type": "boolean"
+          },
+          "skip_tls_verify": {
+            "type": "boolean",
+            "description": "不核对服务端证书，用于内网自签名服务。未填写时核对证书，页面新建时默认不核对。"
           },
           "max_output_tokens": {
             "type": "integer",
@@ -38511,7 +38519,7 @@
             "type": "string",
             "format": "uri",
             "maxLength": 4096,
-            "description": "生产仅 HTTPS，不含用户信息、查询、片段、原始转义路径或 ..。地址与协议改变时必须重新配置凭据。"
+            "description": "HTTPS，或指向已授权内网地址的 HTTP。不含用户信息、查询、片段、原始转义路径或 ..。地址与协议改变时必须重新配置凭据。"
           },
           "model": {
             "type": "string",
@@ -38523,6 +38531,10 @@
           },
           "allow_external": {
             "type": "boolean"
+          },
+          "skip_tls_verify": {
+            "type": "boolean",
+            "description": "不核对服务端证书，用于内网自签名服务。未填写时核对证书，页面新建时默认不核对。"
           },
           "max_output_tokens": {
             "type": "integer",
