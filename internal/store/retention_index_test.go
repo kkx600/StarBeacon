@@ -182,7 +182,8 @@ func TestConcurrentIndexCreationFreezesExpiryAndRejectsAutomaticDrift(t *testing
 	mu.Unlock()
 	// 同名既有索引的映射、生命周期或分区起点不一致时拒绝写入，且不自动修正。
 	for name, drift := range map[string]func(*storedIndex){
-		"lifecycle": func(v *storedIndex) { v.policy = "sb-retention-365d" },
+		"shorter": func(v *storedIndex) { v.policy = "sb-retention-210d" },
+		"foreign": func(v *storedIndex) { v.policy = "other-retention-365d" },
 		"origin": func(v *storedIndex) {
 			v.origin = json.Number(strconv.FormatInt(time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC).UnixMilli(), 10))
 		},
@@ -202,6 +203,15 @@ func TestConcurrentIndexCreationFreezesExpiryAndRejectsAutomaticDrift(t *testing
 		if drifted.EnsureIndex(ctx, index, "2026-10-03") == nil || drifted.IndexKnown(index) {
 			t.Fatal("既有索引漂移后仍被采用", name)
 		}
+	}
+	// 有组织延长已有数据后，共享索引的保留期会长于名称中的约定，仍可写入。
+	mu.Lock()
+	extended := original
+	extended.policy = "sb-retention-365d"
+	indices["/"+index] = extended
+	mu.Unlock()
+	if longer, err := OpenES(server.URL, ""); err != nil || longer.EnsureIndex(ctx, index, "2026-10-03") != nil {
+		t.Fatal("保留期放宽后的索引不能继续写入", err)
 	}
 	mu.Lock()
 	defer mu.Unlock()
