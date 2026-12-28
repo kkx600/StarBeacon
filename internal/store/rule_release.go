@@ -13,6 +13,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/rulepolicy"
 	"github.com/kkx600/StarBeacon/internal/rulerelease"
+	"github.com/kkx600/StarBeacon/internal/secrets"
 )
 
 var errRuleReleaseDomain = errors.New("采集器的发布网络域已变化")
@@ -21,13 +22,13 @@ var errRuleReleaseSuperseded = errors.New("采集器已有其他规则修订")
 // RulePackageForSensor 为单台验证、重放及发布返回相同的规则制品。
 func (p *Postgres) RulePackageForSensor(ctx context.Context, tenant, packageID string, revision int64, sensor, registration string) (out control.RulePackage, err error) {
 	err = p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		out, err = readRuleTaskPackage(ctx, tx, tenant, packageID, revision, sensor, registration, "", false)
+		out, err = readRuleTaskPackage(ctx, tx, p.RuleVault, tenant, packageID, revision, sensor, registration, "", false)
 		return err
 	})
 	return out, err
 }
 
-func readRuleTaskPackage(ctx context.Context, tx pgx.Tx, tenant, id string, revision int64, sensor, registration, release string, publishing bool) (out control.RulePackage, err error) {
+func readRuleTaskPackage(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, tenant, id string, revision int64, sensor, registration, release string, publishing bool) (out control.RulePackage, err error) {
 	out.PackageID, out.Revision = id, revision
 	if release != "" {
 		var domain, previous, oldHash string
@@ -40,6 +41,9 @@ func readRuleTaskPackage(ctx context.Context, tx pgx.Tx, tenant, id string, revi
 		 JOIN rule_packages p ON p.tenant_id=r.tenant_id AND p.id=r.package_id AND p.revision=r.package_revision
 		 WHERE r.tenant_id=$1 AND r.id=$2 AND s.sensor_id=$3 AND s.registration_id=$4 AND r.package_id=$5 AND r.package_revision=$6`,
 			tenant, release, sensor, registration, id, revision).Scan(&out.Text, &out.SHA256, &out.EngineVersion, &domain, &previous, &oldHash)
+		if err == nil {
+			out.Text, out.Private, err = openRuleText(ctx, tx, vault, tenant, out.SHA256, out.Text)
+		}
 		if err != nil || !publishing {
 			return out, err
 		}
@@ -68,6 +72,9 @@ func readRuleTaskPackage(ctx context.Context, tx pgx.Tx, tenant, id string, revi
 	}
 	err = tx.QueryRow(ctx, `SELECT rules_text,sha256,engine_version FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`,
 		tenant, id, revision).Scan(&out.Text, &out.SHA256, &out.EngineVersion)
+	if err == nil {
+		out.Text, out.Private, err = openRuleText(ctx, tx, vault, tenant, out.SHA256, out.Text)
+	}
 	if err != nil {
 		return out, err
 	}
@@ -87,7 +94,7 @@ func readRuleTaskPackage(ctx context.Context, tx pgx.Tx, tenant, id string, revi
 }
 
 // 与目标探针锁及任务审计处于同一事务，不能通过绕过 HTTP 检查取得发布资格。
-func qualifyRuleTask(ctx context.Context, tx pgx.Tx, tenant, sensor, registration, release string, payload json.RawMessage, signer ed25519.PrivateKey) (json.RawMessage, error) {
+func qualifyRuleTask(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, tenant, sensor, registration, release string, payload json.RawMessage, signer ed25519.PrivateKey) (json.RawMessage, error) {
 	var p control.RulePackage
 	d := json.NewDecoder(bytes.NewReader(payload))
 	d.DisallowUnknownFields()
@@ -104,7 +111,7 @@ func qualifyRuleTask(ctx context.Context, tx pgx.Tx, tenant, sensor, registratio
 	if expected == "" || expected != p.Authorization.ExpectedRulesSHA256 {
 		return nil, rulerelease.ErrQualification
 	}
-	rules, err := readRuleTaskPackage(ctx, tx, tenant, p.PackageID, p.Revision, sensor, registration, release, true)
+	rules, err := readRuleTaskPackage(ctx, tx, vault, tenant, p.PackageID, p.Revision, sensor, registration, release, true)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, rulerelease.ErrQualification

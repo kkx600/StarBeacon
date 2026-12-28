@@ -17,11 +17,14 @@ import (
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/qualityevent"
+	"github.com/kkx600/StarBeacon/internal/secrets"
 	"github.com/kkx600/StarBeacon/internal/transport"
 )
 
 type Postgres struct {
 	Pool *pgxpool.Pool
+	// RuleVault 解开平台内置规则，只有平台进程持有。
+	RuleVault *secrets.Vault
 	// IndexLayout 决定新路由冻结的共享索引时间分区；既有路由沿用创建时的索引。
 	IndexLayout       contract.IndexLayout
 	sampleSweepMu     sync.Mutex

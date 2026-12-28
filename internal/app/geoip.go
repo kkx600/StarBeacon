@@ -9,15 +9,20 @@ import (
 	"github.com/kkx600/StarBeacon/internal/geoip"
 )
 
+// sharedFile 返回安装目录 share 下随附文件的位置。
+func sharedFile(name ...string) string {
+	program, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(append([]string{filepath.Dir(program), "..", "share"}, name...)...)
+}
+
 // openGeoIP 打开归属地库。未指定路径时使用安装目录自带的文件；读取失败只影响归属地显示，不阻止平台启动。
 func openGeoIP(path string) *geoip.Database {
 	explicit := path != ""
 	if !explicit {
-		program, err := os.Executable()
-		if err != nil {
-			return nil
-		}
-		path = filepath.Join(filepath.Dir(program), "..", "share", "geoip", "ip2region_v4.xdb")
+		path = sharedFile("geoip", "ip2region_v4.xdb")
 	}
 	database, err := geoip.Open(path)
 	if err != nil {

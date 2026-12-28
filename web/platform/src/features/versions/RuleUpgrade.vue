@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
@@ -8,13 +8,17 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { readEngineHealth } from '@starbeacon/shared/engineHealth.ts';
 import { sensorConnectionTones } from '@starbeacon/shared/statusTones.ts';
+import type { RulePackage } from '@starbeacon/shared/types.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
 import RulePublicationsDialog from '../rules/RulePublicationsDialog.vue';
 import { useSensors } from '../sensors/useSensors';
+import BuiltinRules from './BuiltinRules.vue';
 
 const keyword = ref('');
-const showPublications = ref(false);
+const showPublications = ref(false),
+  publishing = shallowRef<RulePackage>(),
+  builtin = ref<InstanceType<typeof BuiltinRules>>();
 const { items, pending, error, cursors, pageSize, nextCursor, refresh, search, previous, next, changePageSize } =
   useSensors();
 const labels = { online: '在线', offline: '离线', disabled: '停用' } as const;
@@ -56,19 +60,33 @@ const columns = [
 watch(
   () => [session.current.value?.tenant_id, session.current.value?.id].join('/'),
   () => {
-    showPublications.value = false;
+    closePublications();
     keyword.value = '';
+    void builtin.value?.refresh();
   },
 );
-defineExpose({ refresh });
+function publish(value: RulePackage) {
+  publishing.value = value;
+  showPublications.value = true;
+}
+function closePublications() {
+  showPublications.value = false;
+  publishing.value = undefined;
+}
+defineExpose({
+  refresh: async () => {
+    await Promise.all([refresh(), builtin.value?.refresh()]);
+  },
+});
 </script>
 
 <template>
+  <BuiltinRules ref="builtin" @publish="publish" />
   <section class="panel">
     <div class="panel-header">
       <h2>规则发布</h2>
       <div class="rule-actions">
-        <RouterLink class="record-link" to="/detection/rules/packages">上传规则包</RouterLink>
+        <RouterLink class="record-link" to="/detection/rules/packages">管理自己的规则包</RouterLink>
         <RouterLink class="record-link" to="/detection/rules/sync">自动同步</RouterLink>
         <a-button @click="showPublications = true">发布记录</a-button>
         <RouterLink v-slot="{ navigate, href }" to="/detection/rules/rollouts" custom
@@ -124,8 +142,9 @@ defineExpose({ refresh });
   </section>
   <RulePublicationsDialog
     v-if="showPublications"
-    @close="showPublications = false"
-    @single="showPublications = false"
+    :rule-package="publishing"
+    @close="closePublications"
+    @single="closePublications"
   />
 </template>
 

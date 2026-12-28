@@ -40,6 +40,10 @@ type eventPackets struct {
 	Stream   bool
 	Payload  []byte
 	Packet   []byte
+	// Rule、RuleRevision 与 Path 用于在会话中找到告警所指的内容。
+	Rule         string
+	RuleRevision string
+	Path         string
 }
 
 func readEventPackets(event model.Alert) (out eventPackets, err error) {
@@ -49,13 +53,17 @@ func readEventPackets(event model.Alert) (out eventPackets, err error) {
 		Stream    int    `json:"stream"`
 		Payload   string `json:"payload"`
 		Packet    string `json:"packet"`
-		Flow      struct {
+		HTTP      struct {
+			URL string `json:"url"`
+		} `json:"http"`
+		Flow struct {
 			Start string `json:"start"`
 		} `json:"flow"`
 	}
 	// 设备告警等记录不是引擎事件，没有这些字段。
 	_ = json.Unmarshal([]byte(event.Event.Original), &raw)
-	out = eventPackets{Transport: strings.ToLower(event.Network.Transport), Protocol: event.Network.Protocol, At: event.Timestamp, ToClient: raw.Direction == "to_client", Stream: raw.Stream == 1}
+	out = eventPackets{Transport: strings.ToLower(event.Network.Transport), Protocol: event.Network.Protocol, At: event.Timestamp, ToClient: raw.Direction == "to_client", Stream: raw.Stream == 1,
+		Rule: event.Rule.ID, RuleRevision: event.Rule.Revision, Path: raw.HTTP.URL}
 	if source, parseErr := netip.ParseAddr(event.Source.IP); parseErr == nil {
 		out.Source = netip.AddrPortFrom(source.Unmap(), event.Source.Port)
 	}

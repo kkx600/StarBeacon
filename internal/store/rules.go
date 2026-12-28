@@ -14,6 +14,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/rulegen"
 	"github.com/kkx600/StarBeacon/internal/rulepolicy"
+	"github.com/kkx600/StarBeacon/internal/secrets"
 )
 
 type RulePackage struct {
@@ -29,6 +30,8 @@ type RulePackage struct {
 	SourceID      *string   `json:"source_id,omitempty"`
 	SnapshotID    *string   `json:"source_snapshot_id,omitempty"`
 	Rules         int       `json:"rules,omitempty"`
+	// Builtin 表示平台内置规则，此时 Text 始终为空。
+	Builtin bool `json:"builtin,omitempty"`
 }
 
 var ErrRuleSIDConflict = errors.New("保留区 SID 已占用或生成候选不允许保存")
@@ -92,7 +95,7 @@ func (p *Postgres) SaveRulePackage(ctx context.Context, u model.Principal, id, n
 		return v, err
 	}
 	e := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		if err := saveRulePackageRevision(ctx, tx, u, &v, sids, expected, false); err != nil {
+		if err := saveRulePackageRevision(ctx, tx, p.RuleVault, u, &v, sids, expected, false); err != nil {
 			return err
 		}
 		return insertOperationAudit(ctx, tx, u, "rule.package.save", id, requestID)
@@ -100,7 +103,7 @@ func (p *Postgres) SaveRulePackage(ctx context.Context, u model.Principal, id, n
 	return v, e
 }
 
-func saveRulePackageRevision(ctx context.Context, tx pgx.Tx, u model.Principal, v *RulePackage, sids []uint32, expected int64, updateExceptions bool) error {
+func saveRulePackageRevision(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, u model.Principal, v *RulePackage, sids []uint32, expected int64, updateExceptions bool) error {
 	id := v.ID
 	if _, e := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, u.TenantID+"/rules/"+id); e != nil {
 		return e
@@ -115,8 +118,17 @@ func saveRulePackageRevision(ctx context.Context, tx pgx.Tx, u model.Principal, 
 	var oldText string
 	if latest > 0 {
 		var oldSource, oldSnapshot *string
-		if err := tx.QueryRow(ctx, `SELECT generation_id,generation_sid,source_id,source_snapshot_id,rules_text FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`,
-			u.TenantID, id, latest).Scan(&v.GenerationID, &v.GenerationSID, &oldSource, &oldSnapshot, &oldText); err != nil {
+		var oldHash string
+		if err := tx.QueryRow(ctx, `SELECT generation_id,generation_sid,source_id,source_snapshot_id,rules_text,sha256 FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`,
+			u.TenantID, id, latest).Scan(&v.GenerationID, &v.GenerationSID, &oldSource, &oldSnapshot, &oldText, &oldHash); err != nil {
+			return err
+		}
+		// 内置规则与用户规则不能互相覆盖。
+		if v.Builtin != (oldText == "") {
+			return ErrBuiltinRules
+		}
+		var err error
+		if oldText, _, err = openRuleText(ctx, tx, vault, u.TenantID, oldHash, oldText); err != nil {
 			return err
 		}
 		if v.SourceID == nil {
@@ -170,9 +182,16 @@ func saveRulePackageRevision(ctx context.Context, tx pgx.Tx, u model.Principal, 
 		}
 	}
 	v.Revision = latest + 1
+	stored := v.Text
+	if v.Builtin {
+		if err := sealRuleText(ctx, tx, vault, u.TenantID, v.SHA256, v.Text); err != nil {
+			return err
+		}
+		stored = ""
+	}
 	if e := tx.QueryRow(ctx, `INSERT INTO rule_packages(tenant_id,id,name,revision,engine_version,rules_text,sha256,created_by,generation_id,generation_sid,source_id,source_snapshot_id,rule_count)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING created_at`, u.TenantID, id, v.Name, v.Revision, v.EngineVersion,
-		v.Text, v.SHA256, u.ID, v.GenerationID, v.GenerationSID, v.SourceID, v.SnapshotID, control.RuleCount(v.Text)).Scan(&v.CreatedAt); e != nil {
+		stored, v.SHA256, u.ID, v.GenerationID, v.GenerationSID, v.SourceID, v.SnapshotID, control.RuleCount(v.Text)).Scan(&v.CreatedAt); e != nil {
 		return e
 	}
 	return nil
@@ -204,14 +223,14 @@ func preserveRuleExceptions(current, previous string) (string, error) {
 func (p *Postgres) RulePackages(ctx context.Context, tenant string) ([]RulePackage, error) {
 	out := []RulePackage{}
 	e := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		rows, e := tx.Query(ctx, `SELECT DISTINCT ON(id) id,name,revision,engine_version,sha256,created_at,generation_id,generation_sid,source_id,source_snapshot_id,COALESCE(rule_count,0) FROM rule_packages WHERE tenant_id=$1 ORDER BY id,revision DESC LIMIT 200`, tenant)
+		rows, e := tx.Query(ctx, `SELECT DISTINCT ON(id) id,name,revision,engine_version,sha256,created_at,generation_id,generation_sid,source_id,source_snapshot_id,COALESCE(rule_count,0),octet_length(rules_text)=0 FROM rule_packages WHERE tenant_id=$1 ORDER BY id,revision DESC LIMIT 200`, tenant)
 		if e != nil {
 			return e
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var v RulePackage
-			if e = rows.Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID, &v.SourceID, &v.SnapshotID, &v.Rules); e != nil {
+			if e = rows.Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID, &v.SourceID, &v.SnapshotID, &v.Rules, &v.Builtin); e != nil {
 				return e
 			}
 			out = append(out, v)
@@ -220,10 +239,25 @@ func (p *Postgres) RulePackages(ctx context.Context, tenant string) ([]RulePacka
 	})
 	return out, e
 }
+
+// RulePackage 返回一个修订。内置规则只有名称和数量，Text 为空。
 func (p *Postgres) RulePackage(ctx context.Context, tenant, id string, revision int64) (RulePackage, error) {
 	var v RulePackage
 	e := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT id,name,revision,engine_version,rules_text,sha256,created_at,generation_id,generation_sid,source_id,source_snapshot_id FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`, tenant, id, revision).Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.Text, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID, &v.SourceID, &v.SnapshotID)
+		return tx.QueryRow(ctx, `SELECT id,name,revision,engine_version,rules_text,sha256,created_at,generation_id,generation_sid,source_id,source_snapshot_id,COALESCE(rule_count,0),octet_length(rules_text)=0 FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`, tenant, id, revision).Scan(&v.ID, &v.Name, &v.Revision, &v.EngineVersion, &v.Text, &v.SHA256, &v.CreatedAt, &v.GenerationID, &v.GenerationSID, &v.SourceID, &v.SnapshotID, &v.Rules, &v.Builtin)
 	})
 	return v, e
+}
+
+// RulePackageText 返回包括内置规则在内的原文，只供平台内部解析，不得直接返回给页面。
+func (p *Postgres) RulePackageText(ctx context.Context, tenant, id string, revision int64) (text string, err error) {
+	err = p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		var sha string
+		if err := tx.QueryRow(ctx, `SELECT rules_text,sha256 FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`, tenant, id, revision).Scan(&text, &sha); err != nil {
+			return err
+		}
+		text, _, err = openRuleText(ctx, tx, p.RuleVault, tenant, sha, text)
+		return err
+	})
+	return text, err
 }

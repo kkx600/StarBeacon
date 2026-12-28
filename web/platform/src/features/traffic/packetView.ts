@@ -72,7 +72,10 @@ export type SessionConversation = PacketConversation & {
   packets: number;
   started_at?: string;
   origin?: PacketOrigin;
+  hit?: SessionHit;
 };
+// 会话中与告警规则最吻合的一段。ranges 与规则的条件逐一对应，没有找到的条件为空。
+export type SessionHit = { segment: number; ranges: { offset: number; length: number }[][] };
 
 // 原包首次打开需要下载和载入，服务端先返回处理中，稍后再取结果。
 export async function readPacketFile<T>(

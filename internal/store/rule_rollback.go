@@ -14,6 +14,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/rulepolicy"
 	"github.com/kkx600/StarBeacon/internal/rulerelease"
 	"github.com/kkx600/StarBeacon/internal/rulesync"
+	"github.com/kkx600/StarBeacon/internal/secrets"
 )
 
 // 升级前已排队但从未投递的常规发布由调度器重新签发。已投递命令仍按原身份对账。
@@ -89,7 +90,7 @@ func finishFailedRelease(ctx context.Context, tx pgx.Tx, tenant string, plan rul
 }
 
 // 只核对该注册代次最后一次成功装载。不能沿发布链挑选其他设备的包或更早的修订。
-func authorizeRuleRollback(ctx context.Context, tx pgx.Tx, c *control.Command, signer ed25519.PrivateKey) error {
+func authorizeRuleRollback(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, c *control.Command, signer ed25519.PrivateKey) error {
 	var pkg control.RulePackage
 	if err := json.Unmarshal(c.Payload, &pkg); err != nil {
 		return err
@@ -101,7 +102,7 @@ func authorizeRuleRollback(ctx context.Context, tx pgx.Tx, c *control.Command, s
 	if err != nil {
 		return err
 	}
-	rollback, err := previousRulePackage(ctx, tx, *c, pkg, signer.Public().(ed25519.PublicKey))
+	rollback, err := previousRulePackage(ctx, tx, vault, *c, pkg, signer.Public().(ed25519.PublicKey))
 	if err != nil {
 		return err
 	}
@@ -116,7 +117,7 @@ func authorizeRuleRollback(ctx context.Context, tx pgx.Tx, c *control.Command, s
 	return nil
 }
 
-func previousRulePackage(ctx context.Context, tx pgx.Tx, c control.Command, pkg control.RulePackage, pub ed25519.PublicKey) (*control.RuleRollback, error) {
+func previousRulePackage(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, c control.Command, pkg control.RulePackage, pub ed25519.PublicKey) (*control.RuleRollback, error) {
 	var raw, signature, proof, resolved []byte
 	var id, digest, domain string
 	err := tx.QueryRow(ctx, `SELECT t.id,t.command,t.signature,t.command_sha256,t.receipt,t.rule_resolution->'result',
@@ -174,7 +175,7 @@ func previousRulePackage(ctx context.Context, tx pgx.Tx, c control.Command, pkg 
 	if _, err := tx.Exec(ctx, `UPDATE sensor_tasks SET rule_version=$3 WHERE tenant_id=$1 AND id=$2 AND rule_version IS NULL`, c.TenantID, id, version); err != nil {
 		return nil, err
 	}
-	text, err := ruleText(ctx, tx, c.TenantID, c.SensorID, c.RegistrationID, old)
+	text, err := ruleText(ctx, tx, vault, c.TenantID, c.SensorID, c.RegistrationID, old)
 	if errors.Is(err, ErrRuleText) {
 		return nil, nil
 	}

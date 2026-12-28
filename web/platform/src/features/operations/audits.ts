@@ -17,6 +17,7 @@ export const actionNames: Record<string, string> = {
   'sensor.lifecycle.begin': '准备探针排空',
   'sensor.lifecycle.finish': '停用探针原身份',
   'rule.package.save': '保存规则包修订',
+  'rule.builtin.install': '安装平台内置规则',
   'replay.sample.import': '导入重放样本',
   'sensor.task.diagnostics': '提交运行诊断',
   'sensor.task.rules.validate': '提交规则装载检查',

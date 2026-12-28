@@ -5,7 +5,13 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { registerAnt } from '../packages/shared/src/ant';
 import type { Principal } from '../packages/shared/src/types';
 import { protocolSections } from '../platform/src/features/alerts/protocolFields';
-import { readRule } from '../platform/src/features/alerts/ruleMatch';
+import AlertEvidence from '../platform/src/features/alerts/AlertEvidence.vue';
+import {
+  conditionName,
+  limitText,
+  type AlertCondition,
+  type AlertRule,
+} from '../platform/src/features/alerts/ruleText';
 import CommunicationContent from '../platform/src/features/traffic/CommunicationContent.vue';
 import {
   binaryKind,
@@ -16,7 +22,7 @@ import {
   textCharset,
 } from '../platform/src/features/traffic/httpBody';
 import type { HttpMessage, SessionConversation } from '../platform/src/features/traffic/packetView';
-import { hitMarks, locateSession, sessionParts } from '../platform/src/features/traffic/sessionParts';
+import { nearestPart, sessionParts } from '../platform/src/features/traffic/sessionParts';
 import { session } from '../platform/src/session';
 import { principal } from './fixtures';
 
@@ -28,9 +34,11 @@ vi.mock('../platform/src/session', async () => ({
 const base64 = (value: string | Uint8Array) => Buffer.from(value).toString('base64');
 const bytes = (value: string) => new TextEncoder().encode(value);
 const post = 'POST /shell.php HTTP/1.1\r\nHost: example.test\r\nContent-Length: 10\r\n\r\ncmd=whoami';
-const rule = readRule(
-  'alert http any any -> any any (msg:"命令执行"; http.uri; content:"/shell.php"; http.request_body; content:"cmd="; sid:9900001; rev:1;)',
-)!;
+const at = (text: string) => [{ offset: post.indexOf(text), length: text.length }];
+const conditions: AlertCondition[] = [
+  { kind: 'content', text: '/shell.php', buffer: 'http.uri', place: 'payload', ranges: at('/shell.php') },
+  { kind: 'content', text: 'cmd=', buffer: 'http.request_body', place: 'payload', ranges: at('cmd=') },
+];
 const conversation: SessionConversation = {
   protocol: 'HTTP',
   protocols: ['HTTP'],
@@ -41,24 +49,14 @@ const conversation: SessionConversation = {
   segments: [
     { number: 4, server: false, time: '0.1', bytes: base64('GET / HTTP/1.1\r\nHost: example.test\r\n\r\n') },
     { number: 6, server: true, time: '0.2', bytes: base64('HTTP/1.1 200 OK\r\n\r\nhello') },
-    { number: 8, server: false, time: '1.0', bytes: base64(post.slice(0, 30)) },
-    { number: 9, server: false, time: '1.1', bytes: base64(post.slice(30)) },
+    { number: 8, server: false, time: '1.0', bytes: base64(post) },
     { number: 11, server: true, time: '1.2', bytes: base64('HTTP/1.1 200 OK\r\n\r\nuid=0(root)') },
   ],
   origin: { kind: 'archive', archives: ['packet_1'] },
+  hit: { segment: 2, ranges: [at('/shell.php'), at('cmd=')] },
 } as SessionConversation;
 
 describe('会话还原的数据处理', () => {
-  it('同一方向连续的内容合并为一条完整报文', () => {
-    const parts = sessionParts(conversation);
-    expect(parts.map(part => [part.number, part.server])).toEqual([
-      [4, false],
-      [6, true],
-      [8, false],
-      [11, true],
-    ]);
-    expect(new TextDecoder().decode(parts[2]!.bytes)).toBe(post);
-  });
   it('每条 HTTP 报文单独成段，正文是二进制时在正文处分开', () => {
     const head = 'HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\n',
       image = Uint8Array.from({ length: 200 }, (_, index) => (index * 37) % 256),
@@ -75,23 +73,10 @@ describe('会话还原的数据处理', () => {
       [1, head.length],
       [1, head.length],
       [2, 0],
+      [3, 6],
     ]);
   });
-  it('在条件最集中的报文里标出命中位置，没有命中时不标记', () => {
-    const parts = sessionParts(conversation),
-      flow = { source: '192.0.2.1', destination: '198.51.100.2' };
-    const found = locateSession(rule, parts, 1, flow)!;
-    expect(found.part).toBe(2);
-    const text = hitMarks(found.conditions).map(mark => post.slice(mark.offset, mark.offset + mark.length));
-    expect(text).toEqual(['/shell.php', 'cmd=']);
-    expect(locateSession(rule, parts.slice(0, 2), 1, flow)).toBeUndefined();
-    expect(locateSession(undefined, parts, 1, flow)).toBeUndefined();
-  });
-  it('多个请求同时满足条件时，选中告警所指路径的报文', () => {
-    const agent = readRule(
-        'alert http any any -> any any (msg:"工具"; http.user_agent; content:"curl/"; sid:1; rev:1;)',
-      )!,
-      flow = { source: '', destination: '' };
+  it('没有命中位置时先取告警所指路径的报文，再取时间最近的一段', () => {
     const get = (number: number, path: string) => {
       const text = `GET ${path} HTTP/1.1\r\nUser-Agent: curl/8\r\n\r\n`;
       return {
@@ -103,9 +88,9 @@ describe('会话还原的数据处理', () => {
       };
     };
     const parts = sessionParts({ segments: [get(1, '/a'), get(2, '/b'), get(3, '/c')] });
-    expect(locateSession(agent, parts, 3, flow, '/b')!.part).toBe(1);
-    expect(locateSession(agent, parts, 3, flow, '/没有')!.part).toBe(2);
-    expect(locateSession(agent, parts, 3, flow)!.part).toBe(2);
+    expect(nearestPart(parts, 3, '/b')).toBe(1);
+    expect(nearestPart(parts, 3, '/没有')).toBe(2);
+    expect(nearestPart(parts, 1.2)).toBe(0);
   });
 });
 
@@ -199,9 +184,7 @@ describe('通信内容', () => {
         original: JSON.stringify({ payload: base64(post) }),
         at: '2026-10-03T01:00:01Z',
         transport: 'tcp',
-        source: '192.0.2.1',
-        destination: '198.51.100.2',
-        rule,
+        conditions,
         ...props,
       },
     });
@@ -215,9 +198,9 @@ describe('通信内容', () => {
     expect(wrapper.text()).toContain('POST /shell.php HTTP/1.1');
     expect(wrapper.text()).toContain('uid=0(root)');
     expect(wrapper.findAll('mark').map(item => item.text())).toEqual(['/shell.php', 'cmd=']);
-    const [conditions, settled] = wrapper.emitted<[{ place: string }[], boolean]>('located')!.at(-1)!;
+    const [located, settled] = wrapper.emitted<[{ place: string }[], boolean]>('located')!.at(-1)!;
     expect(settled).toBe(true);
-    expect(conditions.map(item => item.place)).toEqual(['session', 'session']);
+    expect(located.map(item => item.place)).toEqual(['session', 'session']);
     expect(wrapper.get('.record-link').attributes('href')).toContain('alert=event_1');
     wrapper.unmount();
   });
@@ -236,6 +219,7 @@ describe('通信内容', () => {
     const wrapper = await open(
       () => ({
         ...conversation,
+        hit: undefined,
         segments: [
           message(1, false, 'GET /api HTTP/1.1\r\n\r\n', '', { body: 'none' }),
           message(2, true, ok, '{"a":[1]}', { type: 'application/json', encoding: 'gzip', request: 'GET /api' }),
@@ -244,7 +228,7 @@ describe('通信内容', () => {
           message(5, true, ok, 'x'.repeat(100_000), { type: 'text/plain' }),
         ],
       }),
-      { rule: undefined },
+      { conditions: undefined },
     );
     const parts = wrapper.findAll('.session-part');
     expect(parts).toHaveLength(5);
@@ -278,9 +262,88 @@ describe('通信内容', () => {
   it('加密会话没有可读内容时说明原因', async () => {
     const wrapper = await open(() => ({ ...conversation, protocol: 'TLS', protocols: ['TLSv1.3'], segments: [] }), {
       original: '{}',
-      rule: undefined,
+      conditions: undefined,
     });
     expect(wrapper.text()).toContain('会话已加密');
     wrapper.unmount();
+  });
+});
+
+describe('命中依据', () => {
+  const user = session.current as ShallowRef<Principal | null>;
+  beforeEach(() => (user.value = { ...principal, role: 'admin' }));
+  afterEach(() => {
+    user.value = null;
+    document.body.innerHTML = '';
+    request.mockReset();
+  });
+  const alert = {
+    event_id: 'event_1',
+    raw_sha256: 'c'.repeat(64),
+    '@timestamp': '2026-10-03T01:00:01Z',
+    rule: { id: '9900001', revision: '1', name: '命令执行' },
+    network: { transport: 'tcp' },
+    source: { ip: '192.0.2.1' },
+    destination: { ip: '198.51.100.2' },
+    event: { original: JSON.stringify({ payload: base64(post) }) },
+    suricata: {},
+  };
+  async function evidence(rule: AlertRule) {
+    request.mockImplementation(async (path: string) => {
+      if (path === '/packet-files/status') return { available: true };
+      return path.startsWith('/alerts/') ? rule : conversation;
+    });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/:rest(.*)', component: { template: '<i />' } }],
+    });
+    const wrapper = mount(AlertEvidence, {
+      attachTo: document.body,
+      global: { plugins: [registerAnt, router] },
+      props: { alert: alert as never },
+    });
+    await vi.waitFor(() => expect(wrapper.findAll('mark').length).toBe(2));
+    await flushPromises();
+    return wrapper;
+  }
+  it('自己的规则列出条件和原文', async () => {
+    const wrapper = await evidence({
+      package_name: '自建规则',
+      package_revision: 2,
+      text: 'alert http any any -> any any (sid:9900001;)',
+      confidence: 'High',
+      limits: [{ name: 'flow', value: 'established,to_server' }],
+      conditions,
+    });
+    expect(request.mock.calls.map(call => call[0])).toContain(`/alerts/event_1/rule-match?sha256=${'c'.repeat(64)}`);
+    expect(wrapper.get('.condition-list').text()).toContain('HTTP 路径包含');
+    expect(wrapper.get('.condition-list').text()).toContain('已建立连接，客户端到服务端');
+    expect(wrapper.get('.rule-text').text()).toContain('自建规则 修订 2 · 可信度 High');
+    expect(wrapper.get('.rule-text pre').text()).toContain('sid:9900001');
+    wrapper.unmount();
+  });
+  it('内置规则不显示原文和条件，仍在内容中标红', async () => {
+    const wrapper = await evidence({
+      package_name: '平台内置规则',
+      package_revision: 7,
+      builtin: true,
+      limits: [],
+      conditions: conditions.map(item => ({ kind: '', text: '', place: item.place, ranges: item.ranges })),
+    });
+    const block = wrapper.get('[aria-label="命中依据"]');
+    expect(block.text()).toContain('不提供原文，命中的内容已在下方标红');
+    expect(block.find('.condition-list').exists()).toBe(false);
+    expect(block.find('pre').exists()).toBe(false);
+    expect(block.get('button').text()).toBe('定位命中内容');
+    wrapper.unmount();
+  });
+  it('条件和限定使用中文说明', () => {
+    const name = (value: Partial<AlertCondition>) => conditionName({ ...conditions[0]!, ...value });
+    expect(name({ negated: true })).toBe('HTTP 路径不包含');
+    expect(name({ kind: 'pcre', buffer: undefined })).toBe('载荷内容匹配表达式');
+    expect(name({ kind: 'address', buffer: 'source' })).toBe('来源地址在名单中');
+    expect(name({ kind: 'port', buffer: 'destination' })).toBe('目的端口为');
+    expect(name({ kind: 'flags' })).toBe('TCP 标志');
+    expect(limitText({ name: 'threshold', value: 'type limit' })).toEqual({ label: '告警频率', text: 'type limit' });
   });
 });

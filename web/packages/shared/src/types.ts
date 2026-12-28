@@ -361,6 +361,8 @@ export interface RulePackage {
   generation_sid?: number;
   source_id?: string;
   source_snapshot_id?: string;
+  // 平台内置规则，不提供原文。
+  builtin?: boolean;
 }
 export const taskNames: Record<string, string> = {
   diagnostics: '运行诊断',

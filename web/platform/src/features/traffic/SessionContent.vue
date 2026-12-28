@@ -6,21 +6,18 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { markedHex, markedText, type ByteFragment, type ByteMark } from '@starbeacon/shared/evidence.ts';
 import { formatBytes, formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import type { LocatedCondition, RuleReading } from '../alerts/ruleMatch';
 import { binaryKind, bodyNotes, readableBody, readableStrings } from './httpBody';
-import { readPacketFile, type PacketTarget, type SessionConversation } from './packetView';
-import { closest, hitMarks, locateSession, sessionParts, type SessionPart } from './sessionParts';
+import { readPacketFile, type PacketTarget, type SessionConversation, type SessionHit } from './packetView';
+import { nearestPart, sessionParts, type SessionPart } from './sessionParts';
 
 // 从原包还原一条会话的双向内容。规则命中的部分标红，并滚动到所在的报文。
 const props = defineProps<{
   api: ApiClient;
   target: PacketTarget;
   at?: string;
-  rule?: RuleReading;
-  flow?: { source: string; destination: string };
   path?: string;
 }>();
-const emit = defineEmits<{ located: [conditions: LocatedCondition[] | undefined]; failed: [message: string] }>();
+const emit = defineEmits<{ located: [hit: SessionHit | undefined]; failed: [message: string] }>();
 const ACheckbox = Checkbox,
   ARadioGroup = Radio.Group,
   ARadioButton = Radio.Button;
@@ -81,18 +78,11 @@ const sealed = computed(() => !!data.value?.protocols.some(name => name.startsWi
 const seconds = computed(() =>
   props.at && data.value?.started_at ? (Date.parse(props.at) - Date.parse(data.value.started_at)) / 1000 : 0,
 );
-const located = computed(() =>
-  locateSession(props.rule, parts.value, seconds.value, props.flow ?? { source: '', destination: '' }, props.path),
-);
-const nearest = computed(() => {
-  if (located.value) return located.value.part;
-  const closer = closest(seconds.value, props.path);
-  let best = 0;
-  parts.value.forEach((part, index) => {
-    if (closer(part, parts.value[best]!)) best = index;
-  });
-  return best;
+const located = computed(() => {
+  const hit = data.value?.hit;
+  return hit && parts.value[hit.segment] ? hit : undefined;
 });
+const nearest = computed(() => located.value?.segment ?? nearestPart(parts.value, seconds.value, props.path));
 // 长连接可能有几百次交互，只显示所需位置前后的部分。
 const windowed = computed(() => {
   const start = Math.max(
@@ -104,7 +94,9 @@ const windowed = computed(() => {
 const shown = computed(() =>
   windowed.value.filter(({ part }) => side.value === 'all' || part.server === (side.value === 'server')),
 );
-const marks = computed<ByteMark[]>(() => hitMarks(located.value?.conditions ?? []));
+const marks = computed<ByteMark[]>(() =>
+  (located.value?.ranges ?? []).flat().map(range => ({ ...range, kind: 'rule' })),
+);
 
 // 说明不属于任何报文的内容从何而来。
 function fragmentNote(index: number) {
@@ -119,7 +111,7 @@ function fragmentNote(index: number) {
 }
 const visible = (text: string) => text.replaceAll('\r\n', '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '·');
 function render({ part, index }: { part: SessionPart; index: number }) {
-  const own = index === located.value?.part ? marks.value : [],
+  const own = index === located.value?.segment ? marks.value : [],
     more = opened.value[index] ?? 0,
     lastMark = Math.max(0, ...own.map(mark => mark.offset + mark.length)),
     head = Math.min(part.http?.head ?? 0, part.bytes.length),
@@ -227,7 +219,7 @@ watch(
   [located, data],
   () => {
     if (!data.value) return;
-    emit('located', located.value?.conditions);
+    emit('located', located.value);
     void align();
   },
   { immediate: true },

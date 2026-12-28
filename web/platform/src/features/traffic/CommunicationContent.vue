@@ -5,10 +5,10 @@ import { RouterLink } from 'vue-router';
 import ByteViewer from '@starbeacon/shared/components/ByteViewer.vue';
 import { eveBytes } from '@starbeacon/shared/evidence.ts';
 import { session } from '../../session';
-import { locateRule, type LocatedCondition, type RuleReading } from '../alerts/ruleMatch';
+import type { AlertCondition } from '../alerts/ruleText';
 import PacketPanes from './PacketPanes.vue';
 import SessionContent from './SessionContent.vue';
-import { packetViewerLink, type PacketTarget } from './packetView';
+import { packetViewerLink, type PacketTarget, type SessionHit } from './packetView';
 import { usePacketViewer } from './usePacketViewer';
 
 // 告警和流量记录共用的通信内容。优先还原整条会话，另可查看协议解析、记录携带的载荷和触发数据包。
@@ -18,11 +18,9 @@ const props = defineProps<{
   original: string;
   at: string;
   transport?: string;
-  source?: string;
-  destination?: string;
-  rule?: RuleReading;
+  conditions?: AlertCondition[];
 }>();
-const emit = defineEmits<{ located: [conditions: LocatedCondition[], settled: boolean] }>();
+const emit = defineEmits<{ located: [conditions: AlertCondition[], settled: boolean] }>();
 const RadioGroup = Radio.Group,
   RadioButton = Radio.Button;
 const viewer = usePacketViewer();
@@ -45,10 +43,7 @@ const available = (kind: 'payload' | 'packet') => {
 };
 const payload = computed(() => available('payload')),
   packet = computed(() => available('packet'));
-const flow = computed(() => ({ source: props.source ?? '', destination: props.destination ?? '' }));
-const own = computed<LocatedCondition[]>(() =>
-  props.rule ? locateRule(props.rule, { payload: payload.value, packet: packet.value }, flow.value) : [],
-);
+const own = computed<AlertCondition[]>(() => props.conditions ?? []);
 const restorable = computed(() => viewer.value && ['tcp', 'udp'].includes(props.transport?.toLowerCase() ?? ''));
 const options = computed(() => [
   ...(restorable.value ? [{ value: 'session', label: '会话内容' }] : []),
@@ -57,13 +52,13 @@ const options = computed(() => [
   ...(packet.value ? [{ value: 'packet', label: '触发数据包' }] : []),
 ]);
 const chosen = shallowRef<View>(),
-  sessionHits = shallowRef<LocatedCondition[]>(),
+  sessionHit = shallowRef<SessionHit>(),
   settled = shallowRef(false),
   note = shallowRef('');
 const identity = computed(() => [props.target.kind, props.target.id, props.target.digest].join('/'));
 watch(identity, () => {
   chosen.value = undefined;
-  sessionHits.value = undefined;
+  sessionHit.value = undefined;
   settled.value = false;
   note.value = '';
 });
@@ -74,15 +69,15 @@ const view = computed<View | undefined>(() => {
 // 会话里找到的位置更完整，其余条件沿用告警携带内容中的结果。
 const conditions = computed(() =>
   own.value.map((condition, index) => {
-    const found = sessionHits.value?.[index];
-    return found?.place === 'payload' && found.ranges.length ? { ...found, place: 'session' as const } : condition;
+    const ranges = sessionHit.value?.ranges[index];
+    return ranges?.length ? { ...condition, place: 'session' as const, ranges } : condition;
   }),
 );
 watch([conditions, settled, restorable], () => emit('located', conditions.value, settled.value || !restorable.value), {
   immediate: true,
 });
-function located(hits: LocatedCondition[] | undefined) {
-  sessionHits.value = hits;
+function located(hit: SessionHit | undefined) {
+  sessionHit.value = hit;
   settled.value = true;
 }
 function failed(message: string) {
@@ -98,7 +93,7 @@ const highlights = computed(() =>
 );
 const bytes = ref<InstanceType<typeof ByteViewer>>(),
   conversation = ref<InstanceType<typeof SessionContent>>();
-async function reveal(condition: LocatedCondition) {
+async function reveal(condition: AlertCondition) {
   chosen.value = condition.place;
   await nextTick();
   if (condition.place === 'session') await conversation.value?.reveal();
@@ -141,8 +136,6 @@ watch(identity, () => (filter.value = ''));
       :api="session.api"
       :target="target"
       :at="at"
-      :rule="rule"
-      :flow="flow"
       :path="path"
       @located="located"
       @failed="failed"

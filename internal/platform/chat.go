@@ -247,7 +247,7 @@ func (a *API) alertReference(ctx context.Context, user model.Principal, input re
 	out.line("HTTP", strings.TrimSpace(event.HTTP.Method+" "+event.HTTP.Hostname+event.HTTP.Path))
 	if sid, err := strconv.ParseUint(event.Rule.ID, 10, 32); err == nil {
 		revision, _ := strconv.ParseUint(event.Rule.Revision, 10, 32)
-		if rule, err := a.findRule(ctx, user.TenantID, sid, revision); err == nil && rule != nil {
+		if rule, err := a.findRule(ctx, user.TenantID, sid, revision); err == nil && rule != nil && !rule.Builtin {
 			out.WriteString("\n命中的规则原文：\n" + rule.Rule.Text + "\n")
 		}
 	}
@@ -265,11 +265,11 @@ func (a *API) alertConversation(ctx context.Context, user model.Principal, input
 	if err != nil {
 		return missing
 	}
-	work, cancel := context.WithTimeout(context.WithValue(ctx, eventTimeKey{}, event.At), 25*time.Second)
+	work, cancel := context.WithTimeout(context.WithValue(ctx, eventKey{}, event), 25*time.Second)
 	defer cancel()
-	key := "/api/v1/packet-files/alert/" + url.PathEscape(input.ID) + "/conversation?sha256=" + input.SHA256
+	key := "/api/v1/packet-files/alert/" + url.PathEscape(input.ID) + "/conversation?sha256=" + input.SHA256 + "&reference"
 	value, err := a.PacketBrowser.Query(work, browse, key, func(ctx context.Context, s *packetanalysis.BrowseSession) (any, error) {
-		return s.Conversation(ctx, eventTime(ctx))
+		return s.Conversation(ctx, browsedEvent(ctx).At)
 	})
 	if err != nil {
 		return "通信内容：暂时没有还原出来，可以稍后重新引用。\n"
@@ -372,6 +372,9 @@ func (a *API) ruleReference(ctx context.Context, user model.Principal, id string
 	}
 	if rule == nil {
 		return "", "", pgx.ErrNoRows
+	}
+	if rule.Builtin {
+		return "规则 " + rule.Rule.Message, fmt.Sprintf("规则包：%s 修订 %d\n平台内置规则，不提供原文。\n", rule.PackageName, rule.PackageRevision), nil
 	}
 	return "规则 " + rule.Rule.Message, fmt.Sprintf("规则包：%s 修订 %d\n规则原文：\n%s\n", rule.PackageName, rule.PackageRevision, rule.Rule.Text), nil
 }

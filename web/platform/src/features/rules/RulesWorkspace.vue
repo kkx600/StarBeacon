@@ -8,6 +8,7 @@ import { Modal as AModal, Select as ASelect } from 'ant-design-vue';
 import type { RulePackage, Sensor } from '@starbeacon/shared/types.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
+import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
@@ -394,8 +395,11 @@ onScopeDispose(() => {
           :pagination="tablePagination()"
           :scroll="{ x: 1390 }"
           ><template #bodyCell="{ column, record }">
+            <span v-if="column.key === 'name' && record.builtin" :title="record.name"
+              >{{ record.name }} <StatusTag value="平台内置" tone="info"
+            /></span>
             <button
-              v-if="column.key === 'name'"
+              v-else-if="column.key === 'name'"
               type="button"
               class="record-link"
               :title="record.name"
@@ -410,7 +414,8 @@ onScopeDispose(() => {
             >
             <template v-else-if="column.key === 'time'">{{ formatTime(record.created_at) }}</template>
             <div v-else-if="column.key === 'action'" class="table-row-actions">
-              <a-button type="link" size="small" :disabled="saving" @click="edit(record.id)">编辑</a-button
+              <a-button v-if="!record.builtin" type="link" size="small" :disabled="saving" @click="edit(record.id)"
+                >编辑</a-button
               ><a-button type="link" size="small" @click="inspect(record.id)">装载检查</a-button
               ><a-button type="link" size="small" @click="publishing = record as RulePackage">发布</a-button>
               <a-button type="link" size="small" @click="exceptionPackage = record as RulePackage">告警例外</a-button>

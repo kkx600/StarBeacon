@@ -243,6 +243,7 @@ func Run(ctx context.Context, role string, c config.Config) error {
 		wakeup := &control.Wakeup{}
 		packetPool := packetarchive.Pool{FreeBytes: c.PacketFreeBytes, FreePercent: c.PacketFreePercent, LimitBytes: c.PacketPoolBytes}
 		packetPressure := make(chan struct{}, 1)
+		db.RuleVault = vault
 		api := &platform.API{Wakeup: wakeup, DB: db, ES: es, Redis: redisClient, Auth: auth, Signer: signer, Samples: samples, SampleQuota: c.ReplayBytes, Vault: vault, Outbound: policy, Packets: packets, ColdPackets: coldPackets, PacketStaging: packetStaging, PacketBackend: c.PacketBackend, PacketPool: packetPool, GeoIP: openGeoIP(c.GeoIPDatabase), Consoles: console.NewHub(),
 			Upgrades: upgrade.Desk{Inbox: c.UpgradeInbox, Report: c.UpgradeReport, PublicKey: c.UpgradePublicKey}}
 		if c.OIDCConfigFile != "" {
@@ -256,6 +257,14 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			return e
 		}
 		group.Go(func() error { return maintainGovernance(run, db, api.AuditArchive) })
+		group.Go(func() error {
+			rules := c.BuiltinRules
+			if rules == "" {
+				rules = sharedFile("rules", "builtin.sbrules")
+			}
+			api.MaintainBuiltinRules(run, rules)
+			return nil
+		})
 		if c.ReportPDFURL != "" {
 			api.ReportRenderer, e = assistant.NewReportRenderer(c.ReportPDFURL)
 			if e != nil {

@@ -92,6 +92,9 @@ func (s *BrowseSession) Conversation(ctx context.Context, at time.Time) (Convers
 				continue
 			}
 		}
+		if protocol != "HTTP" {
+			follow.Segments = joinSegments(follow.Segments)
+		}
 		for i := range follow.Segments {
 			follow.Segments[i].Time = times[follow.Segments[i].Number]
 		}
@@ -99,6 +102,19 @@ func (s *BrowseSession) Conversation(ctx context.Context, at time.Time) (Convers
 		break
 	}
 	return out, nil
+}
+
+// joinSegments 把同一方向上连续的内容合为一段，请求应答式协议中即为一条完整的消息。
+func joinSegments(segments []BrowseSegment) []BrowseSegment {
+	out := segments[:0]
+	for _, segment := range segments {
+		if last := len(out) - 1; last >= 0 && out[last].Server == segment.Server {
+			out[last].Bytes = append(out[last].Bytes, segment.Bytes...)
+			continue
+		}
+		out = append(out, segment)
+	}
+	return out
 }
 
 // httpSources 让 HTTP/1 先从解密后的 TLS 或 TCP 内容拆分报文，拆不出时依次使用解析器自己的结果和原始内容。

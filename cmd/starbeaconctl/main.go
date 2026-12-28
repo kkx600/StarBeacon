@@ -28,9 +28,12 @@ func run() error {
 		return nil
 	}
 	if len(os.Args) < 2 {
-		return fmt.Errorf("用法: starbeaconctl upgrade|deploy|schema|migrate|bootstrap|inspect-admin|recover-admin|dev-pki|enroll-agent|provision-agent|runtime-role|command-keys")
+		return fmt.Errorf("用法: starbeaconctl upgrade|deploy|rules|schema|migrate|bootstrap|inspect-admin|recover-admin|dev-pki|enroll-agent|provision-agent|runtime-role|command-keys")
 	}
 	command := os.Args[1]
+	if command == "rules" {
+		return rules(os.Args[2:], os.Stdout)
+	}
 	if command == upgrade.Command || command == deploy.Command {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()

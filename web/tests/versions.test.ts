@@ -8,6 +8,7 @@ import PackageUpload from '../packages/shared/src/components/PackageUpload.vue';
 import UpgradePanel from '../packages/shared/src/components/UpgradePanel.vue';
 import type { UpgradeOperation, UpgradePackage, UpgradeView } from '../packages/shared/src/upgrades';
 import CollectorUpgrade from '../platform/src/features/versions/CollectorUpgrade.vue';
+import BuiltinRules from '../platform/src/features/versions/BuiltinRules.vue';
 import VersionSettings from '../platform/src/features/versions/VersionSettings.vue';
 import { principal } from './fixtures';
 
@@ -217,6 +218,60 @@ describe('版本管理', () => {
     await button('刷新')!.trigger('click');
     await flushPromises();
     expect(reads()).toBe(before + 1);
+  });
+});
+
+describe('平台内置规则', () => {
+  const installed = {
+    package_id: 'builtin_rules',
+    revision: 4,
+    name: '平台内置规则',
+    version: '2026.12.29',
+    rules: 53275,
+    released_at: '2026-12-29T00:00:00Z',
+    installed_at: '2026-12-29T01:00:00Z',
+    notice: '来源与许可说明',
+  };
+  const choose = async (name: string) => {
+    const input = wrapper!.get('input[type="file"]');
+    Object.defineProperty(input.element, 'files', { value: [new File(['x'], name)], configurable: true });
+    await input.trigger('change');
+    await flushPromises();
+  };
+  it('显示版本和数量，上传新版本后可以直接发布', async () => {
+    let state: unknown = { installed: null };
+    request.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (path === '/rule-packages') return { items: [{ id: 'builtin_rules', name: '平台内置规则', revision: 4 }] };
+      if (options?.method === 'POST') state = { installed };
+      return state;
+    });
+    wrapper = mount(BuiltinRules, { global: { plugins: [registerAnt] }, attachTo: document.body });
+    await flushPromises();
+    expect(wrapper.text()).toContain('还没有内置规则');
+    await choose('rules.txt');
+    expect(wrapper.text()).toContain('请选择发布者提供的 .sbrules');
+    await choose('builtin.sbrules');
+    expect(request).toHaveBeenCalledWith(
+      '/builtin-rules',
+      expect.objectContaining({ method: 'POST', file: expect.any(File) }),
+    );
+    expect(wrapper.text()).toContain('53,275 条');
+    expect(wrapper.text()).toContain('来源与许可说明');
+    await button('发布到探针')!.trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('publish')![0]![0]).toMatchObject({ id: 'builtin_rules', revision: 4 });
+  });
+  it('不能核对来源时说明原因并禁用上传，读取失败时显示错误', async () => {
+    request.mockResolvedValue({ installed: null, reason: '本机没有保存发布公钥，不能核对内置规则的来源' });
+    wrapper = mount(BuiltinRules, { global: { plugins: [registerAnt] }, attachTo: document.body });
+    await flushPromises();
+    expect(wrapper.text()).toContain('本机没有保存发布公钥');
+    expect(button('上传新版本')!.attributes('disabled')).toBeDefined();
+    wrapper.unmount();
+    request.mockRejectedValue(new Error('服务暂不可用'));
+    wrapper = mount(BuiltinRules, { global: { plugins: [registerAnt] }, attachTo: document.body });
+    await flushPromises();
+    expect(wrapper.text()).toContain('服务暂不可用');
   });
 });
 

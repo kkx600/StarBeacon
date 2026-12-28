@@ -15,11 +15,13 @@ import (
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/qualityevent"
 	"github.com/kkx600/StarBeacon/internal/rulesync"
+	"github.com/kkx600/StarBeacon/internal/secrets"
 	"github.com/kkx600/StarBeacon/internal/transport"
 )
 
 // 只有调度器可提供已核实的历史制品。外部任务一律使用常规三份证据核验。
 type ruleTaskOptions struct {
+	vault         *secrets.Vault
 	release       string
 	observe       bool
 	restoreBefore time.Time
@@ -145,7 +147,7 @@ func stopRuleQuality(ctx context.Context, tx pgx.Tx, u model.Principal, plan rul
 	return queueDeviceNotice(ctx, tx, u.TenantID, run.ID, "failed", time.Now().UTC())
 }
 
-func advanceRuleQuality(ctx context.Context, tx pgx.Tx, u model.Principal, p rulesync.Plan, r *rulesync.Run, pkg control.RulePackage, verified bool, signer ed25519.PrivateKey) error {
+func advanceRuleQuality(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, u model.Principal, p rulesync.Plan, r *rulesync.Run, pkg control.RulePackage, verified bool, signer ed25519.PrivateKey) error {
 	if p.Revision != r.PlanRevision || !p.Spec.Enabled {
 		return finishRuleSync(ctx, tx, u.TenantID, p, r, "paused", "plan_disabled")
 	}
@@ -173,7 +175,7 @@ func advanceRuleQuality(ctx context.Context, tx pgx.Tx, u model.Principal, p rul
 		if q.Last == nil || now.Sub(q.Last.At) > detectionquality.MaxSampleGap || v.SHA256 != pkg.SHA256 {
 			return stopRuleQuality(ctx, tx, u, p, r, rulesync.QualityInsufficient)
 		}
-		return issueQualityRollback(ctx, tx, u, p, r, v, signer)
+		return issueQualityRollback(ctx, tx, vault, u, p, r, v, signer)
 	default:
 		return stopRuleQuality(ctx, tx, u, p, r, q.Decision)
 	}

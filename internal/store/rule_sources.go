@@ -205,7 +205,7 @@ func (p *Postgres) AdoptRuleSourceSnapshot(ctx context.Context, user model.Princ
 		if err != nil {
 			return rulesource.ErrPayload
 		}
-		if err := saveRulePackageRevision(ctx, tx, user, &out, sids, expected, false); err != nil {
+		if err := saveRulePackageRevision(ctx, tx, p.RuleVault, user, &out, sids, expected, false); err != nil {
 			return err
 		}
 		return insertOperationAudit(ctx, tx, user, "rule.source.adopt", packageID, request)

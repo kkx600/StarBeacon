@@ -89,7 +89,7 @@ func CreateRuntimeRole(ctx context.Context, p *store.Postgres, password string) 
 		GRANT USAGE ON SEQUENCE operation_audits_id_seq,login_audits_id_seq TO starbeacon_app`); e != nil {
 		return e
 	}
-	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON sensor_tasks TO starbeacon_app; GRANT SELECT,INSERT ON rule_packages TO starbeacon_app; GRANT SELECT,INSERT,UPDATE,DELETE ON replay_samples TO starbeacon_app`); e != nil {
+	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON sensor_tasks TO starbeacon_app; GRANT SELECT,INSERT ON rule_packages,builtin_rule_versions TO starbeacon_app; GRANT SELECT,INSERT,DELETE ON sealed_rule_texts TO starbeacon_app; GRANT SELECT,INSERT,UPDATE,DELETE ON replay_samples TO starbeacon_app`); e != nil {
 		return e
 	}
 	if _, e = tx.Exec(ctx, `GRANT SELECT,INSERT,UPDATE ON sensor_groups,sensor_health_thresholds TO starbeacon_app; GRANT SELECT,INSERT,DELETE ON sensor_management_requests TO starbeacon_app`); e != nil {

@@ -12,6 +12,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/rulepolicy"
 	"github.com/kkx600/StarBeacon/internal/rulesync"
+	"github.com/kkx600/StarBeacon/internal/secrets"
 )
 
 // 逐台重验原始签名和已核实的装载记录。没有符合条件的精确修订时不能另找更早的包。
@@ -38,7 +39,7 @@ func qualityArtifact(ctx context.Context, tx pgx.Tx, tenant string, spec rulesyn
 	return pkg, nil
 }
 
-func issueQualityRollback(ctx context.Context, tx pgx.Tx, u model.Principal, p rulesync.Plan, r *rulesync.Run, v RuleVersion, signer ed25519.PrivateKey) error {
+func issueQualityRollback(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, u model.Principal, p rulesync.Plan, r *rulesync.Run, v RuleVersion, signer ed25519.PrivateKey) error {
 	hold := func(code string) error { return stopRuleQuality(ctx, tx, u, p, r, code) }
 	if err := sensorManager(ctx, tx, u); errors.Is(err, pgx.ErrNoRows) {
 		return hold("owner_unavailable")
@@ -107,7 +108,7 @@ func issueQualityRollback(ctx context.Context, tx pgx.Tx, u model.Principal, p r
 	if window := now.Add(2*time.Minute + 4*control.RuleLoadTime(old.Bytes)); window.Before(deadline) {
 		deadline = window
 	}
-	text, err := ruleText(ctx, tx, u.TenantID, p.Spec.SensorID, p.Spec.RegistrationID, old)
+	text, err := ruleText(ctx, tx, vault, u.TenantID, p.Spec.SensorID, p.Spec.RegistrationID, old)
 	if errors.Is(err, ErrRuleText) {
 		return hold("rule_rollback_unavailable")
 	}
@@ -148,7 +149,7 @@ func issueQualityRollback(ctx context.Context, tx pgx.Tx, u model.Principal, p r
 	if err != nil {
 		return err
 	}
-	task, err := createAuthorizedTaskTx(ctx, nested, u, p.Spec.SensorID, "rules.apply", "quality_"+r.ID, payload, signer, true, false, ruleTaskOptions{restoreBefore: deadline})
+	task, err := createAuthorizedTaskTx(ctx, nested, u, p.Spec.SensorID, "rules.apply", "quality_"+r.ID, payload, signer, true, false, ruleTaskOptions{vault: vault, restoreBefore: deadline})
 	if errors.Is(err, ErrConflict) || errors.Is(err, pgx.ErrNoRows) {
 		if err := nested.Rollback(ctx); err != nil {
 			return err

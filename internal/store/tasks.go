@@ -49,7 +49,7 @@ func (p *Postgres) CreateTask(ctx context.Context, u model.Principal, sensor, ki
 	var id string
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
 		var err error
-		id, err = createTaskTx(ctx, tx, u, sensor, kind, key, payload, signer, false)
+		id, err = createAuthorizedTaskTx(ctx, tx, u, sensor, kind, key, payload, signer, false, false, ruleTaskOptions{vault: p.RuleVault})
 		return err
 	})
 	return id, err
@@ -175,7 +175,7 @@ func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, s
 				return ErrConflict
 			}
 			if rules.restoreBefore.IsZero() {
-				payload, e = qualifyRuleTask(ctx, tx, u.TenantID, sensor, registration, rules.release, payload, signer)
+				payload, e = qualifyRuleTask(ctx, tx, rules.vault, u.TenantID, sensor, registration, rules.release, payload, signer)
 			}
 			if e != nil {
 				return e
@@ -203,7 +203,7 @@ func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, s
 				return ErrConflict
 			}
 		} else if kind == "rules.apply" && (rules.release != "" || rules.observe) {
-			if e := authorizeRuleRollback(ctx, tx, &c, signer); e != nil {
+			if e := authorizeRuleRollback(ctx, tx, rules.vault, &c, signer); e != nil {
 				return e
 			}
 		}

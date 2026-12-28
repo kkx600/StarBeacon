@@ -12,6 +12,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/rulepolicy"
 	"github.com/kkx600/StarBeacon/internal/rulesync"
+	"github.com/kkx600/StarBeacon/internal/secrets"
 )
 
 var ErrRuleReleaseTargets = errors.New("当前租户没有启用的采集器")
@@ -180,7 +181,7 @@ func (p *Postgres) CreateRuleRelease(ctx context.Context, u model.Principal, inp
 		if err := verifyRuleSyncSamples(ctx, tx, u.TenantID, input.PositiveSampleID, input.NegativeSampleID); err != nil {
 			return err
 		}
-		out, err = writeRuleRelease(ctx, tx, u, input, key, digest, "", request)
+		out, err = writeRuleRelease(ctx, tx, p.RuleVault, u, input, key, digest, "", request)
 		return err
 	})
 	return out, err
@@ -226,11 +227,15 @@ func ruleReleaseTargets(ctx context.Context, tx pgx.Tx, tenant, prior string) ([
 	})
 }
 
-func writeRuleRelease(ctx context.Context, tx pgx.Tx, actor model.Principal, input RuleReleaseRequest, key, digest, prior, request string) (out RuleRelease, err error) {
+func writeRuleRelease(ctx context.Context, tx pgx.Tx, vault *secrets.Vault, actor model.Principal, input RuleReleaseRequest, key, digest, prior, request string) (out RuleRelease, err error) {
 	tenant := actor.TenantID
-	var body, engine string
-	if err := tx.QueryRow(ctx, `SELECT rules_text,engine_version FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`,
-		tenant, input.PackageID, input.PackageRevision).Scan(&body, &engine); err != nil {
+	var body, sha, engine string
+	if err := tx.QueryRow(ctx, `SELECT rules_text,sha256,engine_version FROM rule_packages WHERE tenant_id=$1 AND id=$2 AND revision=$3`,
+		tenant, input.PackageID, input.PackageRevision).Scan(&body, &sha, &engine); err != nil {
+		return out, err
+	}
+	body, builtin, err := openRuleText(ctx, tx, vault, tenant, sha, body)
+	if err != nil {
 		return out, err
 	}
 	base, policy, err := rulepolicy.Split(body)
@@ -294,10 +299,20 @@ func writeRuleRelease(ctx context.Context, tx pgx.Tx, actor model.Principal, inp
 		return out, err
 	}
 	for domain, artifact := range artifacts {
+		stored := artifact.Text
+		if builtin {
+			if err := sealRuleText(ctx, tx, vault, tenant, artifact.SHA256, artifact.Text); err != nil {
+				return out, err
+			}
+			stored = ""
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO rule_release_artifacts(tenant_id,release_id,network_domain,rules_text,sha256)
-		 VALUES($1,$2,$3,$4,$5)`, tenant, out.ID, domain, artifact.Text, artifact.SHA256); err != nil {
+		 VALUES($1,$2,$3,$4,$5)`, tenant, out.ID, domain, stored, artifact.SHA256); err != nil {
 			return out, err
 		}
+	}
+	if err := pruneSealedRules(ctx, tx, tenant); err != nil {
+		return out, err
 	}
 	if len(targets) > 0 {
 		batch := &pgx.Batch{}
@@ -345,7 +360,7 @@ func (p *Postgres) SweepRuleReleaseExpiry(ctx context.Context, tenant string) er
 		}
 		key := "expiry_" + prior.ID
 		actor := model.Principal{TenantID: tenant, ID: prior.CreatedBy, Role: "admin"}
-		_, err = writeRuleRelease(ctx, tx, actor, prior.RuleReleaseRequest, key, control.Digest([]byte(key)), prior.ID, key)
+		_, err = writeRuleRelease(ctx, tx, p.RuleVault, actor, prior.RuleReleaseRequest, key, control.Digest([]byte(key)), prior.ID, key)
 		return err
 	})
 }

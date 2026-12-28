@@ -69,9 +69,12 @@ func (p *Postgres) RuleExceptions(ctx context.Context, user model.Principal, id 
 		if err := configurationActor(ctx, tx, user, true, model.ErrUnauthenticated); err != nil {
 			return err
 		}
-		var text string
+		var text, sha string
 		var revision int64
-		if err := tx.QueryRow(ctx, `SELECT rules_text,revision FROM rule_packages WHERE tenant_id=$1 AND id=$2 ORDER BY revision DESC LIMIT 1`, user.TenantID, id).Scan(&text, &revision); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT rules_text,sha256,revision FROM rule_packages WHERE tenant_id=$1 AND id=$2 ORDER BY revision DESC LIMIT 1`, user.TenantID, id).Scan(&text, &sha, &revision); err != nil {
+			return err
+		}
+		if text, _, err = openRuleText(ctx, tx, p.RuleVault, user.TenantID, sha, text); err != nil {
 			return err
 		}
 		out, err = ruleExceptionDraft(text, revision, time.Now().UTC())
@@ -89,8 +92,12 @@ func (p *Postgres) SaveRuleExceptions(ctx context.Context, user model.Principal,
 			return rulepolicy.ErrPolicy
 		}
 		v := RulePackage{ID: id}
-		if err := tx.QueryRow(ctx, `SELECT name, rules_text, engine_version FROM rule_packages
-		 WHERE tenant_id=$1 AND id=$2 AND revision=$3`, user.TenantID, id, revision).Scan(&v.Name, &v.Text, &v.EngineVersion); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT name, rules_text, sha256, engine_version FROM rule_packages
+		 WHERE tenant_id=$1 AND id=$2 AND revision=$3`, user.TenantID, id, revision).Scan(&v.Name, &v.Text, &v.SHA256, &v.EngineVersion); err != nil {
+			return err
+		}
+		var err error
+		if v.Text, v.Builtin, err = openRuleText(ctx, tx, p.RuleVault, user.TenantID, v.SHA256, v.Text); err != nil {
 			return err
 		}
 		base, _, err := rulepolicy.Split(v.Text)
@@ -120,7 +127,7 @@ func (p *Postgres) SaveRuleExceptions(ctx context.Context, user model.Principal,
 		if err != nil {
 			return err
 		}
-		if err := saveRulePackageRevision(ctx, tx, user, &v, sids, revision, true); err != nil {
+		if err := saveRulePackageRevision(ctx, tx, p.RuleVault, user, &v, sids, revision, true); err != nil {
 			return err
 		}
 		out, err = ruleExceptionDraft(v.Text, v.Revision, now)

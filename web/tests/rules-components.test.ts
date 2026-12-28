@@ -103,6 +103,35 @@ describe('规则包编辑', () => {
     expect(document.body.querySelectorAll('[role=dialog]')).toHaveLength(1);
     expect(document.body.textContent).not.toContain('创建应用识别规则');
   });
+  it('平台内置规则只显示名称和数量，不提供编辑和条目入口', async () => {
+    request.mockImplementation(async (path: string) =>
+      path === '/rule-packages'
+        ? {
+            items: [
+              rulePackage,
+              { ...rulePackage, id: 'builtin_rules', name: '平台规则集', builtin: true, rules: 53275 },
+            ],
+          }
+        : { items: [] },
+    );
+    const { wrapper } = await workspace();
+    const row = (text: string) => wrapper.findAll('tbody tr').find(item => item.text().includes(text))!;
+    const labels = (text: string) =>
+      row(text)
+        .findAll('button')
+        .map(item => item.text().replaceAll(' ', ''));
+    expect(row('平台规则集').text()).toContain('平台内置');
+    expect(row('平台规则集').text()).toContain('53,275');
+    expect(labels('平台规则集')).toEqual(['装载检查', '发布', '告警例外']);
+    expect(labels(rulePackage.name)).toEqual([
+      rulePackage.name.replaceAll(' ', ''),
+      '编辑',
+      '装载检查',
+      '发布',
+      '告警例外',
+    ]);
+    wrapper.unmount();
+  });
   it('无数据与读取失败有恢复入口，字段摘要与修订正确显示', async () => {
     request.mockResolvedValue({ items: [] });
     const { wrapper } = await workspace();

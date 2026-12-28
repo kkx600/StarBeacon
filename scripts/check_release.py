@@ -15,7 +15,7 @@ import sys
 import zipfile
 
 from package_linux import (
-    DEPLOYMENT_FILE_LIMIT, DEPLOYMENT_FILES, GO_VERSION, ROLES,
+    BUILTIN_RULES, DEPLOYMENT_FILE_LIMIT, DEPLOYMENT_FILES, GO_VERSION, ROLES,
     executable, frontend_licenses, package_name, stream_digest,
 )
 from package_go_dependencies import verify_bundle as verify_go_dependencies
@@ -189,6 +189,10 @@ def verify_archive(path, record, checksums, bundle, arch):
             info = archive.getinfo(member)
             if not 0 < info.file_size <= DEPLOYMENT_FILE_LIMIT or hashlib.sha256(archive.read(info)).hexdigest() != checksum:
                 raise ValueError("生产部署文件与清单不一致：" + name)
+        rules_record = manifest.get("builtin_rules")
+        if rules_record is not None and (bundle != "platform" or not isinstance(rules_record, dict) or rules_record.get("path") != BUILTIN_RULES
+                or prefix + "/" + BUILTIN_RULES not in names or stream_digest(archive.open(prefix + "/" + BUILTIN_RULES)) != rules_record.get("sha256")):
+            raise ValueError("内置规则文件与清单不一致")
         license_record = manifest.get("project_license")
         if (not isinstance(license_record, dict) or set(license_record) != {"path", "sha256"}
             or license_record.get("path") != "LICENSE"

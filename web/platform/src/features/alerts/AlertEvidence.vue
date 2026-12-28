@@ -7,15 +7,9 @@ import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import ApplicationAttribution from '@starbeacon/shared/components/ApplicationAttribution.vue';
 import { session } from '../../session';
 import CommunicationContent from '../traffic/CommunicationContent.vue';
-import { conditionName, limitText, readRule, type LocatedCondition } from './ruleMatch';
+import { conditionName, limitText, type AlertCondition, type AlertRule } from './ruleText';
 import { protocolSections } from './protocolFields';
 
-interface MatchedRule {
-  rule: { sid: number; revision: number; message: string; text: string };
-  package_id: string;
-  package_name: string;
-  package_revision: number;
-}
 const ADescriptionsItem = ADescriptions.Item;
 const props = defineProps<{ alert: Alert }>();
 const original = computed(() => props.alert.event.original ?? '');
@@ -40,11 +34,11 @@ const formatted = computed(() => {
   );
 });
 
-// 规则原文只对管理员开放，其他角色仍可查看载荷与协议信息。
-const rule = shallowRef<MatchedRule>(),
+// 规则只对管理员开放，其他角色仍可查看载荷与协议信息。
+const rule = shallowRef<AlertRule>(),
   ruleError = shallowRef('');
 watch(
-  () => props.alert.rule.id + '/' + props.alert.rule.revision,
+  () => props.alert.event_id + '/' + props.alert.raw_sha256,
   async (_value, _old, onCleanup) => {
     rule.value = undefined;
     ruleError.value = '';
@@ -52,23 +46,23 @@ watch(
     const current = new AbortController();
     onCleanup(() => current.abort());
     try {
-      const value = await session.api.request<MatchedRule>(
-        `/rules/${props.alert.rule.id}?` + new URLSearchParams({ revision: props.alert.rule.revision ?? '0' }),
+      const value = await session.api.request<AlertRule>(
+        `/alerts/${encodeURIComponent(props.alert.event_id)}/rule-match?` +
+          new URLSearchParams({ sha256: props.alert.raw_sha256 }),
         { signal: current.signal },
       );
       if (current.signal.aborted) return;
-      if (typeof value?.rule?.text !== 'string') throw new Error('规则原文响应不完整');
+      if (!Array.isArray(value?.conditions) || !Array.isArray(value.limits)) throw new Error('命中依据响应不完整');
       rule.value = value;
     } catch (cause) {
-      if (!current.signal.aborted) ruleError.value = cause instanceof Error ? cause.message : '规则原文读取失败';
+      if (!current.signal.aborted) ruleError.value = cause instanceof Error ? cause.message : '命中依据读取失败';
     }
   },
   { immediate: true },
 );
-const reading = computed(() => (rule.value ? readRule(rule.value.rule.text) : undefined));
-const conditions = shallowRef<LocatedCondition[]>([]),
+const conditions = shallowRef<AlertCondition[]>([]),
   settled = shallowRef(false);
-function located(value: LocatedCondition[], done: boolean) {
+function located(value: AlertCondition[], done: boolean) {
   conditions.value = value;
   settled.value = done;
 }
@@ -79,13 +73,13 @@ const target = computed(() => ({
   digest: props.alert.raw_sha256,
 }));
 // 地址、端口和标志类条件由告警自身的五元组即可确认，不需要跳转到字节。
-const confirmed = (condition: LocatedCondition) =>
+const confirmed = (condition: AlertCondition) =>
   condition.kind === 'port' || condition.kind === 'flags' || (condition.kind === 'address' && !!condition.matched);
-const hit = (condition: LocatedCondition) => !condition.negated && (confirmed(condition) || !!condition.ranges.length);
+const hit = (condition: AlertCondition) => !condition.negated && (confirmed(condition) || !!condition.ranges.length);
 const sections = computed(() => protocolSections(event.value));
 const flow = computed(() => event.value.flow as Record<string, unknown> | undefined);
-const confidence = computed(() => reading.value?.metadata.confidence),
-  updated = computed(() => reading.value?.metadata.updated_at?.replaceAll('_', '-'));
+// 内置规则不说明条件内容，只提供跳转到标红位置的入口。
+const marked = computed(() => conditions.value.find(item => item.ranges.length));
 </script>
 
 <template>
@@ -93,7 +87,18 @@ const confidence = computed(() => reading.value?.metadata.confidence),
     <section class="evidence-block" aria-label="命中依据">
       <h2>命中依据</h2>
       <p v-if="ruleError" class="muted">{{ ruleError }}</p>
-      <template v-else-if="reading">
+      <p v-else-if="rule?.builtin" class="builtin-rule">
+        <span>{{ rule.package_name }} · 修订 {{ rule.package_revision }}</span>
+        <button v-if="marked" type="button" class="record-link" @click="content?.reveal(marked)">定位命中内容</button>
+        <span class="muted">{{
+          marked
+            ? '平台内置规则不提供原文，命中的内容已在下方标红。'
+            : settled
+              ? '平台内置规则不提供原文，没有在内容中找到可以标出的位置。'
+              : '平台内置规则不提供原文，正在查找命中的内容。'
+        }}</span>
+      </p>
+      <template v-else-if="rule">
         <ul class="condition-list">
           <li v-for="(condition, index) in conditions" :key="index" :data-hit="hit(condition) || undefined">
             <span class="condition-name">{{ conditionName(condition) }}</span>
@@ -110,7 +115,7 @@ const confidence = computed(() => reading.value?.metadata.confidence),
             </button>
             <span v-else class="muted">{{ settled ? '未在内容中找到' : '正在查找' }}</span>
           </li>
-          <li v-for="item in reading.limits" :key="item.name + item.value">
+          <li v-for="item in rule.limits" :key="item.name + item.value">
             <span class="condition-name">{{ limitText(item).label }}</span>
             <span class="condition-limit">{{ limitText(item).text }}</span>
             <span class="muted">限定条件</span>
@@ -118,16 +123,16 @@ const confidence = computed(() => reading.value?.metadata.confidence),
         </ul>
         <details class="rule-text">
           <summary>
-            规则原文 · {{ rule!.package_name }} 修订 {{ rule!.package_revision
-            }}<template v-if="confidence"> · 可信度 {{ confidence }}</template
-            ><template v-if="updated"> · 更新于 {{ updated }}</template>
+            规则原文 · {{ rule.package_name }} 修订 {{ rule.package_revision
+            }}<template v-if="rule.confidence"> · 可信度 {{ rule.confidence }}</template
+            ><template v-if="rule.updated_at"> · 更新于 {{ rule.updated_at }}</template>
           </summary>
-          <pre class="raw-data technical">{{ rule!.rule.text }}</pre>
+          <pre class="raw-data technical">{{ rule.text }}</pre>
         </details>
       </template>
       <p v-else class="muted">
         规则 {{ alert.rule.id }} · 修订 {{ alert.rule.revision }}。{{
-          session.current.value?.role === 'admin' ? '正在读取规则原文。' : '规则原文仅管理员可以查看。'
+          session.current.value?.role === 'admin' ? '正在读取命中依据。' : '命中依据仅管理员可以查看。'
         }}
       </p>
     </section>
@@ -138,9 +143,7 @@ const confidence = computed(() => reading.value?.metadata.confidence),
       :original="original"
       :at="alert['@timestamp']"
       :transport="alert.network.transport"
-      :source="alert.source.ip"
-      :destination="alert.destination.ip"
-      :rule="reading"
+      :conditions="rule?.conditions"
       @located="located"
     />
 
@@ -202,6 +205,14 @@ const confidence = computed(() => reading.value?.metadata.confidence),
 .rule-text h3 {
   margin: 0 0 var(--related-gap);
   font-size: 15px;
+}
+.builtin-rule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--field-gap);
+  align-items: baseline;
+  margin: 0;
+  font-size: 13px;
 }
 .condition-list {
   margin: 0;

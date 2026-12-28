@@ -69,6 +69,8 @@ type RulePackage struct {
 	Bytes         int64              `json:"bytes,omitempty"`
 	Rules         int                `json:"rules,omitempty"`
 	Authorization *RuleAuthorization `json:"authorization,omitempty"`
+	// Private 表示平台内置规则，正文不随任务保存，只能按摘要取得。
+	Private bool `json:"-"`
 }
 
 // RuleLoadTime 估算引擎装载规则的等待上限。实测每 MiB 约需 1.5 秒，按 4 秒预留较慢的设备。
@@ -106,7 +108,7 @@ func (p RulePackage) forTask(encode func(RulePackage) ([]byte, error)) (json.Raw
 	if len(p.Text) > MaxRuleText || p.Bytes > MaxRuleText {
 		return nil, ErrPayloadSize
 	}
-	if len(p.Text) <= MaxInlineRules {
+	if p.Detached() || len(p.Text) <= MaxInlineRules && !p.Private {
 		raw, err := encode(p)
 		if err != nil || len(raw) <= MaxPayload {
 			return raw, err

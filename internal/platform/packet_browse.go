@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/packetanalysis"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
+	"github.com/kkx600/StarBeacon/internal/rulematch"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
@@ -93,16 +95,31 @@ func (a *API) browseConversation(w http.ResponseWriter, r *http.Request) {
 		httpapi.Fail(w, r, 400, "invalid_packet_query", "只有告警和流量记录可以直接还原会话")
 		return
 	}
-	browse(a, w, r, "pcap.conversation", func(ctx context.Context, s *packetanalysis.BrowseSession) (packetanalysis.Conversation, error) {
-		return s.Conversation(ctx, eventTime(ctx))
+	tenant, alert := httpapi.Principal(r).TenantID, r.PathValue("kind") == "alert"
+	browse(a, w, r, "pcap.conversation", func(ctx context.Context, s *packetanalysis.BrowseSession) (alertConversation, error) {
+		event := browsedEvent(ctx)
+		talk, err := s.Conversation(ctx, event.At)
+		out := alertConversation{Conversation: talk}
+		if err != nil || !alert {
+			return out, err
+		}
+		// 规则不可用时照常显示会话，只是不标出命中位置。
+		if found, err := a.eventRule(ctx, tenant, event); err != nil {
+			slog.Warn("告警规则读取失败，会话中不标出命中位置", "error", err)
+		} else if found != nil {
+			if rule, ok := rulematch.Parse(found.Rule.Text); ok {
+				out.Hit = locateSession(rule, talk, event)
+			}
+		}
+		return out, nil
 	})
 }
 
-type eventTimeKey struct{}
+type eventKey struct{}
 
-func eventTime(ctx context.Context) time.Time {
-	at, _ := ctx.Value(eventTimeKey{}).(time.Time)
-	return at
+func browsedEvent(ctx context.Context) eventPackets {
+	event, _ := ctx.Value(eventKey{}).(eventPackets)
+	return event
 }
 
 func browseQuery(query url.Values, names ...string) bool {
@@ -132,7 +149,7 @@ func browse[T any](a *API, w http.ResponseWriter, r *http.Request, operation str
 	if kind == "alert" || kind == "record" {
 		var event eventPackets
 		input, event, err = a.eventBrowseInput(request, principal, kind, id, r.URL.Query().Get("sha256"))
-		request = context.WithValue(request, eventTimeKey{}, event.At)
+		request = context.WithValue(request, eventKey{}, event)
 	} else {
 		var evidence store.FrozenPacketEvidence
 		if evidence, err = a.DB.PacketFile(request, principal, kind, id); err == nil {

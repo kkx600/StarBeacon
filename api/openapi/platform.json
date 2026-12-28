@@ -7355,7 +7355,7 @@
     },
     "/api/v1/rules/{sid}": {
       "get": {
-        "summary": "按编号读取规则原文",
+        "summary": "按编号读取规则",
         "description": "供告警说明命中依据。多个规则包包含同一编号时，优先返回修订与 revision 一致的一条。",
         "x-required-role": "admin",
         "parameters": [
@@ -7549,6 +7549,233 @@
             }
           },
           "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/builtin-rules": {
+      "get": {
+        "summary": "读取平台内置规则的版本",
+        "description": "只返回名称、版本、数量和许可说明，不含任何规则内容。",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuiltinRules"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "上传平台内置规则的新版本",
+        "description": "文件由发布者签名并加密。核对来源后加密保存为新的规则包修订，已有的规则例外继续有效，不会自动下发到采集器。",
+        "x-required-role": "admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuiltinRules"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts/{id}/rule-match": {
+      "get": {
+        "summary": "说明告警为什么命中规则",
+        "description": "返回规则的各个条件及其在告警载荷和数据包中的位置。平台内置规则不提供原文和条件内容，只返回位置。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+            }
+          },
+          {
+            "name": "sha256",
+            "in": "query",
+            "required": true,
+            "description": "列表返回的 raw_sha256，用于确认记录没有变化。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRuleMatch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
             "description": "具体原因见 code/message。",
             "content": {
               "application/json": {
@@ -35365,6 +35592,7 @@
           "segments"
         ],
         "properties": {
+          "hit": {"type": "object", "description": "告警规则在会话中最吻合的一段，没有找到时不提供。", "required": ["segment", "ranges"], "properties": {"segment": {"type": "integer", "minimum": 0, "description": "segments 中的序号。"}, "ranges": {"type": "array", "description": "与 rule-match 的 conditions 逐一对应。", "items": {"type": "array", "items": {"type": "object", "required": ["offset", "length"], "properties": {"offset": {"type": "integer", "minimum": 0}, "length": {"type": "integer", "minimum": 1}}, "additionalProperties": false}}}}, "additionalProperties": false},
           "client": {
             "type": "object",
             "required": [
@@ -37816,6 +38044,189 @@
         ],
         "additionalProperties": false
       },
+      "AlertRuleMatch": {
+        "type": "object",
+        "required": [
+          "package_name",
+          "package_revision",
+          "limits",
+          "conditions"
+        ],
+        "properties": {
+          "package_name": {
+            "type": "string"
+          },
+          "package_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "builtin": {
+            "type": "boolean",
+            "description": "平台内置规则，不含原文、条件内容和限定条件。"
+          },
+          "text": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "value"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "text",
+                "place",
+                "ranges"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "content",
+                    "pcre",
+                    "address",
+                    "port",
+                    "flags"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "buffer": {
+                  "type": "string"
+                },
+                "negated": {
+                  "type": "boolean"
+                },
+                "matched": {
+                  "type": "string",
+                  "description": "地址条件命中的具体网段。"
+                },
+                "place": {
+                  "type": "string",
+                  "enum": [
+                    "payload",
+                    "packet"
+                  ]
+                },
+                "ranges": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "offset",
+                      "length"
+                    ],
+                    "properties": {
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "length": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BuiltinRules": {
+        "type": "object",
+        "required": [
+          "installed"
+        ],
+        "properties": {
+          "installed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "package_id",
+                  "revision",
+                  "name",
+                  "version",
+                  "rules",
+                  "released_at",
+                  "installed_at",
+                  "notice"
+                ],
+                "properties": {
+                  "package_id": {
+                    "type": "string"
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "rules": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "released_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "installed_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "notice": {
+                    "type": "string",
+                    "description": "规则来源与许可说明。"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "不能上传的原因，可用时不提供。"
+          }
+        },
+        "additionalProperties": false
+      },
       "MatchedRule": {
         "type": "object",
         "required": [
@@ -37825,6 +38236,7 @@
           "package_revision"
         ],
         "properties": {
+          "builtin": {"type": "boolean", "description": "平台内置规则，此时 rule.text 为空。"},
           "rule": {
             "type": "object",
             "required": [
@@ -37947,6 +38359,7 @@
       "RulePackage": {
         "type": "object",
         "properties": {
+          "builtin": {"type": "boolean", "description": "平台内置规则，不提供原文、条目和下载，也不能直接编辑。"},
           "id": {
             "type": "string"
           },
@@ -37969,7 +38382,7 @@
           },
           "bytes": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 0,
             "maximum": 67108864
           },
           "rules": {

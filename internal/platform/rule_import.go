@@ -27,6 +27,9 @@ type rulePackageView struct {
 }
 
 func viewRulePackage(v store.RulePackage) rulePackageView {
+	if v.Builtin {
+		return rulePackageView{RulePackage: v, Rules: v.Rules}
+	}
 	out := rulePackageView{RulePackage: v, Bytes: len(v.Text), Rules: control.RuleCount(v.Text)}
 	if len(v.Text) > control.MaxInlineRules {
 		out.Preview, out.Text = v.Text[:64<<10], ""
@@ -44,6 +47,10 @@ func (a *API) rulePackageText(w http.ResponseWriter, r *http.Request) {
 	v, err := a.DB.RulePackage(r.Context(), httpapi.Principal(r).TenantID, r.PathValue("id"), revision)
 	if err != nil {
 		operationError(w, r, err)
+		return
+	}
+	if v.Builtin {
+		builtinRulesHidden(w, r)
 		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Minute))
@@ -89,6 +96,10 @@ func (a *API) importRulePackage(w http.ResponseWriter, r *http.Request) {
 }
 
 func rulePackageFailure(w http.ResponseWriter, r *http.Request, e error) {
+	if errors.Is(e, store.ErrBuiltinRules) {
+		builtinRulesHidden(w, r)
+		return
+	}
 	if errors.Is(e, rulepolicy.ErrPolicy) {
 		httpapi.Fail(w, r, 400, "invalid_rule_exception", "现有规则例外需通过告警例外入口修改")
 		return

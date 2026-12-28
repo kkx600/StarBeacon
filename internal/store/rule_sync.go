@@ -333,7 +333,7 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 			case "succeeded":
 				if run.Stage == 3 {
 					var r control.Receipt
-					rules, err := readRuleTaskPackage(ctx, tx, tenant, plan.Spec.PackageID, plan.Spec.PackageRevision, plan.Spec.SensorID, plan.Spec.RegistrationID, plan.ReleaseID, false)
+					rules, err := readRuleTaskPackage(ctx, tx, p.RuleVault, tenant, plan.Spec.PackageID, plan.Spec.PackageRevision, plan.Spec.SensorID, plan.Spec.RegistrationID, plan.ReleaseID, false)
 					if err != nil {
 						return err
 					}
@@ -341,7 +341,7 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 						return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "apply_receipt_unverified")
 					}
 					if run.Quality != nil {
-						return advanceRuleQuality(ctx, tx, u, plan, run, rules, hasVersion, signer)
+						return advanceRuleQuality(ctx, tx, p.RuleVault, u, plan, run, rules, hasVersion, signer)
 					}
 					return finishRuleSync(ctx, tx, tenant, plan, run, "succeeded", "applied")
 				}
@@ -447,7 +447,7 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 				}
 			}
 		}
-		rules, err := readRuleTaskPackage(ctx, tx, tenant, plan.Spec.PackageID, plan.Spec.PackageRevision, plan.Spec.SensorID, registration, plan.ReleaseID, true)
+		rules, err := readRuleTaskPackage(ctx, tx, p.RuleVault, tenant, plan.Spec.PackageID, plan.Spec.PackageRevision, plan.Spec.SensorID, registration, plan.ReleaseID, true)
 		if errors.Is(err, errRuleReleaseDomain) {
 			return finishRuleSync(ctx, tx, tenant, plan, run, "blocked", "rule_domain_changed")
 		}
@@ -497,7 +497,7 @@ func (p *Postgres) advanceRuleSync(ctx context.Context, tenant, id string, signe
 		if err != nil {
 			return err
 		}
-		taskID, taskErr := createAuthorizedTaskTx(ctx, nested, u, plan.Spec.SensorID, rulesync.Kind(run.Stage), "rulesync_"+id+"_"+strconv.FormatInt(plan.Revision, 10)+"_"+strconv.Itoa(run.Stage), payload, signer, false, false, ruleTaskOptions{release: plan.ReleaseID, observe: run.Quality != nil})
+		taskID, taskErr := createAuthorizedTaskTx(ctx, nested, u, plan.Spec.SensorID, rulesync.Kind(run.Stage), "rulesync_"+id+"_"+strconv.FormatInt(plan.Revision, 10)+"_"+strconv.Itoa(run.Stage), payload, signer, false, false, ruleTaskOptions{vault: p.RuleVault, release: plan.ReleaseID, observe: run.Quality != nil})
 		if taskErr != nil {
 			if err := nested.Rollback(ctx); err != nil {
 				return err

@@ -34,6 +34,8 @@ func (a *API) registerTasks(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/rule-packages/{id}/{revision}", a.Auth.Require(true, a.rulePackage))
 	m.HandleFunc("GET /api/v1/rule-packages/{id}/{revision}/rules", a.Auth.Require(true, a.ruleEntries))
 	m.HandleFunc("GET /api/v1/rules/{sid}", a.Auth.Require(true, a.ruleBySID))
+	m.HandleFunc("GET /api/v1/alerts/{id}/rule-match", a.Auth.Require(true, a.alertRuleMatch))
+	a.registerBuiltinRules(m)
 }
 func operationError(w http.ResponseWriter, r *http.Request, e error) {
 	switch {
@@ -41,6 +43,8 @@ func operationError(w http.ResponseWriter, r *http.Request, e error) {
 		httpapi.Fail(w, r, 409, "capture_state_unavailable", "探针不在线或采集配置已变化，请刷新并核对实际网卡与配置修订")
 	case errors.Is(e, store.ErrRuleTransfer):
 		httpapi.Fail(w, r, 409, "rule_transfer_unsupported", e.Error())
+	case errors.Is(e, store.ErrBuiltinRules):
+		builtinRulesHidden(w, r)
 	case errors.Is(e, store.ErrRuleText):
 		httpapi.Fail(w, r, 409, "rule_text_unavailable", e.Error())
 	case errors.Is(e, rulerelease.ErrReconciliation):
