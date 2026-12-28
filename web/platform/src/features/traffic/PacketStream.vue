@@ -9,11 +9,11 @@ import {
   decodeBytes,
   readPacketFile,
   type PacketConversation,
-  type PacketFileKind,
   type PacketStream,
+  type PacketTarget,
 } from './packetView';
 
-const props = defineProps<{ api: ApiClient; kind: PacketFileKind; id: string; stream: PacketStream | null }>();
+const props = defineProps<{ api: ApiClient; target: PacketTarget; stream: PacketStream | null }>();
 const emit = defineEmits<{ close: []; filter: [value: string]; select: [number: number] }>();
 const ARadioGroup = Radio.Group,
   ARadioButton = Radio.Button;
@@ -38,8 +38,7 @@ watch(
     try {
       const value = await readPacketFile<PacketConversation>(
         props.api,
-        props.kind,
-        props.id,
+        props.target,
         `stream?${query}`,
         controller.signal,
       );

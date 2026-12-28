@@ -75,8 +75,10 @@ export const palette = {
   progressSurface: '#e9f1ff',
   progressText: componentColors.colorPrimary,
   warningBorder: componentSurfaces.colorWarningBorder,
-  // 载荷中规则命中的字节。
+  // 逐包查看中选中字段对应的字节。
   markSurface: '#ffd666',
+  // 通信内容中规则命中的部分，配白字。
+  hitSurface: '#d92d30',
   teal: '#0b9e8a',
   violet: '#7c5cdb',
   chartOrange: '#e8710a',

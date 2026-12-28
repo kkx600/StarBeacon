@@ -134,9 +134,9 @@ const notes = {
 };
 </script>
 <template>
-  <section :aria-label="title" class="byte-viewer">
+  <section :aria-label="title || '字节证据'" class="byte-viewer">
     <div class="byte-toolbar">
-      <h2>{{ title }}</h2>
+      <h2 v-if="title">{{ title }}</h2>
       <span v-if="evidence.state === 'available'" class="page-description" :title="notes[source]">
         {{ source === 'syslog' ? 'Syslog 原始消息字节' : evidence.kind === 'packet' ? '数据包字节' : '应用载荷字节' }} ·
         {{ formatNumber(bytes.length) }} B
@@ -266,8 +266,8 @@ const notes = {
 }
 .byte-content mark {
   border-radius: 2px;
-  background: var(--mark-surface);
-  color: var(--text);
+  background: var(--hit-surface);
+  color: var(--surface);
 }
 .byte-content mark[data-kind='search'] {
   background: var(--primary);

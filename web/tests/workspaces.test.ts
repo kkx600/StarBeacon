@@ -603,8 +603,11 @@ describe('告警检索', () => {
     await click('查看');
     expect(document.body.textContent).toContain('18446744073709551614');
     expect(document.body.textContent).toContain('02:00:00:00:00:01');
-    // 可读载荷直接显示文本，命中依据与协议信息在同一个滚动区。
-    expect(document.body.querySelectorAll('.alert-drawer .byte-content')).toHaveLength(1);
+    // 会话还原没有结果时改看告警携带的载荷，并说明原因。
+    await vi.waitFor(() =>
+      expect(document.body.querySelector('.alert-drawer .byte-content')?.textContent).toContain('GET /api'),
+    );
+    expect(document.body.textContent).toContain('会话还原结果不完整');
     (document.body.querySelector('.alert-drawer .ant-drawer-close') as HTMLButtonElement).click();
     await flushPromises();
     await click('刷新');

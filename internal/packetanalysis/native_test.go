@@ -150,7 +150,7 @@ func TestNativeBrowseListsDissectsAndFollows(t *testing.T) {
 		t.Fatal("解析环境没有逐包查看程序")
 	}
 	frames := nativeFrames(t)
-	session, err := runner.Browse(t.Context(), nativeCapture(t, frames).Name(), nil)
+	session, err := runner.Browse(t.Context(), nativeCapture(t, frames).Name(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

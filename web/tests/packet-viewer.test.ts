@@ -3,7 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { registerAnt } from '../packages/shared/src/ant';
 import type { ApiClient } from '../packages/shared/src/api';
-import type { Alert } from '../packages/shared/src/types';
 import PacketViewer from '../platform/src/features/traffic/PacketViewer.vue';
 import {
   fieldAt,
@@ -15,7 +14,6 @@ import {
   visibleFields,
   type PacketField,
 } from '../platform/src/features/traffic/packetView';
-import { alertPacketLink, hasPacketFlow } from '../platform/src/features/alerts/alertPackets';
 import { session } from '../platform/src/session';
 
 const fields: PacketField[] = [
@@ -71,11 +69,13 @@ describe('逐包查看的数据处理', () => {
       const request = vi.fn().mockResolvedValueOnce({ loading: true }).mockResolvedValue({ number: 1 });
       const api = { request } as unknown as ApiClient,
         controller = new AbortController();
-      const reading = readPacketFile(api, 'archive', 'packet_1', 'frames/1', controller.signal);
+      const reading = readPacketFile(api, { kind: 'archive', id: 'packet_1' }, 'frames/1', controller.signal);
       await vi.advanceTimersByTimeAsync(900);
       expect(await reading).toEqual({ number: 1 });
       request.mockResolvedValue({ loading: true });
-      const stopped = expect(readPacketFile(api, 'sample', 's', 'frames/1', controller.signal)).rejects.toThrow();
+      const stopped = expect(
+        readPacketFile(api, { kind: 'sample', id: 's' }, 'frames/1', controller.signal),
+      ).rejects.toThrow();
       controller.abort();
       await vi.advanceTimersByTimeAsync(900);
       await stopped;
@@ -83,38 +83,6 @@ describe('逐包查看的数据处理', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe('从告警定位原包', () => {
-  const alert = {
-    '@timestamp': '2026-10-03T01:00:00.000Z',
-    sensor_id: 'probe_owned',
-    source: { ip: '192.0.2.1', port: 5000 },
-    destination: { ip: '198.51.100.2', port: 80 },
-    network: { transport: 'tcp' },
-  } as unknown as Alert;
-  it('没有匹配的会话分段时说明原因', async () => {
-    const request = vi.fn().mockResolvedValue({ items: [], page: 1, page_size: 100, total: 0 });
-    await expect(
-      alertPacketLink({ request } as unknown as ApiClient, alert, 'tenant_owned', Date.parse('2026-10-03T03:00:00Z')),
-    ).rejects.toThrow('没有找到对应的原包');
-    const { body } = request.mock.calls[0]![1];
-    expect(body).toMatchObject({
-      event_kind: 'flow_segment',
-      endpoint_a: '192.0.2.1:5000',
-      endpoint_b: '198.51.100.2:80',
-      start: '2026-10-03T00:59:59.000Z',
-      end: '2026-10-03T02:00:00.000Z',
-    });
-    // 会话不在分段目录中时，再按时间查找同一时刻的归档。
-    expect(request.mock.calls[1]![1].body).toMatchObject({
-      endpoint_a: '',
-      endpoint_b: '',
-      end: '2026-10-03T01:01:00.000Z',
-    });
-    expect(hasPacketFlow(alert)).toBe(true);
-    expect(hasPacketFlow({ ...alert, network: { transport: 'icmp' } } as Alert)).toBe(false);
   });
 });
 

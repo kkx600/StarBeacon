@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, type ShallowRef } from 'vue';
-import { Select, Modal } from 'ant-design-vue';
+import { Select } from 'ant-design-vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import ListPager from '../packages/shared/src/components/ListPager.vue';
 import type { Principal } from '../packages/shared/src/types';
@@ -122,9 +122,10 @@ describe('流量响应契约', () => {
     expect(wrapper.text()).toContain('0 包');
     expect(wrapper.text()).not.toContain('包数无数据');
     wrapper.unmount();
+    // 事务记录没有会话计数，详情不显示收发数据量，也不写成零。
     const detail = mount(TrafficDetail, { props: { record: missing.items[0]! }, global, attachTo: document.body });
     await flushPromises();
-    expect(document.body.textContent).toContain('包数无数据');
+    expect(document.body.querySelector('.traffic-volume')).toBeNull();
     expect(document.body.textContent).not.toContain('无数据 包');
     detail.unmount();
   });
@@ -298,14 +299,13 @@ describe('流量检索页面', () => {
     );
     await help.trigger('keydown', { key: 'Escape' });
     await click('查看');
-    expect(document.body.textContent).toContain('流量记录详情');
-    expect(document.body.textContent).toContain('事件时间不是网络出站时间');
+    expect(document.body.querySelector('.alert-drawer .traffic-title')).not.toBeNull();
+    expect(document.body.querySelector('.traffic-volume')!.textContent).toContain('客户端发送');
     expect(document.body.textContent).toContain('18446744073709551615');
     expect(document.body.textContent).toContain('reg_owned');
     expect(document.body.textContent).toContain('gen_owned');
     expect(document.body.textContent).toContain('原始 EVE');
-    expect(document.body.querySelectorAll('.ant-modal .ant-table')).toHaveLength(0);
-    (document.body.querySelector('.ant-modal-close') as HTMLButtonElement).click();
+    (document.body.querySelector('.alert-drawer .ant-drawer-close') as HTMLButtonElement).click();
     await flushPromises();
     expect(wrapper.getComponent(TrafficDetail).props('record')).toBeNull();
   });
@@ -385,10 +385,8 @@ describe('流量检索页面', () => {
     const wrapper = mount(TrafficDetail, { props: { record: value }, global, attachTo: document.body });
     await flushPromises();
     expect(document.body.textContent).toContain('字段达到长度或数量限制');
-    expect(document.body.textContent).toContain('不证明密文已解密');
     expect(document.body.textContent).toContain('service.test');
     expect(document.body.textContent).toContain('当前账号未获原始载荷读取权限');
-    expect(document.body.textContent).toContain('无数据 / 无数据');
     await wrapper.setProps({
       record: {
         ...value,
@@ -403,8 +401,7 @@ describe('流量检索页面', () => {
     });
     await flushPromises();
     expect(document.body.textContent).toContain('无法完整解析');
-    expect(document.body.textContent).toContain('未提供可解析的查询数组');
-    wrapper.getComponent(Modal).vm.$emit('cancel');
+    (document.body.querySelector('.alert-drawer .ant-drawer-close') as HTMLButtonElement).click();
     expect(wrapper.emitted('close')).toHaveLength(1);
   });
 });

@@ -28,13 +28,16 @@ type BrowseInput struct {
 	// Keys 在载入时读取会话密钥，为空时不解密。
 	Keys     func(context.Context) ([]byte, error)
 	KeyCount int
+	Ports    map[string]uint16
+	// Origin 由 Stage 填写，随结果返回。
+	Origin *BrowseOrigin
 }
 
 // Browser 保留最近使用的解析会话，翻页和选包不必重新下载、载入原包。
 type Browser struct {
 	staging string
 	limit   int
-	open    func(ctx context.Context, input string, keys *os.File) (*BrowseSession, error)
+	open    func(ctx context.Context, input string, keys *os.File, ports map[string]uint16) (*BrowseSession, error)
 	idle    time.Duration
 
 	mu      sync.Mutex
@@ -176,11 +179,15 @@ func (b *Browser) load(ctx context.Context, input BrowseInput) (*BrowseSession, 
 		}
 		defer keys.Close()
 	}
-	session, err := b.open(ctx, file.Name(), keys)
-	if err == nil && keys != nil {
+	session, err := b.open(ctx, file.Name(), keys, input.Ports)
+	if err != nil {
+		return nil, err
+	}
+	session.origin = input.Origin
+	if keys != nil {
 		session.keys = input.KeyCount
 	}
-	return session, err
+	return session, nil
 }
 
 func (b *Browser) release(key string, entry *browseEntry) {

@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
-import { Radio, Descriptions as ADescriptions } from 'ant-design-vue';
+import { Descriptions as ADescriptions } from 'ant-design-vue';
 import type { Alert } from '@starbeacon/shared/types.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
-import { eveBytes } from '@starbeacon/shared/evidence.ts';
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import ApplicationAttribution from '@starbeacon/shared/components/ApplicationAttribution.vue';
-import ByteViewer from '@starbeacon/shared/components/ByteViewer.vue';
 import { session } from '../../session';
-import { conditionName, limitText, locateRule, readRule, type LocatedCondition } from './ruleMatch';
+import CommunicationContent from '../traffic/CommunicationContent.vue';
+import { conditionName, limitText, readRule, type LocatedCondition } from './ruleMatch';
 import { protocolSections } from './protocolFields';
 
 interface MatchedRule {
@@ -19,8 +18,6 @@ interface MatchedRule {
 }
 const ADescriptionsItem = ADescriptions.Item;
 const props = defineProps<{ alert: Alert }>();
-const RadioGroup = Radio.Group,
-  RadioButton = Radio.Button;
 const original = computed(() => props.alert.event.original ?? '');
 const event = computed<Record<string, unknown>>(() => {
   try {
@@ -69,47 +66,22 @@ watch(
   { immediate: true },
 );
 const reading = computed(() => (rule.value ? readRule(rule.value.rule.text) : undefined));
-const available = (kind: 'payload' | 'packet') => {
-  if (!event.value[kind]) return;
-  const value = eveBytes(original.value, kind);
-  return value.state === 'available' && value.kind === kind ? value.bytes : undefined;
-};
-const payload = computed(() => available('payload')),
-  packet = computed(() => available('packet'));
-const conditions = computed<LocatedCondition[]>(() =>
-  reading.value
-    ? locateRule(
-        reading.value,
-        { payload: payload.value, packet: packet.value },
-        { source: props.alert.source.ip ?? '', destination: props.alert.destination.ip ?? '' },
-      )
-    : [],
-);
-const kind = ref<'payload' | 'packet'>('payload');
-// 有应用载荷先看载荷；名单和端口类规则的依据在包头里，直接显示数据包。
-watch(
-  [() => props.alert.event_id, conditions],
-  () => {
-    const inPayload = conditions.value.some(item => item.place === 'payload' && item.ranges.length);
-    const inPacket = conditions.value.some(item => item.place === 'packet' && item.ranges.length);
-    kind.value =
-      payload.value && (inPayload || !inPacket || !packet.value) ? 'payload' : packet.value ? 'packet' : 'payload';
-  },
-  { immediate: true },
-);
-const highlights = computed(() =>
-  conditions.value.filter(item => item.place === kind.value).flatMap(item => item.ranges),
-);
-const viewer = ref<InstanceType<typeof ByteViewer>>();
-async function reveal(condition: LocatedCondition) {
-  const range = condition.ranges[0];
-  if (!range) return;
-  if (kind.value !== condition.place) {
-    kind.value = condition.place;
-    await Promise.resolve();
-  }
-  await viewer.value?.reveal(range.offset);
+const conditions = shallowRef<LocatedCondition[]>([]),
+  settled = shallowRef(false);
+function located(value: LocatedCondition[], done: boolean) {
+  conditions.value = value;
+  settled.value = done;
 }
+const content = ref<InstanceType<typeof CommunicationContent>>();
+const target = computed(() => ({
+  kind: 'alert' as const,
+  id: props.alert.event_id,
+  digest: props.alert.raw_sha256,
+}));
+// 地址、端口和标志类条件由告警自身的五元组即可确认，不需要跳转到字节。
+const confirmed = (condition: LocatedCondition) =>
+  condition.kind === 'port' || condition.kind === 'flags' || (condition.kind === 'address' && !!condition.matched);
+const hit = (condition: LocatedCondition) => !condition.negated && (confirmed(condition) || !!condition.ranges.length);
 const sections = computed(() => protocolSections(event.value));
 const flow = computed(() => event.value.flow as Record<string, unknown> | undefined);
 const confidence = computed(() => reading.value?.metadata.confidence),
@@ -123,19 +95,20 @@ const confidence = computed(() => reading.value?.metadata.confidence),
       <p v-if="ruleError" class="muted">{{ ruleError }}</p>
       <template v-else-if="reading">
         <ul class="condition-list">
-          <li v-for="(condition, index) in conditions" :key="index">
+          <li v-for="(condition, index) in conditions" :key="index" :data-hit="hit(condition) || undefined">
             <span class="condition-name">{{ conditionName(condition) }}</span>
             <code :title="condition.text">{{ condition.text }}</code>
-            <button v-if="condition.ranges.length" type="button" class="record-link" @click="reveal(condition)">
+            <span v-if="condition.negated" class="muted">排除条件</span>
+            <span v-else-if="confirmed(condition)" class="condition-hit">已命中</span>
+            <button
+              v-else-if="condition.ranges.length"
+              type="button"
+              class="record-link"
+              @click="content?.reveal(condition)"
+            >
               {{ condition.ranges.length > 1 ? `定位 ${condition.ranges.length} 处` : '定位' }}
             </button>
-            <span v-else class="muted">{{
-              condition.negated
-                ? '排除条件'
-                : condition.kind === 'address' && condition.matched
-                  ? '已核对'
-                  : '未在导出内容中找到'
-            }}</span>
+            <span v-else class="muted">{{ settled ? '未在内容中找到' : '正在查找' }}</span>
           </li>
           <li v-for="item in reading.limits" :key="item.name + item.value">
             <span class="condition-name">{{ limitText(item).label }}</span>
@@ -159,17 +132,17 @@ const confidence = computed(() => reading.value?.metadata.confidence),
       </p>
     </section>
 
-    <ByteViewer ref="viewer" :original="original" :kind="kind" :highlights="highlights" title="通信内容" />
-    <RadioGroup
-      v-if="payload && packet"
-      v-model:value="kind"
-      size="small"
-      class="evidence-kind"
-      aria-label="通信内容来源"
-    >
-      <RadioButton value="payload">应用载荷</RadioButton>
-      <RadioButton value="packet">触发数据包</RadioButton>
-    </RadioGroup>
+    <CommunicationContent
+      ref="content"
+      :target="target"
+      :original="original"
+      :at="alert['@timestamp']"
+      :transport="alert.network.transport"
+      :source="alert.source.ip"
+      :destination="alert.destination.ip"
+      :rule="reading"
+      @located="located"
+    />
 
     <section v-for="section in sections" :key="section.title" class="evidence-block" :aria-label="section.title">
       <h2>{{ section.title }}</h2>
@@ -259,6 +232,14 @@ const confidence = computed(() => reading.value?.metadata.confidence),
   color: var(--text);
   font-size: 12px;
 }
+.condition-list li[data-hit] code {
+  color: var(--danger);
+  font-weight: 600;
+}
+.condition-hit {
+  color: var(--danger);
+  font-size: 12px;
+}
 .condition-limit {
   overflow-wrap: anywhere;
 }
@@ -298,8 +279,5 @@ const confidence = computed(() => reading.value?.metadata.confidence),
 .protocol-fields dd {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.evidence-kind {
-  margin-top: calc(-1 * var(--related-gap));
 }
 </style>

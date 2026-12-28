@@ -16,6 +16,136 @@
     }
   ],
   "paths": {
+    "/api/v1/packet-files/{kind}/{id}/conversation": {
+      "get": {
+        "summary": "还原告警或流量记录所在会话的双向内容",
+        "description": "优先从原包归档中取出该会话，没有原包时使用记录自身携带的载荷。每次读取写入审计。",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "alert",
+                "record"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+            }
+          },
+          {
+            "name": "sha256",
+            "in": "query",
+            "required": true,
+            "description": "列表返回的 raw_sha256，用于确认记录没有变化。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PacketFileConversation"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "原包仍在载入或筛选，稍后以相同条件重试。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "loading"
+                  ],
+                  "properties": {
+                    "loading": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tls-keys/{id}": {
       "delete": {
         "summary": "删除一批 TLS 会话密钥",
@@ -856,12 +986,14 @@
             "name": "kind",
             "in": "path",
             "required": true,
-            "description": "archive 为原包归档，sample 为已上传样本。",
+            "description": "archive 为原包归档，sample 为已上传样本，alert 与 record 为告警或流量记录所在的会话。",
             "schema": {
               "type": "string",
               "enum": [
                 "archive",
-                "sample"
+                "sample",
+                "alert",
+                "record"
               ]
             }
           },
@@ -872,6 +1004,15 @@
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+            }
+          },
+          {
+            "name": "sha256",
+            "in": "query",
+            "description": "kind 为 alert 或 record 时必填，取列表返回的 raw_sha256。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
             }
           },
           {
@@ -1005,12 +1146,14 @@
             "name": "kind",
             "in": "path",
             "required": true,
-            "description": "archive 为原包归档，sample 为已上传样本。",
+            "description": "archive 为原包归档，sample 为已上传样本，alert 与 record 为告警或流量记录所在的会话。",
             "schema": {
               "type": "string",
               "enum": [
                 "archive",
-                "sample"
+                "sample",
+                "alert",
+                "record"
               ]
             }
           },
@@ -1021,6 +1164,15 @@
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+            }
+          },
+          {
+            "name": "sha256",
+            "in": "query",
+            "description": "kind 为 alert 或 record 时必填，取列表返回的 raw_sha256。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
             }
           },
           {
@@ -1136,12 +1288,14 @@
             "name": "kind",
             "in": "path",
             "required": true,
-            "description": "archive 为原包归档，sample 为已上传样本。",
+            "description": "archive 为原包归档，sample 为已上传样本，alert 与 record 为告警或流量记录所在的会话。",
             "schema": {
               "type": "string",
               "enum": [
                 "archive",
-                "sample"
+                "sample",
+                "alert",
+                "record"
               ]
             }
           },
@@ -1152,6 +1306,15 @@
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+            }
+          },
+          {
+            "name": "sha256",
+            "in": "query",
+            "description": "kind 为 alert 或 record 时必填，取列表返回的 raw_sha256。",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
             }
           },
           {
@@ -32979,6 +33142,138 @@
       }
     },
     "schemas": {
+      "PacketFileOrigin": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "archive",
+              "event"
+            ],
+            "description": "archive 为从原包归档取出的会话，event 为记录自身携带的载荷。"
+          },
+          "archives": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "limited": {
+            "type": "boolean",
+            "description": "会话较长，只取出事件附近的部分。"
+          }
+        }
+      },
+      "PacketFileConversation": {
+        "type": "object",
+        "required": [
+          "protocol",
+          "protocols",
+          "packets",
+          "client",
+          "server",
+          "segments"
+        ],
+        "properties": {
+          "client": {
+            "type": "object",
+            "required": [
+              "address",
+              "port",
+              "bytes"
+            ],
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "port": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "server": {
+            "type": "object",
+            "required": [
+              "address",
+              "port",
+              "bytes"
+            ],
+            "properties": {
+              "address": {
+                "type": "string"
+              },
+              "port": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "number",
+                "server",
+                "bytes"
+              ],
+              "properties": {
+                "number": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "time": {
+                  "type": "string",
+                  "description": "相对首包的秒数，仅会话还原提供。"
+                },
+                "server": {
+                  "type": "boolean"
+                },
+                "bytes": {
+                  "type": "string",
+                  "contentEncoding": "base64"
+                }
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "protocol": {
+            "type": "string",
+            "description": "拼接内容所用的协议，没有可还原的内容时为空。"
+          },
+          "protocols": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "解析器识别出的应用协议。"
+          },
+          "packets": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/PacketFileOrigin"
+          }
+        }
+      },
       "TLSKeyBatch": {
         "type": "object",
         "required": [
@@ -33079,6 +33374,10 @@
                 "number": {
                   "type": "integer",
                   "minimum": 1
+                },
+                "time": {
+                  "type": "string",
+                  "description": "相对首包的秒数，仅会话还原提供。"
                 },
                 "server": {
                   "type": "boolean"
@@ -33276,6 +33575,9 @@
           "bytes": {
             "type": "integer",
             "minimum": 0
+          },
+          "origin": {
+            "$ref": "#/components/schemas/PacketFileOrigin"
           },
           "tls_keys": {
             "type": "integer",

@@ -1,6 +1,9 @@
 import type { ApiClient } from '@starbeacon/shared/api.ts';
 
-export type PacketFileKind = 'archive' | 'sample';
+// alert 与 record 只包含该条记录所在的会话，其余为整份原包。
+export type PacketFileKind = 'archive' | 'sample' | 'alert' | 'record';
+export type PacketTarget = { kind: PacketFileKind; id: string; digest?: string };
+export type PacketOrigin = { kind: 'archive' | 'event'; archives?: string[]; limited?: boolean };
 export type PacketRow = {
   number: number;
   time: string;
@@ -19,6 +22,7 @@ export type PacketPage = {
   started_at?: string;
   // 载入时用于解密的会话密钥条数。
   tls_keys?: number;
+  origin?: PacketOrigin;
 };
 export type PacketField = {
   label: string;
@@ -45,30 +49,42 @@ type Endpoint = { address: string; port: string; bytes: number };
 export type PacketConversation = {
   client: Endpoint;
   server: Endpoint;
-  segments: { number: number; server: boolean; bytes: string }[];
+  segments: { number: number; server: boolean; bytes: string; time?: string }[];
   truncated?: boolean;
+};
+// 一条告警或流量记录所在会话的双向内容。
+export type SessionConversation = PacketConversation & {
+  protocol: string;
+  protocols: string[];
+  packets: number;
+  started_at?: string;
+  origin?: PacketOrigin;
 };
 
 // 原包首次打开需要下载和载入，服务端先返回处理中，稍后再取结果。
 export async function readPacketFile<T>(
   api: ApiClient,
-  kind: PacketFileKind,
-  id: string,
+  target: PacketTarget,
   path: string,
   signal: AbortSignal,
 ): Promise<T> {
+  const digest = target.digest ? `${path.includes('?') ? '&' : '?'}sha256=${target.digest}` : '';
   for (;;) {
-    const value = await api.request<T | { loading: true }>(`/packet-files/${kind}/${encodeURIComponent(id)}/${path}`, {
-      signal,
-    });
+    const value = await api.request<T | { loading: true }>(
+      `/packet-files/${target.kind}/${encodeURIComponent(target.id)}/${path}${digest}`,
+      { signal },
+    );
     if (!(value && typeof value === 'object' && 'loading' in value)) return value as T;
     await new Promise(resolve => setTimeout(resolve, 800));
     signal.throwIfAborted();
   }
 }
 
-export function packetViewerLink(kind: PacketFileKind, id: string, filter = '') {
-  return { path: '/traffic/packets', query: { [kind]: id, ...(filter ? { filter } : {}) } };
+export function packetViewerLink(kind: PacketFileKind, id: string, filter = '', digest = '') {
+  return {
+    path: '/traffic/packets',
+    query: { [kind]: id, ...(digest ? { sha256: digest } : {}), ...(filter ? { filter } : {}) },
+  };
 }
 
 // 会话的双向过滤条件，用于从会话分段和告警直接定位到相关数据包。

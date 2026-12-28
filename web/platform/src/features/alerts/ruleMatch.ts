@@ -28,8 +28,8 @@ export interface RuleReading {
   metadata: Record<string, string>;
 }
 export interface LocatedCondition extends RuleCondition {
-  // 该条件在哪份字节里定位：应用载荷或触发数据包。
-  place: 'payload' | 'packet';
+  // 该条件在哪份内容里定位：还原的会话、告警携带的载荷或触发数据包。
+  place: 'session' | 'payload' | 'packet';
   ranges: ByteRange[];
   // 地址条件命中的具体网段。
   matched?: string;
@@ -458,7 +458,7 @@ const bufferNames: Record<string, string> = {
 };
 export function conditionName(condition: RuleCondition): string {
   if (condition.kind === 'address') return condition.buffer === 'source' ? '来源地址在名单中' : '目的地址在名单中';
-  if (condition.kind === 'port') return condition.buffer === 'source' ? '来源端口' : '目的端口';
+  if (condition.kind === 'port') return condition.buffer === 'source' ? '来源端口为' : '目的端口为';
   if (condition.kind === 'flags') return 'TCP 标志';
   const name = condition.buffer ? (bufferNames[condition.buffer] ?? condition.buffer) : '载荷内容';
   return name + (condition.negated ? '不包含' : condition.kind === 'pcre' ? '匹配表达式' : '包含');

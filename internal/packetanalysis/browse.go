@@ -57,7 +57,8 @@ type BrowsePage struct {
 	// StartedAt 是首包时间，各行的 Time 为相对首包的秒数。
 	StartedAt *time.Time `json:"started_at,omitempty"`
 	// TLSKeys 是载入时用于解密的会话密钥条数。
-	TLSKeys int `json:"tls_keys"`
+	TLSKeys int           `json:"tls_keys"`
+	Origin  *BrowseOrigin `json:"origin,omitempty"`
 }
 
 // BrowseField 是协议树的一个节点。Offset 和 Length 指向 Source 序号对应的字节，Filter 可直接用作过滤表达式。
@@ -105,6 +106,8 @@ type BrowseSegment struct {
 	Number int    `json:"number"`
 	Server bool   `json:"server"`
 	Bytes  []byte `json:"bytes"`
+	// Time 为相对首包的秒数，只在会话还原中提供。
+	Time string `json:"time,omitempty"`
 }
 
 type BrowseFollow struct {
@@ -125,10 +128,12 @@ type BrowseSession struct {
 	total  int
 	start  *time.Time
 	keys   int
+	origin *BrowseOrigin
 }
 
 // Browse 启动解析进程并载入整份原包。返回后可反复查询，直到 Close。
-func (r *Runner) Browse(ctx context.Context, input string, keys *os.File) (*BrowseSession, error) {
+// ports 指定解析器设置名称对应的端口，用于非标准端口上的已知协议。
+func (r *Runner) Browse(ctx context.Context, input string, keys *os.File, ports map[string]uint16) (*BrowseSession, error) {
 	if !r.CanBrowse() {
 		return nil, ErrIsolation
 	}
@@ -164,7 +169,7 @@ func (r *Runner) Browse(ctx context.Context, input string, keys *os.File) (*Brow
 		_ = cmd.Wait()
 		close(s.exited)
 	}()
-	if err := s.load(ctx, keys != nil); err != nil {
+	if err := s.load(ctx, keys != nil, ports); err != nil {
 		s.Close()
 		return nil, err
 	}
@@ -175,13 +180,20 @@ func newBrowseSession(input io.Writer, output io.Reader, stop context.CancelFunc
 	return &BrowseSession{turn: make(chan struct{}, 1), stop: stop, input: input, output: &replyReader{source: bufio.NewReaderSize(output, 64<<10)}, exited: make(chan struct{})}
 }
 
-func (s *BrowseSession) load(ctx context.Context, keys bool) error {
+func (s *BrowseSession) load(ctx context.Context, keys bool, ports map[string]uint16) error {
 	// 隔离环境没有网络，反查主机名只会等到超时。
 	if err := s.call(ctx, "setconf", map[string]any{"name": "nameres.network_name", "value": "FALSE"}, nil); err != nil {
 		return err
 	}
 	if keys {
 		if err := s.call(ctx, "setconf", map[string]any{"name": "tls.keylog_file", "value": EvidenceKeyPath}, nil); err != nil {
+			return err
+		}
+	}
+	for name, port := range ports {
+		// 解析器没有这项设置时按默认方式识别，不影响查看。
+		err := s.call(ctx, "setconf", map[string]any{"name": name, "value": strconv.Itoa(int(port))}, nil)
+		if fault := (*browseFault)(nil); err != nil && !errors.As(err, &fault) {
 			return err
 		}
 	}
@@ -346,7 +358,7 @@ func (s *BrowseSession) rows(ctx context.Context, filter string, skip, limit int
 
 // Page 按过滤表达式返回一页数据包，顺序与捕获顺序一致。
 func (s *BrowseSession) Page(ctx context.Context, filter string, skip, limit int) (BrowsePage, error) {
-	page := BrowsePage{Items: []BrowseRow{}, Total: s.total, StartedAt: s.start, TLSKeys: s.keys}
+	page := BrowsePage{Items: []BrowseRow{}, Total: s.total, StartedAt: s.start, TLSKeys: s.keys, Origin: s.origin}
 	if skip < 0 || limit < 1 || limit > MaxBrowsePageSize {
 		return page, ErrDisplayFilter
 	}
@@ -487,7 +499,7 @@ func (s *BrowseSession) Follow(ctx context.Context, stream BrowseStream) (Browse
 			out.Truncated = true
 			break
 		}
-		out.Segments = append(out.Segments, BrowseSegment{payload.Number, payload.Server == 1, payload.Data})
+		out.Segments = append(out.Segments, BrowseSegment{Number: payload.Number, Server: payload.Server == 1, Bytes: payload.Data})
 	}
 	return out, nil
 }

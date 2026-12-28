@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, triggerRef, watch } from 'vue';
+import { computed, nextTick, ref, shallowRef, triggerRef, watch } from 'vue';
 import type { ApiClient } from '@starbeacon/shared/api.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
-import { readPacketFile, type PacketFileKind, type PacketPage, type PacketRow } from './packetView';
+import { readPacketFile, type PacketPage, type PacketRow, type PacketTarget } from './packetView';
 import { useVirtualRows } from './useVirtualRows';
 
 const props = defineProps<{
   api: ApiClient;
-  kind: PacketFileKind;
-  id: string;
+  target: PacketTarget;
   filter: string;
   selected: number;
   relative: boolean;
@@ -37,7 +36,7 @@ async function load(index: number) {
   const query = new URLSearchParams({ skip: String(index * chunk), limit: String(chunk) });
   if (props.filter) query.set('filter', props.filter);
   try {
-    const page = await readPacketFile<PacketPage>(props.api, props.kind, props.id, `frames?${query}`, signal);
+    const page = await readPacketFile<PacketPage>(props.api, props.target, `frames?${query}`, signal);
     if (signal.aborted) return;
     chunks.value.set(index, page.items);
     triggerRef(chunks);
@@ -46,8 +45,11 @@ async function load(index: number) {
     total.value = page.total;
     startedAt.value = page.started_at ? microseconds(page.started_at) : undefined;
     emit('loaded', page);
-    if (page.items.length && !page.items.some(row => row.number === props.selected))
-      emit('select', page.items[0]!.number);
+    // 没有过滤条件时序号即位置，指定的数据包可以在后面的页。
+    const known = props.filter
+      ? page.items.some(row => row.number === props.selected)
+      : props.selected > 0 && props.selected <= page.matched;
+    if (page.items.length && !known) emit('select', page.items[0]!.number);
   } catch (e) {
     if (signal.aborted) return;
     requested.delete(index);
@@ -75,8 +77,11 @@ async function restartQuery() {
   if (active !== controller) return;
   pending.value = false;
   restart();
+  if (props.filter || props.selected <= 1) return;
+  await nextTick();
+  reveal(props.selected - 1);
 }
-watch(() => [props.kind, props.id, props.filter], restartQuery, { immediate: true });
+watch(() => [props.target.kind, props.target.id, props.target.digest, props.filter], restartQuery, { immediate: true });
 
 const rows = computed(() =>
   Array.from({ length: Math.max(0, count.value) }, (_, index) => {

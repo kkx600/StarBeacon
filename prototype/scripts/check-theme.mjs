@@ -142,6 +142,7 @@ const textPairs = [
   ['fieldLabel', 'tableHeader'],
   ['recordText', 'surface'],
   ['text', 'markSurface'],
+  ['surface', 'hitSurface'],
   ['danger', 'dangerSurface'],
   ['infoText', 'infoSurface'],
   ['statusText', 'statusSurface'],

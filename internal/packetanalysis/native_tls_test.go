@@ -130,7 +130,7 @@ func TestNativeBrowseDecryptsWithSessionKeys(t *testing.T) {
 				t.Fatal("没有接受 Go 生成的会话密钥日志", count, skipped, err)
 			}
 			input := nativeCapture(t, frames)
-			sealed, err := runner.Browse(t.Context(), input.Name(), nil)
+			sealed, err := runner.Browse(t.Context(), input.Name(), nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -143,7 +143,7 @@ func TestNativeBrowseDecryptsWithSessionKeys(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer material.Close()
-			opened, err := runner.Browse(t.Context(), input.Name(), material)
+			opened, err := runner.Browse(t.Context(), input.Name(), material, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

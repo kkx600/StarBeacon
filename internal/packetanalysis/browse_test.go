@@ -73,7 +73,7 @@ func TestBrowsePageReportsMatchesAndFilterErrors(t *testing.T) {
 		}
 		return `"error":{"code":1,"message":"未知方法"}`
 	})
-	if err := s.load(t.Context(), false); err != nil {
+	if err := s.load(t.Context(), false, nil); err != nil {
 		t.Fatal(err)
 	}
 	page, err := s.Page(t.Context(), " tcp && !(ip.src == 192.0.2.1) ", 0, 50)
@@ -172,7 +172,7 @@ func TestBrowseSessionStopsOnBrokenReply(t *testing.T) {
 func TestBrowserKeepsResultForCallerThatLeft(t *testing.T) {
 	browser := NewBrowser(nil, t.TempDir(), 1)
 	defer browser.Close()
-	browser.open = func(context.Context, string, *os.File) (*BrowseSession, error) {
+	browser.open = func(context.Context, string, *os.File, map[string]uint16) (*BrowseSession, error) {
 		return scriptedSession(t, func(browseCall) string { return `"result":{"frames":1}` }), nil
 	}
 	input := BrowseInput{Key: "a", Bytes: 1, Stage: func(context.Context, *os.File) error { return nil }}
@@ -201,7 +201,7 @@ func TestBrowserReusesEvictsAndExpiresSessions(t *testing.T) {
 	staging := t.TempDir()
 	browser := NewBrowser(nil, staging, 2)
 	browser.idle = 40 * time.Millisecond
-	browser.open = func(_ context.Context, input string, _ *os.File) (*BrowseSession, error) {
+	browser.open = func(_ context.Context, input string, _ *os.File, _ map[string]uint16) (*BrowseSession, error) {
 		opened.Add(1)
 		if content, err := os.ReadFile(input); err != nil || string(content) != "capture" {
 			return nil, ErrCapture
@@ -258,4 +258,44 @@ func TestBrowserReusesEvictsAndExpiresSessions(t *testing.T) {
 		}
 	}
 	browser.Close()
+}
+
+func TestConversationPrefersApplicationStreamNearTheEvent(t *testing.T) {
+	s := scriptedSession(t, func(call browseCall) string {
+		switch call.Method {
+		case "frames":
+			row := `{"c":["%d","%s","a","b","%s","100",""],"num":%d}`
+			return `"result":[` + strings.Join([]string{fmt.Sprintf(row, 1, "0.0", "TCP", 1), fmt.Sprintf(row, 2, "0.5", "HTTP", 2), fmt.Sprintf(row, 3, "9.0", "HTTP", 3), fmt.Sprintf(row, 4, "9.5", "TLSv1.3", 4)}, ",") + `]`
+		case "frame":
+			if call.Params["frame"] != float64(3) {
+				return `"error":{"code":1,"message":"选错了数据包"}`
+			}
+			return `"result":{"tree":[],"bytes":"","followers":[{"protocol":"TCP","filter":"tcp.stream eq 0"},{"protocol":"TLS","filter":"tcp.stream eq 0"},{"protocol":"HTTP","filter":"tcp.stream eq 0"},{"protocol":"HTTP2","filter":"tcp.stream eq 0"}]}`
+		case "intervals":
+			return `"result":{"frames":3,"bytes":300}`
+		case "follow":
+			if call.Params["follow"] == "HTTP2" {
+				return `"error":{"code":-12001,"message":"没有可以解密的内容"}`
+			}
+			if call.Params["follow"] == "HTTP" {
+				return `"result":{"shost":"b","sport":"80","chost":"a","cport":"1","payloads":[]}`
+			}
+			if call.Params["follow"] == "TLS" {
+				return `"result":{"shost":"b","sport":"80","chost":"a","cport":"1","payloads":[{"n":3,"d":"R0VU"}]}`
+			}
+			return `"error":{"code":1,"message":"不应继续尝试"}`
+		}
+		return `"result":{"status":"OK"}`
+	})
+	start := time.Unix(1790000000, 0)
+	s.total, s.start, s.origin = 4, &start, &BrowseOrigin{Kind: "archive"}
+	out, err := s.Conversation(t.Context(), start.Add(8900*time.Millisecond))
+	if err != nil || out.Protocol != "TLS" || len(out.Segments) != 1 || out.Segments[0].Time != "9.0" || out.Origin.Kind != "archive" || len(out.Protocols) != 2 {
+		t.Fatal("没有选择离事件最近且有内容的数据流", out, err)
+	}
+	for input, want := range map[[2]string]string{{"http", "TCP"}: "http.tcp.port", {"SIP", "tcp"}: "sip.tcp.port", {"dns", "udp"}: "dns.udp.port", {"未知", "tcp"}: ""} {
+		if got := DecodeHint(input[0], input[1]); got != want {
+			t.Error("端口设置名称不正确", input, got)
+		}
+	}
 }

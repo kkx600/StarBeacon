@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/assessment"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/packetanalysis"
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
@@ -38,12 +39,13 @@ func (a *API) registerPacketBrowse(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/packet-files/{kind}/{id}/frames", guard(a.browseFrames))
 	m.HandleFunc("GET /api/v1/packet-files/{kind}/{id}/frames/{number}", guard(a.browseFrame))
 	m.HandleFunc("GET /api/v1/packet-files/{kind}/{id}/stream", guard(a.browseStream))
+	m.HandleFunc("GET /api/v1/packet-files/{kind}/{id}/conversation", guard(a.browseConversation))
 }
 
 func (a *API) browseFrames(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	skip, limit := 0, 200
-	valid := browseQuery(query, "filter", "skip", "limit") && browseNumber(query, "skip", 0, packetanalysis.MaxInputPackets, &skip) && browseNumber(query, "limit", 1, packetanalysis.MaxBrowsePageSize, &limit)
+	valid := browseQuery(query, "sha256", "filter", "skip", "limit") && browseNumber(query, "skip", 0, packetanalysis.MaxInputPackets, &skip) && browseNumber(query, "limit", 1, packetanalysis.MaxBrowsePageSize, &limit)
 	if !valid {
 		httpapi.Fail(w, r, 400, "invalid_packet_query", "查询条件无效")
 		return
@@ -60,7 +62,7 @@ func (a *API) browseFrames(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) browseFrame(w http.ResponseWriter, r *http.Request) {
 	number, ok := packetOrdinal(r.PathValue("number"))
-	if !ok || r.URL.RawQuery != "" {
+	if !ok || !browseQuery(r.URL.Query(), "sha256") {
 		httpapi.Fail(w, r, 400, "invalid_packet_number", "数据包序号无效")
 		return
 	}
@@ -73,7 +75,7 @@ func (a *API) browseStream(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	stream := packetanalysis.BrowseStream{Protocol: query.Get("protocol"), Filter: query.Get("filter")}
 	sub := 0
-	if !browseQuery(query, "protocol", "filter", "sub_stream") || stream.Protocol == "" || len(stream.Protocol) > 32 || stream.Filter == "" || !browseNumber(query, "sub_stream", 0, 1<<30, &sub) {
+	if !browseQuery(query, "sha256", "protocol", "filter", "sub_stream") || stream.Protocol == "" || len(stream.Protocol) > 32 || stream.Filter == "" || !browseNumber(query, "sub_stream", 0, 1<<30, &sub) {
 		httpapi.Fail(w, r, 400, "invalid_packet_query", "数据流条件无效")
 		return
 	}
@@ -83,6 +85,24 @@ func (a *API) browseStream(w http.ResponseWriter, r *http.Request) {
 	browse(a, w, r, "pcap.follow", func(ctx context.Context, s *packetanalysis.BrowseSession) (packetanalysis.BrowseFollow, error) {
 		return s.Follow(ctx, stream)
 	})
+}
+
+// browseConversation 直接给出告警或流量记录所在会话的双向内容。
+func (a *API) browseConversation(w http.ResponseWriter, r *http.Request) {
+	if kind := r.PathValue("kind"); kind != "alert" && kind != "record" || !browseQuery(r.URL.Query(), "sha256") {
+		httpapi.Fail(w, r, 400, "invalid_packet_query", "只有告警和流量记录可以直接还原会话")
+		return
+	}
+	browse(a, w, r, "pcap.conversation", func(ctx context.Context, s *packetanalysis.BrowseSession) (packetanalysis.Conversation, error) {
+		return s.Conversation(ctx, eventTime(ctx))
+	})
+}
+
+type eventTimeKey struct{}
+
+func eventTime(ctx context.Context) time.Time {
+	at, _ := ctx.Value(eventTimeKey{}).(time.Time)
+	return at
 }
 
 func browseQuery(query url.Values, names ...string) bool {
@@ -105,18 +125,31 @@ func browseNumber(query url.Values, name string, least, most int, out *int) bool
 
 func browse[T any](a *API, w http.ResponseWriter, r *http.Request, operation string, query func(context.Context, *packetanalysis.BrowseSession) (T, error)) {
 	principal := httpapi.Principal(r)
-	evidence, err := a.DB.PacketFile(r.Context(), principal, r.PathValue("kind"), r.PathValue("id"))
+	kind, id := r.PathValue("kind"), r.PathValue("id")
+	var input packetanalysis.BrowseInput
+	request := r.Context()
+	var err error
+	if kind == "alert" || kind == "record" {
+		var event eventPackets
+		input, event, err = a.eventBrowseInput(request, principal, kind, id, r.URL.Query().Get("sha256"))
+		request = context.WithValue(request, eventTimeKey{}, event.At)
+	} else {
+		var evidence store.FrozenPacketEvidence
+		if evidence, err = a.DB.PacketFile(request, principal, kind, id); err == nil {
+			input = a.browseInput(principal.TenantID, evidence)
+		}
+	}
 	if err != nil {
-		packetAnalysisFailure(w, r, err)
+		packetBrowseFailure(w, r, err)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), packetBrowseWait)
+	ctx, cancel := context.WithTimeout(request, packetBrowseWait)
 	defer cancel()
-	out, err := a.PacketBrowser.Query(ctx, a.browseInput(principal.TenantID, evidence), r.URL.RequestURI(), func(ctx context.Context, s *packetanalysis.BrowseSession) (any, error) {
+	out, err := a.PacketBrowser.Query(ctx, input, r.URL.RequestURI(), func(ctx context.Context, s *packetanalysis.BrowseSession) (any, error) {
 		return query(ctx, s)
 	})
 	if err == nil && operation != "" {
-		if err := a.DB.AuditPacketFile(r.Context(), principal, operation, evidence.Evidence.Kind+"/"+evidence.Evidence.ID, httpapi.RequestID(r)); err != nil {
+		if err := a.DB.AuditPacketFile(r.Context(), principal, operation, kind+"/"+id, httpapi.RequestID(r)); err != nil {
 			operationError(w, r, err)
 			return
 		}
@@ -139,6 +172,10 @@ func packetBrowseFailure(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.Fail(w, r, 400, "invalid_packet_filter", filter.Error())
 	case errors.Is(err, packetanalysis.ErrBrowseFrame), errors.Is(err, packetanalysis.ErrBrowseStream):
 		httpapi.Fail(w, r, 404, "packet_not_found", err.Error())
+	case errors.Is(err, errNoEventPackets):
+		httpapi.Fail(w, r, 404, "event_packets_missing", err.Error())
+	case errors.Is(err, store.ErrAlertIdentity), errors.Is(err, assessment.ErrInput):
+		httpapi.Fail(w, r, 404, "not_found", "记录不存在，或与列表中的内容不一致")
 	case errors.Is(err, packetanalysis.ErrBrowseBusy):
 		httpapi.Fail(w, r, 429, "packet_browse_busy", err.Error())
 	case errors.Is(err, packetarchive.ErrStorageFull):
