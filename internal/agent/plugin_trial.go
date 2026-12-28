@@ -21,7 +21,7 @@ func (s *PluginService) trial(ctx context.Context, command control.Command) (jso
 	if err != nil {
 		return nil, "plugin_invalid", err
 	}
-	profile := s.profiles[t.Binding.PluginID]
+	profile := s.profile(t.Binding.PluginID)
 	if profile.binding() != t.Binding || !profile.supports(t.Version) {
 		return nil, "plugin_binding", response.ErrUnavailable
 	}

@@ -95,17 +95,19 @@ func originalEmergencyCommand(ctx context.Context, tx pgx.Tx, sensor transport.S
 	var raw, signature []byte
 	var sha string
 	task := SensorTask{ID: lease.OriginalTaskID, SensorID: sensor.SensorID, Kind: lease.Kind}
-	err := tx.QueryRow(ctx, `SELECT command,signature,command_sha256,expires_at FROM sensor_tasks
-		WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 AND kind=$5 AND delivery_count>0
-		AND state IN ('succeeded','unknown') AND retain_until>now()`,
-		sensor.TenantID, task.ID, sensor.SensorID, sensor.RegistrationID, task.Kind).
-		Scan(&raw, &signature, &sha, &task.ExpiresAt)
+	registration := ""
+	// 设备由其他采集器接管后，原任务仍属于原采集器，能否处理由任务签发时核对。
+	err := tx.QueryRow(ctx, `SELECT command,signature,command_sha256,expires_at,sensor_id,registration_id FROM sensor_tasks
+		WHERE tenant_id=$1 AND id=$2 AND kind=$3 AND delivery_count>0 AND state IN ('succeeded','unknown') AND retain_until>now()
+		AND (sensor_id=$4 AND registration_id=$5 OR kind LIKE 'response.%')`,
+		sensor.TenantID, task.ID, task.Kind, sensor.SensorID, sensor.RegistrationID).
+		Scan(&raw, &signature, &sha, &task.ExpiresAt, &task.SensorID, &registration)
 	var c control.Command
 	if err != nil {
 		return c, err
 	}
 	if !ed25519.Verify(public, control.SignedBytes(raw), signature) || json.Unmarshal(raw, &c) != nil ||
-		control.Validate(c) != nil || !storedTaskBinding(c, raw, task, sensor.TenantID, sensor.RegistrationID, sha) {
+		control.Validate(c) != nil || !storedTaskBinding(c, raw, task, sensor.TenantID, registration, sha) {
 		return c, responseapi.ErrInput
 	}
 	return c, nil
@@ -157,7 +159,7 @@ func queueEmergencyLease(ctx context.Context, tx pgx.Tx, sensor transport.Sensor
 		if lease.Kind == responseapi.IsolateKind {
 			c.Kind = responseapi.ReleaseKind
 		}
-		c.Payload, c.ExpiresAt, err = qualifyResponseTask(ctx, tx, actor, sensor.SensorID, sensor.RegistrationID, c.Kind, c.ID, now, payload, signer, true)
+		c.Payload, c.ExpiresAt, err = qualifyResponseTask(ctx, tx, actor, sensor.SensorID, sensor.RegistrationID, original.SensorID, c.Kind, c.ID, now, payload, signer, true)
 		if errors.Is(err, responseapi.ErrUnavailable) {
 			return nil
 		}

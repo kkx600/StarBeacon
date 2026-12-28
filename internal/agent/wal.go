@@ -50,6 +50,8 @@ type WAL struct {
 	capabilities                              func() []string
 	responseHealth                            func() []response.Health
 	pluginBindings                            func() []response.PluginBinding
+	applyManaged                              func(response.ManagedBundle) error
+	managedStatus                             func() *response.ManagedStatus
 	gatewayBlockHealth                        func(context.Context) *gatewayblock.Health
 	syslogHealth                              func() []syslogdata.Health
 	responseConfigCheck                       func() response.ConfigCheck

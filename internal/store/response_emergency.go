@@ -86,12 +86,12 @@ func (p *Postgres) StopDeviceActions(ctx context.Context, u model.Principal, key
 
 func snapshotEmergencyLeases(ctx context.Context, tx pgx.Tx, tenant, emergency string, now time.Time) error {
 	_, err := tx.Exec(ctx, `WITH blocks AS (
-		SELECT t.id,t.sensor_id,t.registration_id,t.kind,
+		SELECT t.id,COALESCE(s.id,t.sensor_id) AS sensor_id,COALESCE(s.registration_id,t.registration_id) AS registration_id,t.kind,
 			(convert_from(t.command,'UTF8')::jsonb->'payload'->>'expires_at')::timestamptz AS lease_until
-		FROM sensor_tasks t WHERE t.tenant_id=$1 AND t.kind IN ('response.block','response.isolate') AND t.expires_at>$3::timestamptz-interval '1 hour'
+		FROM sensor_tasks t LEFT JOIN response_devices d ON d.tenant_id=t.tenant_id AND d.id=convert_from(t.command,'UTF8')::jsonb->'payload'->>'connector_id' AND d.removed_at IS NULL
+		LEFT JOIN sensors s ON s.tenant_id=d.tenant_id AND s.id=d.active_sensor WHERE t.tenant_id=$1 AND t.kind IN ('response.block','response.isolate') AND t.expires_at>$3::timestamptz-interval '1 hour'
 		AND t.state IN ('delivered','running','succeeded','unknown') AND t.delivery_count>0
-		AND NOT EXISTS(SELECT 1 FROM sensor_tasks r WHERE r.tenant_id=t.tenant_id AND r.sensor_id=t.sensor_id
-			AND r.registration_id=t.registration_id AND r.kind IN ('response.read','response.revoke','response.isolation.read','response.release') AND r.state='succeeded'
+		AND NOT EXISTS(SELECT 1 FROM sensor_tasks r WHERE r.tenant_id=t.tenant_id AND r.kind IN ('response.read','response.revoke','response.isolation.read','response.release') AND r.state='succeeded'
 			AND r.receipt->'result'->'observation'->>'lease_id'=t.id
 			AND r.receipt->'result'->'observation'->>'state' IN ('expired','revoked'))
 		UNION ALL

@@ -294,7 +294,7 @@ func probeResponseReleased(ctx context.Context, tx pgx.Tx, tenant, sensor, regis
 	 WHERE t.tenant_id=$1 AND t.sensor_id=$2 AND t.registration_id=$3 AND
 	  ((t.state IN('queued','delivered','running')) OR (
 	  t.kind IN('response.block','response.isolate','gateway.block_flow') AND t.delivery_count>0 AND t.state IN('succeeded','unknown')
-	  AND NOT EXISTS(SELECT 1 FROM sensor_tasks r WHERE r.tenant_id=$1 AND r.sensor_id=$2 AND r.registration_id=$3
+	  AND NOT EXISTS(SELECT 1 FROM sensor_tasks r WHERE r.tenant_id=$1
 	    AND r.state='succeeded' AND (
 	     (r.kind IN('response.revoke','response.read','response.release','response.isolation.read')
 	      AND r.receipt->'result'->'observation'->>'lease_id'=t.id AND r.receipt->'result'->'observation'->>'state' IN('revoked','expired')) OR

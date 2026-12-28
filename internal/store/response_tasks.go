@@ -45,7 +45,9 @@ func responseTaskActor(ctx context.Context, tx pgx.Tx, u model.Principal) error 
 	}
 	return nil
 }
-func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, registration, kind, id string, now time.Time, payload json.RawMessage, signer ed25519.PrivateKey, emergencyRevoke bool) (json.RawMessage, time.Time, error) {
+
+// qualifyResponseTask 核对执行采集器与设备并生成动作。requested 是策略或页面指定的采集器，设备由其他采集器接管时与 sensor 不同。
+func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sensor, registration, requested, kind, id string, now time.Time, payload json.RawMessage, signer ed25519.PrivateKey, emergencyRevoke bool) (json.RawMessage, time.Time, error) {
 	intent, err := responseapi.ReadIntent(payload, kind)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -90,6 +92,13 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 			return nil, time.Time{}, responseapi.ErrQuota
 		}
 	}
+	// 设备的网络范围和终端绑定登记在原采集器上，换台执行后仍按它核对。
+	scopeRegistration := registration
+	if requested != sensor {
+		if err := tx.QueryRow(ctx, `SELECT registration_id FROM sensors WHERE tenant_id=$1 AND id=$2`, u.TenantID, requested).Scan(&scopeRegistration); err != nil {
+			return nil, time.Time{}, err
+		}
+	}
 	var action responseapi.Action
 	deadline := now.Add(2 * time.Minute)
 	if responseapi.CreatesLease(kind) {
@@ -102,7 +111,7 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 			if err != nil {
 				return nil, time.Time{}, err
 			}
-			if edr.SensorID != sensor || edr.RegistrationID != registration || edr.ConnectorID != binding.ConnectorID ||
+			if edr.SensorID != requested || edr.RegistrationID != scopeRegistration || edr.ConnectorID != binding.ConnectorID ||
 				edr.DeviceID != binding.DeviceID || edr.ConfigSHA256 != binding.ConfigSHA256 {
 				return nil, time.Time{}, responseapi.ErrHostBinding
 			}
@@ -111,7 +120,7 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 				return nil, time.Time{}, err
 			}
 		}
-		if err := checkDeviceTargetScope(ctx, tx, u.TenantID, sensor, registration, action); err != nil {
+		if err := checkDeviceTargetScope(ctx, tx, u.TenantID, requested, scopeRegistration, action); err != nil {
 			return nil, time.Time{}, err
 		}
 		deadline = now.Add(time.Duration(min(intent.TTLSeconds-5, 60)) * time.Second)
@@ -121,16 +130,27 @@ func qualifyResponseTask(ctx context.Context, tx pgx.Tx, u model.Principal, sens
 		if responseapi.IsolationKind(kind) {
 			originalKind = responseapi.IsolateKind
 		}
-		if err = tx.QueryRow(ctx, `SELECT command,signature FROM sensor_tasks WHERE tenant_id=$1 AND id=$2 AND sensor_id=$3 AND registration_id=$4 AND kind=$5 AND delivery_count>0 AND retain_until>now()`, u.TenantID, intent.OriginalTaskID, sensor, registration, originalKind).Scan(&command, &signature); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT command,signature FROM sensor_tasks WHERE tenant_id=$1 AND id=$2 AND kind=$3 AND delivery_count>0 AND retain_until>now()`, u.TenantID, intent.OriginalTaskID, originalKind).Scan(&command, &signature); err != nil {
 			return nil, time.Time{}, err
 		}
 		var original control.Command
-		if !ed25519.Verify(signer.Public().(ed25519.PublicKey), control.SignedBytes(command), signature) || json.Unmarshal(command, &original) != nil || control.Validate(original) != nil || original.ID != intent.OriginalTaskID || original.SensorID != sensor || original.TenantID != u.TenantID || original.RegistrationID != registration {
+		if !ed25519.Verify(signer.Public().(ed25519.PublicKey), control.SignedBytes(command), signature) || json.Unmarshal(command, &original) != nil || control.Validate(original) != nil || original.ID != intent.OriginalTaskID || original.TenantID != u.TenantID {
 			return nil, time.Time{}, responseapi.ErrInput
 		}
 		action, err = responseapi.ReadAction(original.Payload)
 		if err != nil || action.ConnectorID != intent.ConnectorID || action.ConfigSHA256 != intent.ConfigSHA256 || action.DeviceID != binding.DeviceID {
 			return nil, time.Time{}, responseapi.ErrInput
+		}
+		if original.SensorID != sensor || original.RegistrationID != registration {
+			// 只有平台集中配置、并且已经由本采集器接管的设备，才能处理其他采集器建立的租约。
+			taken, err := takenOver(ctx, tx, u.TenantID, action.ConnectorID, sensor)
+			if err != nil {
+				return nil, time.Time{}, err
+			}
+			if !taken {
+				return nil, time.Time{}, pgx.ErrNoRows
+			}
+			action.OriginSensorID, action.OriginRegistrationID = original.SensorID, original.RegistrationID
 		}
 	}
 	if action.Validate() != nil || !action.Matches(kind) {

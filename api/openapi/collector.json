@@ -767,6 +767,23 @@
         }
       }
     },
+    "/api/local/v1/response-devices": {
+      "put": {
+        "summary": "同步平台集中配置的联动设备",
+        "description": "只接受平台经加密管理通道发出的签名请求。请求包含这台采集器的全部平台设备，未列出的设备移除，本机文件中的设备不受影响。凭据保存为私有文件，不在任何接口返回。",
+        "x-required-role": "admin",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["schema_version", "devices"], "properties": {"schema_version": {"const": "response.managed.v1"}, "devices": {"type": "array", "maxItems": 8, "items": {"type": "object", "required": ["device", "revision", "secrets"], "properties": {"device": {"type": "object"}, "revision": {"type": "integer", "minimum": 1}, "secrets": {"type": "object", "additionalProperties": {"type": "string"}}}}}}}}}},
+        "responses": {
+          "200": {"description": "已应用", "content": {"application/json": {"schema": {"type": "object", "required": ["devices"], "properties": {"devices": {"type": "integer"}}}}}},
+          "400": {"description": "设备配置不完整或格式不正确"},
+          "401": {"description": "未登录"},
+          "403": {"description": "不是平台发出的请求"},
+          "409": {"description": "采集器没有启用联动设备"},
+          "422": {"description": "与本机配置重复，或采集器不能使用这份配置"},
+          "503": {"description": "配置或审计没有保存"}
+        }
+      }
+    },
     "/api/local/v1/auth/login": {
       "post": {
         "summary": "登录",

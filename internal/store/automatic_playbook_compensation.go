@@ -133,6 +133,12 @@ func compensatePlaybookEffect(ctx context.Context, tx pgx.Tx, r automaticPlayboo
 		*next = lease
 		return nil
 	}
+	if command.Kind != gatewayblock.CommandKind {
+		// 设备已经由其他采集器接管时，由当前执行采集器解除。
+		if id, err = executorIdentity(ctx, tx, id, command.Payload); err != nil {
+			return err
+		}
+	}
 	health, ready, err := emergencySensorReady(ctx, tx, id, signer.Public().(ed25519.PublicKey))
 	if err != nil {
 		return err
@@ -212,7 +218,7 @@ func queuePlaybookUndo(ctx context.Context, tx pgx.Tx, r automaticPlaybookRun, s
 		if err != nil {
 			return "", err
 		}
-		c.Payload, c.ExpiresAt, err = qualifyResponseTask(ctx, tx, r.actor, c.SensorID, c.RegistrationID, c.Kind, c.ID, now, payload, signer, true)
+		c.Payload, c.ExpiresAt, err = qualifyResponseTask(ctx, tx, r.actor, c.SensorID, c.RegistrationID, original.SensorID, c.Kind, c.ID, now, payload, signer, true)
 		if err != nil {
 			return "", err
 		}

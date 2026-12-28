@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -232,7 +233,9 @@ func Run(ctx context.Context, c config.Config) error {
 			wal.gatewayBlockHealth = engine.GatewayBlock.Health
 		}
 	}
-	if c.ResponseConnectorsFile != "" || c.ResponsePluginBindings != "" {
+	// 允许平台远程管理时，联动设备也可以由平台集中配置，不要求本机文件。
+	managedDevices := c.AllowConsole && len(publicKey) > 0
+	if c.ResponseConnectorsFile != "" || c.ResponsePluginBindings != "" || managedDevices {
 		engine.Response, e = NewResponseService(wal, c.ResponseConnectorsFile, c.PlatformAddr, c.IngestAddr)
 		if e != nil {
 			return e
@@ -241,7 +244,7 @@ func Run(ctx context.Context, c config.Config) error {
 		wal.responseHealth = engine.Response.Health
 		wal.responseConfigCheck = engine.Response.CheckConfiguration
 	}
-	if c.ResponsePluginBindings != "" {
+	if c.ResponsePluginBindings != "" || managedDevices {
 		engine.Plugins, e = NewPluginService(wal, c.ResponsePluginBindings, "", c.ResponseScriptBwrap, publicKey, c.PlatformAddr, c.IngestAddr)
 		if e != nil {
 			return e
@@ -251,6 +254,12 @@ func Run(ctx context.Context, c config.Config) error {
 		if e = engine.Response.connectPlugins(engine.Plugins); e != nil {
 			return e
 		}
+	}
+	if managedDevices {
+		if e = engine.Response.EnableManaged(filepath.Join(filepath.Dir(c.StatePath), "response-devices")); e != nil {
+			return fmt.Errorf("恢复平台配置的联动设备：%w", e)
+		}
+		wal.EnableManagedDevices(engine.Response)
 	}
 	var syslog *SyslogService
 	if c.SyslogSourcesFile != "" {

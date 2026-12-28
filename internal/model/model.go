@@ -62,6 +62,7 @@ type HostHealth struct {
 	ApplicationRules         json.RawMessage           `json:"application_rules,omitempty"`
 	ResponseConnectors       []response.Health         `json:"response_connectors,omitempty"`
 	PluginBindings           []response.PluginBinding  `json:"plugin_bindings,omitempty"`
+	ResponseManaged          *response.ManagedStatus   `json:"response_managed,omitempty"`
 	GatewayBlock             *gatewayblock.Health      `json:"gateway_block,omitempty"`
 	SyslogSources            []syslogdata.Health       `json:"syslog_sources,omitempty"`
 	RegisteredRulesAvailable bool                      `json:"registered_rules_available"`

@@ -844,6 +844,70 @@
         }
       }
     },
+    "/api/v1/response-devices": {
+      "get": {
+        "summary": "平台集中配置的联动设备",
+        "description": "返回设备配置、执行采集器状态和当前由哪台执行。凭据只返回名称。",
+        "x-required-role": "admin",
+        "responses": {
+          "200": {"description": "全部设备", "content": {"application/json": {"schema": {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/ResponseManagedDevice"}}}}}}},
+          "400": {"description": "查询参数无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要管理员角色", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "联动设备配置暂时无法读取", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "post": {
+        "summary": "添加或修改联动设备",
+        "description": "expected_revision 为 0 时新建。配置和凭据经加密管理通道同步给执行采集器，采集器不需要重启。secrets 中值为空的凭据沿用已保存的内容，没有列出的凭据删除。设备还有生效中的处置时，只能更换凭据、名称和备用采集器。",
+        "x-required-role": "admin",
+        "parameters": [{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseManagedDeviceChange"}}}},
+        "responses": {
+          "200": {"description": "保存后的设备", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseManagedDevice"}}}},
+          "400": {"description": "设备配置不完整或格式不正确", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要管理员角色和有效的 CSRF 令牌", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "设备或采集器不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "修订已变化、设备编号重复，或设备还有生效中的处置", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "平台没有配置凭据密钥，或服务暂时不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/response-devices/{id}": {
+      "delete": {
+        "summary": "删除联动设备及其凭据",
+        "x-required-role": "admin",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}, {"name": "revision", "in": "query", "required": true, "schema": {"type": "integer", "minimum": 1}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "已删除，采集器在下一次同步时移除"},
+          "400": {"description": "设备编号或修订无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要管理员角色和有效的 CSRF 令牌", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "设备或采集器不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "修订已变化，或设备还有生效中的处置", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "服务暂时不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/response-devices/{id}/switch": {
+      "post": {
+        "summary": "切换执行采集器",
+        "description": "目标必须是已经连上设备的备用采集器。当前采集器已投递的任务全部过期后才能切换。已有处置由新的采集器回读和解除。",
+        "x-required-role": "admin",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["sensor_id"], "properties": {"sensor_id": {"type": "string"}}}}}},
+        "responses": {
+          "200": {"description": "切换后的设备", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseManagedDevice"}}}},
+          "400": {"description": "设备或采集器编号无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要管理员角色和有效的 CSRF 令牌", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "设备或采集器不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "目标没有就绪，或当前采集器还有没有结束的任务", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "服务暂时不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/upgrade-rollouts": {
       "get": {
         "summary": "分批升级任务目录",
@@ -48453,6 +48517,76 @@
         ],
         "additionalProperties": false,
         "description": "不同产品均参与冲突判断，最多展示 16 条命中，每条最多 8 条依据。原材料与 ID 排序的规则快照分别绑定 SHA-256；不保存流量归因或模型置信度，不生成告警或网络动作。"
+      },
+      "ResponseManagedDeviceSpec": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "device_id", "device_version", "origin", "ca", "allowed_targets", "protected_targets", "max_ttl_seconds"],
+        "properties": {
+          "id": {"type": "string", "description": "连接器编号，策略和编排按它引用设备，保存后不能修改。"},
+          "device_id": {"type": "string"},
+          "device_version": {"type": "string", "maxLength": 64},
+          "origin": {"type": "string", "description": "HTTPS 管理地址，主机必须是固定 IP。"},
+          "ca": {"type": "string", "description": "核对设备证书的 CA，PEM 格式。"},
+          "allowed_targets": {"type": "array", "minItems": 1, "maxItems": 32, "items": {"type": "string"}},
+          "protected_targets": {"type": "array", "maxItems": 32, "items": {"type": "string"}},
+          "max_ttl_seconds": {"type": "integer", "minimum": 30, "maximum": 3600},
+          "plugin": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "使用联动插件时填写，省略时使用平台固定的 HTTP 协议。",
+            "required": ["id"],
+            "properties": {
+              "id": {"type": "string"},
+              "test_address": {"type": "string"},
+              "test_host": {"type": "string"},
+              "script": {"type": "object", "description": "格式与采集器本机绑定文件的 script 相同，凭据只写名称。"},
+              "isolation": {"type": "object", "required": ["allowed_hosts", "protected_hosts"], "properties": {"allowed_hosts": {"type": "array", "items": {"type": "string"}}, "protected_hosts": {"type": "array", "items": {"type": "string"}}}}
+            }
+          }
+        }
+      },
+      "ResponseManagedDeviceChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expected_revision", "name", "device", "secrets", "executors"],
+        "properties": {
+          "expected_revision": {"type": "integer", "minimum": 0},
+          "name": {"type": "string", "minLength": 1, "maxLength": 128},
+          "device": {"$ref": "#/components/schemas/ResponseManagedDeviceSpec"},
+          "secrets": {"type": "object", "maxProperties": 16, "additionalProperties": {"type": "string", "maxLength": 4096}, "description": "token 为访问令牌或模板登录凭据。二进制内容以 base64: 开头。"},
+          "executors": {"type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": true, "items": {"type": "string"}, "description": "按优先顺序排列，第一台为首选。"}
+        }
+      },
+      "ResponseManagedDevice": {
+        "type": "object",
+        "required": ["id", "revision", "name", "device", "secret_names", "executors", "active_sensor", "active_since", "switch_reason", "updated_by", "updated_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "revision": {"type": "integer", "minimum": 1},
+          "name": {"type": "string"},
+          "device": {"$ref": "#/components/schemas/ResponseManagedDeviceSpec"},
+          "secret_names": {"type": "array", "items": {"type": "string"}},
+          "executors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["sensor_id", "sensor_name", "state", "error", "active"],
+              "properties": {
+                "sensor_id": {"type": "string"},
+                "sensor_name": {"type": "string"},
+                "state": {"type": "string", "enum": ["ready", "pending", "unavailable", "plugin_missing", "unsupported", "offline", "disabled"]},
+                "error": {"type": "string", "description": "最近一次同步没有成功的原因。"},
+                "active": {"type": "boolean"}
+              }
+            }
+          },
+          "active_sensor": {"type": "string"},
+          "active_since": {"type": "string", "format": "date-time"},
+          "switch_reason": {"type": "string"},
+          "updated_by": {"type": "string"},
+          "updated_at": {"type": "string", "format": "date-time"}
+        }
       },
       "UpgradeRolloutSpec": {
         "type": "object",

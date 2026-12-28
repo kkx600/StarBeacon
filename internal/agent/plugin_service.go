@@ -25,6 +25,7 @@ type PluginService struct {
 	key          ed25519.PublicKey
 	workerBinary string
 	workerBwrap  string
+	bwrapPath    string
 	profiles     map[string]pluginProfile
 	bindings     []response.PluginBinding
 	protection   ResponseService
@@ -34,12 +35,17 @@ type PluginService struct {
 	connectors   map[string]response.Health
 }
 
+// NewPluginService 读取本机绑定文件。没有文件时只使用平台集中配置的设备。
 func NewPluginService(wal *WAL, filename, workerBinary, bwrapPath string, key ed25519.PublicKey, management ...string) (*PluginService, error) {
-	profiles, err := readPluginProfiles(filename)
+	var profiles []pluginProfile
+	var err error
+	if filename != "" {
+		profiles, err = readPluginProfiles(filename)
+	}
 	if err != nil || wal == nil || len(key) != ed25519.PublicKeySize {
 		return nil, response.ErrInput
 	}
-	s := &PluginService{wal: wal, key: slices.Clone(key), workerBinary: workerBinary,
+	s := &PluginService{wal: wal, key: slices.Clone(key), workerBinary: workerBinary, bwrapPath: bwrapPath,
 		profiles: make(map[string]pluginProfile), running: make(map[string]*pluginRuntime), connectors: make(map[string]response.Health),
 		protection: ResponseService{management: management, addresses: net.InterfaceAddrs, resolve: net.DefaultResolver.LookupNetIP}}
 	for _, profile := range profiles {
@@ -64,7 +70,11 @@ func NewPluginService(wal *WAL, filename, workerBinary, bwrapPath string, key ed
 	return s, err
 }
 
-func (s *PluginService) Bindings() []response.PluginBinding { return slices.Clone(s.bindings) }
+func (s *PluginService) Bindings() []response.PluginBinding {
+	s.healthMu.RLock()
+	defer s.healthMu.RUnlock()
+	return slices.Clone(s.bindings)
+}
 
 func (s *PluginService) Close() {
 	s.mu.Lock()
@@ -87,7 +97,7 @@ func (s *PluginService) execute(ctx context.Context, command control.Command) (j
 	if err != nil {
 		return nil, "plugin_invalid", err
 	}
-	profile := s.profiles[activation.PluginID]
+	profile := s.profile(activation.PluginID)
 	if profile.PluginID == "" {
 		return nil, "plugin_binding", response.ErrUnavailable
 	}
@@ -142,10 +152,10 @@ func (s *PluginService) commitActivation(tx *bolt.Tx, c control.Command, result 
 		return response.ErrInput
 	}
 	if a.Artifact != nil && (a.Artifact.Release.Verify(s.key, c.TenantID, c.SensorID, c.RegistrationID) != nil ||
-		a.Artifact.Release.Grant.Binding != s.profiles[a.PluginID].binding()) {
+		a.Artifact.Release.Grant.Binding != s.profile(a.PluginID).binding()) {
 		return response.ErrInput
 	}
-	if s.hasOpenResponseLease(tx, s.profiles[a.PluginID].Device.ID) {
+	if s.hasOpenResponseLease(tx, s.profile(a.PluginID).Device.ID) {
 		return response.ErrUnavailable
 	}
 	old, err := localPluginAssignment(tx, a.PluginID)
@@ -231,7 +241,7 @@ func (s *PluginService) current(id string) (*pluginRuntime, error) {
 		}
 		return nil, nil
 	}
-	p := s.profiles[id]
+	p := s.profile(id)
 	if artifact.Release.Verify(s.key, s.wal.TenantID, s.wal.SensorID, s.wal.RegistrationID) != nil ||
 		artifact.Release.Grant.Binding != p.binding() {
 		return nil, response.ErrInput
@@ -255,10 +265,9 @@ func (s *PluginService) current(id string) (*pluginRuntime, error) {
 }
 
 func (s *PluginService) Run(ctx context.Context, route func(context.Context, string) (string, error)) error {
-	next := make(map[string]time.Time, len(s.profiles))
-	delay := make(map[string]time.Duration, len(s.profiles))
+	next, delay := map[string]time.Time{}, map[string]time.Duration{}
 	for ctx.Err() == nil {
-		for _, binding := range s.bindings {
+		for _, binding := range s.Bindings() {
 			id := binding.PluginID
 			if time.Now().Before(next[id]) {
 				continue

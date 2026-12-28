@@ -205,6 +205,7 @@ func LocalHandler(wal *WAL, auth *httpapi.Auth, statePath string, managers ...*T
 		return wal.RecordLocalOperation(r.Context(), httpapi.Principal(r).Username, "upgrade."+action, strings.ReplaceAll(strings.ToLower(target), ".", "_"), httpapi.RequestID(r))
 	}}
 	upgrades.Register(m, "/api/local/v1/upgrade", auth.Require)
+	m.HandleFunc("PUT /api/local/v1/response-devices", auth.Require(true, wal.managedDevices))
 	m.HandleFunc("POST /api/local/v1/upgrade/engine", auth.Require(true, upgrades.Engine()))
 	m.HandleFunc("POST /api/local/v1/upgrade/engine-rollback", auth.Require(true, upgrades.EngineRollback()))
 	m.HandleFunc("GET /api/local/v1/network/interfaces", auth.Require(true, func(w http.ResponseWriter, r *http.Request) {

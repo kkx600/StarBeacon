@@ -150,8 +150,7 @@ func requireFreeHostLease(ctx context.Context, tx pgx.Tx, tenant string, action 
 		 OR (convert_from(t.command,'UTF8')::jsonb->'payload'->>'device_id'=$2
 		 AND convert_from(t.command,'UTF8')::jsonb->'payload'->'host'->>'host_id'=$3))
 		AND (convert_from(t.command,'UTF8')::jsonb->'payload'->>'expires_at')::timestamptz>now()
-		AND NOT EXISTS (SELECT 1 FROM sensor_tasks r WHERE r.tenant_id=t.tenant_id AND r.sensor_id=t.sensor_id
-		 AND r.registration_id=t.registration_id AND r.kind IN ('response.isolation.read','response.release') AND r.state='succeeded'
+		AND NOT EXISTS (SELECT 1 FROM sensor_tasks r WHERE r.tenant_id=t.tenant_id AND r.kind IN ('response.isolation.read','response.release') AND r.state='succeeded'
 		 AND r.receipt->'result'->'observation'->>'lease_id'=t.id AND r.receipt->'result'->'observation'->>'state' IN ('revoked','expired')))`,
 		tenant, action.DeviceID, action.Host.HostID, action.Host.AssetID).Scan(&exists)
 	if err == nil && exists {

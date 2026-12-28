@@ -22,6 +22,7 @@ import ResponseDeviceDetail from '@starbeacon/shared/components/ResponseDeviceDe
 import ResponseDialog from '../features/sensors/ResponseDialog.vue';
 import ResponseDeviceScopeEditor from '../features/sensors/ResponseDeviceScopeEditor.vue';
 import ScreenTabs from '../components/ScreenTabs.vue';
+import ManagedDevices from '../features/devices/ManagedDevices.vue';
 import { session } from '../session';
 const router = useRouter(),
   filters = reactive(emptyDeviceQuery()),
@@ -37,6 +38,7 @@ const items = shallowRef<ResponseDevice[]>([]),
   responseDevice = shallowRef<ResponseDevice | null>(null),
   responseSensor = shallowRef<Sensor | null>(null);
 const { pageSize, changePageSize } = useCursorPageSize(cursors, pending, reloadPage);
+const managed = shallowRef<InstanceType<typeof ManagedDevices>>();
 let controller: AbortController | undefined,
   stopped = false;
 async function refresh() {
@@ -69,6 +71,10 @@ async function refresh() {
   } finally {
     if (controller === current) pending.value = false;
   }
+}
+function reloadAll() {
+  void managed.value?.refresh();
+  void refresh();
 }
 function search() {
   try {
@@ -158,11 +164,12 @@ onScopeDispose(() => {
   <ScreenTabs workspace="devices" label="联动设备功能" />
   <PageHeader
     title="联动设备"
-    description="按执行探针检索 HTTP 连接器，核对设备身份、配置绑定、观测时效和响应动作。"
+    description="集中配置联动设备和执行采集器，并核对每台采集器实际连接的设备、观测时效和响应动作。"
     notice="设备核验状态来自最近一次探针上报，过期、离线与停用状态分别核对。"
   >
-    <RefreshControl :loading="pending" @refresh="refresh" />
+    <RefreshControl :loading="pending" @refresh="reloadAll" />
   </PageHeader>
+  <ManagedDevices v-if="session.current.value?.role === 'admin'" ref="managed" />
   <ResponseDeviceFilters :model="filters" :pending="pending" @search="search" @reset="reset" />
   <a-alert v-if="filterError" type="error" show-icon :message="filterError" class="section-gap" />
   <section class="panel table-panel">
@@ -178,7 +185,7 @@ onScopeDispose(() => {
       :loading="pending && !items.length"
       :error="items.length ? undefined : error"
       :empty="!items.length"
-      description="没有找到联动设备。设备在采集器上配置连接器，配置后随心跳出现在这里。"
+      description="没有找到联动设备。平台配置的设备同步后，以及采集器本机文件中的设备，都会随心跳出现在这里。"
       @retry="refresh"
       ><ResponseDeviceTable :items="items" @view="selected = $event" @actions="actions" @respond="respond"
     /></StatePanel>

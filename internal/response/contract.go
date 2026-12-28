@@ -134,6 +134,20 @@ type Action struct {
 	ExpiresAt     time.Time   `json:"expires_at"`
 	Reason        string      `json:"reason"`
 	Host          *HostTarget `json:"host,omitempty"`
+	// Origin 只在接管后回读或解除原租约时填写，租约仍归原执行采集器所有。
+	OriginSensorID       string `json:"origin_sensor_id,omitempty"`
+	OriginRegistrationID string `json:"origin_registration_id,omitempty"`
+}
+
+// TakenOver 表示租约由另一台采集器或原来的注册代次建立。
+func (v Action) TakenOver() bool { return v.OriginSensorID != "" || v.OriginRegistrationID != "" }
+
+// OwnedBy 核对租约归属。新建的租约只能归执行任务的采集器所有。
+func (v Action) OwnedBy(tenant, sensor, registration string) bool {
+	if v.TakenOver() {
+		sensor, registration = v.OriginSensorID, v.OriginRegistrationID
+	}
+	return v.OwnerSHA256 == Owner(tenant, sensor, registration, v.LeaseID)
 }
 
 func (v Action) Validate() error {
@@ -141,6 +155,9 @@ func (v Action) Validate() error {
 		return ErrInput
 	}
 	if v.Host == nil && !ValidTarget(v.TargetIP) || v.Host != nil && (v.TargetIP != "" || !v.Host.Valid()) {
+		return ErrInput
+	}
+	if v.TakenOver() && (!contract.ValidID(v.OriginSensorID) || !contract.ValidID(v.OriginRegistrationID)) {
 		return ErrInput
 	}
 	d := v.ExpiresAt.Sub(v.RequestedAt)
@@ -151,7 +168,7 @@ func (v Action) Validate() error {
 }
 
 func (v Action) Matches(kind string) bool {
-	return ValidKind(kind) && (v.Host != nil) == IsolationKind(kind)
+	return ValidKind(kind) && (v.Host != nil) == IsolationKind(kind) && (!v.TakenOver() || !CreatesLease(kind))
 }
 
 func (v Action) Equal(other Action) bool { return digest(v) == digest(other) }
@@ -165,7 +182,7 @@ func (v Action) ReadKind() string {
 
 func ReadAction(raw []byte) (Action, error) {
 	var v Action
-	fields := []string{"schema_version", "connector_id", "config_sha256", "device_id", "lease_id", "owner_sha256", "target_ip", "requested_at", "expires_at", "reason", "host", "host_id", "asset_id", "asset_revision", "addresses"}
+	fields := []string{"schema_version", "connector_id", "config_sha256", "device_id", "lease_id", "owner_sha256", "target_ip", "requested_at", "expires_at", "reason", "host", "host_id", "asset_id", "asset_revision", "addresses", "origin_sensor_id", "origin_registration_id"}
 	if decodeResponse(raw, fields, 8192, &v) != nil || v.Validate() != nil {
 		return v, ErrInput
 	}

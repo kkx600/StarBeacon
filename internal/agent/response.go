@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -37,6 +38,9 @@ type ResponseService struct {
 	configPath   string
 	configSHA256 string
 	Plugins      *PluginService
+	// clients 在 mu 与 healthMu 同时持有时替换，持有任一把锁即可读取。
+	managed        *managedStore
+	managedClients map[string]bool
 }
 
 func NewResponseService(w *WAL, path string, management ...string) (*ResponseService, error) {
@@ -77,7 +81,9 @@ func (s *ResponseService) CheckConfiguration() response.ConfigCheck {
 	if s == nil || s.configPath == "" {
 		return out
 	}
-	out.RunningCount = len(s.clients)
+	s.healthMu.RLock()
+	out.RunningCount = len(s.clients) - len(s.managedClients)
+	s.healthMu.RUnlock()
 	file, err := response.LoadFile(s.configPath)
 	if err != nil {
 		out.State = "invalid"
@@ -141,10 +147,12 @@ func (s *ResponseService) clientFor(a response.Action, activeOnly bool) (*respon
 	return nil, nil
 }
 func (s *ResponseService) check(ctx context.Context, id string) {
-	client := s.clients[id]
 	s.healthMu.RLock()
-	h := s.health[id]
+	client, h := s.clients[id], s.health[id]
 	s.healthMu.RUnlock()
+	if client == nil {
+		return
+	}
 	h.Status = "unavailable"
 	if device, err := client.Describe(ctx); err == nil {
 		h.Status = "ready"
@@ -152,15 +160,18 @@ func (s *ResponseService) check(ctx context.Context, id string) {
 	}
 	h.ObservedAt = time.Now().UTC()
 	s.healthMu.Lock()
-	s.health[id] = h
-	s.healthMu.Unlock()
+	defer s.healthMu.Unlock()
+	// 核对期间配置可能已经更换，旧连接的结果不再使用。
+	if s.clients[id] == client {
+		s.health[id] = h
+	}
 }
 func (s *ResponseService) Execute(ctx context.Context, c control.Command) (json.RawMessage, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	a, err := response.ReadAction(c.Payload)
 	create := response.CreatesLease(c.Kind)
-	if err != nil || !a.Matches(c.Kind) || a.OwnerSHA256 != response.Owner(c.TenantID, c.SensorID, c.RegistrationID, a.LeaseID) || c.TenantID != s.WAL.TenantID || c.SensorID != s.WAL.SensorID || c.RegistrationID != s.WAL.RegistrationID || create && a.LeaseID != c.ID {
+	if err != nil || !a.Matches(c.Kind) || !a.OwnedBy(c.TenantID, c.SensorID, c.RegistrationID) || c.TenantID != s.WAL.TenantID || c.SensorID != s.WAL.SensorID || c.RegistrationID != s.WAL.RegistrationID || create && a.LeaseID != c.ID {
 		return nil, "response_scope_invalid", response.ErrInput
 	}
 	client, release := s.clientFor(a, create)
@@ -202,7 +213,8 @@ func (s *ResponseService) Execute(ctx context.Context, c control.Command) (json.
 			}
 			return nil
 		}
-		if !create {
+		// 接管的采集器没有原租约的本机记录，先登记再向设备回读。
+		if !create && !a.TakenOver() {
 			return response.ErrUnavailable
 		}
 		if bucket.Stats().KeyN >= 1024 {
@@ -321,7 +333,7 @@ func (s *ResponseService) maintain(ctx context.Context) error {
 }
 
 func (s *ResponseService) validRecord(key string, r responseRecord) error {
-	if r.Action.Validate() != nil || key != r.Action.LeaseID || r.Action.OwnerSHA256 != response.Owner(s.WAL.TenantID, s.WAL.SensorID, s.WAL.RegistrationID, key) || !r.RetainUntil.After(r.Action.RequestedAt) || r.DeviceRuleID != "" && !contract.ValidID(r.DeviceRuleID) {
+	if r.Action.Validate() != nil || key != r.Action.LeaseID || !r.Action.OwnedBy(s.WAL.TenantID, s.WAL.SensorID, s.WAL.RegistrationID) || !r.RetainUntil.After(r.Action.RequestedAt) || r.DeviceRuleID != "" && !contract.ValidID(r.DeviceRuleID) {
 		return response.ErrInput
 	}
 	switch r.Status {
@@ -382,16 +394,15 @@ func (s *ResponseService) protectManagement(ctx context.Context, target string) 
 	return nil
 }
 func (s *ResponseService) Run(ctx context.Context) error {
-	keys := make([]string, 0, len(s.clients))
-	for id := range s.clients {
-		keys = append(keys, id)
-	}
-	var plugins []response.PluginBinding
-	if s.Plugins != nil {
-		plugins = s.Plugins.Bindings()
-	}
 	next := 0
 	for ctx.Err() == nil {
+		s.healthMu.RLock()
+		keys := slices.Sorted(maps.Keys(s.clients))
+		s.healthMu.RUnlock()
+		var plugins []response.PluginBinding
+		if s.Plugins != nil {
+			plugins = s.Plugins.Bindings()
+		}
 		call, cancel := context.WithTimeout(ctx, 10*time.Second)
 		if len(keys) > 0 {
 			s.check(call, keys[next%len(keys)])

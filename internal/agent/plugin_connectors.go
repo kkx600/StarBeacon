@@ -105,7 +105,10 @@ func (r *pluginRuntime) bindConnector() error {
 
 func (s *PluginService) lookupConnector(id, hash string, activeOnly bool) (*response.Client, func()) {
 	s.mu.Lock()
-	for _, profile := range s.profiles {
+	s.healthMu.RLock()
+	profiles := s.profiles
+	s.healthMu.RUnlock()
+	for _, profile := range profiles {
 		if profile.Device.ID != id {
 			continue
 		}

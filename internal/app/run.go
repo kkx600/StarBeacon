@@ -279,6 +279,10 @@ func Run(ctx context.Context, role string, c config.Config) error {
 			return nil
 		})
 		group.Go(func() error {
+			api.RunResponseDevices(run, 5*time.Second)
+			return nil
+		})
+		group.Go(func() error {
 			rules := c.BuiltinRules
 			if rules == "" {
 				rules = sharedFile("rules", "builtin.sbrules")

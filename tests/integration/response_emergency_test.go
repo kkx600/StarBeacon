@@ -270,7 +270,7 @@ func TestEmergencyResponseRevocationUsesOriginalLeaseAndRecordsResults(t *testin
 		"UPDATE sensor_tasks SET state='expired'",
 		"SELECT EXISTS(SELECT 1 FROM sensor_tasks",
 		"SELECT q.emergency_id,q.original_task_id,q.source_kind",
-		"SELECT command,signature,command_sha256,expires_at FROM sensor_tasks",
+		"SELECT command,signature,command_sha256,expires_at,sensor_id,registration_id FROM sensor_tasks",
 		"INSERT INTO sensor_tasks",
 		"UPDATE response_emergency_revocations SET state=$4",
 		"INSERT INTO operation_audits",

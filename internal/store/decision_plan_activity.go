@@ -45,8 +45,7 @@ func (p *Postgres) DecisionPlanActivity(ctx context.Context, u model.Principal, 
 				COALESCE(u.receipt->'result'->'observation'->>'target_ip',u.receipt->'result'->'observation'->>'host_id'),'',u.id
 				FROM sensor_tasks u WHERE u.tenant_id=$1 AND (u.created_by=$2 OR $6) AND u.state='succeeded' AND u.retain_until>now()
 				AND u.kind IN ('response.revoke','response.read','response.isolation.read','response.release') AND u.receipt->'result'->'observation'->>'state' IN ('expired','revoked')
-				AND EXISTS(SELECT 1 FROM tasks t WHERE t.state='succeeded' AND (t.sensor_id,t.registration_id)=(u.sensor_id,u.registration_id)
-					AND (t.receipt->'result'->'observation'->>'lease_id',t.receipt->'result'->'observation'->>'owner_sha256')=
+				AND EXISTS(SELECT 1 FROM tasks t WHERE t.state='succeeded' AND (t.receipt->'result'->'observation'->>'lease_id',t.receipt->'result'->'observation'->>'owner_sha256')=
 					    (u.receipt->'result'->'observation'->>'lease_id',u.receipt->'result'->'observation'->>'owner_sha256'))
 		)
 		SELECT id,at,kind,state,COALESCE(object,''),COALESCE(code,''),task_id FROM activity

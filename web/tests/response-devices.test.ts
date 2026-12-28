@@ -92,7 +92,14 @@ async function view() {
   });
   await router.push('/response/devices');
   await router.isReady();
-  const wrapper = mount(ResponseDevicesView, { global: { plugins: [registerAnt, router] }, attachTo: document.body });
+  const wrapper = mount(ResponseDevicesView, {
+    // 平台配置的设备有单独的用例。
+    global: {
+      plugins: [registerAnt, router],
+      stubs: { ManagedDevices: { render: () => null, methods: { refresh() {} } } },
+    },
+    attachTo: document.body,
+  });
   wrappers.push(wrapper);
   await vi.waitFor(() => expect(wrapper.text()).not.toContain('正在读取数据'));
   await flushPromises();

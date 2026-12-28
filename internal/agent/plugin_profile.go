@@ -25,6 +25,8 @@ type pluginProfile struct {
 	TestHost    string                 `json:"test_host,omitempty"`
 	Script      *scriptProfile         `json:"script,omitempty"`
 	Isolation   *response.HostPolicy   `json:"isolation,omitempty"`
+	// identity 是平台集中配置的摘要，不含本机路径；本机绑定文件中的配置为空。
+	identity string
 }
 
 type scriptProfile struct {
@@ -146,6 +148,9 @@ func (p pluginHealthPlan) valid() bool {
 }
 
 func (p pluginProfile) binding() response.PluginBinding {
+	if p.identity != "" {
+		return response.PluginBinding{PluginID: p.PluginID, DeviceID: p.Device.DeviceID, BindingSHA256: p.identity}
+	}
 	raw, _ := json.Marshal(p)
 	return response.PluginBinding{PluginID: p.PluginID, DeviceID: p.Device.DeviceID, BindingSHA256: control.Digest(raw)}
 }

@@ -144,6 +144,12 @@ func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, s
 			sampleID = &replay.SampleID
 		}
 		var registration string
+		requested := sensor
+		if strings.HasPrefix(kind, "response.") {
+			if sensor, e = responseExecutor(ctx, tx, u.TenantID, sensor, payload); e != nil {
+				return e
+			}
+		}
 		if e = tx.QueryRow(ctx, `SELECT registration_id FROM sensors WHERE tenant_id=$1 AND id=$2 AND active FOR UPDATE`, u.TenantID, sensor).Scan(&registration); e != nil {
 			return e
 		}
@@ -208,7 +214,7 @@ func createAuthorizedTaskTx(ctx context.Context, tx pgx.Tx, u model.Principal, s
 			}
 		}
 		if strings.HasPrefix(kind, "response.") {
-			c.Payload, c.ExpiresAt, e = qualifyResponseTask(ctx, tx, u, sensor, registration, kind, id, now, payload, signer, false)
+			c.Payload, c.ExpiresAt, e = qualifyResponseTask(ctx, tx, u, sensor, registration, requested, kind, id, now, payload, signer, false)
 			if e != nil {
 				return e
 			}
@@ -248,7 +254,7 @@ const taskColumns = `id,sensor_id,kind,state,created_by,created_at,expires_at,re
 func storedResponseCommand(raw []byte) (control.Command, error) {
 	var c control.Command
 	outer := []string{"id", "tenant_id", "sensor_id", "registration_id", "kind", "issued_at", "expires_at", "payload"}
-	fields := append(append([]string{}, outer...), "schema_version", "connector_id", "config_sha256", "device_id", "lease_id", "owner_sha256", "target_ip", "requested_at", "reason", "host", "host_id", "asset_id", "asset_revision", "addresses")
+	fields := append(append([]string{}, outer...), "schema_version", "connector_id", "config_sha256", "device_id", "lease_id", "owner_sha256", "target_ip", "requested_at", "reason", "host", "host_id", "asset_id", "asset_revision", "addresses", "origin_sensor_id", "origin_registration_id")
 	var root map[string]json.RawMessage
 	if contract.JSONFields(string(raw), fields, 8192) != nil || json.Unmarshal(raw, &root) != nil || len(root) != len(outer) {
 		return c, responseapi.ErrInput

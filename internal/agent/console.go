@@ -44,6 +44,9 @@ func (*consoleSessions) CreateSession(context.Context, model.Principal) (string,
 func (*consoleSessions) DeleteSession(context.Context, string) error             { return nil }
 func (*consoleSessions) LoginAudit(context.Context, model.Principal, bool) error { return nil }
 
+// platformPrincipal 是平台经管理通道操作时的本机身份。
+const platformPrincipal = "platform_admin"
+
 // ConsoleHandler 处理经隧道到达的平台请求。每个请求都要带有平台对本机注册身份的签名授权。
 func ConsoleHandler(wal *WAL, key ed25519.PublicKey, statePath string, tasks *TaskManager) http.Handler {
 	sessions := &consoleSessions{}
@@ -60,7 +63,7 @@ func ConsoleHandler(wal *WAL, key ed25519.PublicKey, statePath string, tasks *Ta
 			httpapi.Fail(w, r, 404, "not_found", "接口不存在")
 			return
 		}
-		u := model.Principal{ID: "platform_admin", TenantID: wal.TenantID, Username: consoleUsername(grant.Username), Role: "admin", CSRF: store.Token()}
+		u := model.Principal{ID: platformPrincipal, TenantID: wal.TenantID, Username: consoleUsername(grant.Username), Role: "admin", CSRF: store.Token()}
 		meta := model.RequestMetadata{SourceIP: grant.SourceIP, UserAgent: model.RequestMetadataFrom(r.Context()).UserAgent, RequestID: grant.RequestID}
 		if opening {
 			err := wal.DB.Update(func(tx *bolt.Tx) error {

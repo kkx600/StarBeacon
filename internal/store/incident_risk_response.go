@@ -119,7 +119,6 @@ func loadRiskResponses(ctx context.Context, tx pgx.Tx, tenant string, end time.T
 	 FROM links l LEFT JOIN LATERAL (
 	   SELECT * FROM sensor_tasks t WHERE t.tenant_id=$1 AND t.id=l.task_id AND t.retain_until>now()
 	   UNION ALL SELECT f.* FROM sensor_tasks f JOIN sensor_tasks original ON original.tenant_id=$1 AND original.id=l.task_id
-	    AND original.sensor_id=f.sensor_id AND original.registration_id=f.registration_id
 	    WHERE f.tenant_id=$1 AND l.gateway='' AND f.kind IN ('response.read','response.revoke','response.isolation.read','response.release')
 	    AND f.created_at<$3 AND f.retain_until>now() AND convert_from(f.command,'UTF8')::jsonb->'payload'->>'lease_id'=l.task_id
 	   ORDER BY created_at DESC,id DESC LIMIT 1) t ON true`, tenant, ids, riskDBCutoff(end))
