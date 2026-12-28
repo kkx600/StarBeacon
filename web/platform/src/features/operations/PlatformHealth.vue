@@ -200,7 +200,7 @@ onScopeDispose(() => controller?.abort());
           />
         </div>
       </section>
-      <section class="panel">
+      <section class="panel platform-runtime">
         <div class="panel-header">
           <h2>运行信息</h2>
           <PageHelp title="运行信息"
@@ -208,10 +208,12 @@ onScopeDispose(() => controller?.abort());
           >
         </div>
         <div class="panel-body">
-          <a-descriptions size="small" :column="1"
+          <a-descriptions size="small" :column="{ xs: 1, xl: 3 }"
             ><a-descriptions-item label="版本">{{ result.runtime.version }}</a-descriptions-item
             ><a-descriptions-item label="提交标识"
-              ><span class="technical">{{ result.runtime.commit }}</span></a-descriptions-item
+              ><span class="technical" :title="result.runtime.commit">{{
+                result.runtime.commit?.slice(0, 12)
+              }}</span></a-descriptions-item
             ><a-descriptions-item label="运行协程">{{
               formatNumber(result.runtime.goroutines)
             }}</a-descriptions-item></a-descriptions
@@ -236,12 +238,13 @@ onScopeDispose(() => controller?.abort());
   justify-content: space-between;
   gap: var(--related-gap);
   border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: var(--section-gap);
+  border-radius: 8px;
+  padding: 10px var(--section-gap);
   min-width: 0;
   flex-wrap: wrap;
 }
-.packet-storage .panel-header {
+.packet-storage .panel-header,
+.platform-runtime .panel-header {
   flex-wrap: wrap;
   justify-content: flex-start;
 }

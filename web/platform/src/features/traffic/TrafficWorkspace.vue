@@ -49,7 +49,11 @@ const views = computed(() => [
   <FullTrafficWorkspace v-else-if="view === 'full-traffic'" />
   <PacketAnalysisWorkspace v-else-if="view === 'packet-analysis'" :api="session.api" />
   <template v-else>
-    <PageHeader :title="pageTitle" description="检索和读取探针旁路捕获的实际原包。" />
+    <PageHeader
+      :title="pageTitle"
+      description="检索和读取探针旁路捕获的实际原包。默认留存 180 天，具体到期时间按归档时生效的留存策略确定。"
+      notice="单个切片只覆盖实际捕获的时间段，完整连接可能跨多个切片。"
+    />
     <PacketArchiveWorkspace
       :api="session.api"
       :analysis="session.current.value?.role === 'admin'"

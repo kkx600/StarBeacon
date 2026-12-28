@@ -166,9 +166,6 @@ onScopeDispose(() => {
   <ResponseDeviceFilters :model="filters" :pending="pending" @search="search" @reset="reset" />
   <a-alert v-if="filterError" type="error" show-icon :message="filterError" class="section-gap" />
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <h2>设备目录</h2>
-    </div>
     <div v-if="error && items.length" class="panel-body">
       <a-alert
         type="warning"

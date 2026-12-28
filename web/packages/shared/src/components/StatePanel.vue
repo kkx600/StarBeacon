@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { Empty } from 'ant-design-vue';
 import { refreshing } from '../refresh';
 
 const props = defineProps<{
@@ -35,7 +36,7 @@ const waiting = computed(() => props.loading && !(refreshing.value && settled.va
     <a-button @click="emit('retry')">{{ action ?? '重试' }}</a-button>
   </div>
   <div v-else-if="empty" v-bind="$attrs" class="state-panel">
-    <a-empty :description="title ? undefined : (description ?? '暂无记录')">
+    <a-empty :image="Empty.PRESENTED_IMAGE_SIMPLE" :description="title ? undefined : (description ?? '暂无记录')">
       <template v-if="title" #description>
         <strong class="empty-heading" role="heading" aria-level="3">{{ title }}</strong>
         <span v-if="description">{{ description }}</span>
@@ -50,7 +51,7 @@ const waiting = computed(() => props.loading && !(refreshing.value && settled.va
 
 <style scoped>
 .state-panel {
-  min-height: 280px;
+  min-height: 220px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -65,6 +66,10 @@ const waiting = computed(() => props.loading && !(refreshing.value && settled.va
   margin: 0;
   line-height: 1.6;
   max-width: 65ch;
+}
+.state-panel :deep(.ant-empty) {
+  margin-block: 0;
+  color: var(--muted);
 }
 .empty-heading {
   display: block;

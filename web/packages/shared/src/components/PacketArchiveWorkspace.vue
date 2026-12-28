@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from './PageActions.vue';
 import RefreshControl from './RefreshControl.vue';
 import { useFeedback } from '../composables/useFeedback';
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
@@ -20,7 +21,6 @@ import { usePacketArchives } from '../usePacketArchives';
 import { formatNumber, formatBytes } from '../utils/format';
 import { formatTime } from '../types';
 import StatePanel from './StatePanel.vue';
-import PageHelp from './PageHelp.vue';
 import ListFilters from './ListFilters.vue';
 import ListTable from './ListTable.vue';
 import ListPager from './ListPager.vue';
@@ -193,27 +193,16 @@ function inspect(row: PacketRecord) {
     class="section-gap"
   />
   <section class="panel">
-    <div class="table-toolbar">
-      <div>
-        <h2>归档记录</h2>
-        <PageHelp title="归档记录">
-          <p v-if="local">本机展示最近 200 条捕获与确认记录。平台持久确认后本机回收原件，已归档数据可在主平台查询。</p>
-          <p v-else>默认留存 180 天，具体到期时间按归档时生效的留存策略确定。</p>
-          <p>单个切片只覆盖实际捕获的时间段，完整连接可能跨多个切片。</p>
-        </PageHelp>
-        <StatusTag
-          v-if="local && page.health"
-          :value="packetStates[page.health.state] ?? '状态待核查'"
-          :tone="statusTone(packetTones, page.health.state)"
-        />
-      </div>
-      <div class="table-row-actions">
-        <a-button v-if="!local" :disabled="pending || !!error || !exportArchives.length" @click="exportOpen = true"
-          >会话导出{{ exportArchives.length ? `（${exportArchives.length}）` : '' }}</a-button
-        >
-        <RefreshControl :loading="pending" @refresh="refresh" />
-      </div>
-    </div>
+    <PageActions
+      ><StatusTag
+        v-if="local && page.health"
+        :value="packetStates[page.health.state] ?? '状态待核查'"
+        :tone="statusTone(packetTones, page.health.state)" />
+      <a-button v-if="!local" :disabled="pending || !!error || !exportArchives.length" @click="exportOpen = true"
+        >会话导出{{ exportArchives.length ? `（${exportArchives.length}）` : '' }}</a-button
+      >
+      <RefreshControl :loading="pending" @refresh="refresh"
+    /></PageActions>
     <MetricBar
       v-if="local && page.health"
       embedded
@@ -274,12 +263,14 @@ function inspect(row: PacketRecord) {
             >
             <a-button type="link" size="small" @click="view(record)">查看</a-button
             ><a-button
+              v-if="!local || canDownloadPacket(record)"
               type="link"
               size="small"
               :disabled="!canDownloadPacket(record) || !packetCapture(record).packets"
               @click="inspect(record)"
               >协议查看</a-button
             ><a-button
+              v-if="!local || canDownloadPacket(record)"
               type="link"
               size="small"
               :disabled="!canDownloadPacket(record) || !!downloading"

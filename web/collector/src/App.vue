@@ -30,13 +30,6 @@ const activeWorkspace = computed(() => {
   if (!item || !sections.value.some(section => section.id === item.id)) return;
   return { key: item.id, label: item.title, path: route.path };
 });
-const breadcrumbs = computed(() => {
-  const item = workspace.value;
-  return [
-    ...(item ? [{ label: item.title }] : []),
-    ...(route.meta.title && route.meta.title !== item?.title ? [{ label: String(route.meta.title) }] : []),
-  ];
-});
 function navigate(key: string) {
   const item = sections.value.find(item => 'workspace:' + item.id === key);
   const { task: ignoredTask, ...query } = route.query;
@@ -74,7 +67,6 @@ async function logout() {
         navigation-label="采集器导航"
         :username="user?.username ?? ''"
         :current="'workspace:' + String(route.meta.navWorkspace ?? '')"
-        :breadcrumbs="breadcrumbs"
         :items="items"
         :active-workspace="activeWorkspace"
         @navigate="navigate"

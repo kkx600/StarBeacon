@@ -57,13 +57,7 @@ const iconMap = {
 const pageId = computed(() => pageIdForRoute(route));
 const current = computed(() => pageById.get(pageId.value));
 const title = computed(() => current.value?.title ?? (route.path === '/catalog' ? '页面目录' : '访问状态'));
-const groupTitle = computed(() => groups.find(group => group.id === current.value?.group)?.title ?? '星烽 StarBeacon');
 const workspace = computed(() => workspaceForPage.get(pageId.value));
-const breadcrumbs = computed(() =>
-  [groupTitle.value, workspace.value?.title, title.value]
-    .filter((title, index, titles): title is string => !!title && title !== titles[index - 1])
-    .map(label => ({ label })),
-);
 const items = groups.map(group => {
   const icon = () => h(iconMap[group.icon]!);
   const children = workspaces
@@ -122,7 +116,6 @@ function navigate(path: string) {
     username="陈宁"
     :current="`workspace:${workspace?.id ?? pageId}`"
     :brand-target="prototypePath('overview')"
-    :breadcrumbs="breadcrumbs"
     :items="items"
     :active-workspace="activeWorkspace"
     :initial-workspaces="initialWorkspaces"

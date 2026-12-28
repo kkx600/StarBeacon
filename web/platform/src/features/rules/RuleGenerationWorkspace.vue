@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import {
@@ -14,7 +15,6 @@ import { formatBytes } from '@starbeacon/shared/utils/format.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
-import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
 import RuleEditorField from '@starbeacon/shared/components/RuleEditorField.vue';
@@ -279,19 +279,10 @@ onScopeDispose(() => {
     ><template #action><a-button :loading="busy" @click="confirm">确认原请求</a-button></template></a-alert
   >
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <div class="heading-with-help">
-        <h2>AI 规则生成</h2>
-        <PageHelp title="AI 规则生成">
-          <p>根据自然语言与离线样本生成候选，保留材料引用、模型修订和人工采纳记录。</p>
-          <p>候选仅限 alert 检测规则。原生语法、误报率和检测结论需独立验证。</p>
-        </PageHelp>
-      </div>
-      <div class="filter-actions">
-        <a-button :loading="pending" @click="generation.refresh">刷新记录</a-button>
-        <a-button type="primary" :disabled="!available || frozen" @click="openCreate">生成规则</a-button>
-      </div>
-    </div>
+    <PageActions>
+      <a-button :loading="pending" @click="generation.refresh">刷新记录</a-button>
+      <a-button type="primary" :disabled="!available || frozen" @click="openCreate">生成规则</a-button>
+    </PageActions>
     <div v-if="!pending && !error && !available" class="panel-body">
       <a-alert
         type="warning"

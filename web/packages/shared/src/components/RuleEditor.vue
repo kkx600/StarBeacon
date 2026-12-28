@@ -13,7 +13,9 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 const element = shallowRef<HTMLDivElement>(),
-  diagnostics = computed(() => inspectRules(props.modelValue));
+  // 尚未输入时不提示错误，是否为空由提交时检查。
+  empty = computed(() => !props.modelValue.trim()),
+  diagnostics = computed(() => (empty.value ? [] : inspectRules(props.modelValue)));
 const access = new Compartment();
 let view: EditorView | undefined,
   external = false;
@@ -103,7 +105,7 @@ onScopeDispose(() => view?.destroy());
     <div ref="element" class="rule-editor-input" />
     <div v-if="!readonly" class="rule-editor-status" aria-live="polite">
       <span :class="diagnostics.length ? 'rule-editor-error' : ''"
-        >{{ diagnostics.length ? `${diagnostics.length} 处基础检查问题` : '基础检查通过' }} ·
+        >{{ empty ? '尚未输入规则' : diagnostics.length ? `${diagnostics.length} 处基础检查问题` : '基础检查通过' }} ·
         {{ modelValue.split('\n').length }} 行</span
       >
       <small>关键词、变量与引擎兼容性以目标探针的原生装载检查为准。</small>

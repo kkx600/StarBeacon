@@ -91,10 +91,6 @@ async function publish() {
   </PageHeader>
   <a-alert v-if="actionError && !open" type="warning" :message="actionError" class="section-gap" />
   <section class="panel section-gap">
-    <div class="panel-header">
-      <h2>分类保留策略</h2>
-      <span class="muted">{{ data ? data.items.length : '—' }} 类</span>
-    </div>
     <StatePanel
       :loading="pending && !data"
       :error="error"

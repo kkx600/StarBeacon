@@ -40,14 +40,16 @@ export const collectorScreens: readonly CollectorScreen[] = [
     workspace: 'network',
     path: '/network/archives',
     title: '原包归档',
-    description: '查看本机原包目录、待确认制品和平台确认状态。',
+    description:
+      '查看本机最近 200 条捕获与确认记录。平台持久确认后本机回收原件，已归档数据可在主平台查询。单个切片只覆盖实际捕获的时间段。',
   },
   {
     view: 'syslog',
     workspace: 'network',
     path: '/network/syslog',
     title: 'Syslog 接收',
-    description: '查看已登记来源的监听及接收观测；来源配置由部署管理员维护。',
+    description:
+      '查看已登记来源的监听及接收观测；来源由本机私有文件登记，由部署管理员维护。接收计数从本次启动开始，持久保存代表本地队列写入。',
   },
   {
     view: 'identity',
@@ -61,21 +63,22 @@ export const collectorScreens: readonly CollectorScreen[] = [
     workspace: 'rules',
     path: '/rules/samples',
     title: '样本与重放',
-    description: '导入 PCAP、PCAPNG 或 HTTP Raw，或从本机归档取包，用当前规则或指定规则离线检测。',
+    description:
+      '导入 PCAP、PCAPNG 或 HTTP Raw，或从本机归档取包，用当前规则或指定规则离线检测。支持 PCAP / PCAPNG（100 MiB）和 HTTP Raw（2 MiB），样本默认保留 180 天。',
   },
   {
     view: 'tasks',
     workspace: 'rules',
     path: '/rules/tasks',
     title: '任务记录',
-    description: '查看本机执行任务、固定回执及仍需核对的未知结果。',
+    description: '查看最近 200 项本地及平台任务、固定回执及仍需核对的未知结果。',
   },
   {
     view: 'responses',
     workspace: 'response',
     path: '/response/devices',
     title: '联动设备',
-    description: '核对本机联动设备和运行配置；设备动作由主平台授权下发。',
+    description: '核对本机联动设备和运行配置；管理地址和凭据引用由本机私有文件管理，设备动作由主平台授权下发。',
   },
 ];
 

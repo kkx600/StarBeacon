@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { shallowRef } from 'vue';
@@ -7,7 +8,6 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { statusTone } from '@starbeacon/shared/statusTones.ts';
 import { useRuleSync } from './useRuleSync';
@@ -37,22 +37,14 @@ function configure(id: string) {
 }
 </script>
 <template>
-  <div class="panel table-toolbar section-gap">
-    <div class="heading-with-help">
-      <h2>规则自动同步</h2>
-      <PageHelp title="规则自动同步"
-        ><p>平台持续核对获批的固定修订，再由采集器执行。已下发的任务须独立核对结果。</p></PageHelp
-      >
-    </div>
-    <a-space
-      ><RefreshControl :loading="state.pending.value" @refresh="state.refresh" /><a-button
-        type="primary"
-        :disabled="state.saving.value || !!state.unconfirmed.value"
-        @click="state.open(null)"
-        >创建同步计划</a-button
-      ></a-space
-    >
-  </div>
+  <PageActions
+    ><RefreshControl :loading="state.pending.value" @refresh="state.refresh" /><a-button
+      type="primary"
+      :disabled="state.saving.value || !!state.unconfirmed.value"
+      @click="state.open(null)"
+      >创建同步计划</a-button
+    ></PageActions
+  >
   <a-alert
     v-if="state.unconfirmed.value && state.editing.value === undefined"
     type="warning"

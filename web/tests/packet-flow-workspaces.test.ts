@@ -186,7 +186,7 @@ describe('全流量工程页面', () => {
       await wrapper.get('input[aria-label="端点 A"]').setValue('192.0.2.0/24');
       await wrapper
         .findAll('button')
-        .find(item => item.text() === '查询')!
+        .find(item => item.text().replace(' ', '') === '查询')!
         .trigger('click');
       await flushPromises();
       expect(request).toHaveBeenLastCalledWith(

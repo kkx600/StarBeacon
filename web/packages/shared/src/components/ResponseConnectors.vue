@@ -7,7 +7,6 @@ import type { ResponseConnector } from '../response';
 import { responseStates, readyConnector } from '../response';
 import { formatTime } from '../types';
 import StatePanel from './StatePanel.vue';
-import PageHelp from './PageHelp.vue';
 import ListTable from './ListTable.vue';
 import StatusTag from './StatusTag.vue';
 import { tablePagination } from '../pagination';
@@ -65,15 +64,6 @@ function condition(record: ResponseConnector) {
 </script>
 <template>
   <section class="panel">
-    <div class="table-toolbar">
-      <div>
-        <h2>联动设备</h2>
-        <PageHelp title="联动设备">
-          <p>固定 HTTPS 管理地址和凭据引用由本机私有文件管理。</p>
-          <p>设备身份与原生 TTL 核验后，平台管理员可通过此采集器提交限时联动任务。</p>
-        </PageHelp>
-      </div>
-    </div>
     <StatePanel
       :empty="!items.length"
       description="尚未登记联动设备。请配置采集器的 HTTP 连接器文件，并核对设备接口版本与目标保护范围。"

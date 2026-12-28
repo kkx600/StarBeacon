@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router';
 import { Result as AResult } from 'ant-design-vue';
+import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import { safeReturnPath } from '@starbeacon/shared/utils/history.ts';
 const route = useRoute(),
   router = useRouter();
@@ -12,12 +13,7 @@ function login() {
 }
 </script>
 <template>
-  <header class="page-header">
-    <div>
-      <h1>访问受限</h1>
-      <p class="page-description">当前账号没有采集器本地管理权限。请使用具有管理权限的账号登录。</p>
-    </div>
-  </header>
+  <PageHeader title="访问受限" description="当前账号没有采集器本地管理权限。请使用具有管理权限的账号登录。" />
   <section class="panel">
     <AResult
       status="403"

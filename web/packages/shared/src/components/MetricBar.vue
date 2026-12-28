@@ -49,17 +49,19 @@ const displayed = computed(() =>
 .metric-bar {
   display: flex;
   min-width: 0;
-  padding: var(--related-gap) 0;
-  margin-bottom: var(--related-gap);
+  padding: 12px 0;
+  margin-bottom: var(--section-gap);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 4%, transparent);
 }
 .metric-bar[data-embedded] {
   margin-bottom: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
 }
 .metric-item {
   display: flex;
@@ -86,14 +88,21 @@ const displayed = computed(() =>
 .metric-value {
   min-width: 0;
   color: var(--text);
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
-  line-height: 28px;
+  line-height: 30px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+/* 标签独占一行，数值与说明同在第二行。 */
+.metric-label {
+  flex: 1 0 100%;
+  color: var(--field-label);
+  font-size: 13px;
+}
 .metric-suffix {
-  margin-inline-start: 5px;
+  margin-inline-start: 4px;
+  font-size: 13px;
 }
 .metric-value[data-tone='warning'] {
   color: var(--warning);

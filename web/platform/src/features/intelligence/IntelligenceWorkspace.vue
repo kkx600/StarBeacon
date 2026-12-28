@@ -340,9 +340,7 @@ const fieldCoverage = {
   <a-alert v-if="note" type="warning" show-icon :message="note" class="intel-notice" />
   <section class="panel table-panel intel-table" :aria-label="screen.label">
     <div class="table-toolbar">
-      <h2>
-        {{ screen.label }} <span v-if="!busy && !error" class="count">{{ result.total }} 条</span>
-      </h2>
+      <span class="muted">{{ busy || error ? '' : `共 ${result.total} 条` }}</span>
       <div class="table-row-actions">
         <RouterLink v-if="jobID" :to="base + '/history'">返回历史回溯</RouterLink>
         <a-select
@@ -547,12 +545,6 @@ const fieldCoverage = {
 }
 .intel-id {
   font-size: 12px;
-}
-.count {
-  margin-inline-start: var(--related-gap);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
 }
 .intel-details {
   display: grid;

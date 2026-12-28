@@ -2,7 +2,7 @@
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { refreshing } from '@starbeacon/shared/refresh.ts';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
-import { DownloadOutlined, SearchOutlined } from '@ant-design/icons-vue';
+import { DownloadOutlined } from '@ant-design/icons-vue';
 import { Select as ASelect } from 'ant-design-vue';
 import { RouterLink } from 'vue-router';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
@@ -219,7 +219,7 @@ onScopeDispose(stopDownload);
   </PageHeader>
   <MetricBar v-if="(!pending || refreshing) && !error" :items="metrics" />
 
-  <ListFilters label="会话检索" wide>
+  <ListFilters label="会话检索" :columns="4">
     <TimeRangeField v-model:preset="fields.hours" :preset-options="flowWindows" label="时间" />
     <label
       ><span>端点 A</span
@@ -250,16 +250,14 @@ onScopeDispose(stopDownload);
         :options="retentions"
         allow-clear
     /></label>
+    <TimeRangeField v-if="fields.hours === 0" v-model:start="fields.start" v-model:end="fields.end" required />
+    <label v-if="choices.length"
+      ><span>采集器</span
+      ><ASelect v-model:value="fields.sensor" aria-label="采集器" placeholder="全部" :options="choices" allow-clear
+    /></label>
     <template #actions>
-      <a-button type="primary" :loading="pending" @click="search"><SearchOutlined />查询</a-button>
+      <a-button type="primary" :loading="pending" @click="search">查询</a-button>
       <a-button @click="reset">重置</a-button>
-    </template>
-    <template #advanced>
-      <TimeRangeField v-if="fields.hours === 0" v-model:start="fields.start" v-model:end="fields.end" required />
-      <label v-if="choices.length"
-        ><span>采集器</span
-        ><ASelect v-model:value="fields.sensor" aria-label="采集器" placeholder="全部" :options="choices" allow-clear
-      /></label>
     </template>
   </ListFilters>
   <a-alert
@@ -269,15 +267,7 @@ onScopeDispose(stopDownload);
     show-icon
     :message="validation || downloadError"
   />
-  <a-alert
-    v-if="result.total > 10000"
-    type="info"
-    class="section-gap"
-    message="列表可浏览前 10,000 条。请缩小范围后检索。"
-    show-icon
-  />
   <section class="panel">
-    <div class="panel-header"><h2>会话分段</h2></div>
     <StatePanel
       :loading="pending"
       :error="error"

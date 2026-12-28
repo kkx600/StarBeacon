@@ -60,22 +60,22 @@ function oklab(channels) {
 const failures = [];
 const derived = { ...theme.defaultAlgorithm({ ...theme.defaultSeed, ...appTheme.token }), ...appTheme.token };
 const expectedSeeds = {
-  colorPrimary: '#2f54eb',
-  colorSuccess: '#3a9e50',
-  colorWarning: '#e08a00',
-  colorError: '#e5484d',
-  colorInfo: '#2f54eb',
+  colorPrimary: '#2563eb',
+  colorSuccess: '#16a34a',
+  colorWarning: '#e8890c',
+  colorError: '#e5383b',
+  colorInfo: '#2563eb',
 };
 for (const [key, value] of Object.entries(expectedSeeds)) {
   if (componentSeeds[key] !== value || derived[key] !== value) failures.push(`组件基础色与设计规范不一致：${key}`);
 }
-// 提示表面由主题显式指定：信息提示为纯灰，其余与业务标签共用浅底。
+// 提示表面由主题显式指定，与业务标签共用浅底。
 for (const [key, expected] of Object.entries({
-  colorInfoBg: '#fafafa',
-  colorInfoBorder: '#e5e5e5',
-  colorSuccessBg: '#ecf8ee',
-  colorWarningBg: '#fff4dc',
-  colorErrorBg: '#fdeceb',
+  colorInfoBg: '#eff5ff',
+  colorInfoBorder: '#cfdffc',
+  colorSuccessBg: '#e8f7ee',
+  colorWarningBg: '#fff5e0',
+  colorErrorBg: '#fdecec',
 })) {
   if (derived[key] !== expected || componentSurfaces[key] !== expected)
     failures.push(`提示表面与设计规范不一致：${key}`);
@@ -116,7 +116,7 @@ for (const name of [
     failures.push(`控件单独覆盖组件颜色：${name}`);
 }
 if (
-  palette.workspace !== '#f4f4f4' ||
+  palette.workspace !== '#f3f6fb' ||
   palette.surface !== '#ffffff' ||
   appTheme.token.colorBgLayout !== palette.workspace ||
   appTheme.token.colorBgContainer !== palette.surface
@@ -168,7 +168,7 @@ const textPairs = [
   ),
 ];
 const graphicPairs = [
-  ...['primary', 'teal', 'violet', 'chartOrange', 'chartNeutral'].map(foreground => [foreground, 'surface']),
+  ...['primary', 'teal', 'violet', 'chartOrange', 'chartNeutral', 'lowDot'].map(foreground => [foreground, 'surface']),
   ...screenChartColorKeys.map(foreground => [foreground, 'screenPanel']),
 ];
 for (const [pairs, minimum] of [
@@ -209,7 +209,7 @@ for (const dir of ['web/platform/src', 'web/collector/src', 'web/packages/shared
 const variables = new Set(
   Object.keys(palette).map(key => '--' + key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())),
 );
-for (const { source } of files) for (const match of source.matchAll(/(--[\w-]+)\s*:/g)) variables.add(match[1]);
+for (const { source } of files) for (const match of source.matchAll(/(--[\w-]+)['"]?\s*:/g)) variables.add(match[1]);
 for (const { file, source } of files) {
   for (const match of source.matchAll(/var\(\s*(--[\w-]+)/g))
     if (!variables.has(match[1])) failures.push(`未定义的颜色或布局变量：${file} ${match[1]}`);

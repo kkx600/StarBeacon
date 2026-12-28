@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import { onScopeDispose, shallowRef } from 'vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import ProbeIdentitySummary from '@starbeacon/shared/components/ProbeIdentitySummary.vue';
@@ -12,10 +13,7 @@ onScopeDispose(() => clearInterval(timer));
 </script>
 <template>
   <section class="panel section-gap">
-    <div class="panel-header">
-      <h2>平台通信身份</h2>
-      <a-button :loading="pending" @click="refresh">刷新证书状态</a-button>
-    </div>
+    <PageActions><a-button :loading="pending" @click="refresh">刷新证书状态</a-button></PageActions>
     <div class="panel-body">
       <StatePanel
         :loading="pending"

@@ -1,10 +1,19 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import type { AlertProgress } from './overview';
 
-defineProps<{ progress?: AlertProgress }>();
+const props = defineProps<{ progress?: AlertProgress }>();
+const summary = computed(() => {
+  const progress = props.progress;
+  if (progress?.state === 'complete') return '';
+  if (progress?.state === 'pending') return `告警来源已确认送齐 ${progress.confirmed} / ${progress.expected} 个。`;
+  if (progress?.state === 'unlisted') return '索引内另有清单未能核对的告警。';
+  if (progress?.state === 'unmonitored') return '本期有未登记告警来源的时段。';
+  return '本期缺少可核实的告警来源范围，告警数量按已观测统计。';
+});
 const columns = [
   { title: '来源编号', dataIndex: 'id', width: 146, ellipsis: true },
   { title: '来源名称', dataIndex: 'name', width: 144, ellipsis: true },
@@ -14,18 +23,10 @@ const columns = [
 ];
 </script>
 <template>
-  <section v-if="progress?.state !== 'complete'" class="panel section-gap">
-    <div class="panel-header source-header">
-      <h2>告警来源进度</h2>
-      <p class="source-summary" v-if="progress?.state === 'pending'">
-        已确认送齐 {{ progress.confirmed }} / {{ progress.expected }} 个来源。
-      </p>
-      <p class="source-summary" v-else-if="progress?.state === 'unlisted'">索引内另有清单未能核对的告警。</p>
-      <p class="source-summary" v-else-if="progress?.state === 'unmonitored'">本期有未登记告警来源的时段。</p>
-      <p class="source-summary" v-else>本期缺少可核实的告警来源范围。</p>
-    </div>
+  <p v-if="summary" class="source-summary">{{ summary }}</p>
+  <section v-if="progress?.pending?.length" class="panel table-panel section-gap">
+    <div class="table-toolbar"><h2>未送齐的告警来源</h2></div>
     <ListTable
-      v-if="progress?.pending?.length"
       :columns="columns"
       :data-source="[...progress.pending]"
       row-key="id"
@@ -47,12 +48,9 @@ const columns = [
   </section>
 </template>
 <style scoped>
-.source-header {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-}
 .source-summary {
-  margin: 0;
+  margin: 0 0 var(--section-gap);
   color: var(--muted);
+  font-size: 13px;
 }
 </style>

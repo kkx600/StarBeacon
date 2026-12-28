@@ -11,7 +11,8 @@ const props = withDefaults(
 const grid = ref<HTMLElement>();
 const expanded = ref(false),
   extra = ref(0),
-  chosen = ref(0);
+  chosen = ref(0),
+  inline = ref(false);
 const limit = computed(() => (props.columns && props.columns > 2 ? props.columns - 1 : 0));
 const collapsed = computed(() => extra.value > 0 && !expanded.value);
 
@@ -23,11 +24,13 @@ function filled(field: Element): boolean {
   return input || (choice !== '' && !/^(全部|不限|所有)/.test(choice));
 }
 function arrange() {
-  if (!grid.value || !limit.value) return;
+  if (!grid.value || !props.columns) return;
   const fields = [...grid.value.children].filter(child => !child.matches(exempt));
   // 时间区间占两列。只多出一列时直接显示，收起它省不出空间。
   const spans = fields.map(field => (field.matches('.time-pair') ? 2 : 1));
   const total = spans.reduce((sum, span) => sum + span, 0);
+  inline.value = total === props.columns;
+  if (!limit.value) return;
   let used = 0;
   const hidden = total > limit.value + 1 ? fields.filter((_field, index) => (used += spans[index]!) > limit.value) : [];
   for (const field of fields) field.toggleAttribute('data-filter-extra', hidden.includes(field));
@@ -45,6 +48,7 @@ onUpdated(arrange);
       class="filter-grid"
       :class="{ 'filter-grid-wide': wide }"
       :data-columns="columns"
+      :data-inline="inline || undefined"
       :data-collapsed="collapsed || undefined"
     >
       <slot />

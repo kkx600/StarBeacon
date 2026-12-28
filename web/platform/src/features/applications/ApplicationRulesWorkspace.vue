@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
@@ -8,7 +9,6 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
@@ -215,29 +215,20 @@ onScopeDispose(() => {
       </div>
       <template #actions>
         <a-button type="primary" html-type="submit" :disabled="model.pending.value">检索</a-button>
-        <RefreshControl :loading="model.pending.value" @refresh="refresh" />
       </template>
     </ListFilters>
   </form>
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <div class="heading-with-help">
-        <h2>应用识别规则</h2>
-        <PageHelp title="应用识别规则">
-          <p>编辑或停用后，通过签名任务部署到指定探针。应用字节计量来自流计量关联，产品匹配提供分类依据。</p>
-          <p>最多支持 128 条规则，历史修订默认保留 180 天，当前配置持续保留。</p>
-        </PageHelp>
-      </div>
-      <div class="filter-actions">
-        <a-button :disabled="model.pending.value" @click="test(null)">验证启用规则</a-button>
-        <a-button v-if="canEdit" :disabled="deployment.busy.value || model.busy.value" @click="deploy">{{
-          deployment.unconfirmed.value ? '核对应用部署' : '部署到探针'
-        }}</a-button>
-        <a-button v-if="canEdit" type="primary" :disabled="model.busy.value" @click="edit(null)">{{
-          model.unconfirmed.value ? '核对原提交' : '创建规则'
-        }}</a-button>
-      </div>
-    </div>
+    <PageActions
+      ><RefreshControl :loading="model.pending.value" @refresh="refresh" />
+      <a-button :disabled="model.pending.value" @click="test(null)">验证启用规则</a-button>
+      <a-button v-if="canEdit" :disabled="deployment.busy.value || model.busy.value" @click="deploy">{{
+        deployment.unconfirmed.value ? '核对应用部署' : '部署到探针'
+      }}</a-button>
+      <a-button v-if="canEdit" type="primary" :disabled="model.busy.value" @click="edit(null)">{{
+        model.unconfirmed.value ? '核对原提交' : '创建规则'
+      }}</a-button>
+    </PageActions>
     <StatePanel
       :loading="model.pending.value"
       :error="model.error.value"

@@ -8,8 +8,9 @@ import {
   SafetyCertificateOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue';
-import { Avatar as AAvatar, Breadcrumb as ABreadcrumb, Dropdown as ADropdown, Menu as AMenu } from 'ant-design-vue';
+import { Avatar as AAvatar, Dropdown as ADropdown, Menu as AMenu } from 'ant-design-vue';
 import NavigationMenu, { type NavigationItem } from './NavigationMenu.vue';
+import { providePageBar } from '../pageBar';
 
 export interface ShellWorkspace {
   key: string;
@@ -17,8 +18,8 @@ export interface ShellWorkspace {
   path: string;
 }
 
-const ABreadcrumbItem = ABreadcrumb.Item;
 const AMenuItem = AMenu.Item;
+providePageBar();
 const props = withDefaults(
   defineProps<{
     title: string;
@@ -29,7 +30,6 @@ const props = withDefaults(
     navigationLabel?: string;
     allowPasswordChange?: boolean;
     showAssistant?: boolean;
-    breadcrumbs?: { label: string; path?: string }[];
     activeWorkspace?: ShellWorkspace;
     initialWorkspaces?: ShellWorkspace[];
   }>(),
@@ -59,7 +59,7 @@ watch(
     <a-layout-sider
       class="shell-sidebar"
       :collapsed="collapsed"
-      :width="220"
+      :width="212"
       theme="light"
       collapsible
       :trigger="null"
@@ -98,12 +98,18 @@ watch(
           <a-button type="text" :aria-label="collapsed ? '展开导航' : '收起导航'" @click="collapsed = !collapsed">
             <MenuUnfoldOutlined v-if="collapsed" /><MenuFoldOutlined v-else />
           </a-button>
-          <a-breadcrumb v-if="breadcrumbs?.length" class="shell-breadcrumb" aria-label="当前位置">
-            <a-breadcrumb-item v-for="(item, index) in breadcrumbs" :key="index">
-              <a-button v-if="item.path" type="link" @click="emit('navigate', item.path)">{{ item.label }}</a-button>
-              <span v-else :aria-current="index === breadcrumbs.length - 1 ? 'page' : undefined">{{ item.label }}</span>
-            </a-breadcrumb-item>
-          </a-breadcrumb>
+          <nav v-if="visited.length || $slots['workspace-actions']" class="workspace-tabs" aria-label="已访问工作区">
+            <button
+              v-for="workspace in visited"
+              :key="workspace.key"
+              type="button"
+              :aria-current="workspace.key === activeWorkspace?.key ? 'page' : undefined"
+              @click="emit('navigate', workspace.path)"
+            >
+              {{ workspace.label }}
+            </button>
+            <slot name="workspace-actions" />
+          </nav>
           <span v-else class="header-title">{{ title }}</span>
         </div>
         <div class="topbar-actions">
@@ -138,19 +144,6 @@ watch(
           </a-dropdown>
         </div>
       </a-layout-header>
-      <nav v-if="visited.length || $slots['workspace-actions']" class="workspace-tabs" aria-label="已访问工作区">
-        <button
-          v-for="workspace in visited"
-          :key="workspace.key"
-          type="button"
-          :aria-current="workspace.key === activeWorkspace?.key ? 'page' : undefined"
-          @click="emit('navigate', workspace.path)"
-        >
-          <span v-if="workspace.key === activeWorkspace?.key" class="tab-dot" aria-hidden="true"></span>
-          {{ workspace.label }}
-        </button>
-        <slot name="workspace-actions" />
-      </nav>
       <a-layout-content class="app-content content-area"><slot /></a-layout-content>
       <footer v-if="$slots.footer" class="app-footer"><slot name="footer" /></footer>
     </a-layout>
@@ -183,19 +176,34 @@ watch(
   min-height: 0;
   overflow: hidden auto;
   border-inline-end: 0;
-  padding: 0 5px;
+  padding: 4px 4px 12px;
 }
 .main-menu :deep(.ant-menu-submenu-title),
 .main-menu :deep(.ant-menu-item) {
-  height: 41px;
-  line-height: 41px;
+  height: 38px;
+  margin-block: 2px;
+  line-height: 38px;
+}
+.main-menu :deep(.anticon) {
+  color: var(--muted);
 }
 .main-menu :deep(.ant-menu-sub .ant-menu-item) {
+  height: 34px;
+  line-height: 34px;
   font-size: 13px;
+  color: var(--field-label);
 }
-.main-menu :deep(.ant-menu-item-selected) {
+.main-menu :deep(.ant-menu-submenu-selected > .ant-menu-submenu-title) {
+  font-weight: 600;
+}
+.main-menu :deep(.ant-menu-submenu-selected > .ant-menu-submenu-title .anticon),
+.main-menu :deep(.ant-menu-item-selected .anticon) {
+  color: var(--link);
+}
+.main-menu :deep(.ant-menu-item.ant-menu-item-selected) {
   background: var(--nav-selected);
   color: var(--link);
+  font-weight: 600;
 }
 .is-collapsed .main-menu {
   padding: 0;
@@ -220,7 +228,7 @@ watch(
   padding: 0;
 }
 .app-header {
-  height: 56px;
+  height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -239,8 +247,7 @@ watch(
   align-items: center;
   gap: var(--related-gap);
 }
-.topbar-left,
-.shell-breadcrumb {
+.topbar-left {
   flex: 1;
   min-width: 0;
 }
@@ -248,32 +255,12 @@ watch(
   flex: none;
   white-space: nowrap;
 }
-.shell-breadcrumb {
-  font-size: 12px;
-  overflow: hidden;
-}
-.shell-breadcrumb :deep(ol) {
-  flex-wrap: nowrap;
-}
-.shell-breadcrumb :deep(li) {
-  flex: none;
-  white-space: nowrap;
-}
-.shell-breadcrumb :deep(li:last-child),
 .header-title,
 .header-user {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.shell-breadcrumb :deep(li:last-child) {
-  flex: 0 1 auto;
-}
-.shell-breadcrumb :deep(.ant-btn) {
-  height: auto;
-  padding: 0;
-  font-size: inherit;
 }
 .header-title {
   color: var(--muted);
@@ -298,49 +285,43 @@ watch(
   font-size: 13px;
 }
 .workspace-tabs {
-  height: 44px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
   display: flex;
-  align-items: flex-end;
-  padding: 0 var(--page-inset);
+  align-items: center;
   gap: var(--label-gap);
+  min-width: 0;
   overflow-x: auto;
-  position: sticky;
-  top: 56px;
-  z-index: 14;
+  scrollbar-width: none;
   white-space: nowrap;
 }
 .workspace-tabs > button,
 .workspace-tabs > :slotted(button) {
-  height: 36px;
-  flex: none;
-  background: transparent;
-  border: 0;
-  border-radius: 6px 6px 0 0;
-  padding: 0 15px;
-  color: var(--muted);
   display: flex;
   align-items: center;
-  gap: 7px;
+  flex: none;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
   font-size: 13px;
   cursor: pointer;
 }
 .workspace-tabs > button:hover,
 .workspace-tabs > :slotted(button:hover) {
-  background: var(--table-header);
+  background: var(--row-hover);
+  color: var(--text);
 }
 .workspace-tabs > button[aria-current='page'],
 .workspace-tabs > :slotted(button[aria-current='page']) {
   background: var(--tab-selected);
   color: var(--link);
-  box-shadow: inset 0 -2px 0 var(--primary);
+  font-weight: 600;
 }
-.tab-dot {
-  height: 5px;
-  width: 5px;
-  background: var(--primary);
-  border-radius: 4px;
+.workspace-tabs > button:focus-visible,
+.workspace-tabs > :slotted(button:focus-visible) {
+  outline-offset: -2px;
 }
 .app-content {
   padding: var(--page-inset);
@@ -360,9 +341,6 @@ watch(
   border-top: 1px solid var(--line);
 }
 @media (max-width: 1180px) {
-  .shell-breadcrumb :deep(li:not(:last-child)) {
-    display: none;
-  }
   .header-user {
     max-width: 104px;
   }

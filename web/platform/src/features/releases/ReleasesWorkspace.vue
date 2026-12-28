@@ -90,7 +90,6 @@ watch(
     </ListFilters>
   </a-form>
   <section class="panel table-panel">
-    <div class="table-toolbar"><h2>探针版本</h2></div>
     <StatePanel :loading="pending" :error="error" :empty="!rows.length" description="没有匹配的探针。" @retry="refresh">
       <ListTable :columns="columns" :data-source="rows" :scroll="{ x: 1014 }">
         <template #bodyCell="{ column, record }">

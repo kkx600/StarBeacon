@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { onScopeDispose, shallowRef, watch } from 'vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
@@ -74,18 +74,7 @@ onScopeDispose(() => controller?.abort());
 </script>
 <template>
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <div class="heading-with-help">
-        <h2>原始日志归档</h2>
-        <PageHelp title="原始日志归档"
-          ><p>
-            在 Syslog
-            渠道选择原始日志归档后，平台转发此租户接入的原始事件。传输序号记录已写入连接的位置，落盘结果由接收端核对。
-          </p></PageHelp
-        >
-      </div>
-      <RefreshControl :loading="pending" @refresh="load" />
-    </div>
+    <PageActions><RefreshControl :loading="pending" @refresh="load" /></PageActions>
     <StatePanel
       :loading="pending"
       :error="error"

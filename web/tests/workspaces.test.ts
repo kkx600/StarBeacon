@@ -455,9 +455,8 @@ describe('采集器管理', () => {
   it('独立运行概况保留资源、缺测与引擎观测', async () => {
     const { wrapper } = await collector('/overview/status');
     expect(wrapper.get('h1').text()).toBe('运行状态');
-    expect(wrapper.text()).toContain('CPU 使用率');
-    expect(wrapper.text()).toContain('10.0%');
-    expect(wrapper.text()).toContain('无数据');
+    expect(wrapper.text()).toContain('待传队列');
+    expect(wrapper.text()).toContain('采集器版本');
     expect(wrapper.findAll('.ant-table')).toHaveLength(0);
   });
   it('网卡只展示一张表，保存明确显示待应用，失败保留配置', async () => {
@@ -485,7 +484,7 @@ describe('采集器管理', () => {
     expect(wrapper.text()).toContain('9000');
     expect(wrapper.get('.ant-table').element).toBe(previousTable);
     await router.push('/rules/samples');
-    await vi.waitFor(() => expect(wrapper.text()).toContain('PCAP 重放'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('导入样本'));
     await click('任务记录');
     expect(router.currentRoute.value.path).toBe('/rules/tasks');
     await click('检测质量');
@@ -542,11 +541,8 @@ describe('采集器管理', () => {
       },
       global,
     });
-    expect(summary.text()).toContain('CPU 指标无数据');
-    expect(summary.text()).toContain('0.0%');
     const missing = summary.findAll('.metric-item[data-missing]');
-    expect(missing.map(item => item.get('.metric-value').text())).toEqual(['—', '—']);
-    expect(missing[1]!.get('.metric-note').text()).toBe('本机待传队列统计无数据');
+    expect(missing.map(item => item.get('.metric-note').text())).toEqual(['本机待传队列统计无数据', '未启用原包捕获']);
   });
 });
 

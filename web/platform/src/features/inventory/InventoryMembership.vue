@@ -78,7 +78,7 @@ watch(
 <template>
   <PageHeader title="资产归属" description="按资产组、组织和业务系统查询在用资产。指定时间时读取已保留的历史修订。" />
   <a-form layout="horizontal" :model="filters" @finish="apply">
-    <ListFilters label="资产归属筛选" :columns="2">
+    <ListFilters label="资产归属筛选" :columns="4">
       <a-form-item label="资产组" html-for="membership-group"
         ><GroupSelector
           input-id="membership-group"

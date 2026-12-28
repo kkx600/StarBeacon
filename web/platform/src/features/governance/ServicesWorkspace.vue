@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import { reactive, ref, shallowRef, watch } from 'vue';
 import {
   Checkbox as ACheckbox,
@@ -10,7 +11,6 @@ import {
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
-import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
@@ -133,13 +133,7 @@ watch(
 
 <template>
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <div class="heading-with-help">
-        <h2>服务身份</h2>
-        <PageHelp title="服务身份"><p>凭据只在创建或轮换成功时显示。轮换完成后旧凭据即失效。</p></PageHelp>
-      </div>
-      <a-button type="primary" @click="open('create')">创建服务身份</a-button>
-    </div>
+    <PageActions><a-button type="primary" @click="open('create')">创建服务身份</a-button></PageActions>
     <StatePanel
       :loading="pending"
       :error="dialog ? '' : error"

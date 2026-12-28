@@ -16,7 +16,7 @@ const emit = defineEmits<{ view: [alert: Alert]; page: [value: number, size: num
 const labels = { critical: '严重', high: '高危', medium: '中危', low: '低危', unknown: '未知' };
 const baseColumns = [
   { title: '告警编号', dataIndex: 'event_id', width: 132, ellipsis: true, className: 'technical' },
-  { title: '告警名称', key: 'name', width: 176, ellipsis: true },
+  { title: '告警名称', key: 'name', width: 250, ellipsis: true },
   { title: '发生时间', key: 'time', width: 152 },
   { title: '严重级别', key: 'severity', width: 82 },
   { title: '源地址', key: 'source', width: 142 },
@@ -55,7 +55,7 @@ const selection = computed<TableProps<Alert>['rowSelection']>(() =>
     :data-source="result.items"
     row-key="event_id"
     :row-selection="selection"
-    :scroll="{ x: assignable ? 1370 : 1146 }"
+    :scroll="{ x: assignable ? 1444 : 1220 }"
   >
     <template #bodyCell="{ column, record }">
       <button

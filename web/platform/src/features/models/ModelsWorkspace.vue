@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import { refreshing } from '@starbeacon/shared/refresh.ts';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
@@ -10,7 +11,6 @@ import { Popconfirm } from 'ant-design-vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { statusTone } from '@starbeacon/shared/statusTones.ts';
@@ -99,14 +99,9 @@ async function test(record: ModelProvider, purpose: ModelProbe = 'connection', e
     class="section-gap"
   />
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <h2>模型提供方</h2>
-      <MetricBar
-        v-if="(!pending || refreshing) && !error"
-        embedded
-        :items="[{ label: '已配置提供方', value: items.length, suffix: '/ 50' }]"
-      />
-    </div>
+    <PageActions
+      ><span v-if="(!pending || refreshing) && !error" class="muted">已配置 {{ items.length }} / 50</span></PageActions
+    >
     <StatePanel
       :loading="pending"
       :error="error"

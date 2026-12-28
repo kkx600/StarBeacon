@@ -264,9 +264,6 @@ watch(
     </ListFilters>
   </a-form>
   <section class="panel table-panel incident-workspace">
-    <div class="table-toolbar">
-      <h2>安全事件</h2>
-    </div>
     <StatePanel
       :loading="pending"
       :error="error"

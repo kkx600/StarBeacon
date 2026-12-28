@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Radio } from 'ant-design-vue';
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, shallowRef, watch } from 'vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
@@ -13,6 +15,8 @@ import { useProbeEnrollment } from './useProbeEnrollment';
 import { useProbeRevocation } from './useProbeRevocation';
 import type { Enrollment, ProbeCertificate } from './pki';
 import { session } from '../../session';
+const RadioGroup = Radio.Group,
+  RadioButton = Radio.Button;
 const props = defineProps<{ sensorId?: string }>();
 const directory = useProbePKI(),
   creation = useProbeEnrollment(),
@@ -85,28 +89,28 @@ function showCertificates(sensor: string) {
 }
 </script>
 <template>
-  <div class="panel table-toolbar section-gap">
-    <div class="filter-actions">
-      <a-button
-        :type="mode === 'enrollments' ? 'primary' : 'default'"
-        :disabled="locked"
-        @click="changeMode('enrollments')"
-        >注册凭据</a-button
-      ><a-button
-        :type="mode === 'certificates' ? 'primary' : 'default'"
-        :disabled="locked"
-        @click="changeMode('certificates')"
-        >证书目录</a-button
-      >
-    </div>
-    <a-button
+  <RadioGroup
+    :value="mode"
+    class="section-gap"
+    aria-label="凭据与证书"
+    :disabled="locked"
+    @change="changeMode($event.target.value)"
+  >
+    <RadioButton value="enrollments">注册凭据</RadioButton>
+    <RadioButton value="certificates">证书目录</RadioButton>
+  </RadioGroup>
+  <PageActions
+    ><RefreshControl
+      :loading="pending || locked || (mode === 'certificates' && !directory.sensor.value)"
+      @refresh="directory.load()"
+    /><a-button
       v-if="mode === 'enrollments'"
       type="primary"
       :disabled="pending || revoking || revokeUnconfirmed || !enrollments.ca_configured"
       @click="create"
       >{{ unconfirmed ? '核对注册提交' : '创建注册凭据' }}</a-button
-    >
-  </div>
+    ></PageActions
+  >
   <a-alert
     v-if="unconfirmed || revokeUnconfirmed"
     type="warning"
@@ -142,18 +146,6 @@ function showCertificates(sensor: string) {
     </ListFilters>
   </a-form>
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <div>
-        <h2>{{ mode === 'enrollments' ? '探针注册凭据' : '探针证书目录' }}</h2>
-        <span v-if="mode === 'certificates' && directory.sensor.value" class="technical">{{
-          directory.sensor.value
-        }}</span>
-      </div>
-      <RefreshControl
-        :loading="pending || locked || (mode === 'certificates' && !directory.sensor.value)"
-        @refresh="directory.load()"
-      />
-    </div>
     <StatePanel
       :loading="pending"
       :error="error"

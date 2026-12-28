@@ -6,11 +6,11 @@ const pageTitle = usePageTitle('告警管理');
 import { computed, shallowRef, watch } from 'vue';
 import type { Alert } from '@starbeacon/shared/types.ts';
 import { canInvestigateIncidents, formatTime, hasPlatformCapability } from '@starbeacon/shared/types.ts';
+import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { Radio } from 'ant-design-vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import AlertFilters from './AlertFilters.vue';
 import AlertTable from './AlertTable.vue';
 import AlertDetail from './AlertDetail.vue';
@@ -94,32 +94,32 @@ watch(
     :workflow="workflow"
     @search="search"
   />
-  <RadioGroup v-if="workflow" v-model:value="view" class="section-gap" aria-label="告警视图">
-    <RadioButton value="list">告警列表</RadioButton>
-    <RadioButton value="groups">告警聚合</RadioButton>
-  </RadioGroup>
-  <a-alert
-    v-if="view === 'list' && result.total > 10000"
-    type="info"
-    message="当前列表最多浏览前 10,000 条，请缩小时间范围或增加检索条件。"
-    show-icon
-    class="section-gap"
-  />
   <section v-if="view === 'groups' && workflow" class="panel table-panel alert-workspace">
-    <AlertGroups :query="appliedQuery" />
+    <AlertGroups :query="appliedQuery"
+      ><template #switch
+        ><RadioGroup v-if="workflow" v-model:value="view" aria-label="告警视图">
+          <RadioButton value="list">告警列表</RadioButton>
+          <RadioButton value="groups">告警聚合</RadioButton>
+        </RadioGroup></template
+      ></AlertGroups
+    >
   </section>
   <section v-else class="panel table-panel alert-workspace">
     <div class="table-toolbar">
       <div>
-        <h2>告警列表</h2>
-        <span class="muted">{{ formatTime(range.start) }} — {{ formatTime(range.end) }}</span>
+        <RadioGroup v-if="workflow" v-model:value="view" aria-label="告警视图">
+          <RadioButton value="list">告警列表</RadioButton>
+          <RadioButton value="groups">告警聚合</RadioButton>
+        </RadioGroup>
+        <span v-if="(!pending || refreshing) && !error"
+          >匹配告警 <b>{{ formatNumber(result.total) }}</b> 条</span
+        >
+        <span class="muted"
+          >{{ formatTime(range.start) }} — {{ formatTime(range.end)
+          }}{{ result.total > 10000 ? ' · 最多浏览前 10,000 条，可缩小时间范围或增加检索条件' : '' }}</span
+        >
       </div>
       <div class="filter-actions">
-        <MetricBar
-          v-if="(!pending || refreshing) && !error"
-          embedded
-          :items="[{ label: '匹配告警', value: result.total }]"
-        />
         <a-button v-if="workflow" :disabled="!checked.length || pending || !!error" @click="openBatch">
           批量分派{{ checked.length ? `（${checked.length}）` : '' }}
         </a-button>

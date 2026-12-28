@@ -284,7 +284,7 @@ describe('流量检索页面', () => {
   it('一张业务表格显示双向计数，详情说明实际时间、来源和原始权限', async () => {
     const wrapper = mount(TrafficWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    expect(wrapper.text()).toContain('流量记录');
+    expect(wrapper.get('.table-toolbar').text()).toMatch(/匹配 [\d,]+ 条/);
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
     expect(wrapper.text()).toContain('[2001:db8::1]:443');
     expect(wrapper.text()).toContain('18.45 EB');

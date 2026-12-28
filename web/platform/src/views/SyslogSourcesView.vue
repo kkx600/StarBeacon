@@ -105,9 +105,6 @@ onScopeDispose(() => {
     class="section-gap"
   />
   <section class="panel">
-    <div class="panel-header">
-      <h2>日志来源</h2>
-    </div>
     <div v-if="error && items.length" class="panel-body">
       <a-alert type="warning" show-icon message="来源更新失败，当前显示上次成功读取的目录" :description="error" />
     </div>

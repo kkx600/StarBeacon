@@ -9,7 +9,6 @@ import StatePanel from './StatePanel.vue';
 import DetectionQuality from './DetectionQuality.vue';
 import ListTable from './ListTable.vue';
 import ListPager from './ListPager.vue';
-import MetricBar from './MetricBar.vue';
 import PageHelp from './PageHelp.vue';
 import StatusTag from './StatusTag.vue';
 const props = defineProps<{
@@ -82,7 +81,7 @@ const reason = (key: string) =>
           <p>采样缺失、计数器复位和外部 EVE 的检测覆盖需要独立核对。</p></PageHelp
         >
       </div>
-      <MetricBar v-if="result" embedded :items="[{ label: '匹配事件', value: formatNumber(BigInt(result.total)) }]" />
+      <span v-if="result" class="muted">匹配 {{ formatNumber(BigInt(result.total)) }} 条</span>
     </div>
     <StatePanel
       :loading="pending"

@@ -488,7 +488,7 @@ describe('原包目录工作区', () => {
     expect(wrapper.text()).toContain('待封存');
     expect(wrapper.text()).toContain('包数与完整性尚未冻结');
     expect(wrapper.text()).not.toContain('0 包');
-    expect(button('下载').disabled).toBe(true);
+    expect(wrapper.findAll('tbody button').map(item => item.text())).toEqual(['查看']);
     await click('查看');
     const modal = document.body.querySelector('.ant-modal')!;
     expect(modal.textContent).toContain('目录只包含捕获开始时的身份');
@@ -598,13 +598,7 @@ describe('原包目录工作区', () => {
     await flushPromises();
     expect(wrapper.find('form').exists()).toBe(false);
     expect(wrapper.text()).toContain('原包暂存额度已用尽');
-    expect(button('下载').disabled).toBe(true);
-    const help = wrapper.get('button[aria-label="归档记录的说明"]');
-    await help.trigger('click');
-    await vi.waitFor(() =>
-      expect(document.getElementById(help.attributes('aria-controls') ?? '')?.textContent).toContain('最近 200 条'),
-    );
-    await help.trigger('keydown', { key: 'Escape' });
+    expect(wrapper.findAll('tbody button').map(item => item.text())).toEqual(['查看']);
     expect(wrapper.text()).toContain('1 MB');
     request.mockResolvedValueOnce({
       ...record,
@@ -801,7 +795,7 @@ describe('流量与采集器页签', () => {
     const wrapper = mount(CollectorWorkspace, { global: { plugins: [registerAnt, router] }, attachTo: document.body });
     await flushPromises();
     await vi.waitFor(() => expect(wrapper.findAll('.ant-table')).toHaveLength(1));
-    expect(wrapper.find('button[aria-label="归档记录的说明"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="原包归档的说明"]').exists()).toBe(true);
     expect(collectorRequest.mock.calls.some(c => c[0] === '/replay/samples')).toBe(false);
   });
 });

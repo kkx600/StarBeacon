@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import { computed, ref, shallowRef, watch } from 'vue';
 import { Checkbox as ACheckbox, Modal as AModal, Select as ASelect, Switch as ASwitch } from 'ant-design-vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
-import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { session } from '../../session';
 import { capabilityNames, readDirectory, useGovernance, type Member, type Role } from './governance';
@@ -93,15 +93,8 @@ const displayPermissions = (row: Role) =>
 
 <template>
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <div class="heading-with-help">
-        <h2>角色</h2>
-        <PageHelp title="角色"
-          ><p>修改角色会撤销受影响账号的会话。资产组范围用于读取，策略功能使用租户授权。</p></PageHelp
-        >
-      </div>
-      <a-button type="primary" @click="openRole()">创建角色</a-button>
-    </div>
+    <PageActions><a-button type="primary" @click="openRole()">创建角色</a-button></PageActions>
+    <div class="table-toolbar"><h2>角色</h2></div>
     <StatePanel :loading="pending" :error="editor || member ? '' : error" @retry="refresh">
       <ListTable
         :columns="roleColumns"

@@ -251,9 +251,6 @@ onScopeDispose(() => {
   </a-form>
   <a-alert v-if="filterError" show-icon type="error" :message="filterError" class="section-gap" />
   <section class="panel">
-    <div class="panel-header">
-      <h2>日志记录</h2>
-    </div>
     <div v-if="error && items.length" class="panel-body">
       <a-alert type="warning" show-icon message="日志更新失败，当前保留上次结果" :description="error" />
     </div>

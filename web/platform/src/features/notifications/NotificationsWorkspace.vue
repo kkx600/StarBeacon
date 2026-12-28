@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import { refreshing } from '@starbeacon/shared/refresh.ts';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
@@ -11,7 +12,6 @@ import WorkspaceTabs from '@starbeacon/shared/components/WorkspaceTabs.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import { useWorkspaceView } from '@starbeacon/shared/utils/useWorkspaceView.ts';
 import { useNotifications } from './useNotifications';
 import { deliveryNames, type Channel, type ChannelChange, type Delivery } from './notifications';
@@ -95,7 +95,15 @@ function reset() {
     label="通知中心功能"
     @change="change"
   />
-  <PageHeader :title="pageTitle" description="配置通知与日志转发的订阅，核对投递状态和渠道回执。">
+  <PageHeader
+    :title="pageTitle"
+    description="配置通知与日志转发的订阅，核对投递状态和渠道回执。"
+    :notice="
+      view === 'archives'
+        ? '在 Syslog 渠道选择原始日志归档后，平台转发此租户接入的原始事件。传输序号记录已写入连接的位置，落盘结果由接收端核对。'
+        : undefined
+    "
+  >
     <RefreshControl v-if="view !== 'archives'" :loading="pending" @refresh="state.refresh" />
     <a-button
       v-if="view === 'channels'"
@@ -135,14 +143,11 @@ function reset() {
   </form>
   <RawArchiveTable v-if="view === 'archives'" />
   <section v-else class="panel table-panel">
-    <div class="table-toolbar">
-      <h2>{{ view === 'channels' ? '通知渠道' : '推送日志' }}</h2>
-      <MetricBar
-        v-if="view === 'channels' && (!pending || refreshing) && !error"
-        embedded
-        :items="[{ label: '已配置渠道', value: channels.length, suffix: '/ 50' }]"
-      />
-    </div>
+    <PageActions
+      ><span v-if="view === 'channels' && (!pending || refreshing) && !error" class="muted"
+        >已配置 {{ channels.length }} / 50</span
+      ></PageActions
+    >
     <StatePanel
       :loading="pending"
       :error="error"

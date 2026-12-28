@@ -50,7 +50,7 @@ defineEmits<{ toggle: [] }>();
 .priority-toggle {
   flex: 1 1 0;
   min-width: 0;
-  padding: 12px var(--panel-inset);
+  padding: 14px var(--panel-inset);
   background: var(--surface);
   color: var(--text);
   border: 0;
@@ -73,7 +73,8 @@ defineEmits<{ toggle: [] }>();
 }
 .priority-label {
   justify-content: space-between;
-  font-weight: 600;
+  color: var(--field-label);
+  font-size: 13px;
 }
 .priority-label .anticon {
   color: var(--muted);
@@ -83,15 +84,17 @@ defineEmits<{ toggle: [] }>();
   transform: rotate(180deg);
 }
 .priority-reading {
-  margin-top: 4px;
-  min-height: 30px;
+  margin-top: 2px;
+  min-height: 36px;
   flex-wrap: wrap;
+  align-items: baseline;
+  color: var(--muted);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 .priority-reading strong {
-  font-size: var(--metric-size, 20px);
-  color: var(--metric-value, var(--text));
+  font-size: 26px;
+  color: var(--text);
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
@@ -100,14 +103,15 @@ defineEmits<{ toggle: [] }>();
 }
 .priority-reading .attention,
 .priority-reading .failed {
-  color: var(--metric-danger, var(--danger));
+  color: var(--danger);
 }
 .priority-reading .attention.warning {
-  color: var(--metric-warning, var(--warning));
+  color: var(--warning);
 }
 .priority-reading .failed,
 .priority-reading .pending {
   font-size: 14px;
+  line-height: 36px;
 }
 .filtered {
   color: var(--primary);

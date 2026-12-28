@@ -541,15 +541,15 @@ describe('规则生成页面操作', () => {
   it('规则工作台按规范路径提供单一业务表格，查看账号不能进入生成', async () => {
     const { wrapper, router } = await workspace(RulesWorkspace);
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
-    expect(wrapper.text()).toContain('AI 规则生成');
+    expect(wrapper.text()).toContain('生成规则');
     await router.push('/detection/rules/packages');
     await flushPromises();
-    expect(wrapper.text()).not.toContain('AI 规则生成');
+    expect(wrapper.text()).not.toContain('生成规则');
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
     wrapper.unmount();
     (session.current as ShallowRef<Principal | null>).value = { ...principal, role: 'viewer' };
     const viewer = await workspace(RulesWorkspace);
-    expect(viewer.wrapper.text()).not.toContain('AI 规则生成');
+    expect(viewer.wrapper.text()).not.toContain('生成规则');
     expect(request.mock.calls.filter(call => call[0] === '/rule-generation/jobs')).toHaveLength(1);
   });
   it('无数据、不可用与历史错误都有明确恢复入口', async () => {

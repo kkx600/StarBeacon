@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import { refreshing } from '@starbeacon/shared/refresh.ts';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { statusTerms } from '@starbeacon/shared/terms.ts';
@@ -11,7 +12,6 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -146,14 +146,11 @@ function closeRuns() {
     class="section-gap"
   />
   <section v-if="!selected" class="panel table-panel report-plan-records">
-    <div class="table-toolbar">
-      <h2>报告计划</h2>
-      <MetricBar
-        v-if="(!pending || refreshing) && !error"
-        embedded
-        :items="[{ label: '当前账号计划', value: items.length, suffix: '个' }]"
-      />
-    </div>
+    <PageActions
+      ><span v-if="(!pending || refreshing) && !error" class="muted"
+        >当前账号计划 {{ items.length }} 个</span
+      ></PageActions
+    >
     <a-alert
       v-if="error && items.length"
       type="error"

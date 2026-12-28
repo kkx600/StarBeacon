@@ -217,7 +217,7 @@ describe('分类留存策略与交互', () => {
     initial.resolve(page);
     await flushPromises();
     expect(document.body.querySelectorAll('.ant-table')).toHaveLength(1);
-    expect(wrapper.text()).toContain('12 类');
+    expect(wrapper.findAll('tbody tr[data-row-key]')).toHaveLength(12);
     expect(wrapper.text()).toContain('安全日志');
     expect(wrapper.text()).toContain('新建索引');
     expect(wrapper.text()).toContain('相应存储流程未提供');

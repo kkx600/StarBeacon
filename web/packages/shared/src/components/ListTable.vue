@@ -2,7 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { Checkbox as ACheckbox, Popover as APopover, Table as ATable, type TableProps } from 'ant-design-vue';
 import { SettingOutlined } from '@ant-design/icons-vue';
-import { collapsedColumns, columnID, columnTitle, fitColumns, totalWidth, type ListColumn } from '../tableColumns';
+import {
+  collapsedColumns,
+  columnID,
+  columnTitle,
+  fitColumns,
+  isIdentifier,
+  totalWidth,
+  type ListColumn,
+} from '../tableColumns';
 
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
@@ -53,8 +61,18 @@ function choose(value: Record<string, boolean>) {
 const selectionWidth = computed(() => (props.rowSelection ? 40 : 0));
 const collapsed = computed(() => collapsedColumns(props.columns, available.value - selectionWidth.value));
 const shown = (column: Column) => choices.value[columnID(column)] ?? !collapsed.value.has(columnID(column));
-const visible = computed(() => props.columns.filter(shown));
+const visible = computed(() =>
+  props.columns
+    .filter(shown)
+    .map(column =>
+      isIdentifier(column)
+        ? { ...column, className: [column.className, 'cell-identifier'].filter(Boolean).join(' ') }
+        : column,
+    ),
+);
 const configurable = computed(() => props.columns.filter(column => columnTitle(column) && !column.fixed));
+// 最后一列右对齐时，为右上角的列设置按钮让出位置。
+const columnsInset = computed(() => configurable.value.length > 3 && visible.value.at(-1)?.align === 'right');
 const customized = computed(() => Object.keys(choices.value).length > 0);
 
 // 略微超宽时压缩列宽，仍放不下才横向滚动。
@@ -74,7 +92,7 @@ const layout = computed(() => {
 </script>
 
 <template>
-  <div ref="shell" class="list-table-shell">
+  <div ref="shell" class="list-table-shell" :data-columns-inset="columnsInset || undefined">
     <ATable
       v-bind="{ ...props, ...$attrs }"
       :columns="layout.columns"
@@ -113,6 +131,9 @@ const layout = computed(() => {
 .list-table-shell {
   position: relative;
   min-width: 0;
+}
+.list-table-shell[data-columns-inset] :deep(:is(th, td).ant-table-cell:last-child) {
+  padding-inline-end: 40px !important;
 }
 .list-table-columns {
   position: absolute;

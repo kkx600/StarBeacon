@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from './PageActions.vue';
 import RefreshControl from './RefreshControl.vue';
 import { useFeedback } from '../composables/useFeedback';
 import { readSensorDirectory } from '../sensors';
@@ -13,7 +14,6 @@ import StatePanel from './StatePanel.vue';
 import TaskTable from './TaskTable.vue';
 import RuleEditorField from './RuleEditorField.vue';
 import ListTable from './ListTable.vue';
-import PageHelp from './PageHelp.vue';
 import { tablePagination } from '../pagination';
 import { formatBytes } from '../utils/format';
 import { inspectRules } from '../utils/ruleSyntax';
@@ -357,39 +357,26 @@ onScopeDispose(() => {
 </script>
 <template>
   <section v-if="view === 'samples'" class="panel table-panel">
-    <div class="table-toolbar">
-      <div class="heading-with-help">
-        <h2>PCAP 重放</h2>
-        <PageHelp title="PCAP 重放">
-          <p>导入离线样本，使用登记规则快照或指定规则排查检测问题。</p>
-          <p>
-            支持 PCAP / PCAPNG（100 MiB）和 HTTP Raw（2 MiB）。样本默认保留 180 天，执行前核验
-            SHA-256。重放仅在隔离环境离线执行。
-          </p>
-        </PageHelp>
-      </div>
-      <a-space
-        ><RefreshControl :loading="pending" @refresh="refresh()" /><a-button
-          :disabled="!available || !checked.length"
-          @click="openBatch"
-          >{{ checked.length ? `批量重放（${checked.length}）` : '批量重放' }}</a-button
-        ><a-button v-if="local" :disabled="!available" @click="archiveOpen = true">从归档选用</a-button
-        ><a-button
-          type="primary"
-          :disabled="!available"
-          @click="
-            importing = true;
-            uploadError = '';
-            files = [];
-            importKind = 'pcap';
-          "
-          >导入样本</a-button
-        ></a-space
-      >
-    </div>
-    <div class="panel-body">
+    <PageActions
+      ><RefreshControl :loading="pending" @refresh="refresh()" /><a-button
+        :disabled="!available || !checked.length"
+        @click="openBatch"
+        >{{ checked.length ? `批量重放（${checked.length}）` : '批量重放' }}</a-button
+      ><a-button v-if="local" :disabled="!available" @click="archiveOpen = true">从归档选用</a-button
+      ><a-button
+        type="primary"
+        :disabled="!available"
+        @click="
+          importing = true;
+          uploadError = '';
+          files = [];
+          importKind = 'pcap';
+        "
+        >导入样本</a-button
+      ></PageActions
+    >
+    <div v-if="!pending && !error && !available" class="panel-body">
       <a-alert
-        v-if="!pending && !error && !available"
         type="warning"
         show-icon
         :message="local ? '离线重放引擎或隔离环境未配置，请联系管理员。' : '平台样本存储未配置，请联系管理员。'"
@@ -444,27 +431,14 @@ onScopeDispose(() => {
     </StatePanel>
   </section>
   <section v-else class="panel table-panel">
-    <div class="table-toolbar">
-      <div class="heading-with-help">
-        <h2>{{ local ? '任务记录' : '重放任务' }}</h2>
-        <PageHelp :title="local ? '任务记录' : '重放任务'">
-          <p>
-            {{
-              local
-                ? '列表显示最近 200 项本地及平台任务。指定任务链接可独立读取留存档案。'
-                : '查看探针的离线重放执行回执。'
-            }}
-          </p>
-        </PageHelp>
-      </div>
-      <RefreshControl
+    <PageActions
+      ><RefreshControl
         :loading="pending"
         @refresh="
           refresh();
           refreshDetail();
         "
-      />
-    </div>
+    /></PageActions>
     <div v-if="taskError && tasks.length > 0" class="panel-body">
       <a-alert
         type="warning"

@@ -236,7 +236,6 @@ onScopeDispose(() => {
     </ListFilters>
   </form>
   <section class="panel table-panel">
-    <div class="table-toolbar"><h2>决策策略</h2></div>
     <StatePanel
       :loading="model.pending.value"
       :error="model.error.value"

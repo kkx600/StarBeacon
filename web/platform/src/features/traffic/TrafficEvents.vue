@@ -82,12 +82,16 @@ watch(
     @select="chooseProtocol"
   />
   <section class="panel">
-    <div class="panel-header traffic-header">
-      <h2>流量记录</h2>
-      <span v-if="range && !error" class="page-description"
-        >匹配 {{ formatNumber(result.total) }} 条 · {{ formatTime(range.start) }} 至 {{ formatTime(range.end)
-        }}{{ result.total > 10000 ? ' · 最多浏览前 10,000 条' : '' }}</span
-      >
+    <div v-if="range && !error" class="table-toolbar">
+      <div>
+        <span
+          >匹配 <b>{{ formatNumber(result.total) }}</b> 条</span
+        >
+        <span class="muted"
+          >{{ formatTime(range.start) }} — {{ formatTime(range.end)
+          }}{{ result.total > 10000 ? ' · 最多浏览前 10,000 条' : '' }}</span
+        >
+      </div>
     </div>
     <StatePanel
       :loading="pending"
@@ -107,10 +111,3 @@ watch(
   </section>
   <TrafficDetail v-if="selected !== undefined" :record="selected" @close="selected = null" />
 </template>
-<style scoped>
-.traffic-header {
-  display: flex;
-  align-items: baseline;
-  gap: var(--section-gap);
-}
-</style>

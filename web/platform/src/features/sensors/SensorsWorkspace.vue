@@ -190,7 +190,7 @@ watch(admin, value => {
       >探针健康设置</RouterLink
     >
     <RefreshControl
-      v-if="view !== 'identity'"
+      v-if="view !== 'identity' && view !== 'tasks'"
       :loading="view === 'groups' ? groupPending : pending"
       @refresh="refresh"
     /><a-button v-if="unconfirmed" type="primary" @click="restoreAttempt">核对原提交</a-button
@@ -252,9 +252,6 @@ watch(admin, value => {
       ></a-alert
     >
     <section class="panel table-panel">
-      <div class="table-toolbar">
-        <h2>探针列表</h2>
-      </div>
       <StatePanel
         :loading="pending"
         :error="error"
@@ -322,9 +319,6 @@ watch(admin, value => {
       </ListFilters>
     </a-form>
     <section class="panel table-panel">
-      <div class="table-toolbar">
-        <h2>探针分组</h2>
-      </div>
       <StatePanel
         :loading="groupPending"
         :error="groupError"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import { onScopeDispose, shallowRef } from 'vue';
 import { readConfigCheck, type ConfigCheck } from '@starbeacon/shared/responseDevices.ts';
 import ResponseConfigCheckDialog from '@starbeacon/shared/components/ResponseConfigCheckDialog.vue';
@@ -33,9 +34,7 @@ function close() {
 onScopeDispose(() => controller?.abort());
 </script>
 <template>
-  <div class="configuration-check">
-    <a-button @click="check">核对本地配置</a-button>
-  </div>
+  <PageActions><a-button @click="check">核对本地配置</a-button></PageActions>
   <ResponseConfigCheckDialog
     :open="open"
     :result="result"
@@ -45,13 +44,3 @@ onScopeDispose(() => controller?.abort());
     @close="close"
   />
 </template>
-<style scoped>
-.configuration-check {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--related-gap);
-  margin-bottom: var(--section-gap);
-}
-</style>

@@ -14,7 +14,9 @@ import {
 import GroupAssetSummary from '../platform/src/features/overview/GroupAssetSummary.vue';
 import { useOverview } from '../platform/src/features/overview/useOverview';
 import { useAlerts } from '../platform/src/features/alerts/useAlerts';
+import CaptureOutage from '../platform/src/features/overview/CaptureOutage.vue';
 import OverviewWorkspace from '../platform/src/features/overview/OverviewWorkspace.vue';
+import RankList from '../platform/src/features/overview/RankList.vue';
 import ChartView from '../packages/shared/src/components/ChartView.vue';
 import { formatTime } from '../packages/shared/src/types';
 const { request, setOption, resize, dispose, chartInit } = vi.hoisted(() => ({
@@ -175,7 +177,7 @@ describe('态势数据范围与交互', () => {
     expect(wrapper.text()).toContain('9007.19 万亿');
     expect(wrapper.text()).toContain('登记资产');
     expect(wrapper.text()).toContain('按小时');
-    await vi.waitFor(() => expect(wrapper.findAllComponents(ChartView)).toHaveLength(3));
+    await vi.waitFor(() => expect(wrapper.findAllComponents(ChartView)).toHaveLength(1));
     const charts = wrapper.findAllComponents(ChartView);
     expect(charts[0]!.props('option')).toMatchObject({ yAxis: { minInterval: 1 }, series: [{ showSymbol: true }] });
     expect(charts[0]!.props('label')).toContain('9007199254740993');
@@ -183,18 +185,18 @@ describe('态势数据范围与交互', () => {
       xAxis: { data: overview.events.trend.map(bucket => formatTime(bucket.key)) },
     });
     expect(charts[0]!.props('label')).toContain(formatTime(overview.window.start));
-    expect(charts[1]!.props('option')).toMatchObject({ xAxis: { minInterval: 1 } });
-    expect(charts[1]!.props('label')).toContain('HTTP：10 条');
+    const protocols = wrapper.findAll('.overview-grid .panel').find(panel => panel.text().includes('协议分布'))!;
+    expect(protocols.get('.rank-list li').text()).toMatch(/^HTTP\s*10$/);
     const buttons = wrapper.findAll('button').filter(b => b.text().includes('查看分布'));
     await buttons[0]!.trigger('click');
     await flushPromises();
     expect(document.body.querySelector('.ant-modal')!.textContent).toMatch(/[高中低]危/);
     expect(document.body.querySelector('.ant-modal')!.textContent).not.toMatch(/high|medium|low/);
-    await buttons[1]!.trigger('click');
+    await buttons[2]!.trigger('click');
     await flushPromises();
     expect(document.body.textContent).toContain('其他：2');
     expect(document.body.textContent).toContain('分布误差上界：1');
-    await wrapper.find('.overview-metric').trigger('click');
+    await wrapper.get('.overview-total').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.query.start).toBe(overview.window.start);
     expect(router.currentRoute.value.query.end).toBe(overview.window.end);
@@ -203,7 +205,10 @@ describe('态势数据范围与交互', () => {
     request.mockRejectedValueOnce(new Error('服务不可用'));
     await click('刷新');
     expect(wrapper.text()).toContain('下方为上次成功观测的数据');
-    await wrapper.findAll('.overview-metric')[1]!.trigger('click');
+    await wrapper
+      .findAll('.overview-scope button')
+      .find(item => item.text().includes('登记资产'))!
+      .trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/inventory/list');
   });
@@ -309,7 +314,7 @@ describe('态势数据范围与交互', () => {
   });
 });
 
-it('来源未送齐时展示已观测数与未送齐来源，全部确认后显示总数', async () => {
+it('来源未送齐时说明进度并列出未送齐来源，全部确认后不再提示', async () => {
   const snapshot: Overview = structuredClone(overview);
   snapshot.events.total = '12';
   snapshot.alert_progress = {
@@ -333,14 +338,58 @@ it('来源未送齐时展示已观测数与未送齐来源，全部确认后显�
   const wrapper = mount(OverviewWorkspace, { global: { plugins: [registerAnt, router] } });
   try {
     await flushPromises();
-    expect(wrapper.find('.overview-metric').text()).toContain('已观测 12 条');
+    expect(wrapper.get('.overview-total').text()).toContain('12');
+    expect(wrapper.get('.source-summary').text()).toContain('已确认送齐 1 / 2');
     expect(wrapper.text()).toContain('办公网设备');
     expect(wrapper.text()).toContain('尚未确认');
     request.mockResolvedValue({ ...snapshot, alert_progress: { state: 'complete', expected: 2, confirmed: 2 } });
     await click('刷新', wrapper.element);
-    expect(wrapper.find('.overview-metric').text()).toContain('共 12 条');
+    expect(wrapper.find('.source-summary').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('办公网设备');
   } finally {
     wrapper.unmount();
   }
+});
+
+it('探针在线但采集受阻时在总览顶部说明，恢复后自动消失', async () => {
+  const sensor = (id: string, state: string) => ({
+    id,
+    name: '探针 ' + id,
+    registration_id: 'reg_' + id,
+    active: true,
+    status: 'online',
+    health: {},
+    health_summary: { state, drop_percent: 0 },
+  });
+  request.mockResolvedValue({ items: [sensor('a', 'capture_blocked'), sensor('b', 'normal')] });
+  const wrapper = mount(CaptureOutage, {
+    props: { observed: '1' },
+    global: { plugins: [registerAnt], stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+  });
+  await flushPromises();
+  expect(wrapper.get('.ant-alert-error').text()).toContain('1 台探针采集受阻：探针 a');
+  request.mockRejectedValueOnce(new Error('暂时无法读取'));
+  await wrapper.setProps({ observed: '2' });
+  await flushPromises();
+  expect(wrapper.find('.ant-alert-error').exists()).toBe(true);
+  request.mockResolvedValue({ items: [sensor('a', 'normal'), sensor('b', 'normal')] });
+  await wrapper.setProps({ observed: '3' });
+  await flushPromises();
+  expect(wrapper.find('.ant-alert-error').exists()).toBe(false);
+  wrapper.unmount();
+});
+
+it('排行条形以第一名为基准，指定总数时按占比显示', () => {
+  const rows = [
+    { key: 'a', label: '甲', count: 200 },
+    { key: 'b', label: '乙', count: 50 },
+    { key: 'c', label: '丙', count: 0 },
+  ];
+  const wrapper = mount(RankList, { props: { rows } });
+  const bars = () =>
+    wrapper
+      .findAll('.rank-track')
+      .map(track => track.element.querySelector('span')?.style.width.match(/([\d.]+)%/)?.[1]);
+  expect(bars()).toEqual(['100', '25', undefined]);
+  return wrapper.setProps({ scale: 400 }).then(() => expect(bars()).toEqual(['50', '12.5', undefined]));
 });

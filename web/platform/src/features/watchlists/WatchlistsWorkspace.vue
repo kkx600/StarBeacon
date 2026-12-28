@@ -266,9 +266,6 @@ onScopeDispose(() => {
     </ListFilters>
   </form>
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <h2>名单目录</h2>
-    </div>
     <div v-if="model.error.value && model.page.value.items.length" class="panel-body">
       <a-alert type="warning" show-icon message="名单更新失败，当前保留上次读取结果" :description="model.error.value" />
     </div>

@@ -2,95 +2,95 @@
 name: "星烽 StarBeacon"
 description: "以记录、证据与受控操作为中心的安全运营控制台设计系统。"
 colors:
-  primary: "#2f54eb"
-  primary-hover: "#597ef7"
-  primary-active: "#1d39c4"
-  action: "#2f54eb"
-  action-hover: "#4263eb"
-  action-active: "#1d39c4"
-  link: "#2f54eb"
+  primary: "#2563eb"
+  primary-hover: "#4f8af7"
+  primary-active: "#1647c4"
+  action: "#2563eb"
+  action-hover: "#1d4ed8"
+  action-active: "#1647c4"
+  link: "#2563eb"
   surface: "#ffffff"
-  workspace: "#f4f4f4"
-  line: "#e5e5e5"
-  control-border: "#d9d9d9"
-  control-hover: "#597ef7"
-  control-disabled: "#f5f5f5"
-  text-disabled: "#bfbfbf"
-  scrollbar: "#e0e3e9"
-  text: "#29343d"
-  muted: "#6b6b6b"
-  text-placeholder: "#8c8c8c"
-  field-label: "#6b6b6b"
-  record-text: "#29343d"
-  table-header: "#fafafa"
-  row-hover: "#fafafa"
-  nav-selected: "#f0f0f0"
-  tab-selected: "#f3f3f3"
-  selection-surface: "#f0f5ff"
-  selection-text: "#1d39c4"
-  success: "#2a7e3b"
-  success-dot: "#3a9e50"
-  warning: "#9a5b00"
-  warning-dot: "#e08a00"
-  danger: "#c4262e"
-  danger-dot: "#e5484d"
-  critical: "#b42318"
+  workspace: "#f3f6fb"
+  line: "#e2e8f1"
+  control-border: "#cdd6e4"
+  control-hover: "#4f8af7"
+  control-disabled: "#f3f6fa"
+  text-disabled: "#a9b4c5"
+  scrollbar: "#cad3e0"
+  text: "#162033"
+  muted: "#56637a"
+  text-placeholder: "#8591a6"
+  field-label: "#4a5770"
+  record-text: "#1f2b40"
+  table-header: "#f6f9fd"
+  row-hover: "#f2f7ff"
+  nav-selected: "#e9f1ff"
+  tab-selected: "#e9f1ff"
+  selection-surface: "#f0f7ff"
+  selection-text: "#1647c4"
+  success: "#14783a"
+  success-dot: "#16a34a"
+  warning: "#985300"
+  warning-dot: "#e8890c"
+  danger: "#c62828"
+  danger-dot: "#e5383b"
+  critical: "#b3201b"
   critical-text: "#ffffff"
-  progress-surface: "#eef2ff"
-  progress-text: "#2f54eb"
-  status-surface: "#f2f2f2"
-  status-text: "#595959"
-  success-surface: "#ecf8ee"
-  warning-surface: "#fff4dc"
-  danger-surface: "#fdeceb"
-  info-surface: "#fafafa"
-  info-text: "#29343d"
-  info-dot: "#2f54eb"
-  warning-border: "#f5d48a"
-  teal: "#0095ad"
-  violet: "#8950e9"
-  chart-orange: "#d97900"
-  chart-neutral: "#8c8c8c"
-  chart-grid: "#ededed"
-  screen-workspace: "#181818"
-  screen-panel: "#222222"
-  screen-metric: "#262626"
-  screen-line: "#404040"
-  screen-text: "#ecf6ff"
-  screen-muted: "#bddefa"
-  screen-number: "#8ce6ff"
-  screen-link: "#70d0ff"
-  screen-blue: "#4cbcff"
-  screen-teal: "#3ee0ba"
-  screen-amber: "#ffd174"
-  screen-danger: "#ffa0b2"
-  screen-chart-blue: "#56a9df"
-  screen-chart-teal: "#36ad94"
-  screen-chart-violet: "#906acb"
-  screen-chart-amber: "#d9a652"
+  low-dot: "#5b8def"
+  progress-surface: "#e9f1ff"
+  progress-text: "#2563eb"
+  status-surface: "#edf1f7"
+  status-text: "#4a5770"
+  success-surface: "#e8f7ee"
+  warning-surface: "#fff5e0"
+  danger-surface: "#fdecec"
+  info-surface: "#eff5ff"
+  info-text: "#162033"
+  info-dot: "#2563eb"
+  warning-border: "#f6d79a"
+  teal: "#0b9e8a"
+  violet: "#7c5cdb"
+  chart-orange: "#e8710a"
+  chart-neutral: "#8491a7"
+  chart-grid: "#e9eef6"
+  screen-workspace: "#0a1326"
+  screen-panel: "#101d36"
+  screen-metric: "#13233f"
+  screen-line: "#22365a"
+  screen-text: "#eaf2ff"
+  screen-muted: "#a6bad9"
+  screen-number: "#7fd3ff"
+  screen-link: "#6db8ff"
+  screen-blue: "#5aa9ff"
+  screen-teal: "#3fd6ae"
+  screen-amber: "#ffc55c"
+  screen-danger: "#ff8d98"
+  screen-chart-blue: "#3f8cf0"
+  screen-chart-teal: "#1fae8c"
+  screen-chart-violet: "#9a7cf0"
+  screen-chart-amber: "#cf842a"
   syntax-variable: "#7434bb"
   syntax-option: "#8a4700"
   syntax-number: "#b42340"
-  syntax-keyword: "#1d39c4"
+  syntax-keyword: "#1647c4"
   syntax-string: "#087a43"
 typography:
   page-title:
     fontFamily: "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
-    fontSize: "24px"
+    fontSize: "18px"
     fontWeight: 600
-    lineHeight: 1.35
-    letterSpacing: "-0.2px"
+    lineHeight: "28px"
   detail-title:
     fontFamily: "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
     fontSize: "20px"
   section-title:
     fontFamily: "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
-    fontSize: "16px"
+    fontSize: "15px"
     fontWeight: 600
     lineHeight: 1.5
   panel-title:
     fontFamily: "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
-    fontSize: "16px"
+    fontSize: "15px"
     fontWeight: 600
     lineHeight: 1.5
   body:
@@ -124,17 +124,17 @@ typography:
     lineHeight: 1.65
   metric:
     fontFamily: "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
-    fontSize: "20px"
+    fontSize: "22px"
     fontWeight: 600
-    lineHeight: "28px"
+    lineHeight: "30px"
   metric-dark:
     fontFamily: "-apple-system, BlinkMacSystemFont, \"Segoe UI\", \"PingFang SC\", \"Microsoft YaHei\", sans-serif"
     fontSize: "24px"
     fontWeight: 600
     lineHeight: 1.25
 rounded:
-  control: "8px"
-  panel: "8px"
+  control: "6px"
+  panel: "10px"
   tag: "4px"
   nested: "6px"
   modal: "12px"
@@ -153,7 +153,7 @@ components:
     typography: "{typography.button}"
     rounded: "{rounded.control}"
     padding: "5px 15px"
-    height: "34px"
+    height: "32px"
   button-primary-hover:
     backgroundColor: "{colors.action-hover}"
   button-primary-active:
@@ -180,9 +180,9 @@ components:
   workspace-tab:
     backgroundColor: "transparent"
     textColor: "{colors.muted}"
-    rounded: "6px 6px 0px 0px"
-    padding: "0px 15px"
-    height: "36px"
+    rounded: "{rounded.control}"
+    padding: "0px 12px"
+    height: "30px"
   workspace-tab-active:
     backgroundColor: "{colors.tab-selected}"
     textColor: "{colors.link}"
@@ -228,7 +228,7 @@ components:
     backgroundColor: "{colors.table-header}"
     textColor: "{colors.field-label}"
     typography: "{typography.field-label}"
-    padding: "12px 14px"
+    padding: "9px 12px"
   evidence-strip:
     rounded: "{rounded.control}"
     padding: "{spacing.section-gap}"
@@ -254,34 +254,35 @@ components:
 
 **Creative North Star: "清晰的安全运营工作台"**
 
-星烽 StarBeacon 采用用户指定的后台布局，以白色导航、白色指标与内容面板、纯浅灰工作区和明亮蓝色动作形成清晰的安全运营环境。表格、表单、详情与操作弹窗承载主要工作；视觉层级服务于识别对象、核对依据和执行获准动作。
+星烽 StarBeacon 采用用户指定的后台布局，以白色导航、白色指标与内容面板、浅蓝灰工作区和蓝色动作形成清晰的安全运营环境。表格、表单、详情与操作弹窗承载主要工作；视觉层级服务于识别对象、核对依据和执行获准动作。
 
-工作区保持足够的信息密度，以文字、对齐、细边框与留白区分内容。记录名称可进入详情，严重级别与执行状态同时提供可读文字和颜色。态势大屏使用独立深灰工作区、高亮蓝青数字和玫红风险值；这套局部配色不改变控制台的浅色基准。
+工作区保持足够的信息密度，以文字、对齐、细边框与留白区分内容。记录名称可进入详情，严重级别与执行状态同时提供可读文字和颜色。态势大屏使用独立深蓝工作区、高亮蓝青数字和玫红风险值；这套局部配色不改变控制台的浅色基准。
 
 本系统的基础规范来自 Vue 3、TypeScript 与 Ant Design Vue 原型；原型全部使用合成数据，操作仅改变本地内存。`web/` 工程沿用同一调色板和空间变量，以实际 API 状态承载业务。PCAP 重放的任务与结果来自真实执行；原型交互覆盖、工程实现范围与部署验收各自保留证据边界，设计说明不承担生产能力或性能验收。
 
 **Key Characteristics:**
 
-- 白色导航、指标与结构面板，纯浅灰工作区与认证背景；靛蓝主色同时表达动作、链接与选择状态。
+- 白色导航、指标与结构面板，浅蓝灰工作区与认证背景；蓝色主色同时表达动作、链接与选择状态，选中项配浅蓝底。
+- 每页只有一处标题和一处动作区。有功能页签时，当前页签就是标题，动作与页签同行；面板不再重复页面名称。
 - 仅面向 PC 桌面，最小支持宽度为 1024px；表格、表单、详情和操作弹窗使用一致的空间与状态语言。
 - 系统中文字体、等宽技术字段和等宽数字分别承担阅读、取证与数值比较。
 - 证据不足、无数据、运行模式与生命周期各自保持独立含义。
 
-颜色取值依据为 [主题文件](prototype/src/theme.ts)，共享样式依据为 [实际样式](prototype/src/styles.css)。[应用入口](prototype/src/main.ts)在挂载前把调色板写入根级 CSS 变量，覆盖主平台、采集器和挂载到 body 的弹窗、通知；[应用主题](prototype/src/App.vue)将同一配置交给 Ant Design Vue。组件配置按固定版本 4.2.6 的实际接口使用 Menu.colorItemText、colorItemBgSelected 等取值；基础色为靛蓝主色、成功绿、警示橙和错误红，信息色与主色相同；按钮、链接、开关、选择标记和交互状态由 defaultAlgorithm 生成，四类提示的底色与边框在主题文件里显式给出，不把较深的业务文字色作为组件基础色。链接全局 Token 使用主色，与记录入口一致。导航选中项仍使用纯灰表面；表格与下拉选中项使用组件默认派生浅底，页面工作区和面板保持原白灰背景。原型不覆盖 Alert 底色或图标色。
+颜色取值依据为 [主题文件](prototype/src/theme.ts)，共享样式依据为 [实际样式](prototype/src/styles.css)。[应用入口](prototype/src/main.ts)在挂载前把调色板写入根级 CSS 变量，覆盖主平台、采集器和挂载到 body 的弹窗、通知；[应用主题](prototype/src/App.vue)将同一配置交给 Ant Design Vue。组件配置按固定版本 4.2.6 的实际接口使用 Menu.colorItemText、colorItemBgSelected 等取值；基础色为蓝色主色、成功绿、警示橙和错误红，信息色与主色相同；按钮、链接、开关、选择标记和交互状态由 defaultAlgorithm 生成，四类提示的底色与边框在主题文件里显式给出，不把较深的业务文字色作为组件基础色。链接全局 Token 使用主色，与记录入口一致。导航与访问页签的选中项使用浅蓝表面；表格与下拉选中项使用组件默认派生浅底。原型不覆盖 Alert 底色或图标色。
 
 工程的 [共享主题](web/packages/shared/src/theme.ts)保留同一角色配色，`applyPalette` 将其写入根级 CSS 变量；[共享样式](web/packages/shared/src/styles.css)沿用六项空间变量。[规则编辑器](web/packages/shared/src/components/RuleEditor.vue)由两端工程与原型直接复用，基础诊断依据为[受控规则检查](web/packages/shared/src/utils/ruleSyntax.ts)，数值表示依据为[容量与速率工具](web/packages/shared/src/utils/format.ts)。PCAP 重放依据 [功能与部署边界](docs/PCAP重放与规则验证.md)、[样本工作区](web/packages/shared/src/components/ReplayWorkspace.vue)、[检测结果](web/packages/shared/src/components/ReplayResult.vue)和[任务详情](web/packages/shared/src/components/TaskTable.vue)记录。既有原型导航数量、局部布局与评审数据只适用于原型；工程组件的局部差异不重定义共用 token。
 
-设计依据为用户指定布局、实际组件和代表页评审。配色回归检查覆盖三个入口的颜色变量、局部覆盖和上下文消息，68 组正文、操作、导航、业务标签与规则语法组合至少达到 4.5:1，9 组图表组合至少达到 3:1。控件轮廓与占位提示另行记录实测结果。操作消息通过组件库 App 与 useMessage 上下文继承主题。2026-11-27 完成 12 个代表页评审，正式图库按清单在验收机重拍。[原型图库](prototype/public/screenshots/index.html) [验收范围](docs/开发任务.md)
+设计依据为用户指定布局、实际组件和代表页评审。配色回归检查覆盖三个入口的颜色变量、局部覆盖和上下文消息，68 组正文、操作、导航、业务标签与规则语法组合至少达到 4.5:1，10 组图表组合至少达到 3:1。控件轮廓与占位提示另行记录实测结果。操作消息通过组件库 App 与 useMessage 上下文继承主题。2026-11-27 完成 12 个代表页评审，正式图库按清单在验收机重拍。[原型图库](prototype/public/screenshots/index.html) [验收范围](docs/开发任务.md)
 
 ## Colors
 
-纯浅灰工作区与白色导航、指标和面板支撑持续阅读；表头与辅助区域使用灰底；按钮、链接、选中项和提示采用组件默认算法与靛蓝基础色，图表延续共享系列色。精确值以 frontmatter 为准；这里只说明用途。
+浅蓝灰工作区与白色导航、指标和面板支撑持续阅读；表头与辅助区域使用极浅的蓝灰底；按钮、链接、选中项和提示采用组件默认算法与蓝色基础色，图表延续共享系列色。精确值以 frontmatter 为准；这里只说明用途。
 
 ### Primary
 
-- **强调蓝**（primary）：组件主色、键盘焦点轮廓和图表，取靛蓝 `#2f54eb`。
+- **强调蓝**（primary）：组件主色、键盘焦点轮廓和图表，取 `#2563eb`。
 - **动作蓝**（action）：主按钮背景，与主色相同；与链接、选择控件共用同一主色来源。
-- **动作悬停与按下**（action-hover、action-active）：普通主按钮悬停使用 `#4263eb`，按下沿用默认算法派生的 primary-active。
+- **动作悬停与按下**（action-hover、action-active）：普通主按钮悬停使用 `#1d4ed8`，按下沿用默认算法派生的 primary-active。
 - **链接蓝**（link）：记录入口、普通链接、选中导航与页签文字；沿用组件默认主色，不再独立指定另一套蓝色。
 - **文本选择字色**（selection-text）：与默认派生的浅色文本选择底成对使用，保持选中文本可读。
 
@@ -290,8 +291,9 @@ components:
 - **成功绿**（success）、**健康绿圆点**（success-dot）与**成功浅底**（success-surface）：确定的成功或健康状态。文字和圆点使用各自取值。
 - **关注琥珀**（warning）、**关注琥珀圆点**（warning-dot）与**关注浅底**（warning-surface）：当前风险、等待核对、异常状态或会影响操作的限制；组件警示圆点使用警示基础色，业务标签文字使用更深的警示文字色。
 - **风险红**（danger）、**风险红圆点**（danger-dot）与**风险浅底**（danger-surface）：严重风险与明确失败。
-- **信息文字**（info-text）与**信息浅底**（info-surface）：信息提示正文使用中性深灰，底色和边框是纯灰，图标与信息状态圆点取主色。
-- **中性标签底**（status-surface）与**中性标签文字**（status-text）：纯灰背景承载不需要成功、警示或风险强调的业务状态。
+- **信息文字**（info-text）与**信息浅底**（info-surface）：信息提示正文使用正文色，底色和边框是浅蓝，图标与信息状态圆点取主色。
+- **中性标签底**（status-surface）与**中性标签文字**（status-text）：蓝灰背景承载不需要成功、警示或风险强调的业务状态。
+- **低危蓝**（low-dot）：告警级别图形中的低危，浅于主色。级别图形固定按严重、高危、中危、低危排列和着色，不随数量变化。
 - **规则变量紫**（syntax-variable）、**规则选项棕**（syntax-option）与**规则数字玫红**（syntax-number）：规则编辑器中的变量、选项名与数字。关键词使用 syntax-keyword，字符串使用 syntax-string，注释使用辅助灰，运算符使用正文色；语法着色不表示规则已经通过引擎验证。
 
 **The 文字与颜色 Rule.** 颜色辅助定位状态；严重级别、生命周期、执行结果与证据缺口必须同时有可读文字。结果未知、不完整与无数据写出原因，只有满足对应业务状态的记录才呈现成功含义。
@@ -300,21 +302,21 @@ components:
 
 ### Tertiary
 
-- **图表青**（teal）、**图表紫**（violet）、**图表橙**（chart-orange）与**图表中性蓝**（chart-neutral）：与操作蓝组成普通图表的系列色，顺序由 chartPalette 统一提供。
+- **图表青**（teal）、**图表紫**（violet）、**图表橙**（chart-orange）与**图表中性蓝**（chart-neutral）：与主色组成普通图表的系列色，顺序由 chartPalette 统一提供。
 - **图表浅网格**（chart-grid）：普通图表的背景刻度线，避免与数据曲线争夺注意力。
 - 普通图表的首个系列使用主色，其余系列按共享调色板分配青、紫、橙与中性色。图例、数值和曲线形状共同区分系列。拓扑节点和关系沿用同一调色板，通过名称、箭头和图例说明含义。
 
 ### Neutral
 
 - **面板白**（surface）：导航、顶栏、指标、表格、表单与详情容器。
-- **工作区浅灰**（workspace）：控制台与认证入口的纯浅灰背景；面板通过底色与边框形成层次。
+- **工作区浅蓝灰**（workspace）：控制台与认证入口的背景；面板通过底色与边框形成层次。
 - **分隔线浅灰**（line）：面板边框、工具栏、字段组与记录区域的结构分隔。
 - **控件边界浅灰**（control-border）：正常输入、选择和默认按钮的轻量轮廓；复选框、单选框使用独立 selection-border，焦点与错误使用对应语义色。
 - **正文墨蓝**（text）、**记录文字**（record-text）：正文及密集记录；**辅助灰蓝**（muted）用于业务说明、提示与元数据。
 - **字段标签**（field-label）：筛选条件及表头；**占位灰蓝**（text-placeholder）只说明输入预期，不替代字段名称。
-- **表头浅灰**（table-header）、**记录悬停底**（row-hover）：表头和辅助区域使用纯灰底，帮助扫描和追踪当前行。
-- **选中导航底**（nav-selected）、**选中页签底**（tab-selected）：以纯灰分别标识侧栏位置与当前工作页面。
-- **文本选择底**（selection-surface）：原生文本选择及框架选中项悬停使用的纯灰背景，与文本选择字色配对。
+- **表头底**（table-header）、**记录悬停底**（row-hover）：表头和辅助区域使用极浅蓝灰底，悬停行使用浅蓝底，帮助扫描和追踪当前行。
+- **选中导航底**（nav-selected）、**选中页签底**（tab-selected）：以浅蓝分别标识侧栏位置与当前工作页面。
+- **文本选择底**（selection-surface）：原生文本选择及框架选中项悬停使用的浅蓝背景，与文本选择字色配对。
 
 框架背景取值与调色板角色保持一致：
 
@@ -324,13 +326,13 @@ components:
 | colorPrimaryBgHover | selection-surface；主色派生选中背景的悬停状态。 |
 | colorInfoBg | info-surface；普通信息提示底色。 |
 | colorInfoBgHover | nav-selected；信息提示背景的悬停状态。 |
-| colorInfoBorder | 与分隔线相同（`#e5e5e5`）；普通信息提示边框。 |
+| colorInfoBorder | 浅蓝（`#cfdffc`）；普通信息提示边框。 |
 
 成功、警示、危险三类提示的底色和边框也在主题文件里显式给出（`componentSurfaces`），不再由基础色自动派生。
 
 ### 独立深色工作区
 
-态势大屏使用 screen 系列：**大屏深色工作区**（screen-workspace）、**大屏内容面板**（screen-panel）、**大屏指标背景**（screen-metric）形成三层无色相深灰底；**大屏分隔线**（screen-line）划分区域。**大屏正文**（screen-text）和**大屏说明**（screen-muted）保持浅色可读层级，**大屏数值**（screen-number）使用高亮蓝青色，**大屏入口**（screen-link）提供文字链接。
+态势大屏使用 screen 系列：**大屏深色工作区**（screen-workspace）、**大屏内容面板**（screen-panel）、**大屏指标背景**（screen-metric）形成三层深蓝底；**大屏分隔线**（screen-line）划分区域。**大屏正文**（screen-text）和**大屏说明**（screen-muted）保持浅色可读层级，**大屏数值**（screen-number）使用高亮蓝青色，**大屏入口**（screen-link）提供文字链接。
 
 大屏图表依次使用**图表蓝**（screen-chart-blue）、**图表青**（screen-chart-teal）、**图表紫**（screen-chart-violet）与**图表琥珀**（screen-chart-amber），由 `screenChartPalette` 统一提供。高危指标用大屏风险玫红（screen-danger），关注指标用大屏琥珀（screen-amber）。状态标签保留文字、圆点和浅底。
 
@@ -359,9 +361,9 @@ components:
 | status-label | 小状态标签，文字与圆点同时出现。 |
 | technical | 查询、代码、数据包字节与偏移等原始证据统一用 12px 等宽字体。 |
 | rule-editor | Suricata 规则编辑内容；13px 等宽字体、1.65 行高，不改变通用技术内容字号。 |
-| metric / metric-dark | 普通指标数值为 20px，深色大屏指标为 24px。 |
+| metric / metric-dark | 普通指标数值为 22px，总览优先处理项为 26px，大屏指标随窗口宽度缩放。 |
 
-常用界面字号为 12、13、14、16、20 和 24px，字重为 400、500 和 600。表格正文使用 13px，App 主题正文使用 14px。详情名称继承所在标题的字重与行高。
+常用界面字号为 12、13、14、15、18 和 22px，字重为 400、500 和 600。表格正文使用 13px，App 主题正文使用 14px。详情名称继承所在标题的字重与行高。
 
 原型主控登录页的介绍标题为 45px，较紧凑桌面为 39px，使用 600 字重、1.45 行高和 -1px 字距。原型采集器登录页的介绍标题为 32px，使用 600 字重、1.4 行高和 -0.2px 字距。登录卡片标题为 24px。报告正文使用 13px 和 1.9 行高。
 
@@ -386,11 +388,11 @@ components:
 | related-gap / --related-gap | 关联动作、功能页签纵向内边距、面板标题底部与详情分节标题下方距离。 |
 | label-gap / --label-gap | 筛选标签与控件、指标说明与数值、页面标题与说明的近邻距离。 |
 
-筛选面板与表格工具栏采用同一组 section-gap / panel-inset，分页外沿也与面板对齐。面板标题内边距为 12px 16px 8px，底部说明外边距为 0 16px 12px。普通指标条上下内边距为 8px，每个指标的横向内边距为 16px，同行内容间隔为 10px。表格单元格主题内边距为纵向 12px、横向 14px。输入、按钮及表格沿用各自的高度规则。容器按内容类型应用间距变量。
+筛选面板与表格工具栏采用同一组 section-gap / panel-inset，分页外沿也与面板对齐。面板标题内边距为 12px 16px 8px，底部说明外边距为 0 16px 12px。普通指标条上下内边距为 12px，每个指标的横向内边距为 16px；标签独占一行，数值与说明在第二行，间隔为 10px。表格单元格主题内边距为纵向 12px、横向 14px。输入、按钮及表格沿用各自的高度规则。容器按内容类型应用间距变量。
 
 **The 单一业务视图 Rule.** 每个功能视图只呈现一个业务列表，不同对象通过功能页签或 view 查询参数切换；指标与说明服务于当前数据集。详情中的字段描述表属于对象说明，不计作第二个业务列表。
 
-普通筛选区使用三个字段列加动作列，高级筛选使用四列。概览双栏默认比例为 1.65:1。协议树与载荷工作区默认双栏，字节区域保持自身横向滚动。态势大屏是不带导航的整屏页面，三列布局。在最窄的桌面宽度下，顶栏保持单行，面包屑显示当前页，过长的用户名省略。
+普通筛选区使用三个字段列加动作列，高级筛选使用四列，字段正好排满时按钮留在同一行。总览使用三列网格，趋势和规则排行占两列。协议树与载荷工作区默认双栏，字节区域保持自身横向滚动。态势大屏是不带导航的整屏页面，三列布局。顶栏保持单行，左侧是最近访问的工作区页签，过长的用户名省略。页签与动作放不进一行时，动作整体移到下一行。
 
 PC 宽度区间的布局行为如下。1024px 是最小支持宽度，不再设更窄的断点；低于该宽度的页面保留内部滚动，不做移动端重排。
 
@@ -419,35 +421,35 @@ PC 宽度区间的布局行为如下。1024px 是最小支持宽度，不再设�
 
 ## Elevation & Depth
 
-控制台以色调层次和细边框为主。普通白色内容面板不使用独立投影；工具栏、字段组与证据区域通过分隔线保持组织关系。交互反馈和覆盖层保留其实际阴影，不把它们推广到所有内容面板。
+控制台以色调层次和细边框为主。普通白色内容面板只带一层几乎不可见的 1px 投影，用来与工作区分开；工具栏、字段组与证据区域通过分隔线保持组织关系。交互反馈和覆盖层保留其实际阴影，不把它们推广到所有内容面板。
 
 ### Shadow Vocabulary
 
 - **主按钮反馈**：明亮蓝底、白字和 8px 圆角，下沿采用 2px 的低透明度同色投影；悬停与按下分别采用独立蓝色。输入焦点使用 2px 半透明蓝色外沿，不覆盖错误与禁用状态。
-- **页签选中线**：`inset 0 -2px 0 var(--primary)` 是位置标记，不是面板抬升。
-- **剧本选中节点**：`0 0 0 2px var(--selection-surface)` 表达纯灰选中边界；它不表示任务已经运行或执行成功，也不作为内容面板的阴影规则。
+- **页签选中线**：功能页签底部 2px 主色边框是位置标记，不是面板抬升。
+- **剧本选中节点**：`0 0 0 2px var(--selection-surface)` 表达浅蓝选中边界；它不表示任务已经运行或执行成功，也不作为内容面板的阴影规则。
 
-主按钮使用 `0 2px 0 rgba(93, 135, 255, 0.12)`，默认按钮使用 `0 2px 0 rgba(41, 52, 61, 0.025)`。弹窗、浮层及组件内部的其余阴影由固定 Ant Design Vue 主题生成，未独立采样，不在此记录未核实的值。
+主按钮和默认按钮的投影由组件库按主题派生。弹窗、浮层及组件内部的其余阴影由固定 Ant Design Vue 主题生成，未独立采样，不在此记录未核实的值。
 
 **The 平面工作区 Rule.** 控制台面板依靠底色、细边框与间距区分；投影用于控件反馈，不为每个内容面板制造浮起效果。
 
 ## Shapes
 
-常规控件和面板使用 8px 圆角，嵌套容器使用 6px，标签使用 4px。弹窗外壳使用 12px，数据包字节选中使用 2px。状态标签同时保留圆点和文字。
+面板使用 10px 圆角，控件与嵌套容器使用 6px，弹出层与提示使用 8px，标签使用 4px。弹窗外壳使用 12px，数据包字节选中使用 2px。状态标签同时保留圆点和文字。
 
 结构边框通常为 1px。表格面板裁切自身边缘，表格与字节内容的横向滚动保留在内部。证据摘要、代码块和嵌套内容沿用相应容器圆角。
 
 ## Components
 
-主控平台、采集器和交互原型共用 `web/packages/shared/src/theme.ts` 与 `controls.css`；原型主题仅重新导出共享定义。工作区、导航、面板和表头沿用现有白灰值，控件选中项使用组件默认派生色。主动作采用 `#2f54eb`，正文使用中性深灰 `#29343d`；说明文字与禁用内容各自使用独立语义色。输入框、数字输入、选择器、日期和密码控件由 Ant Design Vue 统一派生状态，不使用常态边框覆盖错误、悬停或焦点。
+主控平台、采集器和交互原型共用 `web/packages/shared/src/theme.ts` 与 `controls.css`；原型主题仅重新导出共享定义。工作区、导航、面板和表头沿用现有白灰值，控件选中项使用组件默认派生色。主动作采用 `#2563eb`，正文使用 `#162033`；说明文字与禁用内容各自使用独立语义色。输入框、数字输入、选择器、日期和密码控件由 Ant Design Vue 统一派生状态，不使用常态边框覆盖错误、悬停或焦点。
 
-通用外壳、筛选、表格、分页、状态标签、指标条和状态面板使用 `web/packages/shared` 中的共用组件。页面头部通过 `PageHeader` 与标题旁的「?」提供说明、使用提示和数据口径，支持点击及悬停。主区提示条用于当前风险或待处理事项，给出相应入口。
+通用外壳、筛选、表格、分页、状态标签、指标条和状态面板使用 `web/packages/shared` 中的共用组件。页面头部通过 `PageHeader` 与标题旁的「?」提供说明、使用提示和数据口径，支持点击及悬停。整页动作统一放在页头右侧，依次为次要动作、刷新、主要动作；内层面板用 `PageActions` 把动作送到这里。主区提示条用于当前风险或待处理事项，给出相应入口。
 
 表单标签使用 14px 常规字重，帮助与校验文字使用 12px、1.65 行高。字段说明与对应输入相邻，简短提示放在字段下方。弹窗标题为 20px，底部操作区通过细分隔线区分。提交按钮写在表单内部时使用共享的 `dialog-actions`，不另写样式：固定在正文底部，按钮靠右，取消或关闭在前，主按钮在最后。标题、正文和操作区左右对齐。长表单在内容区滚动，决策策略的关闭、校验与保存保持可见。决策表单按基本信息、判断条件、模型与执行范围、表达式与保护范围组织。
 
 ### Buttons
 
-主按钮表达可执行的主要动作，主题高度为 34px；背景、文字、圆角与内边距见 button-primary。悬停与按下背景分别采用 button-primary-hover、button-primary-active；文字保持面板白。记录链接保持透明背景、13px 字号、500 字重和零内边距，悬停出现下划线；链接与记录入口的下划线偏移为 3px。检索示例按钮为白底细边框，悬停时边框与文字转为主色；它是辅助输入入口。
+主按钮表达可执行的主要动作，主题高度为 32px；背景、文字、圆角与内边距见 button-primary。悬停与按下背景分别采用 button-primary-hover、button-primary-active；文字保持面板白。记录链接保持透明背景、13px 字号、500 字重和零内边距，悬停出现下划线；链接与记录入口的下划线偏移为 3px。检索示例按钮为白底细边框，悬停时边框与文字转为主色；它是辅助输入入口。
 
 按钮与链接的键盘焦点采用源码中的 2px 主色轮廓及 3px 外偏移。普通主按钮悬停使用动作悬停色，链接和其他控件悬停由默认算法派生。禁用与内部焦点反馈由固定组件版本及主题生成。
 
@@ -459,7 +461,7 @@ PC 宽度区间的布局行为如下。1024px 是最小支持宽度，不再设�
 
 筛选标签与控件的 4px 距离用于关联同一条件；普通表单列间隔为 12px，字段组底部距离取 panel-inset。Ant 表单内部标签、帮助与校验反馈仍由既有组件规则组织，不将筛选区的标签距离推广到全部表单内部。
 
-常态主按钮白字和白底主色链接均为 5.85:1，普通主按钮悬停白字为 4.98:1。导航选中文字为 5.13:1。成功和警示标签文字分别为 4.64:1 和 4.97:1。这些组合与其余正文、业务文字和规则语法一起执行 4.5:1 检查。普通输入白底占位文字为 3.36:1，控件轮廓为 1.41:1，两项单独记录。禁用控件使用独立语义色。占位提示只补充字段说明。输入、文本区域与可编辑内容的光标使用主色，原生文本选择使用 selection 系列配色。
+常态主按钮白字和白底主色链接均为 5.17:1，导航选中文字为 4.55:1，是文字组合中的最低值。这些组合与其余正文、业务文字和规则语法一起执行 4.5:1 检查。普通输入白底占位文字为 3.18:1，控件轮廓为 1.46:1，两项单独记录。禁用控件使用独立语义色。占位提示只补充字段说明。输入、文本区域与可编辑内容的光标使用主色，原生文本选择使用 selection 系列配色。
 
 开关的未选中、悬停、禁用与已选中状态均使用组件默认算法，保留可读的业务状态名称，不由局部样式重画背景。
 
@@ -479,7 +481,7 @@ PC 宽度区间的布局行为如下。1024px 是最小支持宽度，不再设�
 
 ### 用语
 
-三端通过 `web/packages/shared/src/terms.ts` 登记共享状态词与色调。业务状态按对象使用对应词汇，同一含义采用同一表述。未知状态采用中性色并说明依据。告警严重度依次采用严重实底、危险色、警示色和中性色，待研判采用中性色，研判中采用信息色。
+三端通过 `web/packages/shared/src/terms.ts` 登记共享状态词与色调。业务状态按对象使用对应词汇，同一含义采用同一表述。未知状态采用中性色并说明依据。告警严重度依次采用严重实底、危险色、警示色和信息蓝，待研判采用中性色，研判中采用信息色。
 
 | 含义 | 标准用语 | 旧写法 |
 | --- | --- | --- |
@@ -510,23 +512,23 @@ PC 宽度区间的布局行为如下。1024px 是最小支持宽度，不再设�
 ### 列表与分页
 
 - `ListTable` 提供紧凑表格，`ListFilters` 统一筛选字段、操作和高级条件的排列。预设时段与手动起止时间使用 `TimeRangeField`。
-- 表格工具栏先呈现记录类别和数量，再提供适用动作。表头为浅灰底、12px、500 字重，正文为 13px。编号优先使用独立的首列和等宽字体，名称、状态和操作分别成列。操作列在右侧，常用文字按钮控制在三个以内，其余收纳在「更多」。
-- 普通列表约 40px 一行，单元格保持单行，截断时通过悬停提示和详情查看全文。1440×900 视口下以首屏完整显示至少八条紧凑记录作为列表设计目标。长日期与技术字段在表格容器内滚动。时间默认使用浏览器时区和 `YYYY-MM-DD HH:mm:ss`，UTC 时间明确标注。回放捕获时间保留三位毫秒，证据详情可保留回执精度。
+- 表格工具栏先呈现数量和统计范围，再提供适用动作；与页面同名的类别标题不再出现。表头为浅底、13px、600 字重，不画竖线，正文为 13px。编号使用独立的首列、等宽字体和辅助色，不与名称争夺注意力，名称、状态和操作分别成列。操作列在右侧，常用文字按钮控制在三个以内，其余收纳在「更多」。
+- 普通列表约 41px 一行，带归属地的约 50px，单元格保持单行，截断时通过悬停提示和详情查看全文。1440×900 视口下以首屏完整显示至少八条紧凑记录作为列表设计目标。长日期与技术字段在表格容器内滚动。时间默认使用浏览器时区和 `YYYY-MM-DD HH:mm:ss`，UTC 时间明确标注。回放捕获时间保留三位毫秒，证据详情可保留回执精度。
 - `ListPager` 和 `tablePagination()` 始终在分页列表的右下角呈现分页。计数列表显示总数和页码，游标列表显示当前页、本页条数及前后翻页。每页默认 20 条，可选 10、20、50、100。系统设置等固定条目表直接呈现完整清单。数字使用共享格式函数，整数字符串保留原精度。
 
 ### 认证入口
 
-认证页面使用工作区浅灰背景（workspace）。白色卡片使用分隔线浅灰边框（line）和 8px 圆角。介绍标题取链接蓝。
+认证页面使用浅蓝到工作区色的渐变背景。白色卡片带品牌标记，使用分隔线边框（line）、12px 圆角和柔和投影。
 
 ### Navigation
 
-桌面侧栏按工作任务组织导航工作区，保留分组与子菜单，菜单行高为 41px；当前条目使用 nav-selected 背景与链接蓝文字。工作区和功能视图的数量以 `web/packages/shared/src/navigation.json` 与[页面清单](prototype/public/page-manifest.json)为准；107 项需求仍由相应功能视图与对象详情承载。
+桌面侧栏按工作任务组织导航工作区，保留分组与子菜单，一级菜单行高 38px，子菜单行高 34px；当前条目使用 nav-selected 背景与链接蓝文字，所在分组加粗。工作区和功能视图的数量以 `web/packages/shared/src/navigation.json` 与[页面清单](prototype/public/page-manifest.json)为准；107 项需求仍由相应功能视图与对象详情承载。
 
 平台侧栏按有业务入口且当前角色可访问的工作区显示。每个工作区的交付状态可以在系统设置的功能目录查看，未提供的项目标记为「当前版本未提供」。
 
-已访问工作区标签与当前工作区的功能页签各自承担导航层级。已访问标签为 36px 高，最多保留五个工作区及页面目录入口；当前工作区使用纯灰底、蓝色文字和底部选中线，悬停使用表头浅灰底，标签带允许内部横向滚动。功能页签位于内容区，仅在工作区存在多个视图时显示；现行分组最多七个页签，文字为 13px，纵向内边距取 related-gap（8px），页签区域与后续内容保持 12px 距离；功能与详情页签的悬停文字使用链接蓝。
+已访问工作区标签放在顶栏左侧，30px 高，最多保留五个；当前工作区使用浅蓝底和链接蓝文字，放不下时在标签带内横向滚动。功能页签位于内容区顶部，仅在工作区存在多个视图时显示，文字为 15px，当前页签加粗并带 2px 主色下边框。页头的说明和动作停靠在同一行，页面标题只保留给读屏；没有功能页签的页面照常显示标题。
 
-顶栏呈现当前位置、租户范围与通用入口，并以单一下拉选择原型评审状态；PC 宽度下租户选择始终可见。侧栏折叠按 Layout 中的源码断点执行。
+顶栏呈现最近访问的工作区、租户范围与通用入口，并以单一下拉选择原型评审状态；PC 宽度下租户选择始终可见。侧栏折叠按 Layout 中的源码断点执行。
 
 **The 工作任务连续 Rule.** 同一对象的列表、运行状态、依据与操作在所属工作区和对象详情中衔接；避免为重复数据集或同一任务的下载步骤建立平行入口。
 
@@ -562,7 +564,7 @@ PCAP 任务详情串联任务信息、会话完整性与下载授权；真实文
 
 无数据说明当前没有记录的业务原因并给出下一步。无结果判断同时包含关键词、状态、健康、网络域及高级字段；存在筛选条件时提供“清除筛选”，避免将匹配失败解释为未接入或无业务记录。加载保持页面身份和查询条件；加载失败保留重试入口。权限不足说明对象或租户范围的访问边界。这些状态不能合并成同一张“没有风险”的提示。
 
-状态容器为白色面板，原型的默认最小高度为 340px，工程共享状态面板为 280px；使用居中的图标、标题、说明和动作。图标来自既有组件或内联 SVG，不使用文本字形冒充操作图标。
+状态容器为白色面板，原型的默认最小高度为 340px，工程共享状态面板为 220px；使用居中的图标、标题、说明和动作。图标来自既有组件或内联 SVG，不使用文本字形冒充操作图标。
 
 ### 动态与减少动态效果
 
@@ -574,7 +576,8 @@ PCAP 任务详情串联任务信息、会话完整性与下载授权；真实文
 
 ### Do:
 
-- **Do** 保持导航、指标和面板白色，工作区与认证背景使用纯浅灰，表头、辅助区域与选中项采用纯灰底，沿用用户指定的后台布局。
+- **Do** 保持导航、指标和面板白色，工作区与认证背景使用浅蓝灰，表头、辅助区域使用极浅蓝灰，选中项使用浅蓝底。
+- **Do** 每页只保留一处标题、一处刷新和一处动作区；排行类数据用带数值的条形列表，不用需要读坐标轴的条形图。
 - **Do** 将操作蓝用于主要动作，链接蓝用于记录与导航文字，状态色与浅底配对，并保留文字说明。
 - **Do** 为每类对象使用对应的生命周期；运行模式、设备接受、配置回读与效果观察分别展示。
 - **Do** 使来源、时间、租户范围、完整性与证据缺口绑定当前记录；缺少依据时说明尚不可确定的内容。
@@ -596,7 +599,8 @@ PCAP 任务详情串联任务信息、会话完整性与下载授权；真实文
 - **Don't** 将影子、审批与自动执行写成生命周期，或将设备接受显示为配置已生效与效果已验证。
 - **Don't** 将原型评审状态下拉、原型本地提交、示例回复或合成指标写成生产能力承诺。
 - **Don't** 把大屏的深色工作区配色扩散到普通表格与表单页面，或为平面面板增加装饰性厚重阴影。
-- **Don't** 为控制台、认证入口、辅助区域或选中项使用浅蓝背景；蓝色保留在动作、链接、图表、文字和焦点等前景语义。
+- **Don't** 在大面积内容面板上使用彩色底；浅蓝只用于选中、悬停和提示，警示色和危险色只用于真实的异常。
+- **Don't** 在面板标题里重复页面名称，或把刷新、新建等整页动作散放在筛选区和面板里。
 - **Don't** 传承未被现行界面采用的标题前装饰标签样式，或把登录入口的局部展示尺寸扩散为通用页面标题。
 - **Don't** 把侧车合成色带、未独立采样的组件派生态或局部 PC 宽度检查当作已经确认的全局 token 或完整验收。
 - **Don't** 将未命中视为流量安全、将登记规则快照视为必然正在运行的实时规则，或将装载和重放通过视为自动发布资格。

@@ -167,6 +167,20 @@ describe('态势大屏', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/overview/dashboard'));
   });
 
+  it('在线探针采集受阻时标明状态并排在正常探针之前', async () => {
+    const blocked = { ...probe('z', 'online', 0), health_summary: { state: 'capture_blocked', drop_percent: null } };
+    request.mockImplementation((path: string, ...rest: unknown[]) =>
+      path.startsWith('/sensors') && !path.includes('metrics')
+        ? Promise.resolve({ items: [probe('a', 'online', 5e6), blocked], next_cursor: '' })
+        : (respond as (...args: unknown[]) => unknown)(path, ...rest),
+    );
+    const { wrapper } = await screen();
+    const rows = wrapper.findAll('.screen-probes tbody tr').map(row => row.text());
+    expect(rows[0]).toContain('采集受阻');
+    expect(rows[1]).toContain('正常');
+    expect(wrapper.get('.screen-metrics').text()).toContain('有探针采集受阻');
+  });
+
   it('单项读取失败时说明并保留其他面板，全屏失败有提示', async () => {
     failing = '/overview/origins';
     const { wrapper } = await screen();

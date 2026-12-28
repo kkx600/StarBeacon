@@ -204,6 +204,9 @@ const columns = [
 .coverage-panel .filter-actions :deep(.ant-input-affix-wrapper) {
   width: 180px;
 }
+.coverage-panel :deep(.state-panel) {
+  min-height: 110px;
+}
 .coverage-panel h2 {
   display: flex;
   align-items: center;

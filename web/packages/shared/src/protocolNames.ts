@@ -24,7 +24,8 @@ export function protocolName(protocol: string | undefined, port?: number): strin
   if (value === 'tls' && port !== undefined && webPorts.includes(port)) return 'HTTPS';
   return names[value] ?? value.toUpperCase();
 }
-export const transportName = (transport: string | undefined): string => transport?.toUpperCase() || '—';
+export const transportName = (transport: string | undefined): string =>
+  transport?.toLowerCase() === 'ipv6-icmp' ? 'ICMPv6' : transport?.toUpperCase() || '—';
 
 export interface ApplicationState {
   state: 'identified' | 'no_data' | 'not_established' | 'midstream' | 'unrecognized' | 'not_applicable';

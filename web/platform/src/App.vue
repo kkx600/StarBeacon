@@ -15,7 +15,7 @@ import {
   ThunderboltOutlined,
 } from '@ant-design/icons-vue';
 import { allowedPlatformPage, navigationForRole, platformHome } from './navigation';
-import { navigationGroups, navigationWorkspaces, platformScreens } from '@starbeacon/shared/navigation.ts';
+import { navigationWorkspaces, platformScreens } from '@starbeacon/shared/navigation.ts';
 import { useRoute, useRouter } from 'vue-router';
 import { App as AApp, message as antMessage } from 'ant-design-vue';
 import zhCN from 'ant-design-vue/es/locale/zh_CN';
@@ -116,15 +116,6 @@ provide(updateCopilotOverview, snapshot => {
   assistantOverview.value = snapshot;
 });
 watch([shellKey, () => route.path], () => closeAssistant());
-const breadcrumbs = computed(() => {
-  const group = navigationGroups.find(item => item.id === route.meta.navGroup);
-  const item = workspace.value;
-  return [
-    ...(group ? [{ label: group.title }] : []),
-    ...(item ? [{ label: item.title }] : []),
-    ...(route.meta.title && route.meta.title !== item?.title ? [{ label: String(route.meta.title) }] : []),
-  ].filter((item, index, all) => !index || item.label !== all[index - 1]!.label);
-});
 function navigate(key: string) {
   const item = sections.value.flatMap(group => group.children).find(item => 'workspace:' + item.key === key);
   void router.push(item?.path ?? key);
@@ -166,7 +157,6 @@ async function logout() {
         :brand-target="platformHome(user)"
         :username="user?.username ?? ''"
         :current="'workspace:' + String(route.meta.navWorkspace ?? '')"
-        :breadcrumbs="breadcrumbs"
         :items="items"
         :active-workspace="activeWorkspace"
         :show-assistant="assistantAllowed"

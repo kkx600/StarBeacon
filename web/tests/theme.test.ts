@@ -9,7 +9,7 @@ import { useFeedback } from '../packages/shared/src/composables/useFeedback';
 Reflect.deleteProperty(HTMLStyleElement.prototype, 'innerHTML');
 
 describe('共享组件配色', () => {
-  it('四类提示使用主题指定的浅色表面，正文与页面背景保持中性', async () => {
+  it('四类提示使用主题指定的浅色表面，正文与页面背景取主题值', async () => {
     const wrapper = mount(ConfigProvider, {
       props: { theme: appTheme },
       slots: {
@@ -29,24 +29,24 @@ describe('共享组件配色', () => {
         .match(/../g)!
         .map(value => parseInt(value, 16));
       expect(getComputedStyle(alert.element).backgroundColor).toBe(`rgb(${rgb.join(', ')})`);
-      expect(getComputedStyle(alert.element.querySelector('.ant-alert-message')!).color).toBe('rgb(41, 52, 61)');
+      expect(getComputedStyle(alert.element.querySelector('.ant-alert-message')!).color).toBe('rgb(22, 32, 51)');
     }
-    expect(appTheme.token.colorBgLayout).toBe('#f4f4f4');
+    expect(appTheme.token.colorBgLayout).toBe('#f3f6fb');
     expect(appTheme.token.colorBgContainer).toBe('#ffffff');
-    expect(getComputedStyle(wrapper.get('.ant-btn-link').element).color).toBe('rgb(47, 84, 235)');
+    expect(getComputedStyle(wrapper.get('.ant-btn-link').element).color).toBe('rgb(37, 99, 235)');
   });
 
   it('普通主按钮采用独立悬停色，通用组件交互色沿用默认算法', () => {
     const tokens = theme.defaultAlgorithm({ ...theme.defaultSeed, ...appTheme.token });
     expect(componentSeeds).toEqual({
-      colorPrimary: '#2f54eb',
-      colorSuccess: '#3a9e50',
-      colorWarning: '#e08a00',
-      colorError: '#e5484d',
-      colorInfo: '#2f54eb',
+      colorPrimary: '#2563eb',
+      colorSuccess: '#16a34a',
+      colorWarning: '#e8890c',
+      colorError: '#e5383b',
+      colorInfo: '#2563eb',
     });
     expect(palette.action).toBe(tokens.colorPrimary);
-    expect(palette.actionHover).toBe('#4263eb');
+    expect(palette.actionHover).toBe('#1d4ed8');
     expect(palette.primaryHover).toBe(tokens.colorPrimaryHover);
     expect(appTheme.token.colorLinkHover).toBe(tokens.colorPrimaryHover);
     expect(palette.actionActive).toBe(tokens.colorPrimaryActive);
@@ -81,7 +81,7 @@ describe('共享组件配色', () => {
     await flushPromises();
     const icon = document.querySelector('.ant-message-success .anticon')!;
     expect(icon).not.toBeNull();
-    expect(getComputedStyle(icon).color).toBe('rgb(58, 158, 80)');
+    expect(getComputedStyle(icon).color).toBe('rgb(22, 163, 74)');
     expect(document.querySelector('.ant-message-notice-content')?.textContent).toContain('主题消息');
     wrapper.unmount();
   });

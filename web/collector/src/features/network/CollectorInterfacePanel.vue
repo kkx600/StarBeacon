@@ -41,11 +41,8 @@ onScopeDispose(() => controller?.abort());
 </script>
 <template>
   <section class="panel">
-    <div class="panel-header interface-header">
-      <h2>网卡列表</h2>
-      <span v-if="load" class="page-description">{{
-        failed ? '暂时无法读取网卡速率，正在重试' : '速率每 5 秒更新，峰值取最近 10 分钟'
-      }}</span>
+    <div v-if="load" class="table-toolbar">
+      <span class="muted">{{ failed ? '暂时无法读取网卡速率，正在重试' : '速率每 5 秒更新，峰值取最近 10 分钟' }}</span>
     </div>
     <InterfaceTable
       :items="interfaces"
@@ -62,10 +59,3 @@ onScopeDispose(() => controller?.abort());
     />
   </section>
 </template>
-<style scoped>
-.interface-header {
-  display: flex;
-  align-items: baseline;
-  gap: var(--section-gap);
-}
-</style>

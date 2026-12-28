@@ -147,10 +147,10 @@ describe('显示和安全回跳', () => {
   });
   it('浅色配色覆盖根节点与弹窗，背景与边界保持正式主题值', () => {
     applyPalette();
-    expect(document.documentElement.style.getPropertyValue('--workspace')).toBe('#f4f4f4');
+    expect(document.documentElement.style.getPropertyValue('--workspace')).toBe('#f3f6fb');
     expect(document.documentElement.style.getPropertyValue('--syntax-variable')).toBe(palette.syntaxVariable);
     expect(appTheme.token.colorBgContainer).toBe('#ffffff');
-    expect(appTheme.components.Table.colorFillAlter).toBe('#fafafa');
+    expect(appTheme.components.Table.colorFillAlter).toBe('#f6f9fd');
   });
 });
 
@@ -355,7 +355,7 @@ describe('应用入口、路由和登录', () => {
     }
     wrapper.unmount();
   });
-  it('单工作区保持直接导航，同名层级不生成重复面包屑', async () => {
+  it('单工作区保持直接导航，顶栏依次保留访问过的工作区', async () => {
     const { session } = await import('../platform/src/session'),
       { router } = await import('../platform/src/router'),
       { default: App } = await import('../platform/src/App.vue');
@@ -367,19 +367,20 @@ describe('应用入口、路由和登录', () => {
     const direct = wrapper.findAll('.ant-layout-sider .ant-menu-root > .ant-menu-item').map(item => item.text());
     expect(direct).toEqual(['事件调查', '通知管理', '安全报告']);
     expect(wrapper.get('.ant-layout-sider .ant-menu-root').text()).toContain('AI 值守');
-    expect(wrapper.findAll('.shell-breadcrumb .ant-breadcrumb-link').map(item => item.text())).toEqual(['态势总览']);
+    const visited = () => wrapper.findAll('.app-header .workspace-tabs button').map(item => item.text());
+    expect(visited()).toEqual(['态势总览']);
     await router.push('/reports/records');
     await flushPromises();
-    expect(wrapper.findAll('.shell-breadcrumb .ant-breadcrumb-link').map(item => item.text())).toEqual([
-      '安全报告',
-      '报告记录',
-    ]);
+    expect(visited()).toEqual(['态势总览', '安全报告']);
+    // 有功能页签时，页头停靠在页签行，标题只有一处。
+    expect(wrapper.get('.view-tabs-dock h1').text()).toBe('报告记录');
+    expect(wrapper.findAll('h1')).toHaveLength(1);
     await router.push('/sensors/releases');
     await flushPromises();
-    expect(wrapper.findAll('.shell-breadcrumb .ant-breadcrumb-link').map(item => item.text())).toEqual([
-      '探针与版本',
-      '版本发布',
-    ]);
+    expect(visited()).toEqual(['态势总览', '安全报告', '版本发布']);
+    expect(wrapper.get('.app-header [aria-current="page"]').text()).toBe('版本发布');
+    expect(wrapper.find('.view-tabs-dock').exists()).toBe(false);
+    expect(wrapper.get('h1').text()).toBe('版本发布');
     wrapper.unmount();
   });
   it('采集器实际路由保护本地管理，默认状态及登录回跳进入规范页面', async ({ signal, onTestFinished }) => {

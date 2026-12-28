@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { refreshing } from '@starbeacon/shared/refresh.ts';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
 const pageTitle = usePageTitle('规则管理');
@@ -11,7 +10,6 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import ReplayWorkspace from '@starbeacon/shared/components/ReplayWorkspace.vue';
 import RuleEditorField from '@starbeacon/shared/components/RuleEditorField.vue';
@@ -57,6 +55,16 @@ const views = [
   { key: 'applications', label: '应用识别规则' },
   { key: 'sync', label: '规则自动同步' },
 ];
+const notices: Partial<Record<string, string>> = {
+  packages: '旁路规则包支持 alert 检测规则。发布前须完成原生装载检查、样本回放和完整包验收。',
+  samples: '支持 PCAP / PCAPNG（100 MiB）和 HTTP Raw（2 MiB）。样本默认保留 180 天，重放仅在隔离环境离线执行。',
+  tasks: '查看探针的离线重放执行回执。',
+  generation: '根据自然语言与离线样本生成 alert 检测规则候选。原生语法、误报率和检测结论需独立验证。',
+  applications:
+    '编辑或停用后，通过签名任务部署到指定探针。最多支持 128 条规则，历史修订默认保留 180 天，当前配置持续保留。',
+  sync: '平台持续核对获批的固定修订，再由采集器执行。已下发的任务须独立核对结果。',
+  rollouts: '每个目标独立验证。前一批心跳与观察窗口核对通过后启用下一批，回滚需单独发起。',
+};
 const items = shallowRef<RulePackage[]>([]),
   pending = shallowRef(true),
   error = shallowRef(''),
@@ -362,11 +370,7 @@ onScopeDispose(() => {
   <PageHeader
     :title="pageTitle"
     description="管理不可变规则包修订，核对原生装载检查、样本回放和发布条件。"
-    :notice="
-      view === 'packages'
-        ? '旁路规则包支持 alert 检测规则。发布前须完成原生装载检查、样本回放和完整包验收。'
-        : undefined
-    "
+    :notice="syncMode === 'rollouts' && view === 'sync' ? notices.rollouts : notices[view]"
   >
     <a-space v-if="view === 'packages'"
       ><RefreshControl :loading="pending" @refresh="refresh" /><a-button @click="sourcesOpen = true">规则来源</a-button
@@ -376,14 +380,6 @@ onScopeDispose(() => {
   </PageHeader>
   <template v-if="view === 'packages'">
     <section class="panel table-panel">
-      <div class="table-toolbar">
-        <h2>规则包</h2>
-        <MetricBar
-          v-if="(!pending || refreshing) && !error"
-          embedded
-          :items="[{ label: '规则包', value: items.length }]"
-        />
-      </div>
       <StatePanel
         :loading="pending"
         :error="error"
@@ -434,6 +430,7 @@ onScopeDispose(() => {
         { key: 'rollouts', label: '分批发布' },
       ]"
       label="规则同步范围"
+      nested
       @change="changeSyncMode"
     /><RuleRolloutsWorkspace v-if="syncMode === 'rollouts'" /><RuleSyncWorkspace v-else />
   </section>

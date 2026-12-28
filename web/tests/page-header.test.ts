@@ -7,7 +7,7 @@ describe('共享页面头部', () => {
     const wrapper = mount(PageHeader, { props: { title: '告警列表' } });
     expect(wrapper.get('h1').text()).toBe('告警列表');
     expect(wrapper.find('button').exists()).toBe(false);
-    expect(wrapper.find('.page-header-actions').exists()).toBe(false);
+    expect(wrapper.get('.page-header-actions').element.childElementCount).toBe(0);
     wrapper.unmount();
   });
 

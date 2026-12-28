@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SafetyCertificateOutlined } from '@ant-design/icons-vue';
 import { reactive } from 'vue';
 defineProps<{ title: string; pending: boolean; error: string }>();
 const emit = defineEmits<{ submit: [username: string, password: string] }>();
@@ -12,6 +13,7 @@ function submit() {
 <template>
   <main class="login-page">
     <section class="login-panel" aria-labelledby="login-title">
+      <span class="brand-symbol" aria-hidden="true"><SafetyCertificateOutlined /></span>
       <h1 id="login-title">{{ title }}</h1>
       <p class="page-description">使用管理员分配的账号登录。</p>
       <a-alert v-if="error" type="error" :message="error" show-icon class="section-gap" />

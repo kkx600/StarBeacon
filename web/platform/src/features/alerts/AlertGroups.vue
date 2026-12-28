@@ -71,10 +71,12 @@ watch(
 <template>
   <div class="table-toolbar">
     <div>
-      <h2>告警聚合</h2>
+      <slot name="switch" />
+      <span v-if="result && !pending && !error"
+        >匹配告警 <b>{{ formatNumber(result.total_alerts) }}</b> 条</span
+      >
       <span class="muted">按规则、探针与 5 分钟窗口汇总</span>
     </div>
-    <span v-if="result && !pending && !error" class="muted">匹配告警 {{ formatNumber(result.total_alerts) }} 条</span>
   </div>
   <StatePanel
     :loading="pending"

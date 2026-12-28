@@ -2,16 +2,13 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Result as AResult } from 'ant-design-vue';
+import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 const route = useRoute(),
   router = useRouter();
 const title = computed(() => String(route.meta.title ?? '功能页面'));
 </script>
 <template>
-  <header class="page-header">
-    <div>
-      <h1>{{ title }}</h1>
-    </div>
-  </header>
+  <PageHeader :title="title" />
   <section class="panel">
     <a-result
       status="info"

@@ -8,6 +8,7 @@ const revision = /修订$|代次$|摘要$|SHA|指纹$/,
   descriptive = /名称|标题|规则$|账号|说明|对象|目标|网卡|端点|IP|场景|主题|任务$/;
 const defaultWidth = 120;
 
+export const isIdentifier = (column: { title?: unknown }) => identifier.test(columnTitle(column));
 export const columnTitle = (column: { title?: unknown }) => (typeof column.title === 'string' ? column.title : '');
 export const columnID = (column: { key?: unknown; dataIndex?: unknown; title?: unknown }) =>
   String(column.key ?? column.dataIndex ?? columnTitle(column));

@@ -77,7 +77,11 @@ const metrics = computed(() => [
   {
     label: '在线探针',
     value: sensors.data.value ? `${online.value.length} / ${sensors.data.value.length}` : '—',
-    tone: sensors.data.value && online.value.length < sensors.data.value.length ? 'danger' : undefined,
+    note: online.value.some(blocked) ? '有探针采集受阻' : undefined,
+    tone:
+      sensors.data.value && (online.value.length < sensors.data.value.length || online.value.some(blocked))
+        ? 'danger'
+        : undefined,
   },
 ]);
 
@@ -145,7 +149,7 @@ const trendOption = computed<EChartsCoreOption>(() => ({
       name: '告警',
       type: 'bar',
       data: overview.data.value?.events.trend.map(row => [Date.parse(row.key) + 1800_000, Number(row.count)]) ?? [],
-      itemStyle: { color: palette.screenChartAmber, borderRadius: [3, 3, 0, 0] },
+      itemStyle: { color: palette.screenChartTeal, borderRadius: [3, 3, 0, 0] },
       barMaxWidth: 18 * scale.value,
     },
   ],
@@ -197,10 +201,20 @@ function probeRate(probe: Sensor) {
   const rate = interfaceTotal(probe.health.metrics, mirrorInterfaces(probe.health.capture));
   return probe.status === 'online' && rate ? formatBitRate(rate.rx_bps) : '—';
 }
+const blocked = (probe: Sensor) => probe.health_summary?.state === 'capture_blocked';
+function probeState(probe: Sensor) {
+  if (probe.status !== 'online') return probe.status === 'offline' ? '离线' : '停用';
+  return blocked(probe) ? '采集受阻' : '正常';
+}
 const percent = (value?: number | null) => (typeof value === 'number' ? `${Math.round(value)}%` : '—');
 const probes = computed(() =>
   [...(sensors.data.value ?? [])]
-    .sort((a, b) => Number(a.status === 'online') - Number(b.status === 'online') || a.name.localeCompare(b.name))
+    .sort(
+      (a, b) =>
+        Number(a.status === 'online') - Number(b.status === 'online') ||
+        Number(blocked(b)) - Number(blocked(a)) ||
+        a.name.localeCompare(b.name),
+    )
     .slice(0, 6),
 );
 // 任一数据源失败时在页眉说明，面板继续显示上次结果。
@@ -236,7 +250,9 @@ const failures = computed(() =>
 
     <section class="screen-metrics" aria-label="关键指标">
       <div v-for="item in metrics" :key="item.label">
-        <span>{{ item.label }}</span><strong :data-tone="item.tone">{{ item.value }}</strong>
+        <span>{{ item.label }}</span><strong :data-tone="item.tone"
+          >{{ item.value }}<small v-if="item.note">{{ item.note }}</small></strong
+        >
       </div>
     </section>
 
@@ -289,7 +305,9 @@ const failures = computed(() =>
         <section class="screen-panel screen-grow screen-main">
           <h2>镜像流量 <small>近 1 小时，全部在线探针合计</small></h2>
           <ChartView v-if="traffic.data.value?.length" :option="trafficOption" label="近 1 小时镜像流量曲线" />
-          <p v-else class="screen-empty">{{ traffic.error.value || '尚未收到镜像流量样本' }}</p>
+          <p v-else class="screen-empty">
+            {{ traffic.error.value || (traffic.data.value ? '尚未收到镜像流量样本' : '正在读取') }}
+          </p>
         </section>
         <section class="screen-panel screen-grow">
           <h2>告警趋势 <small>近 24 小时，按小时</small></h2>
@@ -321,7 +339,7 @@ const failures = computed(() =>
       <div class="screen-column">
         <section class="screen-panel screen-grow screen-live">
           <h2>实时告警 <small>每 10 秒更新，相同来源、目标和规则已合并</small></h2>
-          <TransitionGroup tag="ul" name="alert">
+          <TransitionGroup v-show="live.length" tag="ul" name="alert">
             <li v-for="row in live" :key="row.key" :data-level="row.alert.severity">
               <div>
                 <b :title="row.alert.rule.name">{{ row.alert.rule.name || '未命名检测规则' }}</b><time>{{
@@ -334,14 +352,17 @@ const failures = computed(() =>
               </div>
             </li>
           </TransitionGroup>
-          <p v-if="!live.length" class="screen-empty">{{ alerts.error.value || '近 24 小时没有告警' }}</p>
+          <p v-if="!live.length" class="screen-empty">
+            {{ alerts.error.value || (alerts.data.value ? '近 24 小时没有告警' : '正在读取') }}
+          </p>
         </section>
         <section class="screen-panel">
-          <h2>探针状态 <small>离线的排在前面</small></h2>
+          <h2>探针状态 <small>异常的排在前面</small></h2>
           <table class="screen-probes">
             <thead>
               <tr>
                 <th>探针</th>
+                <th>状态</th>
                 <th>镜像流量</th>
                 <th>丢包</th>
                 <th>CPU</th>
@@ -349,11 +370,10 @@ const failures = computed(() =>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="probe in probes" :key="probe.id" :data-status="probe.status">
+              <tr v-for="probe in probes" :key="probe.id" :data-status="blocked(probe) ? 'blocked' : probe.status">
                 <td :title="probe.name">{{ probe.name }}</td>
-                <td>
-                  {{ probe.status === 'online' ? probeRate(probe) : probe.status === 'offline' ? '离线' : '停用' }}
-                </td>
+                <td>{{ probeState(probe) }}</td>
+                <td>{{ probeRate(probe) }}</td>
                 <td>
                   {{
                     probe.status === 'online' && probe.health_summary?.drop_percent != null
@@ -366,7 +386,9 @@ const failures = computed(() =>
               </tr>
             </tbody>
           </table>
-          <p v-if="!probes.length" class="screen-empty">{{ sensors.error.value || '尚未登记探针' }}</p>
+          <p v-if="!probes.length" class="screen-empty">
+            {{ sensors.error.value || (sensors.data.value ? '尚未登记探针' : '正在读取') }}
+          </p>
         </section>
       </div>
     </div>
@@ -432,14 +454,18 @@ const failures = computed(() =>
 .screen-metrics > div,
 .screen-panel {
   border: 1px solid var(--screen-line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--screen-panel);
 }
 .screen-metrics > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 0.7em 1.2em;
+  display: grid;
+  gap: 0.15em;
+  padding: 0.7em 1.1em;
+}
+.screen-metrics small {
+  margin-left: 0.7em;
+  font-size: 0.45em;
+  font-weight: 400;
 }
 .screen-metrics span {
   color: var(--screen-muted);
@@ -511,7 +537,7 @@ const failures = computed(() =>
 }
 .screen-severity {
   display: flex;
-  height: 0.8em;
+  height: 1em;
   gap: 2px;
 }
 .screen-severity i {
@@ -571,17 +597,22 @@ const failures = computed(() =>
   align-items: center;
   justify-content: space-between;
   gap: 0.8em;
-  padding-bottom: 0.3em;
+  padding-bottom: 0.65em;
 }
+.screen-rank li::before,
 .screen-rank li::after {
   position: absolute;
   bottom: 0;
   left: 0;
-  width: var(--share);
-  height: 2px;
-  border-radius: 2px;
-  background: var(--screen-chart-blue);
+  width: 100%;
+  height: 0.35em;
+  border-radius: 0.2em;
+  background: var(--screen-line);
   content: '';
+}
+.screen-rank li::after {
+  width: max(3px, var(--share));
+  background: var(--screen-chart-blue);
 }
 .screen-rank b {
   overflow: hidden;
@@ -683,16 +714,25 @@ const failures = computed(() =>
   white-space: nowrap;
 }
 .screen-probes th:first-child {
-  width: 34%;
+  width: 27%;
 }
 .screen-probes th:nth-child(2) {
-  width: 25%;
+  width: 16%;
+}
+.screen-probes th:nth-child(3) {
+  width: 24%;
 }
 .screen-probes th:first-child,
 .screen-probes td:first-child {
   text-align: left;
 }
-.screen-probes tr[data-status='offline'] td:nth-child(-n + 2) {
+.screen-probes td:nth-child(2) {
+  color: var(--screen-teal);
+}
+.screen-probes tr:not([data-status='online']) td:nth-child(2) {
   color: var(--screen-danger);
+}
+.screen-probes tr[data-status='disabled'] td:nth-child(2) {
+  color: var(--screen-muted);
 }
 </style>

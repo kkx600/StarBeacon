@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { reactive, shallowRef, toRef, watch } from 'vue';
 import { Select as ASelect } from 'ant-design-vue';
@@ -71,15 +72,15 @@ const timeOptions = [
             search({ ...form });
           "
           >重置</a-button
-        ><RefreshControl :loading="pending" @refresh="refresh" />
+        >
       </template>
     </ListFilters>
   </a-form>
   <section class="panel">
-    <div class="panel-header">
-      <h2>{{ category === 'operations' ? '操作日志' : '登录日志' }}</h2>
-      <a-button v-if="category === 'operations'" @click="archivesOpen = true">审计归档</a-button>
-    </div>
+    <PageActions
+      ><a-button v-if="category === 'operations'" @click="archivesOpen = true">审计归档</a-button
+      ><RefreshControl :loading="pending" @refresh="refresh"
+    /></PageActions>
     <StatePanel
       :loading="pending"
       :error="error"

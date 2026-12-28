@@ -98,8 +98,9 @@ describe('运行状态', () => {
     expect(missing.get('.metric-note').text()).toBe('运行环境内存指标无数据');
     expect(wrapper.text()).toContain('1.23 MB');
     expect(wrapper.text()).toContain('test-commit');
-    expect(wrapper.text()).toContain('启用模型 1 · 排队 4 · 运行 2');
-    expect(wrapper.text()).toContain('正常 2 · 需关注 1');
+    const links = wrapper.findAll('.business-grid section').map(item => item.text().replaceAll(/\s/g, ''));
+    expect(links[0]).toContain('启用模型1排队4运行2');
+    expect(links[2]).toContain('正常2需关注1');
     expect(wrapper.find('.ant-table').exists()).toBe(false);
     request.mockResolvedValue({ ...health, services: { custom: 'ready' }, runtime: { ...health.runtime, errors: [] } });
     await wrapper.get('.refresh-control button').trigger('click');

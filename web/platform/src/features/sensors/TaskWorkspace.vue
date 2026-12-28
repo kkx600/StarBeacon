@@ -1,12 +1,12 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, inject, onMounted, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import { routeLocationKey, routerKey } from 'vue-router';
-import type { Sensor, SensorTask } from '@starbeacon/shared/types.ts';
+import type { SensorTask } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import TaskTable from '@starbeacon/shared/components/TaskTable.vue';
-import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import { useCursorPageSize } from '@starbeacon/shared/composables/useCursorPageSize.ts';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
@@ -374,27 +374,14 @@ defineExpose({
   <ResponseActionFilters v-if="responseOnly" :model="filters" :pending="pending" @search="search" @reset="reset" />
   <a-alert v-if="responseOnly && filterError" type="error" show-icon :message="filterError" class="section-gap" />
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <div class="heading-with-help">
-        <h2>{{ responseOnly ? '响应记录' : '任务记录' }}</h2>
-        <PageHelp :title="responseOnly ? '响应记录' : '任务记录'"
-          ><p>
-            {{
-              responseOnly
-                ? '按创建时间检索，窗口最多 31 天。执行状态以读取时为准，请分别核对设备回读和实际阻断效果。'
-                : '列表显示最近 200 项。历史任务可通过处置档案或任务链接查看。'
-            }}
-          </p></PageHelp
-        >
-      </div>
-      <RefreshControl
+    <PageActions
+      ><RefreshControl
         :loading="pending"
         @refresh="
           refresh();
           refreshDetail();
         "
-      />
-    </div>
+    /></PageActions>
     <div v-if="unconfirmedResponse" class="panel-body">
       <a-alert
         type="warning"

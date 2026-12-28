@@ -2,7 +2,6 @@
 import { shallowRef, watch } from 'vue';
 import { Modal as AModal } from 'ant-design-vue';
 import StatePanel from './StatePanel.vue';
-import PageHelp from './PageHelp.vue';
 import ListTable from './ListTable.vue';
 import MetricBar from './MetricBar.vue';
 import { tablePagination } from '../pagination';
@@ -42,15 +41,6 @@ const columns = [
 </script>
 <template>
   <section class="panel discovery-panel">
-    <div class="table-toolbar">
-      <div>
-        <h2>地址观测</h2>
-        <PageHelp title="地址观测">
-          <p>按已有流记录发现地址，源、目的方向分别计数。单次查询最多返回 512 个地址。</p>
-          <p>查询窗口不包含结束时刻。组播、未指定及全局广播方向单独计数。</p>
-        </PageHelp>
-      </div>
-    </div>
     <div v-if="result && !pending && !error" class="discovery-summary">
       <strong>{{ result.scope.network_name }} · {{ result.scope.network_domain }}</strong
       ><span>{{ result.scope.sensor_name }} · {{ result.query.prefix }}</span

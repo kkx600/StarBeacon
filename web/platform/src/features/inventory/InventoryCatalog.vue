@@ -11,13 +11,7 @@ import { session } from '../../session';
 import InventoryTable from './InventoryTable.vue';
 import InventoryForm from './InventoryForm.vue';
 import InventoryDetail from './InventoryDetail.vue';
-import {
-  inventoryNames,
-  inventoryObjectNames,
-  type InventoryKind,
-  type InventoryRecord,
-  type InventoryData,
-} from './inventory';
+import { inventoryObjectNames, type InventoryKind, type InventoryRecord, type InventoryData } from './inventory';
 import { useInventory } from './useInventory';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 const message = useFeedback();
@@ -90,9 +84,6 @@ async function saveRecord(data: InventoryData, id: string) {
     </ListFilters>
   </a-form>
   <section class="panel">
-    <div class="panel-header">
-      <h2>{{ inventoryNames[kind] }}</h2>
-    </div>
     <StatePanel
       :loading="pending"
       :error="error"

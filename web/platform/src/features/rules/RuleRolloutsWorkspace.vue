@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { shallowRef } from 'vue';
 import { Modal as AModal } from 'ant-design-vue';
@@ -6,7 +7,6 @@ import { formatTime } from '@starbeacon/shared/types.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { statusTone } from '@starbeacon/shared/statusTones.ts';
 import { session } from '../../session';
@@ -37,36 +37,28 @@ function openStop() {
 }
 </script>
 <template>
-  <div class="panel table-toolbar section-gap">
-    <div class="heading-with-help">
-      <h2>{{ state.detailID.value ? '分批发布详情' : '分批发布' }}</h2>
-      <PageHelp title="分批发布"
-        ><p>每个目标独立验证。前一批心跳与观察窗口核对通过后启用下一批，回滚需单独发起。</p></PageHelp
-      >
-    </div>
-    <div class="filter-actions">
-      <template v-if="state.detailID.value"
-        ><a-button @click="state.back">返回列表</a-button
-        ><a-button :loading="state.detailPending.value" @click="state.show(state.detailID.value)">刷新执行状态</a-button
-        ><a-button
-          v-if="
-            state.detail.value && !rolloutTerminal(state.detail.value.state) && state.detail.value.state !== 'stopping'
-          "
-          danger
-          :disabled="state.saving.value || !!state.unconfirmed.value"
-          @click="openStop"
-          >停止后续发布</a-button
-        ></template
-      ><template v-else
-        ><RefreshControl :loading="state.pending.value" @refresh="state.refresh" /><a-button
-          type="primary"
-          :disabled="state.saving.value || !!state.unconfirmed.value"
-          @click="state.open"
-          >创建分批发布</a-button
-        ></template
-      >
-    </div>
-  </div>
+  <PageActions>
+    <template v-if="state.detailID.value"
+      ><a-button @click="state.back">返回列表</a-button
+      ><a-button :loading="state.detailPending.value" @click="state.show(state.detailID.value)">刷新执行状态</a-button
+      ><a-button
+        v-if="
+          state.detail.value && !rolloutTerminal(state.detail.value.state) && state.detail.value.state !== 'stopping'
+        "
+        danger
+        :disabled="state.saving.value || !!state.unconfirmed.value"
+        @click="openStop"
+        >停止后续发布</a-button
+      ></template
+    ><template v-else
+      ><RefreshControl :loading="state.pending.value" @refresh="state.refresh" /><a-button
+        type="primary"
+        :disabled="state.saving.value || !!state.unconfirmed.value"
+        @click="state.open"
+        >创建分批发布</a-button
+      ></template
+    >
+  </PageActions>
   <a-alert
     v-if="state.unconfirmed.value && !state.creating.value && !state.stopping.value"
     type="warning"

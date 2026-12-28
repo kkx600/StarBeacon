@@ -35,7 +35,6 @@ const activeWorkspace = computed<ShellWorkspace | undefined>(() => {
   const item = collectorWorkspaces.find(item => item.id === workspace.value);
   if (item) return { key: item.id, label: item.title, path: screen.value?.path ?? route.path };
 });
-const breadcrumbs = computed(() => [{ label: '采集器管理' }, { label: current.value?.title ?? '运行状态' }]);
 watch(
   current,
   page => {
@@ -57,7 +56,6 @@ function navigate(key: string) {
     navigation-label="采集器导航"
     brand-target="/collector/overview/status"
     :current="workspace"
-    :breadcrumbs="breadcrumbs"
     :items="items"
     :active-workspace="activeWorkspace"
     @navigate="navigate"

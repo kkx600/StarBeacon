@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Select as ASelect, Radio } from 'ant-design-vue';
+import { Select as ASelect } from 'ant-design-vue';
 import { reactive, shallowRef, computed, onScopeDispose, watch } from 'vue';
 import type { AlertSearchRequest, SearchRequest } from '@starbeacon/shared/types.ts';
 import ListFilters from '@starbeacon/shared/components/ListFilters.vue';
@@ -8,8 +8,6 @@ import AdvancedFilter from './AdvancedFilter.vue';
 import { session } from '../../session';
 import type { SavedDefinition } from '../search/savedSearch';
 import { assessmentStatuses, assessmentVerdicts } from './assessment';
-const ARadioGroup = Radio.Group,
-  ARadioButton = Radio.Button;
 const props = defineProps<{
   pending: boolean;
   advanced?: boolean;
@@ -125,12 +123,6 @@ function reset() {
 <template>
   <form name="alert-filters" @submit.prevent="submit">
     <ListFilters :columns="4">
-      <div class="filter-mode">
-        <a-radio-group v-model:value="mode" :disabled="busy" aria-label="检索模式"
-          ><a-radio-button value="visual">条件检索</a-radio-button
-          ><a-radio-button value="advanced">高级检索</a-radio-button></a-radio-group
-        >
-      </div>
       <TimeRangeField
         id-prefix="alert-filters-hours"
         v-model:preset="hours"
@@ -227,12 +219,14 @@ function reset() {
       <template #actions>
         <a-button type="primary" html-type="submit" :loading="busy">查询</a-button>
         <a-button :disabled="busy" @click="reset">重置</a-button>
+        <a-button :disabled="busy" @click="mode = mode === 'advanced' ? 'visual' : 'advanced'">{{
+          mode === 'advanced' ? '条件检索' : '高级检索'
+        }}</a-button>
       </template>
     </ListFilters>
   </form>
 </template>
 <style scoped>
-.filter-mode,
 .filter-error {
   grid-column: 1/-1;
   min-width: 0;

@@ -14,11 +14,15 @@ const tabs = [
   { key: 'roles', label: '角色与授权' },
   { key: 'services', label: '服务身份' },
 ];
+const descriptions: Partial<Record<string, string>> = {
+  roles: '修改角色会撤销受影响账号的会话。资产组范围用于读取，策略功能使用租户授权。',
+  services: '凭据只在创建或轮换成功时显示。轮换完成后旧凭据即失效。',
+};
 </script>
 
 <template>
   <WorkspaceTabs label="认证与授权功能" :items="tabs" :active="view" @change="change" />
-  <PageHeader :title="title" />
+  <PageHeader :title="title" :description="descriptions[view]" />
   <RolesWorkspace v-if="view === 'roles'" />
   <ServicesWorkspace v-else-if="view === 'services'" />
   <OIDCWorkspace v-else />

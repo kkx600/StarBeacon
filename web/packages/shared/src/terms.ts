@@ -7,7 +7,7 @@ export const statusTerms = {
   严重: 'critical',
   高危: 'danger',
   中危: 'warning',
-  低危: 'neutral',
+  低危: 'info',
   // 连接
   在线: 'success',
   离线: 'neutral',

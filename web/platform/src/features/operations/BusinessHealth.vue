@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onScopeDispose, shallowRef, watch } from 'vue';
+import { computed, onScopeDispose, shallowRef, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -53,51 +53,75 @@ watch(
   { immediate: true },
 );
 onScopeDispose(() => controller?.abort());
+const groups = computed(() => {
+  const value = result.value;
+  if (!value) return [];
+  const { models, notifications } = value;
+  return [
+    {
+      title: '模型作业',
+      to: '/ai/models',
+      note: value.enabled_models ? '' : '模型未配置或未启用',
+      oldest: models.oldest_waiting_at,
+      items: [
+        { label: '启用模型', count: value.enabled_models },
+        { label: '排队', count: models.waiting },
+        { label: '运行', count: models.running },
+        { label: '24 小时完成', count: models.succeeded },
+        { label: '失败', count: models.failed, tone: 'danger' },
+        { label: '结果未知', count: models.uncertain, tone: 'warning' },
+      ],
+    },
+    {
+      title: '通知投递',
+      to: '/notifications/deliveries',
+      note: '',
+      oldest: notifications.oldest_waiting_at,
+      items: [
+        { label: '待发送', count: notifications.waiting },
+        { label: '发送中', count: notifications.running },
+        { label: '24 小时送达渠道', count: notifications.succeeded },
+        { label: '失败', count: notifications.failed, tone: 'danger' },
+        { label: '结果未知', count: notifications.uncertain, tone: 'warning' },
+      ],
+    },
+    {
+      title: '联动设备',
+      to: '/response/devices',
+      note: value.connector_ready + value.connector_issue ? '' : '当前无设备观测',
+      oldest: null,
+      items: [
+        { label: '正常', count: value.connector_ready },
+        { label: '需关注', count: value.connector_issue, tone: 'warning' },
+      ],
+    },
+  ];
+});
 </script>
 
 <template>
   <section class="panel">
     <div class="panel-header">
-      <h2>业务链路</h2>
-      <span v-if="result" class="page-description">观测时间 {{ formatTime(result.observed_at) }}</span>
-      <a-button size="small" :loading="pending" @click="load">刷新业务状态</a-button>
+      <div class="heading-with-help">
+        <h2>业务链路</h2>
+        <span v-if="result" class="page-description">观测时间 {{ formatTime(result.observed_at) }}</span>
+      </div>
+      <a-button type="link" size="small" :loading="pending" @click="load">刷新业务状态</a-button>
     </div>
     <StatePanel :loading="pending" :error="error" @retry="load">
       <div v-if="result" class="panel-body business-grid">
-        <section>
-          <h3><RouterLink class="record-link" to="/ai/models">模型作业</RouterLink></h3>
-          <p v-if="result.enabled_models === 0">模型未配置或未启用</p>
-          <p>
-            启用模型 {{ formatNumber(result.enabled_models) }} · 排队 {{ formatNumber(result.models.waiting) }} · 运行
-            {{ formatNumber(result.models.running) }}
-          </p>
-          <p>
-            近 24 小时完成 {{ formatNumber(result.models.succeeded) }} · 失败 {{ formatNumber(result.models.failed) }} ·
-            结果未知 {{ formatNumber(result.models.uncertain) }}
-          </p>
-          <p v-if="result.models.oldest_waiting_at">最早排队 {{ formatTime(result.models.oldest_waiting_at) }}</p>
-        </section>
-        <section>
-          <h3><RouterLink class="record-link" to="/response/devices">联动设备</RouterLink></h3>
-          <p v-if="result.connector_ready + result.connector_issue === 0">当前无设备观测</p>
-          <p v-else>
-            正常 {{ formatNumber(result.connector_ready) }} · 需关注 {{ formatNumber(result.connector_issue) }}
-          </p>
-        </section>
-        <section>
-          <h3><RouterLink class="record-link" to="/notifications/deliveries">通知投递</RouterLink></h3>
-          <p>
-            待发送 {{ formatNumber(result.notifications.waiting) }} · 发送中
-            {{ formatNumber(result.notifications.running) }}
-          </p>
-          <p>
-            近 24 小时渠道受理及传输写入 {{ formatNumber(result.notifications.succeeded) }} · 失败
-            {{ formatNumber(result.notifications.failed) }} · 结果未知
-            {{ formatNumber(result.notifications.uncertain) }}
-          </p>
-          <p v-if="result.notifications.oldest_waiting_at">
-            最早排队 {{ formatTime(result.notifications.oldest_waiting_at) }}
-          </p>
+        <section v-for="group in groups" :key="group.title">
+          <h3>
+            <RouterLink class="record-link" :to="group.to">{{ group.title }}</RouterLink>
+          </h3>
+          <p v-if="group.note" class="muted">{{ group.note }}</p>
+          <dl v-else>
+            <div v-for="item in group.items" :key="item.label">
+              <dt>{{ item.label }}</dt>
+              <dd :data-tone="item.count ? item.tone : undefined">{{ formatNumber(item.count) }}</dd>
+            </div>
+          </dl>
+          <p v-if="group.oldest" class="muted">最早排队 {{ formatTime(group.oldest) }}</p>
         </section>
       </div>
     </StatePanel>
@@ -108,15 +132,41 @@ onScopeDispose(() => controller?.abort());
 .business-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--related-gap);
+  gap: var(--section-gap);
 }
-.business-grid h3 {
-  margin-block: 0 var(--related-gap);
+.business-grid > section {
+  min-width: 0;
+  padding: var(--section-gap);
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
+.business-grid h3,
 .business-grid p {
-  margin-block: 0;
+  margin: 0 0 var(--related-gap);
 }
-.business-grid p + p {
-  margin-top: var(--related-gap);
+.business-grid p:last-child {
+  margin: var(--related-gap) 0 0;
+}
+.business-grid dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--related-gap);
+  margin: 0;
+}
+.business-grid dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.business-grid dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.business-grid dd[data-tone='danger'] {
+  color: var(--danger);
+}
+.business-grid dd[data-tone='warning'] {
+  color: var(--warning);
 }
 </style>

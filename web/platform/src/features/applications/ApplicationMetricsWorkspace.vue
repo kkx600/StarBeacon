@@ -5,6 +5,7 @@ import { Checkbox, Input, Select } from 'ant-design-vue';
 import type { EChartsCoreOption } from 'echarts/core';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
+import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { applicationStatuses } from '@starbeacon/shared/application.ts';
@@ -158,25 +159,26 @@ watch(session.current, (current, previous) => {
 </script>
 
 <template>
-  <PageHeader title="应用流量" description="按主观测点汇总双向 IP 流量，查看应用归因、资产排行和采集质量。" />
-  <form class="panel metric-filters" @submit.prevent="refresh">
-    <Select
-      v-model:value="range"
-      aria-label="统计时间范围"
-      :options="[
-        { value: 'live', label: '最近 5 分钟' },
-        { value: 'day', label: '最近 24 小时' },
-        { value: 'history', label: '自选时间' },
-      ]"
-    />
-    <template v-if="range === 'history'">
-      <Input v-model:value="start" type="datetime-local" aria-label="开始时间" />
-      <Input v-model:value="end" type="datetime-local" aria-label="结束时间" />
-    </template>
-    <Input v-model:value="domain" aria-label="计量域" placeholder="全部计量域" allow-clear />
-    <Checkbox v-if="range === 'live'" v-model:checked="automatic">自动刷新</Checkbox>
-    <a-button html-type="submit" :loading="pending">查询</a-button>
-  </form>
+  <PageHeader title="应用流量" description="按主观测点汇总双向 IP 流量，查看应用归因、资产排行和采集质量。">
+    <form class="metric-filters" @submit.prevent="refresh">
+      <Select
+        v-model:value="range"
+        aria-label="统计时间范围"
+        :options="[
+          { value: 'live', label: '最近 5 分钟' },
+          { value: 'day', label: '最近 24 小时' },
+          { value: 'history', label: '自选时间' },
+        ]"
+      />
+      <template v-if="range === 'history'">
+        <Input v-model:value="start" type="datetime-local" aria-label="开始时间" />
+        <Input v-model:value="end" type="datetime-local" aria-label="结束时间" />
+      </template>
+      <Input v-model:value="domain" aria-label="计量域" placeholder="全部计量域" allow-clear />
+      <Checkbox v-if="range === 'live'" v-model:checked="automatic">自动刷新</Checkbox>
+      <a-button html-type="submit" :loading="pending">查询</a-button>
+    </form>
+  </PageHeader>
   <a-alert v-if="error && data" type="warning" show-icon class="section-gap" :message="error + ' 下方保留上次结果。'" />
   <StatePanel
     :loading="pending && !data"
@@ -187,28 +189,18 @@ watch(session.current, (current, previous) => {
     @retry="refresh"
   >
     <template v-if="data && data.windows > 0">
-      <dl class="panel metric-totals">
-        <div>
-          <dt>IP 流量</dt>
-          <dd>{{ formatBytes(data.ip_bytes) }}</dd>
-        </div>
-        <div>
-          <dt>最近窗口活跃会话</dt>
-          <dd>{{ formatNumber(BigInt(data.active_sessions)) }}</dd>
-        </div>
-        <div>
-          <dt>新增会话</dt>
-          <dd>{{ formatNumber(BigInt(data.new_sessions)) }}</dd>
-        </div>
-        <div>
-          <dt>计量域</dt>
-          <dd>{{ data.network_domains.length }}</dd>
-        </div>
-      </dl>
+      <MetricBar
+        :items="[
+          { label: 'IP 流量', value: formatBytes(data.ip_bytes) },
+          { label: '最近窗口活跃会话', value: formatNumber(BigInt(data.active_sessions)) },
+          { label: '新增会话', value: formatNumber(BigInt(data.new_sessions)) },
+          { label: '计量域', value: data.network_domains.length },
+        ]"
+      />
       <section class="panel metric-trend">
         <div class="panel-header">
           <h2>带宽趋势</h2>
-          <span>{{ data.step_seconds }} 秒统计间隔</span>
+          <span class="muted">{{ data.step_seconds }} 秒统计间隔</span>
         </div>
         <p class="muted">
           {{ data.latest ? '最新窗口 ' + formatTime(data.latest) + ' · ' : '' }}
@@ -263,8 +255,7 @@ watch(session.current, (current, previous) => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--field-gap);
-  padding: var(--panel-inset);
+  gap: var(--related-gap);
 }
 .metric-filters :deep(.ant-input),
 .metric-filters :deep(.ant-input-affix-wrapper) {
@@ -278,21 +269,8 @@ watch(session.current, (current, previous) => {
 .table-toolbar :deep(.ant-select) {
   min-width: 132px;
 }
-.metric-totals {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--section-gap);
-  padding: var(--panel-inset);
-}
-.metric-totals dt {
-  color: var(--muted);
-}
-.metric-totals dd {
-  margin: var(--label-gap) 0 0;
-  font-size: 22px;
-  font-variant-numeric: tabular-nums;
-}
 .metric-trend > p {
-  margin: var(--related-gap) var(--panel-inset);
+  margin: 0 var(--panel-inset) var(--related-gap);
+  font-size: 13px;
 }
 </style>

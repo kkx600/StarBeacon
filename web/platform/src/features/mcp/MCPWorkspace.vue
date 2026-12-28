@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageActions from '@starbeacon/shared/components/PageActions.vue';
 import { refreshing } from '@starbeacon/shared/refresh.ts';
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { usePageTitle } from '@starbeacon/shared/utils/usePageTitle.ts';
@@ -10,7 +11,6 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import MetricBar from '@starbeacon/shared/components/MetricBar.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { tablePagination } from '@starbeacon/shared/pagination.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
@@ -103,14 +103,9 @@ function openDirectory() {
     </div>
   </section>
   <section class="panel table-panel">
-    <div class="table-toolbar">
-      <h2>MCP 服务身份</h2>
-      <MetricBar
-        v-if="(!pending || refreshing) && !error"
-        embedded
-        :items="[{ label: '已登记身份', value: items.length, suffix: '/ 100' }]"
-      />
-    </div>
+    <PageActions
+      ><span v-if="(!pending || refreshing) && !error" class="muted">已登记 {{ items.length }} / 100</span></PageActions
+    >
     <StatePanel
       :loading="pending"
       :error="error"

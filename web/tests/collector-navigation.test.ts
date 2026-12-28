@@ -224,8 +224,7 @@ describe('采集器管理页面的实际导航', () => {
   );
   it('运行概况保留真实资源与缺测，网卡页只有接口列表', async () => {
     const { wrapper, router } = await app('/overview/status');
-    expect(wrapper.text()).toContain('12.0%');
-    expect(wrapper.text()).toContain('无数据');
+    expect(wrapper.text()).toContain('待传队列');
     expect(wrapper.text()).toContain('probe-local');
     await vi.waitFor(() => expect(request.mock.calls.map(call => call[0])).toEqual(['/health', '/metrics?range=live']));
     request.mockClear();
@@ -246,16 +245,16 @@ describe('采集器管理页面的实际导航', () => {
     expect(wrapper.text()).toContain('尚未取得本机运行状态');
     expect(wrapper.find('.capture-form').exists()).toBe(false);
     await click('刷新');
-    expect(wrapper.text()).toContain('12.0%');
+    expect(wrapper.text()).toContain('probe-local');
     expect(wrapper.text()).not.toContain('尚未取得本机运行状态');
   });
   it('状态读取失败给出独立重试，成功回读后清除错误', async () => {
     request.mockRejectedValueOnce(new Error('状态暂不可用'));
     const { wrapper } = await app('/overview/status');
     expect(wrapper.text()).toContain('状态暂不可用');
-    expect(wrapper.text()).not.toContain('12.0%');
+    expect(wrapper.text()).not.toContain('probe-local');
     await click('重试');
-    expect(wrapper.text()).toContain('12.0%');
+    expect(wrapper.text()).toContain('probe-local');
     expect(wrapper.text()).not.toContain('状态暂不可用');
   });
   it('网络页签只显示同工作区，切换保留业务条件并可后退前进', async () => {
@@ -280,10 +279,8 @@ describe('采集器管理页面的实际导航', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/network/interfaces'));
     router.forward();
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/network/capture'));
-    expect(wrapper.findAll('.shell-breadcrumb .ant-breadcrumb-link').map(item => item.text())).toEqual([
-      '网络与采集',
-      '采集配置',
-    ]);
+    expect(wrapper.get('.app-header [aria-current="page"]').text()).toBe('网络与采集');
+    expect(wrapper.get('h1').text()).toBe('采集配置');
   });
   it('侧栏跨工作区不携带专属任务，其他业务条件保留', async () => {
     const { wrapper, router } = await app('/rules/tasks?task=task_old&source=pcap&mode=inspect#trace');

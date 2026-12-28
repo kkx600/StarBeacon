@@ -88,6 +88,16 @@ const funnel = computed(() => {
       ]
     : [];
 });
+// 目标按整天、整小时或整分钟显示。
+function targetText(seconds: number) {
+  for (const [size, unit] of [
+    [86400, '天'],
+    [3600, '小时'],
+    [60, '分钟'],
+  ] as const)
+    if (seconds >= size && seconds % size === 0) return `${seconds / size} ${unit}`;
+  return timeValue(seconds);
+}
 const service = computed(() =>
   result.value
     ? [
@@ -197,7 +207,7 @@ function exportMetrics() {
                       width: (result.funnel.ingested ? (item.value / result.funnel.ingested) * 100 : 0) + '%',
                     }"
                 /></span>
-                <strong class="technical">{{ formatNumber(item.value) }}</strong>
+                <strong>{{ formatNumber(item.value) }}</strong>
               </li>
             </ol>
           </section>
@@ -211,12 +221,20 @@ function exportMetrics() {
               >
             </div>
             <div v-for="{ label, item } in service" :key="label" class="sla-line">
-              <strong>{{ label }} · {{ timeValue(item.target_seconds) }}</strong>
               <span
-                >达标 {{ formatNumber(item.within) }} · 超时完成 {{ formatNumber(item.breached) }} · 待处理
-                {{ formatNumber(item.pending) }}</span
+                ><strong>{{ label }}</strong>
+                <span class="muted">目标 {{ targetText(item.target_seconds) }}</span></span
               >
-              <span>已超时未完成 {{ formatNumber(item.overdue) }} · 结果未知 {{ formatNumber(item.unknown) }}</span>
+              <MetricBar
+                embedded
+                :items="[
+                  { label: '达标', value: item.within },
+                  { label: '超时完成', value: item.breached, tone: 'warning' },
+                  { label: '待处理', value: item.pending },
+                  { label: '已超时', value: item.overdue, tone: 'danger' },
+                  { label: '结果未知', value: item.unknown },
+                ]"
+              />
             </div>
           </section>
         </div>
@@ -303,7 +321,7 @@ function exportMetrics() {
   height: 8px;
   border-radius: 4px;
   overflow: hidden;
-  background: var(--line);
+  background: var(--chart-grid);
 }
 .funnel-track span {
   display: block;
@@ -318,8 +336,11 @@ function exportMetrics() {
 .sla-line + .sla-line {
   border-top: 1px solid var(--line);
 }
-.sla-line span {
-  color: var(--muted);
+.response-panel :deep(.metric-item:first-child) {
+  padding-inline-start: 0;
+}
+.response-panel :deep(.metric-bar) {
+  padding-bottom: 0;
 }
 @media (min-width: 1024px) {
   :global(body:has(.response-metrics)),

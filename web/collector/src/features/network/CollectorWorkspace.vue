@@ -42,7 +42,7 @@ import { useCollector } from './useCollector';
 import { useCollectorDiagnostics } from './useCollectorDiagnostics';
 import { mirrorInterfaces } from '@starbeacon/shared/hostMetrics.ts';
 import type { CaptureSettings } from '@starbeacon/shared/types.ts';
-import { captureErrors } from '@starbeacon/shared/types.ts';
+import { captureErrors, formatHealthErrors } from '@starbeacon/shared/types.ts';
 const message = useFeedback();
 const route = useRoute(),
   router = useRouter();
@@ -159,6 +159,13 @@ async function submit(settings: CaptureSettings) {
           @retry="refresh"
         >
           <template v-if="view === 'overview' && health">
+            <a-alert
+              v-if="health.errors?.length"
+              type="error"
+              show-icon
+              :message="formatHealthErrors(health.errors)"
+              class="section-gap"
+            />
             <SensorMetrics :ranges="metricRanges" :load="loadMetrics" :mirrors="mirrorInterfaces(health.capture)" />
             <HealthSummary :health="health" />
           </template>
@@ -167,7 +174,6 @@ async function submit(settings: CaptureSettings) {
             ><ResponseConfiguration /><ResponseConnectors :items="health?.response_connectors ?? []"
           /></template>
           <section v-else class="panel">
-            <div class="panel-header"><h2>采集配置</h2></div>
             <div class="panel-body">
               <CaptureForm :interfaces="interfaces" :capture="capture" :saving="saving" @save="submit" />
             </div>

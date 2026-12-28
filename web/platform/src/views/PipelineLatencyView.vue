@@ -85,15 +85,23 @@ const groups = computed(() => [
   { name: '采集链路', mode: 'capture', rows: (result.value?.stages ?? []).filter(stage => stage.mode === 'capture') },
   { name: '离线重放', mode: 'replay', rows: (result.value?.stages ?? []).filter(stage => stage.mode === 'replay') },
 ]);
+const number = (title: string, key: string, width: number) => ({ title, key, width, align: 'right' as const });
 const columns = [
-  { title: '观测阶段', key: 'stage', width: 170 },
-  { title: '完成样本时延', key: 'distribution', width: 170 },
-  { title: '区间结果', key: 'outcomes', width: 205 },
-  { title: '等待与失败时长', key: 'ages', width: 150 },
+  { title: '观测阶段', key: 'stage', width: 220 },
+  number('P50', 'p50', 88),
+  number('P95', 'p95', 88),
+  number('P99', 'p99', 88),
+  number('时限内完成', 'within', 116),
+  number('超时', 'timed_out', 68),
+  number('待处理', 'pending', 68),
+  number('失败', 'failed', 62),
+  number('未知', 'unknown', 62),
+  number('最久待处理', 'oldest_pending', 96),
+  number('最早失败', 'oldest_failure', 88),
 ];
 const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
 function seconds(value: number | null) {
-  return value === null ? '未提供' : `${decimal.format(value)} 秒`;
+  return value === null ? '—' : `${decimal.format(value)} 秒`;
 }
 </script>
 
@@ -111,50 +119,52 @@ function seconds(value: number | null) {
       <p class="page-description section-gap">
         {{ formatTime(result.start) }} 至 {{ formatTime(result.end) }} · 统计于 {{ formatTime(result.observed_at) }}
       </p>
-      <section
-        v-for="group in groups"
-        :key="group.mode"
-        class="panel performance-section section-gap"
-        :aria-label="group.name"
-      >
-        <h2>{{ group.name }}</h2>
+      <section v-for="group in groups" :key="group.mode" class="panel table-panel" :aria-label="group.name">
+        <div class="table-toolbar">
+          <h2>{{ group.name }}</h2>
+        </div>
         <StatePanel
           :empty="group.rows.every(row => !row.eligible && !row.suppressed)"
           description="当前窗口暂无观测样本"
         >
-          <ListTable :columns="columns" :data-source="group.rows" row-key="name" :pagination="false">
+          <ListTable
+            :columns="columns"
+            :data-source="group.rows"
+            row-key="name"
+            :pagination="false"
+            :scroll="{ x: 1044 }"
+          >
             <template #bodyCell="{ column, record }">
               <template v-if="column.key === 'stage'">
                 <strong>{{ stageDescriptions[record.name as Stage['name']].name }}</strong>
-                <p class="metric-detail">{{ stageDescriptions[record.name as Stage['name']].basis }}</p>
+                <p class="metric-detail">
+                  {{ stageDescriptions[record.name as Stage['name']].basis }} · 时限 {{ record.deadline_seconds }} 秒
+                </p>
               </template>
-              <template v-else-if="column.key === 'distribution'">
-                <div>
-                  P50 <span class="technical">{{ seconds(record.p50) }}</span>
-                </div>
-                <div>
-                  P95 <span class="technical">{{ seconds(record.p95) }}</span>
-                </div>
-                <div>
-                  P99 <span class="technical">{{ seconds(record.p99) }}</span>
-                </div>
-              </template>
-              <template v-else-if="column.key === 'outcomes'">
-                <div>
-                  {{ record.deadline_seconds }} 秒内完成 {{ formatNumber(record.within) }} /
-                  {{ formatNumber(record.eligible) }}
-                </div>
-                <div>已完成 {{ formatNumber(record.completed) }} · 超时 {{ formatNumber(record.timed_out) }}</div>
-                <div>待处理 {{ formatNumber(record.pending) }} · 失败 {{ formatNumber(record.failed) }}</div>
-                <div>
-                  未知 {{ formatNumber(record.unknown)
-                  }}<span v-if="record.suppressed"> · 已抑制 {{ formatNumber(record.suppressed) }}</span>
-                </div>
-              </template>
-              <template v-else-if="column.key === 'ages'">
-                <div>最久待处理 {{ seconds(record.oldest_pending_seconds) }}</div>
-                <div>最早失败 {{ seconds(record.oldest_failure_seconds) }}</div>
-              </template>
+              <template v-else-if="column.key === 'p50'">{{ seconds(record.p50) }}</template>
+              <template v-else-if="column.key === 'p95'">{{ seconds(record.p95) }}</template>
+              <template v-else-if="column.key === 'p99'">{{ seconds(record.p99) }}</template>
+              <span v-else-if="column.key === 'within'" :title="`已完成 ${formatNumber(record.completed)}`"
+                ><strong>{{ formatNumber(record.within) }}</strong> / {{ formatNumber(record.eligible) }}</span
+              >
+              <span v-else-if="column.key === 'timed_out'" :class="{ 'metric-warning': record.timed_out }">{{
+                formatNumber(record.timed_out)
+              }}</span>
+              <template v-else-if="column.key === 'pending'">{{ formatNumber(record.pending) }}</template>
+              <span v-else-if="column.key === 'failed'" :class="{ 'metric-danger': record.failed }">{{
+                formatNumber(record.failed)
+              }}</span>
+              <span
+                v-else-if="column.key === 'unknown'"
+                :title="record.suppressed ? `另有已抑制 ${formatNumber(record.suppressed)}` : undefined"
+                >{{ formatNumber(record.unknown) }}</span
+              >
+              <template v-else-if="column.key === 'oldest_pending'">{{
+                seconds(record.oldest_pending_seconds)
+              }}</template>
+              <template v-else-if="column.key === 'oldest_failure'">{{
+                seconds(record.oldest_failure_seconds)
+              }}</template>
             </template>
           </ListTable>
         </StatePanel>
@@ -170,12 +180,17 @@ function seconds(value: number | null) {
 </template>
 
 <style scoped>
-.performance-section {
-  min-width: 0;
-  padding: var(--panel-inset);
-}
 .metric-detail {
-  margin: 4px 0 0;
+  margin: 0;
   color: var(--muted);
+  font-size: 12px;
+}
+.metric-warning {
+  color: var(--warning);
+  font-weight: 600;
+}
+.metric-danger {
+  color: var(--danger);
+  font-weight: 600;
 }
 </style>

@@ -173,7 +173,13 @@ export function countText(value: string): string {
   }
   return formatNumber(count);
 }
-export const severityName: Record<string, string> = { high: '高危', medium: '中危', low: '低危', unknown: '未知' };
+export const severityName: Record<string, string> = {
+  critical: '严重',
+  high: '高危',
+  medium: '中危',
+  low: '低危',
+  unknown: '未知',
+};
 export function percentage(count: string, total: string): number {
   if (!/^\d+$/.test(count) || !/^\d+$/.test(total) || BigInt(total) === 0n) return 0;
   return Math.min(100, Number((BigInt(count) * 10000n) / BigInt(total)) / 100);
