@@ -4,6 +4,7 @@ package bus
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -102,12 +103,31 @@ func (b *Bus) Ensure(ctx context.Context, replicas int, maxBytes int64) error {
 		if s.name == RawArchive {
 			budget, discard = min(maxBytes, 64*1024*1024), jetstream.DiscardOld
 		}
-		_, e := b.JS.CreateOrUpdateStream(ctx, jetstream.StreamConfig{Name: b.StreamName(s.name), Subjects: []string{b.Subject(s.subject)}, Storage: jetstream.FileStorage, Replicas: replicas, Retention: retention, Discard: discard, MaxAge: age, MaxBytes: budget, MaxMsgSize: messageBytes, Duplicates: 2 * time.Minute})
-		if e != nil {
+		config := jetstream.StreamConfig{Name: b.StreamName(s.name), Subjects: []string{b.Subject(s.subject)}, Storage: jetstream.FileStorage, Replicas: replicas, Retention: retention, Discard: discard, MaxAge: age, MaxBytes: budget, MaxMsgSize: messageBytes, Duplicates: 2 * time.Minute}
+		if e := settle(ctx, streamAttempt, func(attempt context.Context) error {
+			_, e := b.JS.CreateOrUpdateStream(attempt, config)
+			return e
+		}); e != nil {
 			return e
 		}
 	}
 	return nil
+}
+
+// streamAttempt 是第一次请求的等待时间，之后逐次加倍，机械盘上建立三个副本也有足够时间。
+const streamAttempt = 2 * time.Second
+
+// settle 限制单次请求的等待时间，超时后重新请求，总时长由 ctx 决定。
+// 接入和后台处理同时启动时会建立同一批流，NATS 只应答其中一个请求，另一个会一直等到启动超时。
+func settle(ctx context.Context, limit time.Duration, request func(context.Context) error) error {
+	for ; ; limit = min(2*limit, 16*time.Second) {
+		attempt, cancel := context.WithTimeout(ctx, limit)
+		err := request(attempt)
+		cancel()
+		if err == nil || ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, nats.ErrTimeout) {
+			return err
+		}
+	}
 }
 func (b *Bus) Publish(ctx context.Context, subject, id string, v any) error {
 	if !strings.HasPrefix(subject, "sb.") {

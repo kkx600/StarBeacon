@@ -31,7 +31,7 @@ COPY api/sensor ./api/sensor
 COPY tests ./tests
 COPY deploy/production/geoip ./deploy/production/geoip
 COPY scripts/check_go_coverage.py ./scripts/check_go_coverage.py
-RUN CGO_ENABLED=0 go build -trimpath -cover -covermode=atomic -coverpkg=./cmd/...,./internal/... -o /usr/local/bin/ ./cmd/...
+RUN CGO_ENABLED=0 go build -trimpath -cover -covermode=atomic -coverpkg=./cmd/...,./internal/... -o /usr/local/bin/ ./cmd/... && for role in ingest worker; do ln -f /usr/local/bin/starbeacon "/usr/local/bin/starbeacon-$role"; done
 USER 65532:65532
 ARG SB_SOURCE_SHA256
 ARG SB_SOURCE_COMMIT

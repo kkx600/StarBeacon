@@ -1,9 +1,5 @@
 FROM public.ecr.aws/docker/library/golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
-RUN apt-get update && apt-get install -y --no-install-recommends python3 xz-utils && rm -rf /var/lib/apt/lists/*
-RUN curl --fail --location --retry 2 --output /tmp/upx.tar.xz https://github.com/upx/upx/releases/download/v5.2.1/upx-5.2.1-amd64_linux.tar.xz && \
-    echo '402162aad30af47e60dbd767fb2e64ca394ace9727ba1f40283641f1d1b91657  /tmp/upx.tar.xz' | sha256sum --check && \
-    tar -xJf /tmp/upx.tar.xz -C /tmp && \
-    install -m 0755 /tmp/upx-5.2.1-amd64_linux/upx /usr/local/bin/upx && rm -rf /tmp/upx*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 WORKDIR /source
 ENV GOTOOLCHAIN=local
 COPY go.mod go.sum ./
@@ -15,8 +11,8 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY migrations ./migrations
 COPY api/sensor ./api/sensor
-COPY deploy/nginx ./deploy/nginx
 COPY deploy/production ./deploy/production
+COPY deploy/security ./deploy/security
 COPY deploy/gateway/nftables.conf ./deploy/gateway/nftables.conf
 COPY deploy/step-ca/probe.tpl ./deploy/step-ca/probe.tpl
 COPY deploy/compose.pki.yaml ./deploy/compose.pki.yaml
@@ -24,4 +20,5 @@ COPY scripts/package_linux.py ./scripts/package_linux.py
 COPY scripts/package_go_dependencies.py ./scripts/package_go_dependencies.py
 COPY scripts/init_step_ca.py ./scripts/init_step_ca.py
 COPY licenses/go ./licenses/go
+COPY docs/部署手册.md docs/产品白皮书.md ./docs/
 ENTRYPOINT ["python3", "/source/scripts/package_linux.py"]

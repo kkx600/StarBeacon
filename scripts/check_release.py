@@ -15,8 +15,8 @@ import sys
 import zipfile
 
 from package_linux import (
-    DEPLOYMENT_FILE_LIMIT, DEPLOYMENT_FILES, GO_VERSION, ROLES, UPX_VERSION,
-    frontend_licenses, stream_digest,
+    DEPLOYMENT_FILE_LIMIT, DEPLOYMENT_FILES, GO_VERSION, ROLES,
+    executable, frontend_licenses, package_name, stream_digest,
 )
 from package_go_dependencies import verify_bundle as verify_go_dependencies
 
@@ -88,6 +88,50 @@ def identity(version, repository, sha, api, branch="main"):
     return {"version": version, "commit": commit, "prerelease": "true" if prerelease else "false"}
 
 
+def release_tree(files):
+    """与 internal/upgrade 的算法一致，增量包和已安装的程序目录都以它确认版本。"""
+    checksum = hashlib.sha256()
+    for item in files:
+        checksum.update(f"{item['path']}\0{item['sha256']}\0{item['size']}\0{'true' if item.get('executable') else 'false'}\n".encode("utf-8"))
+    return checksum.hexdigest()
+
+
+def read_release(archive, prefix, checksums, bundle, arch, kind):
+    """读取并核对发行清单的身份、文件列表和摘要；签名由主机上的升级程序核对。"""
+    info = archive.getinfo(prefix + "/release.json")
+    if info.file_size > 8 * 1024 * 1024:
+        raise ValueError("文件清单体积无效")
+    value = json.loads(archive.read(info))
+    files = value.get("files") if isinstance(value, dict) else None
+    if (not isinstance(files, list) or not files or value.get("schema_version") != 1 or value.get("product") != bundle or value.get("kind") != kind
+        or value.get("version") != checksums["version"] or value.get("commit") != checksums["commit"] or value.get("arch") != arch
+        or any(not isinstance(item, dict) or not isinstance(item.get("path"), str) or type(item.get("size")) is not int or not isinstance(item.get("sha256"), str) for item in files)
+        or [item["path"] for item in files] != sorted({item["path"] for item in files}, key=lambda name: name.encode("utf-8"))
+        or value.get("tree") != release_tree(files)):
+        raise ValueError("文件清单的版本、产品或内容不一致")
+    return value
+
+
+def verify_update(path, record, checksums, bundle, arch, tree):
+    """核对增量包：目标版本与全量包完全相同，只携带清单声明的变化文件。"""
+    with path.open("rb") as stream:
+        if path.is_symlink() or path.stat().st_size != record["size"] or stream_digest(stream) != record["sha256"]:
+            raise ValueError("增量包大小或摘要与发行清单不一致")
+    prefix = "starbeacon-" + bundle + "-update"
+    with zipfile.ZipFile(path) as archive:
+        if archive.testzip() is not None:
+            raise ValueError("ZIP CRC 校验失败")
+        value = read_release(archive, prefix, checksums, bundle, arch, "update")
+        base, changes = value.get("base"), value.get("changes") or []
+        if not isinstance(base, dict) or base.get("version") != record["base"] or value["tree"] != tree:
+            raise ValueError("增量包的起始版本或目标版本不一致")
+        expected = {prefix + "/release.json"} | {f"{prefix}/payload/{item['path']}{'.delta' if item.get('from') else ''}" for item in changes}
+        names = archive.namelist()
+        if len(names) != len(set(names)) or set(names) - {prefix + "/release.sig"} != expected:
+            raise ValueError("增量包内容与声明的变化不一致")
+        return prefix + "/release.sig" in names
+
+
 def verify_archive(path, record, checksums, bundle, arch):
     if path.is_symlink() or not path.is_file() or path.stat().st_size != record["size"]:
         raise ValueError("发行包文件不存在、类型无效或大小不一致")
@@ -108,20 +152,30 @@ def verify_archive(path, record, checksums, bundle, arch):
                 or not stat.S_ISREG(mode) or entry.flag_bits & 1 or entry.file_size > 512 * 1024 ** 2):
                 raise ValueError("ZIP 包含重复、越界、加密或非普通文件")
             names.add(entry.filename)
-            executable = name.parent.as_posix() == prefix + "/bin" and name.name in ROLES[bundle]
-            if stat.S_IMODE(mode) != (0o755 if executable else 0o644):
+            if stat.S_IMODE(mode) != (0o755 if executable(name.relative_to(prefix).as_posix()) else 0o644):
                 raise ValueError("ZIP 文件权限与可执行程序用途不一致")
         if archive.testzip() is not None:
             raise ValueError("ZIP CRC 校验失败")
-        required = {prefix + "/" + name for name in ("manifest.json", "LICENSE", "README.md", "www/index.html", "www/third-party-licenses.json", "config/nginx.conf")}
+        required = {prefix + "/" + name for name in ("release.json", "manifest.json", "LICENSE", "README.md", "www/index.html", "www/third-party-licenses.json")}
         if not required <= names:
-            raise ValueError("发行包缺少清单、许可文件、说明、前端或代理配置")
+            raise ValueError("发行包缺少清单、许可文件、说明或前端")
+        inventory = read_release(archive, prefix, checksums, bundle, arch, "full")
+        signed = prefix + "/release.sig" in names
+        if signed != (prefix + "/release.pub" in names):
+            raise ValueError("发行包的签名与公钥必须同时提供")
+        if {prefix + "/" + item["path"] for item in inventory["files"]} != names - {prefix + "/release.json", prefix + "/release.sig"}:
+            raise ValueError("文件清单与发行包内容不一致")
+        for item in inventory["files"]:
+            info = archive.getinfo(prefix + "/" + item["path"])
+            with archive.open(info) as stream:
+                if info.file_size != item["size"] or stream_digest(stream) != item["sha256"] or bool(item.get("executable")) != executable(item["path"]):
+                    raise ValueError("文件与清单摘要不一致：" + item["path"])
         manifest_info = archive.getinfo(prefix + "/manifest.json")
         if manifest_info.file_size > 1024 * 1024:
             raise ValueError("发行清单体积无效")
         manifest = json.loads(archive.read(manifest_info))
         if (not isinstance(manifest, dict) or type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 1
-            or any(manifest.get(key) != value for key, value in {"version": checksums["version"], "commit": checksums["commit"], "os": "linux", "arch": arch, "go": GO_VERSION, "upx": UPX_VERSION}.items())
+            or any(manifest.get(key) != value for key, value in {"version": checksums["version"], "commit": checksums["commit"], "os": "linux", "arch": arch, "go": GO_VERSION}.items())
             or not isinstance(manifest.get("binaries"), dict) or set(manifest["binaries"]) != set(ROLES[bundle])):
             raise ValueError("发行清单版本、架构、工具链或程序集合不一致")
         deployment = manifest.get("deployment")
@@ -169,10 +223,10 @@ def verify_archive(path, record, checksums, bundle, arch):
         if {name for name in names if name.startswith(prefix + "/bin/") and not name.endswith(".buildinfo.txt")} != binary_names:
             raise ValueError("发行包包含缺失或未声明的可执行程序")
         for role, binary in manifest["binaries"].items():
-            if (not isinstance(binary, dict) or binary.get("upx_check") != "passed" or binary.get("version_check") != "passed"
-                or any(not isinstance(binary.get(key), str) or re.fullmatch(r"[a-f0-9]{64}", binary[key]) is None for key in ("sha256", "uncompressed_sha256"))
-                or any(type(binary.get(key)) is not int or binary[key] <= 0 for key in ("size", "uncompressed_size"))):
-                raise ValueError("压缩程序核验记录无效")
+            if (not isinstance(binary, dict) or binary.get("version_check") != "passed"
+                or not isinstance(binary.get("sha256"), str) or re.fullmatch(r"[a-f0-9]{64}", binary["sha256"]) is None
+                or type(binary.get("size")) is not int or binary["size"] <= 0):
+                raise ValueError("程序核验记录无效")
             info = archive.getinfo(prefix + "/bin/" + role)
             with archive.open(info) as stream:
                 actual_digest = stream_digest(stream)
@@ -188,10 +242,11 @@ def verify_archive(path, record, checksums, bundle, arch):
                 raise ValueError("依赖交付文件超限")
             return archive.read(info)
         verify_go_dependencies(read_dependency, {name[len(prefix) + 1:] for name in names}, manifest, ROLES[bundle])
+        return inventory["tree"], signed
 
 
 def verify_packages(directory, version, commit):
-    """核对发行清单、两个 ZIP 的名称集合、摘要与包内结构，返回发行清单。"""
+    """核对两个全量包和随附的增量包：名称集合、摘要与包内结构，返回发行清单。"""
     validate_version(version)
     path = directory / "checksums.json"
     if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 1024 * 1024:
@@ -199,18 +254,30 @@ def verify_packages(directory, version, commit):
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("version") != version or data.get("commit") != commit:
         raise ValueError("发行包提交或版本与标签不一致")
-    expected = {f"starbeacon-{bundle}-{version}-linux-{ARCH}.zip": bundle for bundle in BUNDLES}
     records = data.get("archives")
-    if (not isinstance(records, list) or len(records) != len(expected)
-            or any(not isinstance(item, dict) or not isinstance(item.get("name"), str) for item in records)
-            or {item["name"] for item in records} != set(expected)
-            or {item.name for item in directory.glob("*.zip")} != set(expected)):
-        raise ValueError("必须提供平台与采集器两个 Linux amd64 ZIP")
+    if not isinstance(records, list) or any(not isinstance(item, dict) or not isinstance(item.get("name"), str) for item in records):
+        raise ValueError("发行清单缺少发行包")
+    full = {package_name(bundle, version, ARCH): bundle for bundle in BUNDLES}
+    updates = {}
     for item in records:
         if (type(item.get("size")) is not int or not 0 < item["size"] <= 1024 ** 3
                 or not isinstance(item.get("sha256"), str) or re.fullmatch(r"[a-f0-9]{64}", item["sha256"]) is None):
             raise ValueError("发行 ZIP 大小或摘要无效")
-        verify_archive(directory / item["name"], item, data, expected[item["name"]], ARCH)
+        if item.get("kind") == "update":
+            validate_version(item.get("base"))
+            updates[item["name"]] = next((bundle for bundle in BUNDLES if item["name"] == package_name(bundle, version, ARCH, item["base"])), None)
+        elif item.get("kind") != "full":
+            raise ValueError("发行包类型无效")
+    names = [item["name"] for item in records]
+    if (len(names) != len(set(names)) or {item["name"] for item in records if item["kind"] == "full"} != set(full) or None in updates.values()
+            or {item.name for item in directory.glob("*.zip")} != set(names)):
+        raise ValueError("必须提供平台与采集器两个 Linux amd64 全量包，增量包的名称须与起始版本一致")
+    trees = {full[item["name"]]: verify_archive(directory / item["name"], item, data, full[item["name"]], ARCH) for item in records if item["kind"] == "full"}
+    signed = {state for _, state in trees.values()}
+    signed |= {verify_update(directory / item["name"], item, data, updates[item["name"]], ARCH, trees[updates[item["name"]]][0]) for item in records if item["kind"] == "update"}
+    if len(signed) != 1:
+        raise ValueError("同一次发布的包必须全部签名或全部不签名")
+    data["signed"] = signed.pop()
     return data
 
 
@@ -228,12 +295,14 @@ def release_notes(directory, data, version, commit, repository, run_url, root=RO
         notes = source.read_text(encoding="utf-8").rstrip().replace("](../", "](" + documents)
     else:
         kind = "预发布版本，用于隔离环境的安装与功能验证。" if prerelease else "正式版本。"
-        notes = (f"# StarBeacon {version}\n\n{kind}主控平台与采集器各提供一个 Linux amd64 ZIP，Go 程序经 UPX 压缩，"
-                 "包内含对应前端、Nginx 同源代理示例、版本清单、项目与依赖许可及 CycloneDX SBOM，不含运行凭据。\n\n"
-                 f"ZIP 不是一键安装的完整运行环境，PostgreSQL、Elasticsearch、Redis、NATS、对象存储、Suricata、TLS 与身份凭据按[工程实现与开发]({documents}工程实现与开发.md)配置。")
+        notes = (f"# StarBeacon {version}\n\n{kind}主控平台与采集器各提供一个 Linux amd64 全量包，解压后以 root 运行 `./install.sh`，按菜单安装、升级和回退，"
+                 f"支持 Docker 与裸机两种方式。安装前先看[部署手册]({documents}部署手册.md)，功能说明见[产品白皮书]({documents}产品白皮书.md)。\n\n"
+                 "已经安装的主机可以在“系统设置 > 版本管理”上传升级包。名称带有 `from` 的是增量包，只能用于其中写明的版本，体积更小；全量包适用于任何更低的版本。")
+    if not data.get("signed"):
+        notes += "\n\n本次发行包没有签名，不能在页面上升级，请使用部署脚本。"
     notes += (f"\n\n## 构建与核验\n\n来源提交：`{commit}`。[本次发布的工程检查与打包运行]({run_url})。\n\n"
               "发布前同一工作流完成 Go 构建、测试、静态检查与集成测试编译，前端测试、覆盖率、类型检查与构建，以及原型检查；"
-              "两个 ZIP 已核对 SHA-256、Linux ELF、UPX 压缩与解压、实际版本回读、项目与前端许可及 Go 依赖与 SBOM。"
+              "全部发行包已核对 SHA-256、逐文件清单、Linux ELF、实际版本回读、项目与前端许可及 Go 依赖与 SBOM，增量包已还原并与全量包逐文件核对。"
               f"这些检查不代表完整产品或生产环境验收，功能范围与缺口见[功能实现与验收状态]({documents}功能实现与验收状态.md)。\n\n"
               "| 文件 | SHA-256 |\n| --- | --- |\n")
     notes += "\n".join(f"| {item['name']} | `{item['sha256']}` |" for item in data["archives"]) + "\n"

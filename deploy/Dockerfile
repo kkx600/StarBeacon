@@ -13,7 +13,7 @@ ARG VERSION=dev
 ARG COMMIT=unknown
 ARG TARGETOS=linux
 ARG TARGETARCH
-RUN case "$STARBEACON_ROLE" in starbeacon|starbeacon-ingest|starbeacon-worker|starbeacon-agent|starbeaconctl) ;; *) exit 1 ;; esac && \
+RUN case "$STARBEACON_ROLE" in starbeacon|starbeacon-agent|starbeaconctl) ;; *) exit 1 ;; esac && \
     CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath \
     -ldflags "-X github.com/kkx600/StarBeacon/internal/buildinfo.Version=$VERSION -X github.com/kkx600/StarBeacon/internal/buildinfo.Commit=$COMMIT" \
     -o /runtime/starbeacon "./cmd/$STARBEACON_ROLE" && \

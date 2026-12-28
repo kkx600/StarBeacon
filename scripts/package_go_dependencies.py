@@ -240,15 +240,11 @@ def sbom_bind(raw, linked, role, version, commit, arch, go_version, binary, veri
     if verify_existing:
         if (main.get("name") != role or main.get("version") != version or old_ref != ref or main.get("purl") != ref
             or main.get("hashes") != [{"alg": "SHA-256", "content": binary["sha256"]}]
-            or any(properties.get(k) != v for k, v in {"starbeacon:source:commit": commit, "starbeacon:binary:uncompressed_sha256": binary["uncompressed_sha256"], "starbeacon:binary:encoding": "upx"}.items())):
-            raise ValueError("SBOM 没有绑定实际版本、提交与压缩程序")
+            or properties.get("starbeacon:source:commit") != commit):
+            raise ValueError("SBOM 没有绑定实际版本、提交与程序")
     else:
         main.update({"name": role, "version": version, "bom-ref": ref, "purl": ref, "hashes": [{"alg": "SHA-256", "content": binary["sha256"]}]})
-        main.setdefault("properties", []).extend([
-            {"name": "starbeacon:source:commit", "value": commit},
-            {"name": "starbeacon:binary:uncompressed_sha256", "value": binary["uncompressed_sha256"]},
-            {"name": "starbeacon:binary:encoding", "value": "upx"},
-        ])
+        main.setdefault("properties", []).append({"name": "starbeacon:source:commit", "value": commit})
     dependencies = value.get("dependencies", [])
     for dependency in dependencies:
         if dependency.get("ref") == old_ref:

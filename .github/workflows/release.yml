@@ -38,6 +38,8 @@ jobs:
     needs: [version, checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: read
     env:
       RELEASE_VERSION: ${{ needs.version.outputs.version }}
       RELEASE_COMMIT: ${{ needs.version.outputs.commit }}
@@ -55,19 +57,44 @@ jobs:
           run_install: false
       - run: pnpm --dir web install --frozen-lockfile
       - run: pnpm --dir web build
-      - name: 构建 Linux amd64 ZIP 并核验 UPX 程序
+      - name: 下载上一个版本的全量包，用于生成增量包
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .local/previous
+          # 正式版本对应上一个正式版本；没有正式版本时跳过，只生成全量包。
+          previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""')"
+          if [ -n "$previous" ] && [ "$previous" != "$RELEASE_VERSION" ]; then
+            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --dir .local/previous \
+              --pattern "starbeacon-platform-$previous-linux-amd64.zip" --pattern "starbeacon-collector-$previous-linux-amd64.zip"
+          fi
+      - name: 构建全量包与增量包
+        env:
+          SIGNING_KEY: ${{ secrets.SB_RELEASE_SIGNING_KEY }}
         run: |
           mkdir -p .local/release
+          # 私钥只在内存文件系统中出现，不进入镜像、制品和日志。没有配置时发行包不签名。
+          signing=()
+          keys="$(mktemp -d /dev/shm/starbeacon-XXXXXX)"
+          trap 'rm -rf "$keys"' EXIT
+          if [ -n "$SIGNING_KEY" ]; then
+            printf '%s\n' "$SIGNING_KEY" > "$keys/release.key"
+            signing=(--sign-key /keys/release.key)
+          else
+            echo "::warning::没有配置 SB_RELEASE_SIGNING_KEY，发行包不带签名，已安装的主机不能在页面上升级"
+          fi
           git cat-file commit "$RELEASE_COMMIT" > .local/release/source.commit
           docker build --platform linux/amd64 -f deploy/Dockerfile.release -t starbeacon-release-builder .
-          # 打包容器离线、只读、无特权运行；/tmp 需要可执行，以便回读 UPX 压缩后程序的实际版本。
+          # 打包容器离线、只读、无特权运行；/tmp 需要可执行，以便回读程序的实际版本。
           docker run --rm --platform linux/amd64 --read-only --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --memory 6g --cpus 2 --tmpfs /tmp:rw,exec,nosuid,nodev,size=4g,mode=1777 \
             -e GOCACHE=/tmp/go-cache -e HOME=/tmp \
             --mount "type=bind,src=$PWD/web,dst=/web,readonly" \
             --mount "type=bind,src=$PWD/.local/release,dst=/output" \
+            --mount "type=bind,src=$PWD/.local/previous,dst=/previous,readonly" \
+            --mount "type=bind,src=$keys,dst=/keys,readonly" \
             starbeacon-release-builder --version "$RELEASE_VERSION" --commit "$RELEASE_COMMIT" \
             --source-commit-file /output/source.commit \
-            --web-root /web --output /output --epoch "$(git show -s --format=%ct "$RELEASE_COMMIT")"
+            --web-root /web --output /output --previous /previous "${signing[@]}" --epoch "$(git show -s --format=%ct "$RELEASE_COMMIT")"
       - name: 保留构建失败诊断
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

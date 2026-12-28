@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建、压缩和核验 Linux 发布包；平台与采集器分别产出一个 ZIP。"""
+"""构建并核验 Linux 发行包：平台与采集器各一个全量包，提供旧版本时同时生成增量包。"""
 import argparse
 import hashlib
 import json
@@ -16,40 +16,66 @@ import zipfile
 from package_go_dependencies import collect as collect_go_dependencies
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-ROLES = {"platform": ("starbeacon", "starbeacon-ingest", "starbeacon-worker", "starbeaconctl"), "collector": ("starbeacon-agent",)}
-ROLE_LABELS = {"starbeacon": "platform", "starbeacon-ingest": "ingest", "starbeacon-worker": "worker", "starbeacon-agent": "agent", "starbeaconctl": "starbeaconctl"}
-UPX_VERSION = "5.2.1"
+ROLES = {"platform": ("starbeacon", "starbeaconctl"), "collector": ("starbeacon-agent",)}
+ROLE_LABELS = {"starbeacon": "platform", "starbeacon-agent": "agent", "starbeaconctl": "starbeaconctl"}
 GO_VERSION = "1.27.4"
 DEPLOYMENT_FILE_LIMIT = 16 * 1024 * 1024
+# 发行包内的路径与仓库文件的对应关系。两种产品共用部署脚本和容器沙箱策略。
+SHARED_FILES = {
+    "install.sh": "deploy/production/install.sh",
+    "docs/部署手册.md": "docs/部署手册.md",
+    "docs/产品白皮书.md": "docs/产品白皮书.md",
+    "docker/bubblewrap-seccomp.json": "deploy/security/bubblewrap-seccomp.json",
+    "docker/runner.apparmor": "deploy/security/runner.apparmor",
+}
 DEPLOYMENT_FILES = {
     "platform": {
-        "docs/production.md": "deploy/production/production.md",
-        "config/nginx-production.conf": "deploy/production/platform/nginx.conf",
+        **SHARED_FILES,
+        "config/nginx.conf": "deploy/production/platform/nginx.conf",
+        "config/nginx-locations.conf": "deploy/production/platform/nginx-locations.conf",
         "config/platform.env": "deploy/production/platform/platform.env",
         "config/ingest.env": "deploy/production/platform/ingest.env",
         "config/worker.env": "deploy/production/platform/worker.env",
+        "config/external.env": "deploy/production/platform/external.env",
+        "docker/compose.yaml": "deploy/production/platform/docker/compose.yaml",
+        "docker/Dockerfile": "deploy/production/platform/docker/Dockerfile",
         "deploy/compose.pki.yaml": "deploy/compose.pki.yaml",
         "deploy/step-ca/probe.tpl": "deploy/step-ca/probe.tpl",
         "scripts/init_step_ca.py": "scripts/init_step_ca.py",
         "share/geoip/ip2region_v4.xdb": "deploy/production/geoip/ip2region_v4.xdb",
         "share/geoip/LICENSE.md": "deploy/production/geoip/LICENSE.md",
         "share/geoip/README.md": "deploy/production/geoip/README.md",
-        "systemd/starbeacon-platform.service": "deploy/production/platform/starbeacon-platform.service",
-        "systemd/starbeacon-ingest.service": "deploy/production/platform/starbeacon-ingest.service",
-        "systemd/starbeacon-worker.service": "deploy/production/platform/starbeacon-worker.service",
+        **{f"systemd/{name}": f"deploy/production/platform/{name}" for name in (
+            "starbeacon-platform.service", "starbeacon-ingest.service", "starbeacon-worker.service",
+            "starbeacon-platform-upgrade.service", "starbeacon-platform-upgrade.path",
+            "starbeacon-platform-certs.service", "starbeacon-platform-certs.timer")},
     },
     "collector": {
-        "docs/production.md": "deploy/production/production.md",
-        "config/nginx-production.conf": "deploy/production/collector/nginx.conf",
+        **SHARED_FILES,
+        "config/nginx.conf": "deploy/production/collector/nginx.conf",
+        "config/nginx-locations.conf": "deploy/production/collector/nginx-locations.conf",
         "config/collector.env": "deploy/production/collector/collector.env",
         "config/bwrap": "deploy/production/collector/bwrap",
         "config/nftables.conf": "deploy/gateway/nftables.conf",
-        "systemd/starbeacon-collector.service": "deploy/production/collector/starbeacon-collector.service",
-        "systemd/starbeacon-mirror@.service": "deploy/production/collector/starbeacon-mirror@.service",
-        "systemd/starbeacon-nic.service": "deploy/production/collector/starbeacon-nic.service",
-        "systemd/starbeacon-nic.path": "deploy/production/collector/starbeacon-nic.path",
+        "docker/compose.yaml": "deploy/production/collector/docker/compose.yaml",
+        "docker/Dockerfile": "deploy/production/collector/docker/Dockerfile",
+        "docker/oisf.asc": "deploy/production/collector/docker/oisf.asc",
+        **{f"systemd/{name}": f"deploy/production/collector/{name}" for name in (
+            "starbeacon-collector.service", "starbeacon-mirror@.service", "starbeacon-nic.service", "starbeacon-nic.path",
+            "starbeacon-collector-upgrade.service", "starbeacon-collector-upgrade.path",
+            "starbeacon-collector-certs.service", "starbeacon-collector-certs.timer")},
     },
 }
+
+
+def executable(name):
+    """与 internal/upgrade 的判定一致：bin 下没有后缀的程序、脚本和沙箱包装。"""
+    path = pathlib.PurePosixPath(name)
+    return path.parent.as_posix() == "bin" and path.suffix == "" or path.suffix == ".sh" or name == "config/bwrap"
+
+
+def package_name(bundle, version, arch, base=None):
+    return f"starbeacon-{bundle}-{version}-linux-{arch}.zip" if base is None else f"starbeacon-{bundle}-{version}-from-{base}-linux-{arch}.update.zip"
 
 def run(arguments, **kwargs):
     return subprocess.check_output(arguments, text=True, cwd=ROOT, **kwargs).strip()
@@ -90,35 +116,14 @@ def elf_arch(path):
         raise ValueError("发布文件必须为 64 位小端 Linux ELF")
     return {62: "amd64", 183: "arm64"}.get(struct.unpack("<H", header[18:20])[0])
 
-def archive(source, target, epoch):
-    # 文件权限、顺序和时间固定，不将符号链接或工作目录内容隐式装进发行包。
-    timestamp = __import__("time").gmtime(max(315532800, epoch))[:6]
-    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as output:
-        for path in sorted(source.rglob("*")):
-            if path.is_symlink():
-                raise ValueError("发布目录不能包含符号链接")
-            if not path.is_file():
-                continue
-            info = zipfile.ZipInfo((pathlib.Path(source.name) / path.relative_to(source)).as_posix(), timestamp)
-            info.create_system = 3
-            executable = path.parent.name == "bin" and any(path.name in roles for roles in ROLES.values())
-            info.external_attr = (0o100755 if executable else 0o100644) << 16
-            info.compress_type = zipfile.ZIP_DEFLATED
-            output.writestr(info, path.read_bytes())
-    with zipfile.ZipFile(target) as result:
-        if result.testzip() is not None:
-            raise ValueError("ZIP 完整性检查失败")
-
-def package(version, commit, arch, web_root, output, epoch, upx, commit_file, licenses_tool="go-licenses", sbom_tool="cyclonedx-gomod"):
+def package(version, commit, arch, web_root, output, epoch, commit_file, licenses_tool="go-licenses", sbom_tool="cyclonedx-gomod", sign_key=None, previous=None):
     if platform.system() != "Linux" or {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine()) != arch:
-        raise ValueError("压缩后的程序必须在相同架构 Linux 环境中完成启动核验")
+        raise ValueError("程序必须在相同架构的 Linux 环境中完成启动核验")
     if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?", version) or not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("版本必须为 v 开头的语义版本，提交必须为完整 SHA")
     environment = dict(os.environ, GOTOOLCHAIN="local", GOOS="linux", GOARCH=arch, CGO_ENABLED="0", GOWORK="off", GOFLAGS="", GOPROXY="off")
     if run(["go", "version"], env=environment).split()[2] != "go" + GO_VERSION:
         raise ValueError("Go 工具链与版本锁定不一致")
-    if run([upx, "--version"]).splitlines()[0].split()[:2] != ["upx", UPX_VERSION]:
-        raise ValueError("UPX 工具版本与锁定不一致")
     project_license = ROOT / "LICENSE"
     if project_license.is_symlink() or not project_license.is_file() or not 0 < project_license.stat().st_size <= 1024 * 1024:
         raise ValueError("项目许可文本不存在、类型无效或体积超限")
@@ -131,11 +136,12 @@ def package(version, commit, arch, web_root, output, epoch, upx, commit_file, li
     produced = []
     with tempfile.TemporaryDirectory(prefix="starbeacon-package-") as scratch:
         work = pathlib.Path(scratch)
+        sealer, schema = work / "sealer", "0"
         for bundle, roles in ROLES.items():
             source = work / ("starbeacon-" + bundle)
             binaries = source / "bin"
             binaries.mkdir(parents=True)
-            metadata = {"schema_version": 1, "version": version, "commit": commit, "os": "linux", "arch": arch, "go": GO_VERSION, "upx": UPX_VERSION, "binaries": {}}
+            metadata = {"schema_version": 1, "version": version, "commit": commit, "os": "linux", "arch": arch, "go": GO_VERSION, "binaries": {}}
             shutil.copyfile(project_license, source / "LICENSE")
             metadata["project_license"] = {"path": "LICENSE", "sha256": digest(source / "LICENSE")}
             for role in roles:
@@ -144,22 +150,17 @@ def package(version, commit, arch, web_root, output, epoch, upx, commit_file, li
                 run(["go", "build", "-trimpath", "-ldflags", flags, "-o", str(binary), "./cmd/" + role], env=environment)
                 if elf_arch(binary) != arch:
                     raise ValueError("构建架构不一致")
-                original_digest, original_size = digest(binary), binary.stat().st_size
                 build_info = run(["go", "version", "-m", str(binary)], env=environment)
                 build_info = role + ": " + build_info.splitlines()[0].rsplit(": ", 1)[-1] + "\n" + "\n".join(build_info.splitlines()[1:])
                 (binaries / (role + ".buildinfo.txt")).write_text(build_info + "\n")
-                run([upx, "--best", "--lzma", "--no-progress", str(binary)])
-                run([upx, "--test", str(binary)])
-                result = run([str(binary), "--version"], timeout=10)
-                if result != f"StarBeacon {ROLE_LABELS[role]} {version} ({commit})":
-                    raise ValueError("压缩后的程序版本回读不一致")
-                restored = work / (role + ".restored")
-                shutil.copyfile(binary, restored)
-                run([upx, "--decompress", "--no-progress", str(restored)])
-                if digest(restored) != original_digest:
-                    raise ValueError("UPX 解压不能恢复原始程序")
-                restored.unlink()
-                metadata["binaries"][role] = {"sha256": digest(binary), "uncompressed_sha256": original_digest, "size": binary.stat().st_size, "uncompressed_size": original_size, "version_check": "passed", "upx_check": "passed"}
+                if run([str(binary), "--version"], timeout=10) != f"StarBeacon {ROLE_LABELS[role]} {version} ({commit})":
+                    raise ValueError("程序版本回读不一致")
+                metadata["binaries"][role] = {"sha256": digest(binary), "size": binary.stat().st_size, "version_check": "passed"}
+            if bundle == "platform":
+                # 封装和差分使用刚构建出的管理程序，与主机上核对升级包的是同一份代码。
+                shutil.copyfile(binaries / "starbeaconctl", sealer)
+                sealer.chmod(0o755)
+                schema = run([str(sealer), "schema"], timeout=10)
             resolved_tools = [shutil.which(tool) for tool in (licenses_tool, sbom_tool)]
             if not all(resolved_tools):
                 raise ValueError("缺少锁定版本的 Go 许可或 SBOM 工具")
@@ -173,9 +174,6 @@ def package(version, commit, arch, web_root, output, epoch, upx, commit_file, li
             license_path = source / "www/third-party-licenses.json"
             license_count = frontend_licenses(license_path.read_bytes())
             metadata["frontend_licenses"] = {"path": "www/third-party-licenses.json", "sha256": digest(license_path), "count": license_count}
-            proxy = ROOT / "deploy/nginx" / (bundle + ".conf")
-            (source / "config").mkdir()
-            shutil.copyfile(proxy, source / "config/nginx.conf")
             deployment = {}
             for name, relative in DEPLOYMENT_FILES[bundle].items():
                 origin = ROOT / relative
@@ -187,13 +185,26 @@ def package(version, commit, arch, web_root, output, epoch, upx, commit_file, li
                 deployment[name] = digest(target)
             metadata["deployment"] = deployment
             (source / "manifest.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
-            (source / "README.md").write_text(f"# 星烽 StarBeacon {'主控平台' if bundle == 'platform' else '采集器'}\n\n版本 {version}，Linux {arch}。\n\n[生产安装手册](docs/production.md)说明安装、网络、证书与凭据的配置顺序。`systemd/` 提供服务单元，`config/` 提供环境及同源代理模板。运行凭据由部署方在主机配发。\n\n`bin/` 存放 UPX 压缩程序，`www/` 存放前端文件，`manifest.json` 记录来源、摘要和程序核验。`LICENSE` 与 `www/third-party-licenses.json` 提供许可原文。`dependencies/go.json` 绑定实际 Go 依赖和许可，`*.cdx.json` 提供 CycloneDX SBOM。\n")
-            name = f"starbeacon-{bundle}-{version}-linux-{arch}.zip"
+            (source / "README.md").write_text(f"# 星烽 StarBeacon {'主控平台' if bundle == 'platform' else '采集器'}\n\n版本 {version}，Linux {arch}。\n\n以 root 运行 `./install.sh`，按菜单安装、升级、回退、备份和诊断，支持 Docker 与裸机两种方式。安装前先看[部署手册](docs/部署手册.md)，功能说明见[产品白皮书](docs/产品白皮书.md)。\n\n`release.json` 是全部文件的清单，`release.sig` 是清单的签名，升级时逐个核对。`manifest.json` 记录来源与构建信息。`LICENSE`、`dependencies/` 与 `www/third-party-licenses.json` 提供许可原文，`*.cdx.json` 是 CycloneDX 软件物料清单。\n")
+            name = package_name(bundle, version, arch)
             target = output / name
-            archive(source, target, epoch)
-            produced.append({"name": name, "sha256": digest(target), "size": target.stat().st_size})
+            run([str(sealer), "upgrade", "seal", "--dir", str(source), "--product", bundle, "--version", version, "--commit", commit, "--arch", arch,
+                 "--built", str(epoch), "--schema", schema if bundle == "platform" else "0", "--output", str(target)] + (["--key", str(sign_key)] if sign_key else []), timeout=300)
+            produced.append({"name": name, "kind": "full", "sha256": digest(target), "size": target.stat().st_size})
+            for old in sorted(previous.glob(f"starbeacon-{bundle}-v*-linux-{arch}.zip")) if previous else ():
+                base = old.name[len(f"starbeacon-{bundle}-"):-len(f"-linux-{arch}.zip")]
+                if not has_release_manifest(old):
+                    print(f"跳过 {old.name}：旧格式的发行包不支持增量升级", flush=True)
+                    continue
+                update = output / package_name(bundle, version, arch, base)
+                run([str(sealer), "upgrade", "delta", "--from", str(old), "--to", str(target), "--output", str(update)] + (["--key", str(sign_key)] if sign_key else []), timeout=900)
+                produced.append({"name": update.name, "kind": "update", "base": base, "sha256": digest(update), "size": update.stat().st_size})
     (output / "checksums.json").write_text(json.dumps({"commit": commit, "version": version, "archives": produced}, indent=2) + "\n")
     return produced
+
+def has_release_manifest(path):
+    with zipfile.ZipFile(path) as archive:
+        return any(name.count("/") == 1 and name.endswith("/release.json") for name in archive.namelist())
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -203,13 +214,14 @@ def main():
     parser.add_argument("--web-root", type=pathlib.Path, required=True)
     parser.add_argument("--output", type=pathlib.Path, required=True)
     parser.add_argument("--epoch", type=int, required=True)
-    parser.add_argument("--upx", default="upx")
+    parser.add_argument("--sign-key", type=pathlib.Path, help="发布私钥，由 starbeaconctl upgrade keys 生成；不提供时发行包没有签名")
+    parser.add_argument("--previous", type=pathlib.Path, help="存放旧版本全量包的目录，为其中每个版本生成增量包")
     parser.add_argument("--source-commit-file", type=pathlib.Path, required=True, help="git cat-file commit 输出的真实提交对象")
     parser.add_argument("--go-licenses", default="go-licenses")
     parser.add_argument("--cyclonedx-gomod", default="cyclonedx-gomod")
     args = parser.parse_args()
     try:
-        result = package(args.version, args.commit, args.arch, args.web_root.resolve(), args.output.resolve(), args.epoch, args.upx, args.source_commit_file.resolve(), args.go_licenses, args.cyclonedx_gomod)
+        result = package(args.version, args.commit, args.arch, args.web_root.resolve(), args.output.resolve(), args.epoch, args.source_commit_file.resolve(), args.go_licenses, args.cyclonedx_gomod, args.sign_key, args.previous)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Linux 发布包构建失败：{error}\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))

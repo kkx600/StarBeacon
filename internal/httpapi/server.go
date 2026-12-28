@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kkx600/StarBeacon/internal/buildinfo"
 	"github.com/kkx600/StarBeacon/internal/clientip"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/store"
@@ -313,7 +314,8 @@ func Health(mux *http.ServeMux, ready func(context.Context) error) {
 			JSON(w, 503, map[string]string{"status": "unavailable"})
 			return
 		}
-		JSON(w, 200, map[string]string{"status": "ready"})
+		// 升级程序据此确认新版本已经接管。该地址只在本机可见，代理不对外转发。
+		JSON(w, 200, map[string]string{"status": "ready", "version": buildinfo.Version, "commit": buildinfo.Commit})
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(telemetry.Registry, promhttp.HandlerOpts{}))
 }

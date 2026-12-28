@@ -288,7 +288,7 @@ USER 0:0
 RUN rm -rf /source
 WORKDIR /source
 COPY . .
-RUN --mount=type=cache,id={state["project"]}-go-build,target=/var/cache/go-build {modules}GOPROXY=off go mod verify && CGO_ENABLED=0 GOPROXY=off GOCACHE=/var/cache/go-build GOFLAGS="-mod=readonly -p=16" go build -trimpath -cover -covermode=atomic -coverpkg=./cmd/...,./internal/... -o /usr/local/bin/ ./cmd/...
+RUN --mount=type=cache,id={state["project"]}-go-build,target=/var/cache/go-build {modules}GOPROXY=off go mod verify && CGO_ENABLED=0 GOPROXY=off GOCACHE=/var/cache/go-build GOFLAGS="-mod=readonly -p=16" go build -trimpath -cover -covermode=atomic -coverpkg=./cmd/...,./internal/... -o /usr/local/bin/ ./cmd/... && for role in ingest worker; do ln -f /usr/local/bin/starbeacon "/usr/local/bin/starbeacon-$role"; done
 USER 65532:65532
 LABEL org.opencontainers.image.revision={state["commit"]} io.starbeacon.acceptance.source={checksum} io.starbeacon.acceptance.base={original} io.starbeacon.acceptance.dependencies={dependency_hash}
 ENTRYPOINT ["python3", "/source/tests/acceptance/baseline.py"]

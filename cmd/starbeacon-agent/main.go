@@ -2,51 +2,36 @@ package main
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/kkx600/StarBeacon/internal/agent"
 	"github.com/kkx600/StarBeacon/internal/app"
-	"github.com/kkx600/StarBeacon/internal/collectorupdate"
 	"github.com/kkx600/StarBeacon/internal/nicconfig"
 	"github.com/kkx600/StarBeacon/internal/responsescript"
+	"github.com/kkx600/StarBeacon/internal/upgrade"
 )
 
-func maintenance(args []string) (bool, error) {
-	if len(args) == 0 || args[0] != "maintenance" && args[0] != "maintenance-probe" && args[0] != "maintenance-boot" && args[0] != "maintenance-run" {
+// command 执行不启动采集服务的子命令，返回是否已经处理。
+func command(arguments []string) (bool, error) {
+	if len(arguments) == 0 {
 		return false, nil
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	if args[0] == "maintenance" {
-		return true, collectorupdate.CLI(ctx, args[1:], os.Stdout, os.Stderr)
-	}
-	flags := flag.NewFlagSet("maintenance-probe", flag.ContinueOnError)
-	address := flags.String("url", "", "本机就绪地址")
-	ca := flags.String("ca", "", "就绪服务 CA")
-	root := flags.String("root", "", "维护目录")
-	binary := flags.String("binary", "", "容器固定程序")
-	uid := flags.Int("uid", 0, "服务用户")
-	gid := flags.Int("gid", 0, "服务组")
-	if err := flags.Parse(args[1:]); err != nil {
-		return true, err
-	}
-	if flags.NArg() != 0 {
-		return true, fmt.Errorf("就绪探测不接受额外位置参数")
-	}
-	switch args[0] {
-	case "maintenance-boot":
-		return true, collectorupdate.BootGuard(*root)
-	case "maintenance-run":
-		return true, collectorupdate.ExecManaged(*root, *binary, *uid, *gid)
-	default:
-		if *ca == "" {
-			return true, collectorupdate.Probe(ctx, *address)
+	switch arguments[0] {
+	case nicconfig.Command:
+		if err := nicconfig.Main(arguments[1:], os.Stderr); err != nil {
+			return true, fmt.Errorf("网卡配置未完成：%w", err)
 		}
-		return true, collectorupdate.Probe(ctx, *address, *ca)
+		return true, nil
+	case upgrade.Command:
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		// 停止后核对本机任务、规则事务和未解除的租约，有未决责任时不切换程序。
+		return true, upgrade.Main(ctx, arguments[1:], os.Stdout, agent.InspectStoppedForUpdate)
 	}
+	return false, nil
 }
 
 func main() {
@@ -56,16 +41,9 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) > 1 && os.Args[1] == nicconfig.Command {
-		if err := nicconfig.Main(os.Args[2:], os.Stderr); err != nil {
-			fmt.Fprintln(os.Stderr, "网卡配置未完成：", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if handled, err := maintenance(os.Args[1:]); handled {
+	if handled, err := command(os.Args[1:]); handled {
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "采集器维护未完成：", err)
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return

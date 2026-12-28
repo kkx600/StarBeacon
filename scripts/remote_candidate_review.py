@@ -20,12 +20,11 @@ from check_release import verify_archive
 from package_linux import ROLES
 
 SCOPES = {
-    'offline': ('actual_upx_zip_offline_pcap_to_roles_mtls_search_notification_replay', 'TestLiveRolesNativeCaptureToSearchNotificationAndReplay'),
-    'capture': ('actual_upx_zip_managed_af_packet_http_to_roles_search_notification_packet_export', 'TestManagedCaptureNativeLiveHTTPEndToEnd'),
+    'offline': ('actual_zip_offline_pcap_to_roles_mtls_search_notification_replay', 'TestLiveRolesNativeCaptureToSearchNotificationAndReplay'),
+    'capture': ('actual_zip_managed_af_packet_http_to_roles_search_notification_packet_export', 'TestManagedCaptureNativeLiveHTTPEndToEnd'),
 }
 ROLE_NAMES = {
-    'starbeacon': 'platform', 'starbeacon-ingest': 'ingest',
-    'starbeacon-worker': 'worker', 'starbeaconctl': 'starbeaconctl',
+    'starbeacon': 'platform', 'starbeaconctl': 'starbeaconctl',
     'starbeacon-agent': 'agent',
 }
 
@@ -101,7 +100,7 @@ def extract_remote_binaries(state, directory, identity):
         raise ValueError('远程原生 ZIP 目录不属于已登记的候选')
     # 使用已通过原生验证的同一 ZIP，避免重复传输程序；每个原包及程序均重新核对摘要。
     probe = '''import hashlib,json,os,pathlib,stat,sys,zipfile
-p=pathlib.Path(sys.argv[1]);origin=pathlib.Path(sys.argv[2])/'output';metadata=json.loads((p/'candidate.json').read_text());records=metadata['binaries'];roles={'platform':('starbeacon','starbeacon-ingest','starbeacon-worker','starbeaconctl'),'collector':('starbeacon-agent',)}
+p=pathlib.Path(sys.argv[1]);origin=pathlib.Path(sys.argv[2])/'output';metadata=json.loads((p/'candidate.json').read_text());records=metadata['binaries'];roles={'platform':('starbeacon','starbeaconctl'),'collector':('starbeacon-agent',)}
 if origin.is_symlink() or not origin.is_dir():raise ValueError('原生 ZIP 目录不可核对')
 destination=p/'bin';destination.mkdir(mode=0o755);os.chown(destination,65532,65532);seen=set()
 for record in metadata['checksums']['archives']:
@@ -115,7 +114,7 @@ for record in metadata['checksums']['archives']:
  with zipfile.ZipFile(source) as archive:
   for role in roles[bundle]:
    info=archive.getinfo(prefix+'/bin/'+role);expected=records[role]
-   if not stat.S_ISREG(info.external_attr>>16) or info.file_size!=expected['size'] or info.file_size>67108864:raise ValueError('远程 ZIP 程序类型或长度不一致')
+   if not stat.S_ISREG(info.external_attr>>16) or info.file_size!=expected['size'] or info.file_size>268435456:raise ValueError('远程 ZIP 程序类型或长度不一致')
    data=archive.read(info)
    if hashlib.sha256(data).hexdigest()!=expected['sha256']:raise ValueError('远程 ZIP 程序摘要不一致')
    target=destination/role
@@ -123,7 +122,7 @@ for record in metadata['checksums']['archives']:
    with os.fdopen(fd,'wb') as stream:stream.write(data);stream.flush();os.fsync(stream.fileno())
    os.chown(target,65532,65532);seen.add(role)
 if seen!=set(records):raise ValueError('远程 ZIP 缺少已核验的角色程序')
-print('远程 ZIP 与五个程序摘要核对通过')
+print('远程 ZIP 与三个程序摘要核对通过')
 '''
     acceptance.ssh(state['host'], ['python3', '-c', probe, directory, identity['directory']], stdout=subprocess.PIPE, timeout=60)
 
@@ -441,7 +440,7 @@ def verified_frontend_only(state, review, image, binaries, checksums):
     live = review.get('runtime_candidate', {})
     if live.get('status') != 'passed' or live.get('backend_source') != state['workspace_sha256'] or review.get('runtime_backend_image') != image or live.get('version') != checksums['version'] or live.get('commit') != checksums['commit'] or live.get('binaries') != binaries:
         return False
-    # 元数据相同还须核对在线五个程序的实际字节，才能保持检测角色运行。
+    # 元数据相同还须核对在线三个程序的实际字节，才能保持检测角色运行。
     verify_online(state, image, binaries, checksums)
     return True
 
@@ -520,7 +519,7 @@ for role,record in x['binaries'].items():
 print('程序上传摘要核对通过')
 '''
     acceptance.ssh(state['host'], ['python3', '-c', probe, directory], stdout=subprocess.PIPE, timeout=30)
-    # 只覆盖五个程序文件，保留隔离工具、数据库、设备身份和原有持久目录。
+    # 只覆盖三个程序文件，保留隔离工具、数据库、设备身份和原有持久目录。
     if not frontend_only:
         for service, roles in [('review', ROLES['platform']), ('review-capture', ROLES['collector'])]:
             definition['services'][service]['image'] = image

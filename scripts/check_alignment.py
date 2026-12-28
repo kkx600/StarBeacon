@@ -91,6 +91,11 @@ def registered_operations(root, role):
     auth = (root / "internal/httpapi/server.go").read_text()
     for method, suffix in re.findall(r'\.HandleFunc\("(GET|POST) "\+prefix\+"(/auth/[^"\s]+)"', auth):
         result.add(method + " " + prefix + suffix)
+    # 升级接口由两端共用，各自以不同的前缀注册。
+    upgrade = (root / "internal/upgradeapi/api.go").read_text()
+    for target in re.findall(r'\.Register\(m,\s*"([^"]+)",\s*(?:a\.Auth|auth)\.Require\)', source):
+        for method, suffix in re.findall(r'\.HandleFunc\("(GET|POST|PUT|DELETE) "\+prefix(?:\+"(/[^"\s]+)")?', upgrade):
+            result.add(method + " " + target + suffix)
     return result
 
 
@@ -391,7 +396,7 @@ def platform_settings_routes(root):
     keys = re.findall(r"\{\s*key:\s*['\"]([a-z0-9-]+)['\"]", sections[1]) if sections else []
     if "users" not in keys or len(keys) != len(set(keys)) or len(keys) < 2:
         raise ValueError("系统设置分类缺失或重复")
-    return {f"/system/settings?section={key}" for key in keys if key != "users"}
+    return {f"/system/settings?section={key}" for key in keys if key not in ("users", "versions")}
 
 
 def validate_routes(root, routes, inventory):

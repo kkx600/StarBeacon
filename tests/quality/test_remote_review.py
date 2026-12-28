@@ -22,7 +22,7 @@ capture_spec.loader.exec_module(capture_runtime)
 
 class ReviewBoundaryTest(unittest.TestCase):
     def test_isolated_capture_never_starts_embedded_agent_with_same_identity(self):
-        self.assertEqual(runtime.supervised_roles({})[-1], ('agent', 'starbeacon-agent'))
+        self.assertEqual(runtime.supervised_roles({})[-1], ('agent', ['starbeacon-agent']))
         roles = runtime.supervised_roles({'collector_execution': 'isolated_managed'})
         self.assertEqual([name for name, _ in roles], ['platform', 'ingest', 'worker'])
         for invalid in ('unknown', None, True):

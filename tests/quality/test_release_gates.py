@@ -245,6 +245,30 @@ class ReleaseIdentityTests(unittest.TestCase):
         self.assertIn("发布核对失败", errors.getvalue())
 
 
+def seal(source, target, bundle):
+    """按 internal/upgrade 的格式封装夹具目录；真实发行包由 Go 程序封装，格式一致性由打包后的核对保证。"""
+    (source / "release.json").unlink(missing_ok=True)
+    files = []
+    for path in source.rglob("*"):
+        name = path.relative_to(source).as_posix()
+        if path.is_file() and name != "release.sig":
+            files.append({"path": name, "sha256": packager.digest(path), "size": path.stat().st_size, **({"executable": True} if packager.executable(name) else {})})
+    files.sort(key=lambda item: item["path"].encode())
+    manifest = {"schema_version": 1, "product": bundle, "kind": "full", "version": VERSION, "commit": COMMIT, "arch": "amd64", "built_at": "2026-01-01T00:00:00Z", "tree": release.release_tree(files), "files": files}
+    write_archive(target, "starbeacon-" + bundle, {"release.json": json.dumps(manifest).encode(), **{path.relative_to(source).as_posix(): path.read_bytes() for path in source.rglob("*") if path.is_file()}})
+    return manifest
+
+
+def write_archive(target, top, contents):
+    with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as output:
+        for name in sorted(contents):
+            info = zipfile.ZipInfo(top + "/" + name, (2026, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = (0o100755 if packager.executable(name) else 0o100644) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            output.writestr(info, contents[name])
+
+
 class PackageGateTests(unittest.TestCase):
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
@@ -255,15 +279,13 @@ class PackageGateTests(unittest.TestCase):
             source = self.root / "sources" / ("starbeacon-" + bundle)
             (source / "bin").mkdir(parents=True)
             (source / "www").mkdir()
-            (source / "config").mkdir()
             (source / "README.md").write_text("测试夹具")
             (source / "LICENSE").write_text("隔离的合成项目许可夹具，不作为产品发行许可。")
             (source / "www/index.html").write_text("<html></html>")
             license_text = "隔离的合成依赖许可夹具，不作为第三方许可证明。"
             licenses = [{"name": "fixture-only", "version": "0.0.0", "identifier": "MIT", "text": license_text, "sha256": hashlib.sha256(license_text.encode()).hexdigest()}]
             (source / "www/third-party-licenses.json").write_text(json.dumps(licenses))
-            (source / "config/nginx.conf").write_text("测试夹具")
-            metadata = {"schema_version": 1, "version": VERSION, "commit": COMMIT, "os": "linux", "arch": "amd64", "go": packager.GO_VERSION, "upx": packager.UPX_VERSION, "binaries": {}}
+            metadata = {"schema_version": 1, "version": VERSION, "commit": COMMIT, "os": "linux", "arch": "amd64", "go": packager.GO_VERSION, "binaries": {}}
             metadata["project_license"] = {"path": "LICENSE", "sha256": packager.digest(source / "LICENSE")}
             metadata["frontend_licenses"] = {"path": "www/third-party-licenses.json", "sha256": packager.digest(source / "www/third-party-licenses.json"), "count": 1}
             metadata["deployment"] = {}
@@ -279,12 +301,12 @@ class PackageGateTests(unittest.TestCase):
                 binary[18:20] = struct.pack("<H", 62)
                 (source / "bin" / role).write_bytes(binary)
                 (source / "bin" / (role + ".buildinfo.txt")).write_text("测试工具链信息")
-                metadata["binaries"][role] = {"sha256": hashlib.sha256(binary).hexdigest(), "uncompressed_sha256": "b" * 64, "size": len(binary), "uncompressed_size": 40, "version_check": "passed", "upx_check": "passed"}
+                metadata["binaries"][role] = {"sha256": hashlib.sha256(binary).hexdigest(), "size": len(binary), "version_check": "passed"}
             dependency_fixture(source, metadata, roles)
             (source / "manifest.json").write_text(json.dumps(metadata))
             archive = self.root / f"starbeacon-{bundle}-{VERSION}-linux-amd64.zip"
-            packager.archive(source, archive, 1_700_000_000)
-            self.checksums["archives"].append({"name": archive.name, "sha256": packager.digest(archive), "size": archive.stat().st_size})
+            seal(source, archive, bundle)
+            self.checksums["archives"].append({"name": archive.name, "kind": "full", "sha256": packager.digest(archive), "size": archive.stat().st_size})
         self.save()
 
     def save(self, value=None):
@@ -300,7 +322,7 @@ class PackageGateTests(unittest.TestCase):
         self.save()
 
     def test_package_files_and_buildinfo_permissions(self):
-        self.assertEqual(self.verify(), self.checksums)
+        self.assertEqual(self.verify(), {**self.checksums, "signed": False})
         with zipfile.ZipFile(self.root / self.checksums["archives"][0]["name"]) as archive:
             self.assertEqual(stat.S_IMODE(archive.getinfo("starbeacon-platform/bin/starbeacon.buildinfo.txt").external_attr >> 16), 0o644)
 
@@ -341,12 +363,12 @@ class PackageGateTests(unittest.TestCase):
                 (source / name).unlink()
                 if observed is not None:
                     (source / name).write_bytes(observed)
-                packager.archive(source, archive, 1_700_000_000)
+                seal(source, archive, bundle)
                 self.update_record(index)
                 with self.subTest(bundle=bundle, content=observed), self.assertRaisesRegex(ValueError, "生产部署文件"):
                     self.verify()
                 (source / name).write_bytes(original)
-            packager.archive(source, archive, 1_700_000_000)
+            seal(source, archive, bundle)
             self.update_record(index)
 
     def test_frontend_license_identity_and_text_digest_are_required(self):
@@ -380,7 +402,7 @@ class PackageGateTests(unittest.TestCase):
             else:
                 (source / name).write_bytes(content)
             path.unlink()
-            packager.archive(source, path, 1_700_000_000)
+            seal(source, path, "platform")
             self.update_record(0)
             with self.subTest(name=name, content=content), self.assertRaises(ValueError):
                 self.verify()
@@ -401,12 +423,45 @@ class PackageGateTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.verify()
 
-    def test_zip_packager_rejects_symlink(self):
-        source = self.root / "symlink-source"
-        source.mkdir()
-        (source / "link").symlink_to(self.root / "checksums.json")
-        with self.assertRaises(ValueError):
-            packager.archive(source, self.root / "unsafe.zip", 1_700_000_000)
+    def test_file_list_must_match_every_packaged_file(self):
+        path = self.root / self.checksums["archives"][0]["name"]
+        source = self.root / "sources/starbeacon-platform"
+        contents = {item.relative_to(source).as_posix(): item.read_bytes() for item in source.rglob("*") if item.is_file()}
+        manifest = seal(source, path, "platform")
+        contents["release.json"] = json.dumps(manifest).encode()
+        cases = (({**contents, "extra.txt": b"x"}, "内容不一致"), ({**contents, "README.md": b"changed"}, "摘要不一致"), ({**contents, "release.sig": b"x"}, "同时提供"),
+                 ({**contents, "release.json": json.dumps({**manifest, "version": "v9.9.9"}).encode()}, "版本、产品或内容"),
+                 ({**contents, "release.json": json.dumps({**manifest, "files": manifest["files"][1:]}).encode()}, "版本、产品或内容"))
+        for changed, message in cases:
+            write_archive(path, "starbeacon-platform", changed)
+            self.update_record(0)
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                self.verify()
+
+    def test_update_package_must_lead_to_the_same_release(self):
+        source = self.root / "sources/starbeacon-platform"
+        full = seal(source, self.root / self.checksums["archives"][0]["name"], "platform")
+        self.update_record(0)
+        name = packager.package_name("platform", VERSION, "amd64", "v0.0.9")
+        path = self.root / name
+        update = {**full, "kind": "update", "base": {"version": "v0.0.9", "tree": "c" * 64}, "changes": [{"path": "README.md", "from": "README.md"}, {"path": "install.sh"}]}
+        contents = {"release.json": json.dumps(update).encode(), "payload/README.md.delta": b"delta", "payload/install.sh": b"script"}
+        self.checksums["archives"].append({"name": name, "kind": "update", "base": "v0.0.9", "sha256": "", "size": 1})
+        write_archive(path, "starbeacon-platform-update", contents)
+        self.update_record(2)
+        self.assertFalse(self.verify()["signed"])
+        for changed in ({**contents, "payload/other": b"x"}, {key: value for key, value in contents.items() if key != "payload/install.sh"},
+                        {**contents, "release.json": json.dumps({**update, "tree": "d" * 64}).encode()}, {**contents, "release.json": json.dumps({**update, "base": {"version": "v0.0.8"}}).encode()},
+                        {**contents, "release.sig": b"x"}):
+            write_archive(path, "starbeacon-platform-update", changed)
+            self.update_record(2)
+            with self.subTest(names=sorted(changed)), self.assertRaises(ValueError):
+                self.verify()
+        write_archive(path, "starbeacon-platform-update", contents)
+        self.checksums["archives"][2]["base"] = "v0.0.8"
+        self.update_record(2)
+        with self.assertRaisesRegex(ValueError, "起始版本"):
+            self.verify()
 
 
 class ReleaseNotesTests(unittest.TestCase):
@@ -435,7 +490,10 @@ class ReleaseNotesTests(unittest.TestCase):
         stable = self.notes()
         self.assertTrue(stable.startswith(f"# StarBeacon {VERSION}\n"))
         self.assertIn("正式版本", stable)
-        self.assertIn(f"https://github.com/{REPOSITORY}/blob/{COMMIT}/docs/工程实现与开发.md", stable)
+        self.assertIn(f"https://github.com/{REPOSITORY}/blob/{COMMIT}/docs/部署手册.md", stable)
+        self.assertIn("没有签名", stable)
+        self.data["signed"] = True
+        self.assertNotIn("没有签名", self.notes())
         self.assertIn("预发布版本", self.notes("v0.2.0-rc.1"))
 
     def test_invalid_run_url_and_document_rejected(self):

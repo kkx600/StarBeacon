@@ -40,7 +40,7 @@ jobs:
       - name: Linux 编译
         run: |
           for arch in amd64 arm64; do
-            for name in starbeacon starbeacon-ingest starbeacon-worker starbeacon-agent starbeaconctl; do
+            for name in starbeacon starbeacon-agent starbeaconctl; do
               GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -o "/tmp/$name-$arch" "./cmd/$name"
             done
           done

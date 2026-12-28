@@ -4,9 +4,13 @@ package admin
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/kkx600/StarBeacon/internal/assistant"
@@ -17,7 +21,32 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 )
 
-func Migrate(ctx context.Context, dsn string) error {
+// Latest 表示迁移到程序自带的最高编号。
+const Latest = -1
+
+// WaitDatabase 等待数据库可以连接。账号、密码或库名不对时立即返回，等待也不会变好。
+func WaitDatabase(ctx context.Context, dsn string, limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	for {
+		connection, err := pgx.Connect(ctx, dsn)
+		if err == nil {
+			return connection.Close(ctx)
+		}
+		var refused *pgconn.PgError
+		if errors.As(err, &refused) && (strings.HasPrefix(refused.Code, "28") || refused.Code == "3D000") {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// Migrate 把数据库结构调整到指定编号。编号低于现状时执行回退，只有认识当前结构的程序才能回退。
+func Migrate(ctx context.Context, dsn string, target int64) error {
 	db, e := sql.Open("pgx", dsn)
 	if e != nil {
 		return e
@@ -66,8 +95,32 @@ func Migrate(ctx context.Context, dsn string) error {
 		return fmt.Errorf("后台作业数据库迁移失败：%w", e)
 	}
 	// 业务删除策略引用队列执行状态，首次安装必须先准备独立队列 schema。
-	if _, e = provider.Up(ctx); e != nil {
+	if target == Latest {
+		_, e = provider.Up(ctx)
 		return e
 	}
-	return nil
+	current, e := provider.GetDBVersion(ctx)
+	if e != nil {
+		return e
+	}
+	sources := provider.ListSources()
+	if last := sources[len(sources)-1].Version; target < 1 || target > last || current > last {
+		return fmt.Errorf("本程序支持的数据库编号为 1 至 %d，当前是 %d，不能调整到 %d", last, current, target)
+	}
+	if target < current {
+		_, e = provider.DownTo(ctx, target)
+	} else {
+		_, e = provider.UpTo(ctx, target)
+	}
+	return e
+}
+
+// Schema 返回程序自带的最高迁移编号，写入发行包清单。
+func Schema() (int64, error) {
+	provider, e := goose.NewProvider(goose.DialectPostgres, new(sql.DB), migrations.FS)
+	if e != nil {
+		return 0, e
+	}
+	sources := provider.ListSources()
+	return sources[len(sources)-1].Version, nil
 }

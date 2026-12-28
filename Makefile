@@ -15,7 +15,7 @@ check-toolchain:
 	@$(GO) version | awk '$$3 == "go1.27.4" {ok=1} END {if(!ok){print "需要 Go 1.27.4。可通过 GO=/绝对路径/go 指定已安装工具链";exit 1}}'
 build: check-toolchain
 	@mkdir -p bin
-	@for name in starbeacon starbeacon-ingest starbeacon-worker starbeacon-agent starbeaconctl; do $(GO) build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o bin/$$name ./cmd/$$name || exit 1; done
+	@for name in starbeacon starbeacon-agent starbeaconctl; do $(GO) build $(GOFLAGS) -ldflags '$(LDFLAGS)' -o bin/$$name ./cmd/$$name || exit 1; done
 test: check-toolchain
 	$(GO) test -race ./...
 test-coverage: check-toolchain
@@ -52,9 +52,9 @@ dev-setup: build
 platform:
 	python3 scripts/env-run.py .local/platform.env bin/starbeacon
 ingest:
-	python3 scripts/env-run.py .local/platform.env bin/starbeacon-ingest
+	python3 scripts/env-run.py .local/platform.env bin/starbeacon ingest
 worker:
-	python3 scripts/env-run.py .local/platform.env bin/starbeacon-worker
+	python3 scripts/env-run.py .local/platform.env bin/starbeacon worker
 collector:
 	python3 scripts/env-run.py .local/collector.env bin/starbeacon-agent
 web:

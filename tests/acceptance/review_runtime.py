@@ -100,9 +100,9 @@ def supervised_roles(settings):
     mode = settings.get('collector_execution', 'embedded')
     if mode not in ('embedded', 'isolated_managed'):
         raise ValueError('界面验收采集器执行方式无效')
-    roles = [('platform', 'starbeacon'), ('ingest', 'starbeacon-ingest'), ('worker', 'starbeacon-worker')]
+    roles = [('platform', ['starbeacon', 'platform']), ('ingest', ['starbeacon', 'ingest']), ('worker', ['starbeacon', 'worker'])]
     if mode == 'embedded':
-        roles.append(('agent', 'starbeacon-agent'))
+        roles.append(('agent', ['starbeacon-agent']))
     return roles
 
 
@@ -118,11 +118,11 @@ def supervise():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        for name, binary in supervised_roles(json.loads(CONFIG.read_text())):
+        for name, command in supervised_roles(json.loads(CONFIG.read_text())):
             config = json.loads((DATA / (name + '.json')).read_text())
             log = (DATA / (name + '.log')).open('ab')
             logs.append(log)
-            children.append(subprocess.Popen([binary], env=dict(environment, **config, GOCOVERDIR=str(DATA / 'counters')), stdout=log, stderr=subprocess.STDOUT))
+            children.append(subprocess.Popen(command, env=dict(environment, **config, GOCOVERDIR=str(DATA / 'counters')), stdout=log, stderr=subprocess.STDOUT))
         while not stopped:
             if any(child.poll() is not None for child in children):
                 raise ValueError('验收角色提前退出，请检查专属角色日志')

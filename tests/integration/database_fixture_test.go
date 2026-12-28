@@ -71,7 +71,7 @@ func newIsolatedDatabase(t testing.TB, ctx context.Context) *isolatedDatabase {
 	if actualDatabase != name {
 		t.Fatal("连接没有指向专属验收数据库，拒绝执行迁移")
 	}
-	require(t, admin.Migrate(ctx, fixture.OwnerDSN))
+	require(t, admin.Migrate(ctx, fixture.OwnerDSN, admin.Latest))
 	require(t, admin.CreateRuntimeRole(ctx, fixture.Owner, runtimeConfig.Password))
 	fixture.Runtime, err = store.Open(ctx, fixture.RuntimeDSN)
 	require(t, err)

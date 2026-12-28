@@ -55,7 +55,7 @@ class GoDependencyTests(unittest.TestCase):
         self.root = pathlib.Path(self.scratch.name).resolve()
         (self.root / "bin").mkdir()
         self.role = "starbeacon-agent"
-        self.meta = {"version": "v0.1.0", "commit": "a" * 40, "os": "linux", "arch": "amd64", "go": "1.26.8", "binaries": {self.role: {"sha256": "b" * 64, "uncompressed_sha256": "c" * 64}}}
+        self.meta = {"version": "v0.1.0", "commit": "a" * 40, "os": "linux", "arch": "amd64", "go": "1.26.8", "binaries": {self.role: {"sha256": "b" * 64}}}
         self.notice = dependency_fixture(self.root, self.meta, [self.role])
 
     def verify(self):

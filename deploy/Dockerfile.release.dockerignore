@@ -12,8 +12,8 @@
 !api/sensor
 !api/sensor/**
 !deploy
-!deploy/nginx
-!deploy/nginx/**
+!deploy/security
+!deploy/security/**
 !deploy/production
 !deploy/production/**
 !deploy/gateway
@@ -28,3 +28,6 @@
 !licenses
 !licenses/go
 !licenses/go/**
+!docs
+!docs/部署手册.md
+!docs/产品白皮书.md
