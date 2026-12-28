@@ -16,6 +16,9 @@ import (
 // 压缩包展开后的读取上限，防止很小的文件展开成巨量内容。
 const maximumExpanded = 64 << 20
 
+// 单元格文字上限，与 Excel 自身的 32,767 字相当。共享文字可被任意多个单元格引用，不限制时小文件也能展开成巨量内容。
+const maximumCell = 96 << 10
+
 type archive struct {
 	ctx       context.Context
 	files     map[string]*zip.File
@@ -159,7 +162,7 @@ func (a *archive) shared() ([]string, error) {
 				out = append(out, item.String())
 			}
 		case xml.CharData:
-			if text {
+			if text && item.Len()+len(node) <= maximumCell {
 				item.Write(node)
 			}
 		}
@@ -229,13 +232,13 @@ func column(reference string) int {
 func (a *archive) sheet(name string, texts []string, out *strings.Builder) error {
 	var row []string
 	var cell strings.Builder
-	kind, position, value := "", 0, false
+	kind, position, value, size := "", 0, false, 0
 	return a.walk(name, func(token xml.Token) error {
 		switch node := token.(type) {
 		case xml.StartElement:
 			switch node.Name.Local {
 			case "row":
-				row = row[:0]
+				row, size = row[:0], 0
 			case "c":
 				position = len(row)
 				cell.Reset()
@@ -247,7 +250,7 @@ func (a *archive) sheet(name string, texts []string, out *strings.Builder) error
 				value = true
 			}
 		case xml.CharData:
-			if value {
+			if value && cell.Len()+len(node) <= maximumCell {
 				cell.Write(node)
 			}
 		case xml.EndElement:
@@ -262,6 +265,10 @@ func (a *archive) sheet(name string, texts []string, out *strings.Builder) error
 						return ErrBroken
 					}
 					text = texts[index]
+				}
+				// 已超出可用长度的内容不再保留，整份文字随后按上限截断。
+				if size += len(text) + 1; size+out.Len() > 2*MaxText {
+					return nil
 				}
 				for len(row) < position {
 					row = append(row, "")

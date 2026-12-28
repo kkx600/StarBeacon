@@ -85,6 +85,8 @@ export const actionNames: Record<string, string> = {
   'mcp.binding.delete': '删除 MCP 服务身份',
   'metering_domains.save': '保存流量计量域',
   'models.route.save': '保存模型任务路由',
+  'pcap.tls_keys.import': '导入 TLS 会话密钥',
+  'pcap.tls_keys.delete': '删除 TLS 会话密钥',
   'pcap.analysis.create': '创建数据包取证',
   'pcap.analysis.cancel': '取消数据包取证',
   'pcap.analysis.complete': '完成数据包取证',

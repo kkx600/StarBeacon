@@ -11,6 +11,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"net"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -159,6 +160,30 @@ func TestOfficeDocuments(t *testing.T) {
 	}
 	if column("AB12") != 27 || column("") != -1 {
 		t.Fatal("列号换算错误")
+	}
+}
+
+// 很小的表格可以让大量单元格引用同一段长文字，展开后的内容必须受限。
+func TestSpreadsheetRepeatedTextStaysBounded(t *testing.T) {
+	parts := map[string]string{
+		"xl/workbook.xml":            `<workbook xmlns:r="r"><sheets><sheet name="表" r:id="a"/></sheets></workbook>`,
+		"xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="a" Target="worksheets/sheet1.xml"/></Relationships>`,
+		"xl/sharedStrings.xml":       `<sst><si><t>` + strings.Repeat("x", 90<<10) + `</t></si><si><t>` + strings.Repeat("y", maximumCell+1) + `</t></si></sst>`,
+		"xl/worksheets/sheet1.xml":   `<worksheet><sheetData><row>` + strings.Repeat(`<c t="s"><v>0</v></c>`, 20000) + `</row><row><c t="s"><v>1</v></c></row></sheetData></worksheet>`,
+	}
+	data := archiveOf(t, parts)
+	if len(data) > 64<<10 {
+		t.Fatal("样本本身应当很小", len(data))
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	file, err := Read(t.Context(), "a.xlsx", data)
+	runtime.ReadMemStats(&after)
+	if err != nil || !file.Truncated || len(file.Text) != MaxText {
+		t.Fatal("重复引用的长文字没有按上限截断", len(file.Text), file.Truncated, err)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 128<<20 {
+		t.Fatal("展开重复文字占用了过多内存", used>>20)
 	}
 }
 
