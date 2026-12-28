@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,10 +34,12 @@ type Parser interface {
 type Runner struct {
 	root    string
 	bwrap   string
+	ready   chan struct{}
 	catalog ProtocolCatalog
 }
 
-func NewRunner(ctx context.Context, root string) (*Runner, error) {
+// NewRunner 只核对路径与权限。解析器在 Verify 完成后可用，此前提交的任务等待。
+func NewRunner(root string) (*Runner, error) {
 	if runtime.GOOS != "linux" || !filepath.IsAbs(root) || filepath.Clean(root) == "/" {
 		return nil, fmt.Errorf("%w：解析器根目录或操作系统无效", ErrIsolation)
 	}
@@ -52,33 +55,67 @@ func NewRunner(ctx context.Context, root string) (*Runner, error) {
 	if err != nil || !filepath.IsAbs(bwrap) {
 		return nil, fmt.Errorf("%w：找不到受信的 Bubblewrap 执行路径", ErrIsolation)
 	}
-	r := &Runner{root: canonical, bwrap: bwrap}
-	// 首次读取解析器的程序库较慢，磁盘繁忙时可能超过数秒。配置有误会立即返回，不受这个时限影响。
+	return &Runner{root: canonical, bwrap: bwrap, ready: make(chan struct{})}, nil
+}
+
+// Verify 在隔离环境中启动一次解析器并读取协议目录。首次读取程序库较慢，磁盘繁忙时可能超过一分钟，
+// 超时后继续重试，不影响平台其他功能；版本不符或配置有误时返回错误。
+func (r *Runner) Verify(ctx context.Context) error {
+	for wait := 5 * time.Second; ; wait = min(2*wait, 5*time.Minute) {
+		err := r.verify(ctx)
+		if err == nil {
+			r.catalog = r.nativeCatalog(ctx)
+			close(r.ready)
+			return nil
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		slog.Warn("数据包解析环境启动超时，稍后重试", "retry_after", wait.String())
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+	}
+}
+
+func (r *Runner) verify(ctx context.Context) error {
 	probe, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	command, filter, err := r.command(probe, "", nil, "--version")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer filter.Close()
 	output, err := command.Output()
+	if probe.Err() != nil {
+		return fmt.Errorf("%w：%w", ErrIsolation, probe.Err())
+	}
 	if err != nil {
-		return nil, fmt.Errorf("%w：离线启动验证失败（%v）", ErrIsolation, err)
+		return fmt.Errorf("%w：离线启动验证失败（%v）", ErrIsolation, err)
 	}
 	line, _, _ := strings.Cut(string(output), "\n")
 	want := "TShark (Wireshark) " + EngineVersion
 	if line != want && !strings.HasPrefix(line, want+" ") {
-		return nil, fmt.Errorf("%w：TShark 版本不符", ErrIsolation)
+		return fmt.Errorf("%w：TShark 版本不符", ErrIsolation)
 	}
-	r.catalog = r.nativeCatalog(ctx)
-	return r, nil
+	return nil
 }
 
 func (r *Runner) Catalog() ProtocolCatalog {
 	if r == nil {
 		return ProtocolCatalog{State: "unconfigured"}
 	}
-	return r.catalog.clone()
+	select {
+	case <-r.ready:
+		return r.catalog.clone()
+	default:
+		return ProtocolCatalog{State: "unavailable"}
+	}
 }
 
 func (r *Runner) command(ctx context.Context, input string, keylog *os.File, args ...string) (*exec.Cmd, *os.File, error) {
@@ -134,6 +171,11 @@ func (r *Runner) execute(ctx context.Context, input string, keys *os.File, emit 
 	info, err := os.Lstat(input)
 	if err != nil || !info.Mode().IsRegular() || info.Size() < 12 || info.Size() > MaxInputBytes {
 		return 0, ErrIsolation
+	}
+	select {
+	case <-r.ready:
+	case <-ctx.Done():
+		return 0, ctx.Err()
 	}
 	job := ctx
 	ctx, cancel := context.WithTimeout(ctx, MaxRunTime)

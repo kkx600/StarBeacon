@@ -47,7 +47,7 @@ func (p *Postgres) GroupOperations(ctx context.Context, es *Elasticsearch, actor
 		qualityCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		var readings analytics.CollectionReadings
-		if err := readCollectionHistory(qualityCtx, tx, es, reader.TenantID, w.End, &readings); err != nil {
+		if err := p.readCollectionHistory(qualityCtx, tx, es, reader.TenantID, w.End, &readings); err != nil {
 			return ctx.Err()
 		}
 		// 跨期仍未恢复的异常计入期末积压。用于确认零值的窗口内采样从授权生效时起取。

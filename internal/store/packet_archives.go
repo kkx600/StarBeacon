@@ -249,7 +249,13 @@ func (p *Postgres) PacketArchives(ctx context.Context, u model.Principal, sensor
 		if e := activePlanOwner(ctx, tx, u.TenantID, u.ID); e != nil {
 			return e
 		}
-		rows, e := tx.Query(ctx, `SELECT id,state,manifest->'capture',manifest->'encoding'->>'codec',(manifest->'encoding'->>'raw_bytes')::bigint,stored_bytes,manifest_sha256,created_at,expires_at FROM packet_archives WHERE tenant_id=$1 AND ($2='' OR sensor_id=$2) AND expires_at>now() AND ($3::timestamptz IS NULL OR (created_at,id)<($3,$4)) ORDER BY created_at DESC,id DESC LIMIT $5`, u.TenantID, sensor, nullableTime(after.Time), after.ID, limit+1)
+		// 清单每份数十 KB，先取出本页编号再展开，避免排序时读取全部归档的清单。
+		rows, e := tx.Query(ctx, `WITH page AS MATERIALIZED (
+			SELECT id FROM packet_archives WHERE tenant_id=$1 AND ($2='' OR sensor_id=$2) AND expires_at>now()
+			AND ($3::timestamptz IS NULL OR (created_at,id)<($3,$4)) ORDER BY created_at DESC,id DESC LIMIT $5)
+			SELECT a.id,a.state,a.manifest->'capture',e.v->>'codec',(e.v->>'raw_bytes')::bigint,a.stored_bytes,a.manifest_sha256,a.created_at,a.expires_at
+			FROM page JOIN packet_archives a ON a.tenant_id=$1 AND a.id=page.id CROSS JOIN LATERAL (SELECT a.manifest->'encoding' AS v OFFSET 0) e
+			ORDER BY a.created_at DESC,a.id DESC`, u.TenantID, sensor, nullableTime(after.Time), after.ID, limit+1)
 		if e != nil {
 			return e
 		}

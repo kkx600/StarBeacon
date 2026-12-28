@@ -350,10 +350,11 @@ func Run(ctx context.Context, role string, c config.Config) error {
 		{
 			var worker *jobs.PacketAnalysisWorker
 			if c.PacketAnalysisRootFS != "" {
-				parser, err := packetanalysis.NewRunner(run, c.PacketAnalysisRootFS)
+				parser, err := packetanalysis.NewRunner(c.PacketAnalysisRootFS)
 				if err != nil {
 					return err
 				}
+				group.Go(func() error { return parser.Verify(run) })
 				worker = &jobs.PacketAnalysisWorker{DB: db, Parser: parser, Objects: packets, Cold: coldPackets, Samples: samples, Staging: packetStaging}
 				api.PacketAnalysisEnabled = true
 				api.PacketParser = parser

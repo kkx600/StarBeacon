@@ -191,6 +191,31 @@ describe('会话与 API 行为', () => {
     expect(failed.error.value).toBe('密码无效');
     expect(failed.pending.value).toBe(false);
   });
+  it('服务重启的短暂中断会重试，持续不可用时说明原因', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi
+        .fn()
+        .mockResolvedValueOnce(response({}, 502))
+        .mockResolvedValueOnce(response({}, 503))
+        .mockResolvedValueOnce(response(user))
+        .mockResolvedValue(response({}, 502));
+      vi.stubGlobal('fetch', fetcher);
+      const recovered = createSession('/api'),
+        restoring = recovered.restore();
+      await vi.advanceTimersByTimeAsync(3000);
+      await restoring;
+      expect(recovered.current.value).toEqual(user);
+      const down = createSession('/api'),
+        failing = expect(down.restore()).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(7000);
+      await failing;
+      expect(fetcher).toHaveBeenCalledTimes(7);
+      expect(down.error.value).toBe('暂时连接不上服务，请稍后刷新页面。');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('鉴权失效会清除旧身份并允许重新恢复', async () => {
     const fetcher = vi
       .fn()

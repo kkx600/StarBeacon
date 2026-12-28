@@ -32,6 +32,7 @@ type Postgres struct {
 	packetSweepAfter  string
 	packetColdMu      sync.Mutex
 	packetColdAfter   string
+	collection        collectionCache
 }
 
 var ErrSensorInactive = errors.New("探针身份已停用或未注册")

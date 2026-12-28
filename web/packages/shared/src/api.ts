@@ -368,20 +368,34 @@ export function createSession(prefix: string) {
     initialized = false;
     bootstrap = undefined;
   };
+  // 服务重启时的短暂中断不代表登录失效，稍等重试后再转到登录页。
+  async function readPrincipal(waits = [1000, 2000, 4000]): Promise<Principal> {
+    try {
+      return await api.request<Principal>('/auth/me');
+    } catch (e) {
+      const [wait, ...rest] = waits;
+      if (wait === undefined || !(e instanceof ApiError) || ![502, 503, 504].includes(e.status)) throw e;
+      await new Promise(resolve => setTimeout(resolve, wait));
+      return readPrincipal(rest);
+    }
+  }
   async function restore() {
     if (initialized) return;
     if (bootstrap) return bootstrap;
     const epoch = generation;
     const request = (async () => {
       try {
-        const principal = await api.request<Principal>('/auth/me');
+        const principal = await readPrincipal();
         if (epoch === generation) {
           current.value = principal;
           api.setCSRF(principal.csrf_token);
           initialized = true;
         }
       } catch (e) {
-        if (epoch === generation && !(e instanceof ApiError && e.status === 401)) throw e;
+        if (epoch === generation && !(e instanceof ApiError && e.status === 401)) {
+          error.value = '暂时连接不上服务，请稍后刷新页面。';
+          throw e;
+        }
       } finally {
         if (epoch === generation) bootstrap = undefined;
       }

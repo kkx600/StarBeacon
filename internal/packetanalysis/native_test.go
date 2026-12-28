@@ -22,7 +22,10 @@ import (
 
 func nativeRunner(t testing.TB) *Runner {
 	t.Helper()
-	runner, err := NewRunner(t.Context(), os.Getenv("PACKET_ANALYSIS_ROOTFS"))
+	runner, err := NewRunner(os.Getenv("PACKET_ANALYSIS_ROOTFS"))
+	if err == nil {
+		err = runner.Verify(t.Context())
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,43 @@ import (
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/qualityevent"
 )
+
+// 已索引的质量事件不再变化。缓存读过的事件，总览每次刷新只向检索库补读新增部分，耗时不随历史增长。
+const cachedCollectionEvents = 20_000
+
+type collectionCache struct {
+	mu      sync.Mutex
+	tenants map[string]map[string]qualityevent.Event
+	size    int
+}
+
+func (c *collectionCache) get(tenant string, ref collectionRef) (qualityevent.Event, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.tenants[tenant][ref.id]
+	return e, ok && e.SensorID == ref.sensor && e.RegistrationID == ref.registration
+}
+
+func (c *collectionCache) put(tenant string, events []qualityevent.Event) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.tenants == nil || c.size+len(events) > cachedCollectionEvents {
+		c.tenants, c.size = map[string]map[string]qualityevent.Event{}, 0
+	}
+	if len(events) > cachedCollectionEvents {
+		return
+	}
+	known := c.tenants[tenant]
+	if known == nil {
+		known = make(map[string]qualityevent.Event, len(events))
+		c.tenants[tenant] = known
+	}
+	c.size -= len(known)
+	for _, e := range events {
+		known[e.ID] = e
+	}
+	c.size += len(known)
+}
 
 type collectionRef struct {
 	id, sensor, registration string
@@ -44,7 +82,7 @@ func (p *Postgres) CollectionAnomalies(ctx context.Context, es *Elasticsearch, u
 			return err
 		}
 		var readings analytics.CollectionReadings
-		if err := readCollectionHistory(ctx, tx, es, u.TenantID, q.End, &readings); err != nil {
+		if err := p.readCollectionHistory(ctx, tx, es, u.TenantID, q.End, &readings); err != nil {
 			return err
 		}
 		page = readings.Page(q, u.TenantID)
@@ -56,7 +94,7 @@ func (p *Postgres) CollectionAnomalies(ctx context.Context, es *Elasticsearch, u
 	return page, err
 }
 
-func readCollectionHistory(ctx context.Context, tx pgx.Tx, es *Elasticsearch, tenant string, end time.Time, readings *analytics.CollectionReadings) error {
+func (p *Postgres) readCollectionHistory(ctx context.Context, tx pgx.Tx, es *Elasticsearch, tenant string, end time.Time, readings *analytics.CollectionReadings) error {
 	cutoff := riskDBCutoff(end)
 	rows, err := tx.Query(ctx, `SELECT id,sensor_id,registration_id,created_at,document FROM sensor_quality_outbox
 WHERE tenant_id=$1 AND expires_at>now() AND created_at<$2 AND state<>'expired'`, tenant, cutoff)
@@ -73,6 +111,10 @@ WHERE tenant_id=$1 AND expires_at>now() AND created_at<$2 AND state<>'expired'`,
 			return err
 		}
 		if len(raw) == 0 {
+			if e, ok := p.collection.get(tenant, ref); ok {
+				readings.Add(e, tenant, end)
+				continue
+			}
 			needed[ref.id] = ref
 			if ref.created.Before(start) {
 				start = ref.created
@@ -96,6 +138,7 @@ WHERE tenant_id=$1 AND expires_at>now() AND created_at<$2 AND state<>'expired'`,
 		if es == nil {
 			return analytics.ErrIncomplete
 		}
+		found := make([]qualityevent.Event, 0, len(needed))
 		filter := []any{coverageDSL{"terms": coverageDSL{"event.dataset": []string{qualityevent.Dataset, qualityevent.SiteSampleDataset}}}}
 		_, err = es.scanEventPIT(ctx, tenant, "context", model.SearchRequest{Start: start, End: cutoff}, []string{"quality"}, filter, 0, func(ctx context.Context) error { return ctx.Err() }, func(doc model.Alert) error {
 			ref, ok := needed[doc.EventID]
@@ -107,6 +150,7 @@ WHERE tenant_id=$1 AND expires_at>now() AND created_at<$2 AND state<>'expired'`,
 				return err
 			}
 			readings.Add(e, tenant, end)
+			found = append(found, e)
 			delete(needed, doc.EventID)
 			return nil
 		}, true)
@@ -116,6 +160,7 @@ WHERE tenant_id=$1 AND expires_at>now() AND created_at<$2 AND state<>'expired'`,
 		if len(needed) > 0 {
 			return analytics.ErrIncomplete
 		}
+		p.collection.put(tenant, found)
 	}
 	return nil
 }
