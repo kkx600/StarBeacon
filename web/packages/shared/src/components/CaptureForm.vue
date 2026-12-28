@@ -88,18 +88,21 @@ function submit() {
     type="info"
     message="配置经平台签名后下发，设备会核对本机网卡及配置修订。应用配置会重启检测进程，可能出现采集间隙；执行结果以任务回执为准。"
     show-icon
+    class="section-gap"
   />
   <a-alert
     v-else-if="!capture.managed"
     type="info"
     message="当前读取外部 EVE 文件。保存仅登记采集目标；部署时启用托管采集后，设备才会根据所选网卡运行检测引擎。"
     show-icon
+    class="section-gap"
   />
   <a-alert
     v-else
     type="info"
     message="旁路采集使用 AF_PACKET。应用配置会重启检测进程，期间可能出现采集间隙；请在维护窗口操作。"
     show-icon
+    class="section-gap"
   />
   <a-alert v-if="errorText" class="section-gap" type="warning" :message="errorText" show-icon />
   <a-descriptions class="section-gap" size="small" :column="2" bordered>

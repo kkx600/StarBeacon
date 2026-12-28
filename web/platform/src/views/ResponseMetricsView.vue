@@ -333,6 +333,9 @@ function exportMetrics() {
   gap: 4px;
   padding: var(--related-gap) 0;
 }
+.sla-line .muted {
+  margin-inline-start: var(--related-gap);
+}
 .sla-line + .sla-line {
   border-top: 1px solid var(--line);
 }
