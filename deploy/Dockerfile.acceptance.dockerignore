@@ -7,5 +7,5 @@
 !api/sensor/**
 !tests/**
 !scripts/check_go_coverage.py
-!deploy/production/geoip/**
+!deploy/production/**
 !deploy/Dockerfile.acceptance

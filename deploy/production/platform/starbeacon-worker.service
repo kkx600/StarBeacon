@@ -15,7 +15,7 @@ LoadCredential=http-key:/etc/starbeacon/credentials/worker.key
 LoadCredential=credential-key:/etc/starbeacon/credentials/credential-key
 Environment=SB_DATABASE_URL_FILE=%d/database-url SB_NATS_URL_FILE=%d/nats-url SB_ES_API_KEY_FILE=%d/es-api-key
 Environment=SB_TLS_KEY=%d/http-key SB_CREDENTIAL_KEY_FILE=%d/credential-key
-ExecStart=/opt/starbeacon/platform/current/bin/starbeacon-worker
+ExecStart=/opt/starbeacon/platform/current/bin/starbeacon worker
 StateDirectory=starbeacon-worker
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/starbeacon-worker

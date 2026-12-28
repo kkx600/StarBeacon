@@ -1,0 +1,9 @@
+[Unit]
+Description=星烽 StarBeacon 主控平台证书检查
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+# 只更换由部署 CA 签发、60 天内到期的证书。没有更换时不重启服务。
+ExecStart=/opt/starbeacon/platform/current/install.sh certs
+TimeoutStartSec=15min

@@ -1,0 +1,9 @@
+[Unit]
+Description=星烽 StarBeacon 主控平台升级请求
+
+[Path]
+PathExists=/var/lib/starbeacon-platform/upgrade/request.json
+Unit=starbeacon-platform-upgrade.service
+
+[Install]
+WantedBy=multi-user.target

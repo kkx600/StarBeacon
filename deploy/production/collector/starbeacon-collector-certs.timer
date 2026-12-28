@@ -1,0 +1,10 @@
+[Unit]
+Description=星烽 StarBeacon 采集器证书每周检查
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

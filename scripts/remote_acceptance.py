@@ -15,7 +15,7 @@ import tarfile
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SOURCE_PATHS = ("go.mod", "go.sum", "cmd", "internal", "migrations", "api/sensor", "tests", "scripts/check_go_coverage.py", "scripts/init_step_ca.py", "scripts/remote_acceptance.py", "scripts/remote_backend_job.py", "scripts/remote_validation.py", "deploy/step-ca", "deploy/production/geoip", "deploy/Dockerfile.acceptance", "deploy/Dockerfile.acceptance.dockerignore", "deploy/security")
+SOURCE_PATHS = ("go.mod", "go.sum", "cmd", "internal", "migrations", "api/sensor", "tests", "scripts/check_go_coverage.py", "scripts/init_step_ca.py", "scripts/remote_acceptance.py", "scripts/remote_backend_job.py", "scripts/remote_validation.py", "deploy/step-ca", "deploy/production", "deploy/Dockerfile.acceptance", "deploy/Dockerfile.acceptance.dockerignore", "deploy/security")
 STEP_CA_IMAGE = "cr.smallstep.com/smallstep/step-ca:0.30.2@sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270"
 PERSISTENT_DIRECTORY = "/var/lib/starbeacon-acceptance"
 # 各步骤复用一条连接。短时间反复握手会触发远端 MaxStartups 限流，使跟踪中断。

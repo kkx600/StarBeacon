@@ -15,6 +15,8 @@ import (
 	"github.com/kkx600/StarBeacon/internal/admin"
 	"github.com/kkx600/StarBeacon/internal/buildinfo"
 	"github.com/kkx600/StarBeacon/internal/control"
+	"github.com/kkx600/StarBeacon/internal/deploy"
+	"github.com/kkx600/StarBeacon/internal/deploy/connect"
 	"github.com/kkx600/StarBeacon/internal/probepki"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/upgrade"
@@ -26,13 +28,19 @@ func run() error {
 		return nil
 	}
 	if len(os.Args) < 2 {
-		return fmt.Errorf("用法: starbeaconctl upgrade|schema|migrate|bootstrap|inspect-admin|recover-admin|dev-pki|enroll-agent|provision-agent|runtime-role|command-keys")
+		return fmt.Errorf("用法: starbeaconctl upgrade|deploy|schema|migrate|bootstrap|inspect-admin|recover-admin|dev-pki|enroll-agent|provision-agent|runtime-role|command-keys")
 	}
 	command := os.Args[1]
-	if command == upgrade.Command {
+	if command == upgrade.Command || command == deploy.Command {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
-		return upgrade.Main(ctx, os.Args[2:], os.Stdout, nil)
+		if command == upgrade.Command {
+			return upgrade.Main(ctx, os.Args[2:], os.Stdout, nil)
+		}
+		// 依赖服务首次启动较慢，五分钟内没有就绪时报错，修正后可以重新执行。
+		ctx, stop := context.WithTimeout(ctx, 5*time.Minute)
+		defer stop()
+		return deploy.Main(ctx, os.Args[2:], os.Stdout, connect.Run)
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	tenant := flags.String("tenant", "tenant_local", "租户标识")

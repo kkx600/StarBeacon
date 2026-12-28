@@ -9,6 +9,7 @@ import (
 
 	"github.com/kkx600/StarBeacon/internal/agent"
 	"github.com/kkx600/StarBeacon/internal/app"
+	"github.com/kkx600/StarBeacon/internal/deploy"
 	"github.com/kkx600/StarBeacon/internal/nicconfig"
 	"github.com/kkx600/StarBeacon/internal/responsescript"
 	"github.com/kkx600/StarBeacon/internal/upgrade"
@@ -30,6 +31,8 @@ func command(arguments []string) (bool, error) {
 		defer cancel()
 		// 停止后核对本机任务、规则事务和未解除的租约，有未决责任时不切换程序。
 		return true, upgrade.Main(ctx, arguments[1:], os.Stdout, agent.InspectStoppedForUpdate)
+	case deploy.Command:
+		return true, deploy.Main(context.Background(), arguments[1:], os.Stdout, nil)
 	}
 	return false, nil
 }

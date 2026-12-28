@@ -1,0 +1,213 @@
+# 单机部署。程序容器使用主机网络，与裸机方式共用 /etc/starbeacon 下的同一套配置；依赖服务只在本机回环地址提供。
+# 需要调整端口、资源或挂载时，写入 /etc/starbeacon/docker/compose.override.yaml，不要修改本文件。
+x-program: &program
+  image: ${SB_IMAGE_RUNTIME:-starbeacon/runtime:24.04}
+  network_mode: host
+  restart: unless-stopped
+  init: true
+  user: "${SB_UID:?}:${SB_GID:?}"
+  cap_drop: [ALL]
+  tmpfs: ["/tmp:rw,exec,nosuid,nodev,size=2g,mode=1777"]
+  logging: &logging {driver: local, options: {max-size: 50m, max-file: "5"}}
+x-dependency: &dependency
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+services:
+  platform:
+    <<: *program
+    command: [/opt/starbeacon/platform/current/bin/starbeacon, platform]
+    env_file: /etc/starbeacon/platform.env
+    environment:
+      SB_DATABASE_URL_FILE: /run/credentials/database-url
+      SB_REDIS_URL_FILE: /run/credentials/redis-url
+      SB_ES_API_KEY_FILE: /run/credentials/es-api-key
+      SB_TLS_KEY: /run/credentials/platform-control.key
+      SB_HTTP_TLS_KEY: /run/credentials/platform-backend.key
+      SB_COMMAND_SIGNING_KEY: /run/credentials/command.key
+      SB_PROBE_CA_JWK: /run/credentials/probe-ca.jwk
+      SB_CREDENTIAL_KEY_FILE: /run/credentials/credential-key
+      SB_REPLAY_S3_ACCESS_KEY_FILE: /run/credentials/s3-access-key
+      SB_REPLAY_S3_SECRET_KEY_FILE: /run/credentials/s3-secret-key
+    volumes:
+      - ${SB_RELEASE:?}:/opt/starbeacon/platform/current:ro
+      - /opt/starbeacon/platform/status:/opt/starbeacon/platform/status:ro
+      - /opt/starbeacon/packet-analysis:/opt/starbeacon/packet-analysis:ro
+      - /etc/starbeacon/tls:/etc/starbeacon/tls:ro
+      - /etc/starbeacon/trust:/etc/starbeacon/trust:ro
+      - /etc/starbeacon/release.pub:/etc/starbeacon/release.pub:ro
+      - /var/lib/starbeacon-platform:/var/lib/starbeacon-platform
+      - /etc/starbeacon/credentials/database-url:/run/credentials/database-url:ro
+      - /etc/starbeacon/credentials/redis-url:/run/credentials/redis-url:ro
+      - /etc/starbeacon/credentials/platform-es-api-key:/run/credentials/es-api-key:ro
+      - /etc/starbeacon/credentials/platform-control.key:/run/credentials/platform-control.key:ro
+      - /etc/starbeacon/credentials/platform-backend.key:/run/credentials/platform-backend.key:ro
+      - /etc/starbeacon/credentials/command.key:/run/credentials/command.key:ro
+      - /etc/starbeacon/credentials/probe-ca.jwk:/run/credentials/probe-ca.jwk:ro
+      - /etc/starbeacon/credentials/credential-key:/run/credentials/credential-key:ro
+      - /etc/starbeacon/credentials/s3-access-key:/run/credentials/s3-access-key:ro
+      - /etc/starbeacon/credentials/s3-secret-key:/run/credentials/s3-secret-key:ro
+    # 数据包解析在 bubblewrap 中运行，需要允许建立非特权命名空间。
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=${SB_RELEASE}/docker/bubblewrap-seccomp.json
+      - apparmor=${SB_APPARMOR:-unconfined}
+      - systempaths=unconfined
+  ingest:
+    <<: *program
+    command: [/opt/starbeacon/platform/current/bin/starbeacon, ingest]
+    env_file: /etc/starbeacon/ingest.env
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SB_DATABASE_URL_FILE: /run/credentials/database-url
+      SB_NATS_URL_FILE: /run/credentials/nats-url
+      SB_TLS_KEY: /run/credentials/ingest.key
+    volumes:
+      - ${SB_RELEASE}:/opt/starbeacon/platform/current:ro
+      - /etc/starbeacon/tls:/etc/starbeacon/tls:ro
+      - /etc/starbeacon/trust:/etc/starbeacon/trust:ro
+      - /etc/starbeacon/credentials/database-url:/run/credentials/database-url:ro
+      - /etc/starbeacon/credentials/nats-url:/run/credentials/nats-url:ro
+      - /etc/starbeacon/credentials/ingest.key:/run/credentials/ingest.key:ro
+  worker:
+    <<: *program
+    command: [/opt/starbeacon/platform/current/bin/starbeacon, worker]
+    env_file: /etc/starbeacon/worker.env
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SB_DATABASE_URL_FILE: /run/credentials/database-url
+      SB_NATS_URL_FILE: /run/credentials/nats-url
+      SB_ES_API_KEY_FILE: /run/credentials/es-api-key
+      SB_TLS_KEY: /run/credentials/worker.key
+      SB_CREDENTIAL_KEY_FILE: /run/credentials/credential-key
+    volumes:
+      - ${SB_RELEASE}:/opt/starbeacon/platform/current:ro
+      - /etc/starbeacon/tls:/etc/starbeacon/tls:ro
+      - /etc/starbeacon/trust:/etc/starbeacon/trust:ro
+      - /var/lib/starbeacon-worker:/var/lib/starbeacon-worker
+      - /etc/starbeacon/credentials/database-url:/run/credentials/database-url:ro
+      - /etc/starbeacon/credentials/nats-url:/run/credentials/nats-url:ro
+      - /etc/starbeacon/credentials/worker-es-api-key:/run/credentials/es-api-key:ro
+      - /etc/starbeacon/credentials/worker.key:/run/credentials/worker.key:ro
+      - /etc/starbeacon/credentials/credential-key:/run/credentials/credential-key:ro
+  web:
+    image: ${SB_REGISTRY:-docker.io}/library/nginx:${SB_NGINX_VERSION:-1.31.10-alpine}
+    network_mode: host
+    restart: unless-stopped
+    logging: *logging
+    volumes:
+      - ${SB_RELEASE}:/opt/starbeacon/platform/current:ro
+      - /etc/starbeacon/nginx/platform.conf:/etc/nginx/conf.d/default.conf:ro
+      - /etc/starbeacon/tls:/etc/starbeacon/tls:ro
+      - /etc/starbeacon/credentials/platform-web.key:/etc/starbeacon/credentials/platform-web.key:ro
+
+  postgres:
+    <<: *dependency
+    image: ${SB_REGISTRY:-docker.io}/library/postgres:18.6
+    ports: ["127.0.0.1:25432:5432"]
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/credentials/postgres-password
+    command: [-c, ssl=on, -c, ssl_cert_file=/run/credentials/tls.crt, -c, ssl_key_file=/run/credentials/tls.key, -c, hba_file=/run/credentials/pg_hba.conf,
+      -c, max_connections=200, -c, "shared_buffers=${SB_POSTGRES_BUFFERS:-512MB}"]
+    volumes:
+      - ${SB_DATA:?}/postgres:/var/lib/postgresql
+      - /etc/starbeacon/dependencies/postgres/pg_hba.conf:/run/credentials/pg_hba.conf:ro
+      - /etc/starbeacon/dependencies/postgres/password:/run/credentials/postgres-password:ro
+      - /etc/starbeacon/dependencies/postgres/tls.crt:/run/credentials/tls.crt:ro
+      - /etc/starbeacon/dependencies/postgres/tls.key:/run/credentials/tls.key:ro
+      - /etc/starbeacon/dependencies/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck: {test: [CMD-SHELL, "pg_isready -U postgres -d starbeacon"], interval: 5s, timeout: 3s, retries: 60}
+  redis:
+    <<: *dependency
+    image: ${SB_REGISTRY:-docker.io}/library/redis:8.10.2
+    ports: ["127.0.0.1:26379:6379"]
+    command: [redis-server, /etc/redis/redis.conf]
+    volumes:
+      - ${SB_DATA}/redis:/data
+      - /etc/starbeacon/dependencies/redis:/etc/redis:ro
+  nats-1: &nats
+    <<: *dependency
+    image: ${SB_REGISTRY:-docker.io}/library/nats:2.15.0
+    ports: ["127.0.0.1:24222:4222"]
+    command: [-c, /etc/nats/nats.conf]
+    volumes:
+      - ${SB_DATA}/nats-1:/data
+      - /etc/starbeacon/dependencies/nats/tls.crt:/etc/nats/tls.crt:ro
+      - /etc/starbeacon/dependencies/nats/tls.key:/etc/nats/tls.key:ro
+      - /etc/starbeacon/dependencies/nats/ca.crt:/etc/nats/ca.crt:ro
+      - /etc/starbeacon/dependencies/nats/nats-1.conf:/etc/nats/nats.conf:ro
+  nats-2:
+    <<: *nats
+    ports: ["127.0.0.1:24223:4222"]
+    volumes:
+      - ${SB_DATA}/nats-2:/data
+      - /etc/starbeacon/dependencies/nats/tls.crt:/etc/nats/tls.crt:ro
+      - /etc/starbeacon/dependencies/nats/tls.key:/etc/nats/tls.key:ro
+      - /etc/starbeacon/dependencies/nats/ca.crt:/etc/nats/ca.crt:ro
+      - /etc/starbeacon/dependencies/nats/nats-2.conf:/etc/nats/nats.conf:ro
+  nats-3:
+    <<: *nats
+    ports: ["127.0.0.1:24224:4222"]
+    volumes:
+      - ${SB_DATA}/nats-3:/data
+      - /etc/starbeacon/dependencies/nats/tls.crt:/etc/nats/tls.crt:ro
+      - /etc/starbeacon/dependencies/nats/tls.key:/etc/nats/tls.key:ro
+      - /etc/starbeacon/dependencies/nats/ca.crt:/etc/nats/ca.crt:ro
+      - /etc/starbeacon/dependencies/nats/nats-3.conf:/etc/nats/nats.conf:ro
+  elasticsearch:
+    <<: *dependency
+    image: ${SB_ELASTIC_REGISTRY:-docker.elastic.co}/elasticsearch/elasticsearch:9.5.4
+    ports: ["127.0.0.1:29200:9200"]
+    env_file: /etc/starbeacon/dependencies/elasticsearch/elasticsearch.env
+    environment:
+      ES_JAVA_OPTS: "-Xms${SB_ES_HEAP:-2g} -Xmx${SB_ES_HEAP:-2g}"
+    volumes:
+      - ${SB_DATA}/elasticsearch:/usr/share/elasticsearch/data
+      - /etc/starbeacon/dependencies/elasticsearch/tls.crt:/usr/share/elasticsearch/config/certs/tls.crt:ro
+      - /etc/starbeacon/dependencies/elasticsearch/tls.key:/usr/share/elasticsearch/config/certs/tls.key:ro
+      - /etc/starbeacon/dependencies/elasticsearch/ca.crt:/usr/share/elasticsearch/config/certs/ca.crt:ro
+  minio:
+    <<: *dependency
+    image: ${SB_IMAGE_MINIO:-starbeacon/minio:RELEASE.2025-10-15T17-29-55Z}
+    ports: ["127.0.0.1:29002:9000"]
+    env_file: /etc/starbeacon/dependencies/minio/minio.env
+    command: [server, --certs-dir, /certs, /data]
+    volumes:
+      - ${SB_DATA}/minio:/data
+      - /etc/starbeacon/dependencies/minio/tls.crt:/certs/public.crt:ro
+      - /etc/starbeacon/dependencies/minio/tls.key:/certs/private.key:ro
+  step-ca:
+    <<: *dependency
+    image: ${SB_IMAGE_STEP_CA:-${SB_REGISTRY:-docker.io}/smallstep/step-ca:0.30.2}
+    ports: ["127.0.0.1:29000:9000"]
+    user: "1000:1000"
+    entrypoint: [/usr/local/bin/step-ca]
+    command: [--password-file, /home/step/secrets/password, /home/step/config/ca.json]
+    read_only: true
+    cap_drop: [ALL]
+    # 官方程序带有低端口文件能力，边界集中没有这一项时无法启动。
+    cap_add: [NET_BIND_SERVICE]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777"]
+    volumes:
+      - /etc/starbeacon/probe-pki/ca/config:/home/step/config:ro
+      - /etc/starbeacon/probe-pki/ca/certs:/home/step/certs:ro
+      - /etc/starbeacon/probe-pki/ca/secrets:/home/step/secrets:ro
+      - /etc/starbeacon/probe-pki/ca/templates:/home/step/templates:ro
+      - /etc/starbeacon/probe-pki/ca/db:/home/step/db
+  report-pdf:
+    <<: *dependency
+    image: ${SB_IMAGE_PDF:-${SB_REGISTRY:-docker.io}/gotenberg/gotenberg:9.11.1-chromium}
+    ports: ["127.0.0.1:23003:3000"]
+    environment:
+      API_TIMEOUT: 18s
+      API_BODY_LIMIT: 2MB
+      API_DISABLE_DOWNLOAD_FROM: "true"
+      CHROMIUM_AUTO_START: "true"
+      CHROMIUM_DISABLE_JAVASCRIPT: "true"
+      CHROMIUM_MAX_QUEUE_SIZE: "8"
+    cap_drop: [ALL]
+    mem_limit: 1g
+    pids_limit: 192

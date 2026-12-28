@@ -1,0 +1,50 @@
+# 采集器使用主机网络读取镜像网卡，与裸机方式共用 /etc/starbeacon 下的同一套配置。
+# 需要调整资源或挂载时，写入 /etc/starbeacon/docker/compose.override.yaml，不要修改本文件。
+services:
+  collector:
+    image: ${SB_IMAGE_COLLECTOR:-starbeacon/collector-runtime:24.04}
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    # 容器不能直接给普通账号授予抓包能力，因此先以 root 进入，随即切换到采集器账号，只保留抓包一项。
+    command: [/usr/bin/setpriv, "--reuid=${SB_UID:?}", "--regid=${SB_GID:?}", --clear-groups, "--inh-caps=-all,+net_raw", "--ambient-caps=-all,+net_raw",
+      "--bounding-set=-all,+net_raw", --no-new-privs, --, /opt/starbeacon/collector/current/bin/starbeacon-agent]
+    cap_drop: [ALL]
+    cap_add: [NET_RAW, SETUID, SETGID, SETPCAP]
+    # 规则检查、重放和脚本动作在 bubblewrap 中运行，需要允许建立非特权命名空间。
+    security_opt:
+      - seccomp=${SB_RELEASE:?}/docker/bubblewrap-seccomp.json
+      - apparmor=${SB_APPARMOR:-unconfined}
+      - systempaths=unconfined
+    env_file: /etc/starbeacon/collector.env
+    environment:
+      PATH: /etc/starbeacon/libexec:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
+      SB_REGISTRATION_ID_FILE: /run/credentials/registration-id
+      SB_LOCAL_PASSWORD_FILE: /run/credentials/local-password
+      SB_HTTP_TLS_KEY: /run/credentials/collector-backend.key
+    tmpfs: ["/tmp:rw,exec,nosuid,nodev,size=2g,mode=1777"]
+    volumes:
+      - ${SB_RELEASE}:/opt/starbeacon/collector/current:ro
+      - /opt/starbeacon/collector/status:/opt/starbeacon/collector/status:ro
+      - /etc/starbeacon/tls:/etc/starbeacon/tls:ro
+      - /etc/starbeacon/libexec:/etc/starbeacon/libexec:ro
+      - /etc/starbeacon/suricata:/etc/starbeacon/suricata:ro
+      - /etc/starbeacon/private:/etc/starbeacon/private:ro
+      - /etc/starbeacon/command.pub:/etc/starbeacon/command.pub:ro
+      - /etc/starbeacon/release.pub:/etc/starbeacon/release.pub:ro
+      - /run/starbeacon-nic:/run/starbeacon-nic:ro
+      - ${SB_DATA:?}:/var/lib/starbeacon-collector
+      - /etc/starbeacon/credentials/registration-id:/run/credentials/registration-id:ro
+      - /etc/starbeacon/credentials/local-password:/run/credentials/local-password:ro
+      - /etc/starbeacon/credentials/collector-backend.key:/run/credentials/collector-backend.key:ro
+    logging: &logging {driver: local, options: {max-size: 50m, max-file: "5"}}
+  web:
+    image: ${SB_REGISTRY:-docker.io}/library/nginx:${SB_NGINX_VERSION:-1.31.10-alpine}
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ${SB_RELEASE}:/opt/starbeacon/collector/current:ro
+      - /etc/starbeacon/nginx/collector.conf:/etc/nginx/conf.d/default.conf:ro
+      - /etc/starbeacon/tls:/etc/starbeacon/tls:ro
+      - /etc/starbeacon/credentials/collector-web.key:/etc/starbeacon/credentials/collector-web.key:ro
+    logging: *logging

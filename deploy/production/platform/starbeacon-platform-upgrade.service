@@ -1,0 +1,21 @@
+[Unit]
+Description=星烽 StarBeacon 主控平台升级
+Wants=network-online.target
+After=network-online.target docker.service
+StartLimitIntervalSec=30min
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+# 页面只能提交请求，由本单元核对签名后执行。主机重启后也会运行一次，恢复被中断的升级。
+ExecStart=/opt/starbeacon/platform/current/bin/starbeaconctl upgrade serve --config /etc/starbeacon/platform-upgrade.json
+TimeoutStartSec=infinity
+# 恢复没有成功时隔一分钟再试，例如开机后依赖服务还没有就绪。
+Restart=on-failure
+RestartSec=1min
+UMask=0022
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
