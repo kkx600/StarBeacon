@@ -1,6 +1,7 @@
 import { modelJobStates } from '@starbeacon/shared/types.ts';
 import type { Overview } from '../overview/overview';
 import type { ModelResult } from '../models/models';
+import { validAttachment, type AttachmentRecord } from './attachments';
 import { isDateText, isRecord } from '@starbeacon/shared/utils/validate.ts';
 export type AnalysisKind = 'chat' | 'daily' | 'weekly' | 'monthly' | 'topic';
 export interface AnalysisRequest {
@@ -16,6 +17,17 @@ export interface AnalysisRequest {
   timezone: string;
   allow_context: boolean;
   purpose?: 'playbook_draft';
+  attachments?: string[];
+  web_search?: boolean;
+}
+/** 一次提问实际发送的内容，由平台在提交时记录。 */
+export interface ChatContext {
+  attachments: (AttachmentRecord & { sent_tokens: number })[];
+  turns: number;
+  dropped_turns: number;
+  input_tokens: number;
+  context_tokens: number;
+  web_search: boolean;
 }
 export const draftStepNames = {
   trigger: '触发器',
@@ -38,6 +50,10 @@ export interface AnalysisAnswer {
   observations: { text: string; sources: string[] }[];
   recommendations: { text: string; sources: string[] }[];
   steps?: DraftStep[];
+  /** 对话回答为 Markdown，报告与草稿没有这一项。 */
+  text?: string;
+  links?: { title: string; url: string }[];
+  unverified?: number;
 }
 export interface AnalysisJob {
   id: string;
@@ -46,7 +62,7 @@ export interface AnalysisJob {
   state: string;
   cancel_requested: boolean;
   template: string;
-  evidence: { window: { start: string; end: string }; segments: Overview[]; sha256: string };
+  evidence: { window: { start: string; end: string }; segments: Overview[]; sha256: string; chat?: ChatContext };
   answer: AnalysisAnswer | null;
   result: ModelResult;
   created_at: string;
@@ -99,7 +115,7 @@ export interface ThreadPage {
   next_cursor: string;
 }
 export const kindNames: Record<AnalysisKind, string> = {
-  chat: '智能助手',
+  chat: '智能对话',
   daily: '安全日报',
   weekly: '安全周报',
   monthly: '安全月报',
@@ -112,11 +128,13 @@ export const analysisCodes: Record<string, string> = {
   invalid_analysis_output: '模型的回答没有通过格式与来源核对，已丢弃。可以重新提问或更换模型',
   authorization_revoked: '作业所有者已失去执行权限',
   provider_revision_changed: '模型配置修订已改变，调用未执行',
-  provider_disabled: '模型提供方处于停用状态，调用未执行',
+  provider_disabled: '模型已停用，调用未执行',
   provider_config_unavailable: '模型配置或凭据异常，调用未执行',
   analysis_input_invalid: '分析输入校验未通过，调用未执行',
   queue_wait_expired: '等待执行超时，调用未执行',
   cancelled_before_execution: '作业在模型调用前取消',
+  context_exceeded: '内容超出模型的上下文大小，请减少附件或新建对话',
+  empty_response: '模型没有返回内容，可以重新提问',
 };
 export function working(state: string) {
   return state === 'queued' || state === 'running';
@@ -283,6 +301,15 @@ export function validJob(value: unknown): value is AnalysisJob {
     value.request.window.end !== value.evidence.window.end
   )
     return false;
+  const sent = value.evidence.chat;
+  if (
+    sent !== undefined &&
+    (!isRecord(sent) ||
+      !Array.isArray(sent.attachments) ||
+      !sent.attachments.every(validAttachment) ||
+      !['turns', 'dropped_turns', 'input_tokens', 'context_tokens'].every(key => Number.isSafeInteger(sent[key])))
+  )
+    return false;
   const usage = value.result.usage;
   if (
     usage !== null &&
@@ -330,6 +357,18 @@ export function validJob(value: unknown): value is AnalysisJob {
     );
   }
   if (answer.steps !== undefined) return false;
+  if (answer.text !== undefined)
+    return (
+      value.request.kind === 'chat' &&
+      typeof answer.text === 'string' &&
+      !!answer.text &&
+      (answer.links === undefined ||
+        (Array.isArray(answer.links) &&
+          answer.links.every(
+            link =>
+              isRecord(link) && text(link.title, 200) && typeof link.url === 'string' && /^https?:\/\//.test(link.url),
+          )))
+    );
   const sources = new Set(analysisFacts(value as unknown as AnalysisJob).map(f => f.id));
   return [...answer.observations, ...answer.recommendations].every(
     row =>

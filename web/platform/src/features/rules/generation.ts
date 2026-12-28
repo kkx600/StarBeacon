@@ -84,7 +84,7 @@ export const generationCodes: Record<string, string> = {
   invalid_generation_output: '候选规则格式、SID 或材料引用校验未通过',
   authorization_revoked: '作业所有者已失去执行权限，调用未执行',
   provider_revision_changed: '模型修订已改变，调用未执行',
-  provider_disabled: '模型提供方处于停用状态，调用未执行',
+  provider_disabled: '模型已停用，调用未执行',
   provider_config_unavailable: '模型配置或凭据异常，调用未执行',
   generation_input_invalid: '生成输入或冻结材料不符合要求，调用未执行',
   sample_unavailable: '样本已过期或不可访问，调用未执行',

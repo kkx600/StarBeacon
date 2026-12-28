@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -303,7 +304,7 @@ func (p *Postgres) CheckReportPlanLease(ctx context.Context, lease assistant.Pla
 }
 
 func validateReportPlanLease(ctx context.Context, tx pgx.Tx, user model.Principal, lease *assistant.PlanLease, input assistant.Request) error {
-	if lease.Args.Validate() != nil || !contract.ValidID(lease.RunID) || !lease.Execute || lease.OwnerID != user.ID || lease.Args.TenantID != user.TenantID || lease.Request != input {
+	if lease.Args.Validate() != nil || !contract.ValidID(lease.RunID) || !lease.Execute || lease.OwnerID != user.ID || lease.Args.TenantID != user.TenantID || !reflect.DeepEqual(lease.Request, input) {
 		return assistant.ErrInput
 	}
 	var revision int64
@@ -323,7 +324,7 @@ func validateReportPlanLease(ctx context.Context, tx pgx.Tx, user model.Principa
 		return err
 	}
 	var stored assistant.Request
-	if json.Unmarshal(request, &stored) != nil || stored != input {
+	if json.Unmarshal(request, &stored) != nil || !reflect.DeepEqual(stored, input) {
 		return ErrConflict
 	}
 	return nil

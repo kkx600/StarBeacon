@@ -214,18 +214,29 @@ func (a *API) ruleBySID(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
-	tenant := httpapi.Principal(r).TenantID
-	packages, err := a.DB.RulePackages(ctx, tenant)
+	found, err := a.findRule(ctx, httpapi.Principal(r).TenantID, sid, revision)
 	if err != nil {
 		operationError(w, r, err)
 		return
+	}
+	if found == nil {
+		httpapi.Fail(w, r, 404, "rule_not_found", "现有规则包中没有这条规则")
+		return
+	}
+	httpapi.JSON(w, 200, found)
+}
+
+// findRule 在现有规则包中查找规则，没有时返回空。
+func (a *API) findRule(ctx context.Context, tenant string, sid, revision uint64) (*matchedRule, error) {
+	packages, err := a.DB.RulePackages(ctx, tenant)
+	if err != nil {
+		return nil, err
 	}
 	var found *matchedRule
 	for _, p := range packages {
 		entries, err := a.packageRules(ctx, tenant, p.ID, p.Revision)
 		if err != nil {
-			operationError(w, r, err)
-			return
+			return nil, err
 		}
 		at := slices.IndexFunc(entries, func(v rulegen.Entry) bool { return uint64(v.SID) == sid })
 		if at < 0 {
@@ -238,9 +249,5 @@ func (a *API) ruleBySID(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if found == nil {
-		httpapi.Fail(w, r, 404, "rule_not_found", "现有规则包中没有这条规则")
-		return
-	}
-	httpapi.JSON(w, 200, found)
+	return found, nil
 }

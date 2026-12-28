@@ -69,7 +69,7 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 				if _, err := tx.Exec(clean, `DELETE FROM starbeacon_jobs.river_job WHERE args->>'tenant_id'=$1`, id); err != nil {
 					return err
 				}
-				for _, table := range []string{"notification_deliveries", "notification_batches", "notification_channel_versions", "notification_channels", "analysis_jobs", "analysis_threads", "model_capability_checks", "model_provider_versions", "model_providers", "operation_audits", "login_audits", "retention_policies"} {
+				for _, table := range []string{"notification_deliveries", "notification_batches", "notification_channel_versions", "notification_channels", "analysis_attachments", "analysis_jobs", "analysis_threads", "model_task_routes", "model_capability_checks", "model_provider_versions", "model_providers", "operation_audits", "login_audits", "retention_policies"} {
 					if _, err := tx.Exec(clean, "DELETE FROM "+table+" WHERE tenant_id=$1", id); err != nil {
 						return err
 					}
@@ -105,24 +105,31 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	vault, err := secrets.New(store.Token())
 	require(t, err)
 	var calls atomic.Int32
+	var requests atomic.Value
 	started := make(chan struct{}, 1)
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var payload struct {
-			Input string `json:"input"`
-			Model string `json:"model"`
-			Store bool   `json:"store"`
-			Max   int64  `json:"max_output_tokens"`
+			Input  json.RawMessage `json:"input"`
+			Model  string          `json:"model"`
+			Store  bool            `json:"store"`
+			Stream bool            `json:"stream"`
+			Max    int64           `json:"max_output_tokens"`
 		}
-		if r.URL.Path != "/v1/responses" || r.Header.Get("Authorization") != "Bearer owned-analysis-key" || json.NewDecoder(io.LimitReader(r.Body, 32769)).Decode(&payload) != nil || payload.Store || payload.Model != "owned-model" {
+		if r.URL.Path != "/v1/responses" || r.Header.Get("Authorization") != "Bearer owned-analysis-key" || json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&payload) != nil || payload.Store || payload.Model != "owned-model" {
 			w.WriteHeader(400)
 			return
 		}
-		if strings.Contains(payload.Input, "接口结果未知") {
+		received := string(payload.Input)
+		if single := ""; json.Unmarshal(payload.Input, &single) == nil {
+			received = single
+		}
+		requests.Store(received)
+		if strings.Contains(received, "接口结果未知") {
 			w.WriteHeader(503)
 			return
 		}
-		if strings.Contains(payload.Input, "请求取消") {
+		if strings.Contains(received, "请求取消") {
 			select {
 			case started <- struct{}{}:
 			default:
@@ -131,20 +138,35 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 			return
 		}
 		text := `{"summary":"检测事件需要人工核实。","observations":[{"text":"规则命中不证明攻击成功。","sources":["alerts.total"]}],"recommendations":[{"text":"核对监测范围与原始证据。","sources":["window"]}]}`
-		if payload.Max == 64 {
-			text = "连接成功。"
-		} else if strings.Contains(payload.Input, "无效引用") {
-			text = `{"summary":"需要核对","observations":[{"text":"调查","sources":["foreign.source"]}],"recommendations":[]}`
-		} else if strings.Contains(payload.Input, "值班编排草稿") {
+		if payload.Stream {
+			text = "共有告警 1 条 [[alerts.total]]，443 端口需要核实。"
+			if strings.Contains(received, "无效引用") {
+				text += "来源不明 [[foreign.source]]。"
+			}
+		} else if strings.Contains(received, "值班编排草稿") {
 			var prompt map[string]string
-			if json.Unmarshal([]byte(payload.Input), &prompt) != nil || len(prompt) != 1 || prompt["description"] != "值班编排草稿" {
+			if json.Unmarshal([]byte(received), &prompt) != nil || len(prompt) != 1 || prompt["description"] != "值班编排草稿" {
 				w.WriteHeader(400)
 				return
 			}
 			text = `{"summary":"告警进入后通知值班人","steps":[{"kind":"trigger","description":"等待已记录的告警"},{"kind":"notify","description":"通知值班人"}]}`
 		}
+		reply, _ := json.Marshal(map[string]any{"id": "response_owned", "object": "response", "status": "completed", "model": "owned-model", "output": []any{map[string]any{"type": "message", "role": "assistant", "id": "message_owned", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": text, "annotations": []any{}}}}}, "usage": map[string]int{"input_tokens": 30, "output_tokens": 40, "total_tokens": 70}})
+		if payload.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			delta, _ := json.Marshal(map[string]string{"type": "response.output_text.delta", "delta": text})
+			_, _ = io.WriteString(w, "data: "+string(delta)+"\n\n")
+			w.(http.Flusher).Flush()
+			if strings.Contains(received, "中途停止") {
+				started <- struct{}{}
+				<-r.Context().Done()
+				return
+			}
+			_, _ = io.WriteString(w, `data: {"type":"response.completed","response":`+string(reply)+"}\n\n")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "response_owned", "object": "response", "status": "completed", "model": "owned-model", "output": []any{map[string]any{"type": "message", "role": "assistant", "id": "message_owned", "status": "completed", "content": []any{map[string]any{"type": "output_text", "text": text, "annotations": []any{}}}}}, "usage": map[string]int{"input_tokens": 30, "output_tokens": 40, "total_tokens": 70}})
+		_, _ = w.Write(reply)
 	}))
 	defer provider.Close()
 	networks, err := outbound.ParseNetworks("127.0.0.0/8")
@@ -253,7 +275,7 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	// 换修订后再运行队列，旧配置作业必须在出站调用前终止。
 	var stale assistant.Job
 	a.request("POST", "/analysis/jobs", "revision_stale_owned", input, &stale, 202)
-	config.DailyRequests = 12
+	config.DailyRequests = 30
 	config.APIKey = ""
 	a.request("POST", "/models/providers", "", store.ModelChange{ID: saved.ID, ExpectedRevision: 1, Config: config}, &saved, 200)
 	input.ProviderRevision = 2
@@ -286,7 +308,7 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	var job assistant.Job
 	a.request("POST", "/analysis/jobs", "first_chat_owned", input, &job, 202)
 	job = wait(job.ID)
-	if job.State != "succeeded" || job.Answer == nil || job.Evidence.Segments[0].Events.Total != "1" || job.Request.ThreadID == "" || job.Result.Usage.TotalTokens != 70 || job.ExpiresAt.Sub(job.CreatedAt) < 179*24*time.Hour {
+	if job.State != "succeeded" || job.Answer == nil || !strings.Contains(job.Answer.Text, "[[alerts.total]]") || job.Evidence.Chat == nil || job.Evidence.Segments[0].Events.Total != "1" || job.Request.ThreadID == "" || job.Result.Usage.TotalTokens != 70 || job.ExpiresAt.Sub(job.CreatedAt) < 179*24*time.Hour {
 		t.Fatal("对话生成或统计、留存错误", job)
 	}
 	var duplicate assistant.Job
@@ -315,21 +337,21 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	}
 	history, err := db.AnalysisHistory(ctx, user, job.Request.ThreadID)
 	require(t, err)
-	if len(history) != 1 || history[0].Summary != job.Answer.Summary {
+	if len(history) != 1 || history[0].Summary != job.Answer.Text {
 		t.Fatal("历史上下文不一致", history)
 	}
 	input.ThreadID, input.ParentID, input.Question = job.Request.ThreadID, job.ID, "请继续给出调查建议。"
 	var second assistant.Job
 	a.request("POST", "/analysis/jobs", "second_chat_owned", input, &second, 202)
 	second = wait(second.ID)
-	if second.State != "succeeded" {
-		t.Fatal(second)
+	if second.State != "succeeded" || second.Evidence.Chat.Turns != 1 || !strings.Contains(requests.Load().(string), "有哪些统计需要调查？") {
+		t.Fatal("追问没有带上前一轮", second.Evidence.Chat, second.Result)
 	}
 	a.request("POST", "/analysis/jobs", "stale_parent_owned", input, nil, 409)
 	input.ThreadID, input.ParentID, input.Question = "", "", "无效引用"
 	a.request("POST", "/analysis/jobs", "bad_citation_owned", input, &job, 202)
 	job = wait(job.ID)
-	if job.Result.Code != "invalid_analysis_output" || job.Answer != nil {
+	if job.State != "succeeded" || job.Answer.Unverified != 1 || strings.Contains(job.Answer.Text, "foreign.source") {
 		t.Fatal("伪造引用被接受", job)
 	}
 	input.Question = "接口结果未知"
@@ -453,6 +475,7 @@ func TestAnalysisPersistentJobsReportsOwnershipBudgetsAndCancellation(t *testing
 	for _, query := range []string{"?limit=invalid", "?limit=0", "?limit=51", "?group=invalid", "?before=bad/id"} {
 		a.request("GET", "/analysis/jobs"+query, "", nil, nil, 400)
 	}
+	verifyChatAttachments(t, a, other, viewer, saved, config, input, wait, started, &requests)
 	bad := input
 	bad.AllowContext = false
 	a.request("POST", "/analysis/jobs", "no_context_owned", bad, nil, 400)

@@ -20,6 +20,7 @@ import (
 
 func (a *API) registerAnalysis(m *http.ServeMux) {
 	a.registerReportPlans(m)
+	a.registerChat(m)
 	m.HandleFunc("POST /api/v1/analysis/jobs", a.Auth.Require(true, a.createAnalysis))
 	m.HandleFunc("GET /api/v1/analysis/jobs", a.Auth.RequireCapability(model.ReportReadAccess, a.analysisJobs))
 	m.HandleFunc("GET /api/v1/analysis/jobs/{id}", a.Auth.RequireCapability(model.ReportReadAccess, a.analysisJob))
@@ -34,6 +35,12 @@ func analysisFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, assistant.ErrInput):
 		httpapi.Fail(w, r, 400, "invalid_analysis", "分析输入无效，请核对模型、范围、周期、时区与本次数据使用许可")
+	case errors.Is(err, assistant.ErrContext):
+		httpapi.Fail(w, r, 400, "context_exceeded", "问题和附件超出了所选模型的上下文大小，请减少附件、缩短问题或换用上下文更大的模型")
+	case errors.Is(err, assistant.ErrVision), errors.Is(err, assistant.ErrSearch):
+		httpapi.Fail(w, r, 400, "model_capability_missing", err.Error()+"，请更换模型或在模型配置中开启")
+	case errors.Is(err, store.ErrAttachmentMissing), errors.Is(err, store.ErrAttachmentQuota):
+		httpapi.Fail(w, r, 409, "attachment_unavailable", err.Error())
 	case errors.Is(err, pgx.ErrNoRows):
 		httpapi.Fail(w, r, 404, "not_found", "分析作业或对话不存在、已过期或不可访问")
 	case errors.Is(err, store.ErrConflict):
@@ -102,7 +109,11 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 	}
 	prompt := ""
 	if input.ProviderID != "" {
-		prompt, err = assistant.Prompt(evidence, input, history)
+		if input.Template() == assistant.ChatTemplate {
+			prompt, err = a.composeChat(ctx, user, input, &evidence, history)
+		} else {
+			prompt, err = assistant.Prompt(evidence, input, history)
+		}
 		if err != nil {
 			analysisFailure(w, r, err)
 			return

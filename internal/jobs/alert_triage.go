@@ -78,3 +78,6 @@ func (w *AlertTriageWorker) Work(ctx context.Context, job *river.Job[triage.Args
 	}
 	return nil
 }
+
+// Timeout 与模型配置允许的最长等待一致。
+func (w *AlertTriageWorker) Timeout(*river.Job[triage.Args]) time.Duration { return modelJobTimeout }

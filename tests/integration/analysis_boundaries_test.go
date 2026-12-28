@@ -138,7 +138,9 @@ func TestAnalysisTransactionsPaginationAndExecutionGuards(t *testing.T) {
 	if _, e := f.Runtime.CancelAnalysis(ctx, u, "id.invalid", queue, "invalid"); !errors.Is(e, pgx.ErrNoRows) {
 		t.Fatal("无效取消 ID 未拒绝", e)
 	}
-	if _, e := f.Runtime.CreateAnalysis(ctx, u, input, "valid_key", assistant.Evidence{}, strings.Repeat("x", 24577), queue, vault, "invalid"); !errors.Is(e, assistant.ErrInput) {
+	draft := input
+	draft.Purpose = assistant.PlaybookDraft
+	if _, e := f.Runtime.CreateAnalysis(ctx, u, draft, "valid_key", assistant.Evidence{}, strings.Repeat("x", 24577), queue, vault, "invalid"); !errors.Is(e, assistant.ErrInput) {
 		t.Fatal("超长提示未拒绝", e)
 	}
 	if _, e := f.Runtime.CreateAnalysis(ctx, u, input, "queue_missing", assistant.Evidence{}, "提示", nil, vault, "invalid"); !errors.Is(e, assistant.ErrInput) {
@@ -247,7 +249,7 @@ func TestAnalysisTransactionsPaginationAndExecutionGuards(t *testing.T) {
 	}
 	history, err := f.Runtime.AnalysisHistory(ctx, u, seed.Request.ThreadID)
 	require(t, err)
-	if len(history) != 8 || history[len(history)-1].Question != input.Question {
+	if len(history) != 13 || history[len(history)-1].Question != input.Question {
 		t.Fatal("历史上下文数量或顺序错误", history)
 	}
 	chatPage, err := f.Runtime.AnalysisJobs(ctx, u, "chat", "", 2)

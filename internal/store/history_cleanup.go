@@ -83,6 +83,7 @@ var historyCategories = []historyCategory{
 	{"alert_source_periods", "expires_at", "true"},
 	{"sensor_metrics", "expires_at", "true"},
 	{"tls_key_batches", "expires_at", "true"},
+	{"analysis_attachments", "expires_at", "true"},
 }
 
 const historyTableLimit = 256

@@ -13,6 +13,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -248,7 +249,7 @@ func TestReportPlansDurableCalendarRecoveryOwnershipAndModelBudget(t *testing.T)
 		periodRun := waitRun(periodPlan.ID, "succeeded")
 		expected, err := spec.RequestAt(due)
 		require(t, err)
-		if periodRun.Request != expected || periodRun.SkippedFrom != nil {
+		if !reflect.DeepEqual(periodRun.Request, expected) || periodRun.SkippedFrom != nil {
 			t.Fatal("计划周期范围不一致", periodRun.Request, expected)
 		}
 	}

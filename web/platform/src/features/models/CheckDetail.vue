@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { Modal, Descriptions, DescriptionsItem, Select, Checkbox, Input } from 'ant-design-vue';
-import { reactive, shallowRef, watch } from 'vue';
+import { computed, reactive, shallowRef, watch } from 'vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import PageHelp from '@starbeacon/shared/components/PageHelp.vue';
@@ -30,7 +30,13 @@ const evaluation = reactive<ModelEvaluationInput>({
   expected: '',
   allow_context: false,
 });
-const capabilities = ['structured', 'tool', 'stream'] as const;
+// 图片识别和联网只在配置中开启后才能验证。
+const capabilities = computed(() => {
+  const list: ModelProbe[] = ['structured', 'stream', 'tool'];
+  if (props.record?.vision) list.push('vision');
+  if (props.record?.web_search) list.push('search');
+  return list;
+});
 watch(
   () => props.record?.id,
   () => {
@@ -68,7 +74,7 @@ const count = (value: number | undefined) =>
   >
     <template #title>
       <span class="heading-with-help"
-        >模型能力与评测
+        >能力验证与结果
         <PageHelp title="模型连接验证">
           <p>验证以固定文本检查接口响应。安全研判评测另行执行。</p>
           <p>结果未知时，请先核对提供方调用记录再发起验证。</p>

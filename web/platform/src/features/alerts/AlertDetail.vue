@@ -64,6 +64,16 @@ function startPlaybook() {
   });
   emit('close');
 }
+const canChat = computed(() => session.current.value?.role === 'admin');
+// 把当前告警带入智能对话，包含规则原文和通信内容。
+function discuss() {
+  if (!props.alert || locked.value) return;
+  void router.push({
+    path: '/ai/assistant',
+    query: { alert: props.alert.event_id, sha256: props.alert.raw_sha256, name: props.alert.rule.name || undefined },
+  });
+  emit('close');
+}
 </script>
 <template>
   <a-drawer
@@ -135,7 +145,16 @@ function startPlaybook() {
             @click="startPlaybook"
             >运行编排</a-button
           >
-          <a-button v-if="assistantAvailable" :disabled="locked" @click="analyzeAlert">在 AI 助手中查看</a-button>
+          <a-button
+            v-if="assistantAvailable"
+            title="在 AI 助手中查看证据与研判"
+            :disabled="locked"
+            @click="analyzeAlert"
+            >AI 助手</a-button
+          >
+          <a-button v-if="canChat" title="把这条告警带入智能对话" :disabled="locked" @click="discuss"
+            >智能对话</a-button
+          >
         </div>
       </div>
       <Tabs v-model:active-key="active" class="alert-tabs"

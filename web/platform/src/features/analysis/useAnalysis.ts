@@ -33,7 +33,9 @@ export function useAnalysis(group: 'chat' | 'reports') {
     detailError = shallowRef(''),
     busy = shallowRef(false),
     actionError = shallowRef(''),
-    unconfirmed = shallowRef(false);
+    unconfirmed = shallowRef(false),
+    // 正在生成的文本，作业结束后以保存的回答为准。
+    partial = shallowRef<{ id: string; text: string }>();
   let stopped = false,
     listEpoch = 0,
     detailEpoch = 0,
@@ -114,6 +116,7 @@ export function useAnalysis(group: 'chat' | 'reports') {
       items.value = items.value.map(row =>
         row.id === job.id ? { ...row, state: job.state, cancel_requested: job.cancel_requested } : row,
       );
+      threads.value = threads.value.map(row => (row.last_job_id === job.id ? { ...row, state: job.state } : row));
       if (conversation.value?.id === job.request.thread_id)
         conversation.value = {
           ...conversation.value,
@@ -191,6 +194,32 @@ export function useAnalysis(group: 'chat' | 'reports') {
         } else unconfirmed.value = true;
       }
       return undefined;
+    } finally {
+      if (mutation === control) {
+        mutation = undefined;
+        busy.value = false;
+      }
+    }
+  }
+  /** 改名或删除对话。成功后刷新列表，失败时说明原因。 */
+  async function changeThread(id: string, method: 'PATCH' | 'DELETE', body?: { title: string }) {
+    if (stopped || busy.value) return false;
+    const control = new AbortController();
+    mutation = control;
+    busy.value = true;
+    actionError.value = '';
+    try {
+      await session.api.request('/analysis/threads/' + encodeURIComponent(id), {
+        method,
+        body,
+        signal: control.signal,
+      });
+      if (stopped || control.signal.aborted) return false;
+      void (method === 'DELETE' ? firstPage() : refresh());
+      return true;
+    } catch (e) {
+      if (!control.signal.aborted) actionError.value = e instanceof Error ? e.message : '对话没有更新，请重试';
+      return false;
     } finally {
       if (mutation === control) {
         mutation = undefined;
@@ -285,6 +314,15 @@ export function useAnalysis(group: 'chat' | 'reports') {
         polling = job.id;
       }
     });
+    source.addEventListener('text', (event: MessageEvent<string>) => {
+      if (events !== source) return;
+      try {
+        const update = JSON.parse(event.data);
+        if (update.id === job.id && typeof update.text === 'string') partial.value = update;
+      } catch {
+        // 中间内容只用于显示，格式异常时等待最终结果。
+      }
+    });
     source.onerror = () => {
       if (events !== source) return;
       stopEvents();
@@ -321,6 +359,7 @@ export function useAnalysis(group: 'chat' | 'reports') {
     busy: shallowReadonly(busy),
     actionError: shallowReadonly(actionError),
     unconfirmed: shallowReadonly(unconfirmed),
+    partial: shallowReadonly(partial),
     refresh,
     firstPage,
     previousPage,
@@ -330,6 +369,7 @@ export function useAnalysis(group: 'chat' | 'reports') {
     loadThread,
     submit,
     confirm,
+    changeThread,
     cancel,
     clear,
   };

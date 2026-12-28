@@ -56,7 +56,7 @@ func (p *Postgres) ModelProviders(ctx context.Context, tenant string) ([]llm.Pro
 		 (SELECT jsonb_agg(latest.body ORDER BY latest.purpose) FROM (SELECT DISTINCT ON(c.purpose) c.purpose,`+modelCheckJSON+` AS body
 		  FROM model_capability_checks c WHERE c.tenant_id=p.tenant_id AND c.provider_id=p.id AND c.provider_revision=p.revision
 		  AND c.purpose<>'connection' AND c.expires_at>now() ORDER BY c.purpose,c.created_at DESC,c.id DESC) latest)
-		 FROM model_providers p WHERE p.tenant_id=$1 ORDER BY p.id LIMIT 50`, tenant)
+		 FROM model_providers p WHERE p.tenant_id=$1 AND p.removed_at IS NULL ORDER BY p.id LIMIT 50`, tenant)
 		if err != nil {
 			return err
 		}
@@ -101,16 +101,17 @@ func (p *Postgres) SaveModelProvider(ctx context.Context, user model.Principal, 
 			return err
 		}
 		var revision int64
-		err := tx.QueryRow(ctx, `SELECT revision FROM model_providers WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, user.TenantID, change.ID).Scan(&revision)
+		var removed bool
+		err := tx.QueryRow(ctx, `SELECT revision,removed_at IS NOT NULL FROM model_providers WHERE tenant_id=$1 AND id=$2 FOR UPDATE`, user.TenantID, change.ID).Scan(&revision, &removed)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if change.ExpectedRevision != revision {
+		if change.ExpectedRevision != revision || removed {
 			return ErrConflict
 		}
 		if revision == 0 {
 			var count int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM model_providers WHERE tenant_id=$1`, user.TenantID).Scan(&count); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT count(*) FROM model_providers WHERE tenant_id=$1 AND removed_at IS NULL`, user.TenantID).Scan(&count); err != nil {
 				return err
 			}
 			if count >= 50 {
@@ -171,7 +172,7 @@ func (p *Postgres) StartModelCheck(ctx context.Context, user model.Principal, id
 
 func (p *Postgres) StartModelProbe(ctx context.Context, user model.Principal, id, key string, revision int64, purpose, inputSHA256 string, vault *secrets.Vault, request string) (ModelCheckLease, error) {
 	var lease ModelCheckLease
-	if !contract.ValidID(id) || !contract.ValidID(key) || revision < 1 || !slices.Contains([]string{"connection", "structured", "tool", "stream", "domain"}, purpose) {
+	if !contract.ValidID(id) || !contract.ValidID(key) || revision < 1 || purpose != "connection" && purpose != "domain" && !slices.Contains(llm.Probes, purpose) {
 		return lease, ErrConflict
 	}
 	err := p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
@@ -180,7 +181,7 @@ func (p *Postgres) StartModelProbe(ctx context.Context, user model.Principal, id
 			return err
 		}
 		var current int64
-		if err := tx.QueryRow(ctx, `SELECT revision FROM model_providers WHERE tenant_id=$1 AND id=$2 FOR SHARE`, user.TenantID, id).Scan(&current); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT revision FROM model_providers WHERE tenant_id=$1 AND id=$2 AND removed_at IS NULL FOR SHARE`, user.TenantID, id).Scan(&current); err != nil {
 			return err
 		}
 		if current != revision {
@@ -214,7 +215,7 @@ func (p *Postgres) StartModelProbe(ctx context.Context, user model.Principal, id
 		if !config.Enabled {
 			return ErrConflict
 		}
-		if config.IsDecision() && purpose != "connection" && purpose != "domain" {
+		if config.IsDecision() && purpose != "connection" && purpose != "domain" || purpose == "vision" && !config.Vision || purpose == "search" && config.WebSearch == "" {
 			return llm.ErrConfig
 		}
 		if err := checkModelBudget(ctx, tx, user.TenantID, id, config.DailyRequests); err != nil {
@@ -224,7 +225,7 @@ func (p *Postgres) StartModelProbe(ctx context.Context, user model.Principal, id
 		lease.Check = llm.Check{ID: RandomID("mcheck_"), ProviderRevision: revision, Purpose: purpose, State: "running"}
 		if err := tx.QueryRow(ctx, `INSERT INTO model_capability_checks(tenant_id,id,provider_id,provider_revision,created_by,
 		 idempotency_key_hash,state,deadline,expires_at,purpose,input_sha256)
-		 VALUES($1,$2,$3,$4,$5,$6,'running',now()+interval '20 seconds',
+		 VALUES($1,$2,$3,$4,$5,$6,'running',now()+interval '75 seconds',
 		 now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='models'),180)),$7,$8)
 		 RETURNING created_at`, user.TenantID, lease.ID, id, revision, user.ID, Hash(key), purpose, inputSHA256).Scan(&lease.CreatedAt); err != nil {
 			return err
@@ -250,4 +251,110 @@ func (p *Postgres) FinishModelCheck(ctx context.Context, tenant string, lease Mo
 	})
 	check.State, check.Result = result.State, result
 	return check, err
+}
+
+// ModelProvider 读取一个提供方的公开配置，不含凭据。
+func (p *Postgres) ModelProvider(ctx context.Context, tenant, id string) (llm.Provider, error) {
+	var out llm.Provider
+	if !contract.ValidID(id) {
+		return out, pgx.ErrNoRows
+	}
+	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		var raw []byte
+		var revision int64
+		if err := tx.QueryRow(ctx, `SELECT revision,public FROM model_providers WHERE tenant_id=$1 AND id=$2 AND removed_at IS NULL`, tenant, id).Scan(&revision, &raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return err
+		}
+		out.ID, out.Revision = id, revision
+		return nil
+	})
+	return out, err
+}
+
+// ModelCatalogConfig 返回读取模型列表所需的连接信息。沿用已保存的凭据时，地址和协议必须与保存时一致。
+func (p *Postgres) ModelCatalogConfig(ctx context.Context, tenant, id string, change llm.Config, vault *secrets.Vault) (llm.Config, error) {
+	if id == "" {
+		return change, nil
+	}
+	if !contract.ValidID(id) {
+		return change, pgx.ErrNoRows
+	}
+	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		var revision int64
+		if err := tx.QueryRow(ctx, `SELECT revision FROM model_providers WHERE tenant_id=$1 AND id=$2 AND removed_at IS NULL`, tenant, id).Scan(&revision); err != nil {
+			return err
+		}
+		prior, err := modelConfig(ctx, tx, tenant, id, revision, vault)
+		if err != nil {
+			return err
+		}
+		if prior.BaseURL != change.BaseURL || prior.Kind != change.Kind || change.APIKey != "" {
+			return llm.ErrConfig
+		}
+		change.APIKey = prior.APIKey
+		return nil
+	})
+	return change, err
+}
+
+var ErrModelInUse = errors.New("模型提供方被自动处置策略引用，不能删除")
+
+// RemoveModelProvider 停用并移除提供方，当前配置不再包含密钥。调用记录引用的历史版本按保留期限清理。
+func (p *Postgres) RemoveModelProvider(ctx context.Context, user model.Principal, id string, revision int64, vault *secrets.Vault, request string) error {
+	if !contract.ValidID(id) || revision < 1 {
+		return ErrConflict
+	}
+	return p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, user.TenantID+"/models"); err != nil {
+			return err
+		}
+		var current int64
+		if err := tx.QueryRow(ctx, `SELECT revision FROM model_providers WHERE tenant_id=$1 AND id=$2 AND removed_at IS NULL FOR UPDATE`, user.TenantID, id).Scan(&current); err != nil {
+			return err
+		}
+		if current != revision {
+			return ErrConflict
+		}
+		// 自动处置策略以配置内容引用模型，移除后策略会无法执行。
+		var used bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM decision_policies p JOIN decision_policy_revisions r ON r.tenant_id=p.tenant_id AND r.policy_id=p.id AND r.revision=p.revision
+		 WHERE p.tenant_id=$1 AND p.active AND strpos(to_jsonb(r)::text,to_jsonb($2::text)::text)>0)`, user.TenantID, id).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			return ErrModelInUse
+		}
+		config, err := modelConfig(ctx, tx, user.TenantID, id, revision, vault)
+		if err != nil {
+			return err
+		}
+		config.APIKey, config.Enabled = "", false
+		raw, err := llm.Encode(config)
+		if err != nil {
+			return err
+		}
+		encrypted, err := vault.Seal(user.TenantID, "model", id, revision+1, raw)
+		if err != nil {
+			return err
+		}
+		value := config.Public()
+		value.ID, value.Revision = id, revision+1
+		public, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE model_providers SET revision=$3,public=$4,removed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2`, user.TenantID, id, value.Revision, public); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO model_provider_versions(tenant_id,provider_id,revision,ciphertext,expires_at) VALUES($1,$2,$3,$4,now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category='models'),180)))`, user.TenantID, id, value.Revision, encrypted); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE model_task_routes SET provider_id=NULL,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND provider_id=$2`, user.TenantID, id); err != nil {
+			return err
+		}
+		return insertOperationAudit(ctx, tx, user, "models.provider.remove", id, request)
+	})
 }

@@ -417,7 +417,10 @@ describe('智能助手交互', () => {
     expect(wrapper.text()).toContain('想了解什么？');
     expect(button('发送').disabled).toBe(true);
     // 只有一个可用模型时直接选用，示例问题填入输入框。
-    expect(wrapper.findAllComponents(Select)[0]!.props('value')).toBe(analysisProvider.id);
+    const picker = wrapper.findAllComponents(Select)[0]!;
+    expect(picker.props('value')).toBe(analysisProvider.id);
+    // 输入框在页面底部，下拉一律向上展开。
+    expect(wrapper.findAllComponents(Select).map(item => item.props('placement'))).toEqual(['topLeft', 'topLeft']);
     await wrapper.get('.assistant-examples button').trigger('click');
     expect(wrapper.get<HTMLTextAreaElement>('textarea[aria-label="问题"]').element.value).toContain('规则');
     await wrapper.get('textarea[aria-label="问题"]').setValue('请解释当前统计。');
@@ -496,11 +499,12 @@ describe('智能助手交互', () => {
       ),
     );
     await click('核对提交结果');
-    expect(wrapper.text()).toContain('正在分析');
-    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.disabled).toBe(true);
-    await click('取消');
-    expect(message.info).toHaveBeenCalledWith('取消请求已提交，请以运行结果为准');
-    expect(wrapper.text()).toContain('请求可能已执行');
+    expect(wrapper.text()).toContain('正在思考');
+    // 回答期间可以先写下一个问题，但不能发送。
+    expect(wrapper.get<HTMLTextAreaElement>('textarea').element.disabled).toBe(false);
+    await click('停止');
+    expect(message.info).toHaveBeenCalledWith('正在停止，已生成的内容会保留');
+    expect(wrapper.text()).toContain('已停止，没有生成内容');
   });
   it('未配置模型和读取异常提供业务说明与恢复入口', async () => {
     request.mockImplementation((path: string) =>

@@ -59,14 +59,19 @@ export function useModels(enabled = () => true) {
   function refresh() {
     generation.value++;
   }
-  async function mutate<T>(path: string, body: unknown, headers?: Record<string, string>): Promise<T | undefined> {
+  async function mutate<T>(
+    path: string,
+    body: unknown,
+    headers?: Record<string, string>,
+    method = 'POST',
+  ): Promise<T | undefined> {
     if (stopped || busy.value) return undefined;
     const controller = new AbortController();
     mutation = controller;
     busy.value = true;
     actionError.value = '';
     try {
-      const result = await session.api.request<T>(path, { method: 'POST', body, headers, signal: controller.signal });
+      const result = await session.api.request<T>(path, { method, body, headers, signal: controller.signal });
       if (stopped || controller.signal.aborted) return undefined;
       refresh();
       return result;
@@ -114,6 +119,13 @@ export function useModels(enabled = () => true) {
     refresh,
     test,
     save: (change: ModelChange) => mutate<ModelProvider>('/models/providers', change),
+    remove: (provider: ModelProvider) =>
+      mutate<object>(
+        `/models/providers/${encodeURIComponent(provider.id)}?revision=${provider.revision}`,
+        undefined,
+        undefined,
+        'DELETE',
+      ),
     saveRoute: (change: ModelRouteChange) => mutate<ModelRoute>('/models/routes', change),
     clearActionError: () => {
       actionError.value = '';

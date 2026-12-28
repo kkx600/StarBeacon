@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -243,7 +244,7 @@ func TestAlertSourcePeriodObservedSearchableAndFrozen(t *testing.T) {
 	revised, err := f.Runtime.ReportForDownload(ctx, u, revisionID)
 	require(t, err)
 	if revised.Revision != job.Revision+1 || revised.SourceReportRevision != job.Revision || revised.SourceReportID != job.ID ||
-		revised.Request != job.Request || revised.Result.Code != "statistics_only" || !revised.Evidence.AlertsComplete() {
+		!reflect.DeepEqual(revised.Request, job.Request) || revised.Result.Code != "statistics_only" || !revised.Evidence.AlertsComplete() {
 		t.Fatal("补算未沿用原统计期或未生成独立统计修订")
 	}
 	revisedHTML, err := assistant.ReportHTML(revised)

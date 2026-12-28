@@ -14,7 +14,7 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { useModels } from '../models/useModels';
-import { generativeProvider, routedProvider } from '../models/models';
+import { generativeProvider, defaultProvider } from '../models/models';
 import { blankRequest, kindNames, stateNames, publicationLabels, validPublication, working } from './analysis';
 import type { AnalysisSummary, ReportPublicationAction, ReportPublicationState } from './analysis';
 import { useAnalysis } from './useAnalysis';
@@ -50,7 +50,7 @@ const validFields = computed(() =>
 const publicationTones = { draft: 'neutral', pending: 'warning', approved: 'success', published: 'success' } as const;
 const providers = computed(() => models.items.value.filter(generativeProvider));
 watch(
-  () => routedProvider(models.routes.value, 'report', providers.value)?.id,
+  () => defaultProvider(models.routes.value, 'report', providers.value)?.id,
   id => {
     if (id && !provider.value) provider.value = id;
   },

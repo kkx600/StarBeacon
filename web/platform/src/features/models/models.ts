@@ -1,5 +1,23 @@
 import { statusTerms } from '@starbeacon/shared/terms.ts';
-export type ProviderKind = 'openai_responses' | 'openai_chat' | 'jev' | 'laya';
+export type ProviderKind = 'openai_responses' | 'openai_chat' | 'anthropic_messages' | 'jev' | 'laya';
+export type SearchStyle = 'builtin' | 'search_options' | 'qwen' | 'zhipu' | 'deepseek';
+/** 模型能接收的内容和请求写法。旧配置没有这些字段。 */
+export interface ModelCapabilities {
+  context_tokens?: number;
+  vision?: boolean;
+  web_search?: SearchStyle;
+  search_by_default?: boolean;
+  structured_output?: 'json_object' | 'prompt';
+  legacy_token_field?: boolean;
+  effort?: 'low' | 'medium' | 'high';
+}
+export interface CatalogModel {
+  id: string;
+  name?: string;
+  context_tokens?: number;
+  max_output_tokens?: number;
+  vision?: boolean;
+}
 export interface ModelPrice {
   currency: string;
   input_micros_per_million: number;
@@ -34,7 +52,7 @@ export interface ModelCheck {
   created_at: string;
   finished_at: string | null;
 }
-export interface ModelProvider {
+export interface ModelProvider extends ModelCapabilities {
   id: string;
   revision: number;
   name: string;
@@ -58,7 +76,7 @@ export interface ModelChange {
   id: string;
   expected_revision: number;
   replace_key: boolean;
-  config: {
+  config: ModelCapabilities & {
     name: string;
     kind: ProviderKind;
     base_url: string;
@@ -79,6 +97,8 @@ export const modelPurposes = {
   chat: '智能对话',
   report: '报告生成',
   rule_generation: '规则生成',
+  playbook_draft: '编排草稿',
+  plugin_generation: '联动插件生成',
 } as const;
 export type ModelPurpose = keyof typeof modelPurposes;
 export interface ModelRoute {
@@ -96,7 +116,9 @@ export const modelProbes = {
   connection: '连接验证',
   structured: '结构化输出',
   tool: '工具调用',
-  stream: '流式输出与取消',
+  stream: '流式输出',
+  vision: '图片识别',
+  search: '联网搜索',
   domain: '领域评测',
 } as const;
 export type ModelProbe = keyof typeof modelProbes;
@@ -111,22 +133,36 @@ export const evaluationLabels: Record<string, string> = {
   routine: '可能的日常活动',
   insufficient: '证据不足',
 };
-export function routedProvider(
+/** 某类任务默认使用的模型：优先取模型配置中指定的，没有指定时取第一个可用的。报告不指定模型时只出统计结果。 */
+export function defaultProvider(
   routes: readonly ModelRoute[],
   purpose: ModelPurpose,
-  providers: readonly Pick<ModelProvider, 'id' | 'revision' | 'enabled'>[],
+  providers: readonly Pick<ModelProvider, 'id' | 'enabled' | 'has_key'>[],
 ) {
-  const route = routes.find(item => item.purpose === purpose);
-  if (!route?.provider_id) return;
-  return providers.find(p => p.enabled && p.id === route.provider_id && p.revision === route.provider_revision);
+  const wanted = routes.find(item => item.purpose === purpose)?.provider_id,
+    usable = providers.filter(item => item.enabled && item.has_key);
+  return usable.find(item => item.id === wanted) ?? (purpose === 'report' ? undefined : usable[0]);
 }
 export const providerNames: Record<ProviderKind, string> = {
-  openai_responses: 'Responses API',
-  openai_chat: 'Chat Completions API',
+  openai_responses: 'OpenAI Responses',
+  openai_chat: 'OpenAI Chat Completions',
+  anthropic_messages: 'Claude Messages',
   jev: 'Jev 分类接口',
   laya: 'Laya 分类接口',
 };
-export const generativeProvider = (p: ModelProvider) => p.enabled && p.kind !== 'jev' && p.kind !== 'laya';
+export const searchStyles: Record<SearchStyle, string> = {
+  builtin: '接口自带的搜索工具',
+  search_options: 'web_search_options 参数（OpenAI 搜索模型）',
+  qwen: 'enable_search 参数（通义千问）',
+  zhipu: 'web_search 工具（智谱）',
+  deepseek: 'deepseek_web_search 工具（DeepSeek）',
+};
+/** 联网写法与协议有关，只列出当前协议可用的。 */
+export const searchChoices = (kind: ProviderKind): SearchStyle[] =>
+  kind === 'openai_chat' ? ['search_options', 'qwen', 'zhipu', 'deepseek'] : ['builtin'];
+export const defaultContext = 32768;
+export const generativeKind = (kind: ProviderKind) => kind !== 'jev' && kind !== 'laya';
+export const generativeProvider = (p: ModelProvider) => p.enabled && generativeKind(p.kind);
 export const formatModelCost = (cost?: ModelCost) =>
   cost
     ? `${(cost.micros / 1_000_000).toLocaleString('zh-CN', { maximumFractionDigits: 6 })} ${cost.currency}`
@@ -150,6 +186,8 @@ export const checkTones = {
 export const resultNames: Record<string, string> = {
   completed: '接口已返回有效结果',
   invalid_config: '模型配置或请求参数无效',
+  context_exceeded: '内容超出模型的上下文大小，请求没有发送',
+  search_source_missing: '接口返回了回答，但没有给出联网来源',
   target_denied: '目标不在允许的网络范围内',
   response_too_large: '响应超过读取上限',
   provider_redirect: '提供方返回重定向，调用已停止',
@@ -161,7 +199,7 @@ export const resultNames: Record<string, string> = {
   invalid_response: '提供方响应不符合约定',
   invalid_usage: '提供方返回的用量不一致',
   empty_response: '提供方未返回文本',
-  incomplete_output: '提供方未完成输出',
+  incomplete_output: '达到输出上限，回答不完整',
   provider_refused: '提供方拒绝生成内容',
   unexpected_tool_call: '响应包含未授权的工具调用',
   model_revision_mismatch: '实际返回模型与配置标识不一致',

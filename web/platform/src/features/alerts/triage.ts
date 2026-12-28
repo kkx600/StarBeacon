@@ -22,7 +22,7 @@ export const triageCodes: Record<string, string> = {
   alert_source_unavailable: '告警来源已变化、过期或不可访问，调用未执行',
   authorization_revoked: '作业所有者已失去执行权限，调用未执行',
   provider_revision_changed: '模型修订已改变，调用未执行',
-  provider_disabled: '模型提供方处于停用状态，调用未执行',
+  provider_disabled: '模型已停用，调用未执行',
   provider_config_unavailable: '模型配置或凭据异常，调用未执行',
   triage_input_invalid: '冻结材料或研判模板无法核验，调用未执行',
   queue_wait_expired: '等待执行超时，调用未执行',

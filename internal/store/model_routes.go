@@ -11,7 +11,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/model"
 )
 
-var modelTaskPurposes = []string{"triage", "chat", "report", "rule_generation"}
+var modelTaskPurposes = []string{"triage", "chat", "report", "rule_generation", "playbook_draft", "plugin_generation"}
 
 type ModelRoute struct {
 	Purpose          string `json:"purpose"`

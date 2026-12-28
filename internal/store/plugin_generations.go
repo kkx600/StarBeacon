@@ -97,6 +97,13 @@ func (p *Postgres) CreatePluginGeneration(ctx context.Context, u model.Principal
 		if !config.Enabled || config.IsDecision() {
 			return ErrConflict
 		}
+		prompt, err := input.Prompt()
+		if err != nil {
+			return err
+		}
+		if llm.EstimateTokens(plugingen.Instructions+prompt)+config.MaxOutputTokens > config.Context() {
+			return assistant.ErrContext
+		}
 		if err := checkModelBudget(ctx, tx, u.TenantID, input.ProviderID, config.DailyRequests); err != nil {
 			return err
 		}

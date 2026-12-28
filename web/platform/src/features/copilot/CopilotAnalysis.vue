@@ -4,9 +4,18 @@ import { Alert, Button, Checkbox, Input, Select } from 'ant-design-vue';
 import { SendOutlined } from '@ant-design/icons-vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { useAnalysis } from '../analysis/useAnalysis';
-import { analysisCodes, blankRequest, draftStepNames, stateNames, working, type DraftStep } from '../analysis/analysis';
+import AnswerText from '../analysis/AnswerText.vue';
+import {
+  analysisCodes,
+  analysisFacts,
+  blankRequest,
+  draftStepNames,
+  stateNames,
+  working,
+  type DraftStep,
+} from '../analysis/analysis';
 import { useModels } from '../models/useModels';
-import { generativeProvider, routedProvider } from '../models/models';
+import { generativeProvider, defaultProvider } from '../models/models';
 
 const props = defineProps<{ draft: boolean; context: string; question?: string; adoptable?: boolean }>();
 const emit = defineEmits<{ adopt: [steps: DraftStep[]] }>();
@@ -22,7 +31,7 @@ const options = computed(() =>
   providers.value.map(item => ({ label: item.name + ' · ' + item.model, value: item.id })),
 );
 watch(
-  () => routedProvider(models.routes.value, 'chat', providers.value)?.id,
+  () => defaultProvider(models.routes.value, props.draft ? 'playbook_draft' : 'chat', providers.value)?.id,
   id => {
     if (id && !provider.value) provider.value = id;
   },
@@ -73,7 +82,7 @@ async function send() {
       v-if="models.error.value || (!models.pending.value && !options.length)"
       type="warning"
       show-icon
-      :message="models.error.value || '暂无可用模型，请在模型提供方配置。'"
+      :message="models.error.value || '暂无可用模型，请在模型配置中添加。'"
     />
     <label for="copilot-question">{{ draft ? '用一句话描述处置场景' : '输入统计问题' }}</label>
     <Input.TextArea
@@ -99,13 +108,14 @@ async function send() {
     </Alert>
     <template v-if="job.answer">
       <h3>{{ draft ? '处置编排草稿' : '统计分析' }}</h3>
-      <p>{{ job.answer.summary }}</p>
+      <AnswerText v-if="job.answer.text" :text="job.answer.text" :sources="analysisFacts(job)" />
+      <p v-else>{{ job.answer.summary }}</p>
       <ol v-if="job.answer.steps">
         <li v-for="(step, index) in job.answer.steps" :key="index">
           <strong>{{ draftStepNames[step.kind] }}</strong> {{ step.description }}
         </li>
       </ol>
-      <template v-else>
+      <template v-else-if="!job.answer.text">
         <p v-if="timeWindow" class="muted">{{ formatTime(timeWindow.start) }} 至 {{ formatTime(timeWindow.end) }}</p>
         <div v-for="(row, index) in [...job.answer.observations, ...job.answer.recommendations]" :key="index">
           <p>{{ row.text }}</p>
@@ -114,6 +124,11 @@ async function send() {
       </template>
       <Button v-if="adoptable && job.answer.steps?.length" @click="emit('adopt', job.answer.steps!)">采用草稿</Button>
     </template>
+    <AnswerText
+      v-else-if="working(job.state) && analysis.partial.value?.id === job.id"
+      :text="analysis.partial.value.text"
+      streaming
+    />
     <p v-else-if="!working(job.state)">{{ analysisCodes[job.result.code] ?? '模型未返回可用结果。' }}</p>
   </section>
 </template>

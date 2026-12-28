@@ -8,7 +8,7 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { session } from '../../session';
 import { router } from '../../router';
-import { formatModelCost, resultNames, routedProvider, type ModelRoute } from '../models/models';
+import { formatModelCost, resultNames, defaultProvider, type ModelRoute } from '../models/models';
 import {
   triageCodes,
   triageVerdicts,
@@ -71,7 +71,7 @@ async function loadProviders() {
     providerAvailable.value = page.available;
     if (!providers.value.some(row => row.id === form.provider_id)) form.provider_id = '';
     if (!form.provider_id && 'routes' in page && Array.isArray(page.routes)) {
-      form.provider_id = routedProvider(page.routes as ModelRoute[], 'triage', providers.value)?.id ?? '';
+      form.provider_id = defaultProvider(page.routes as ModelRoute[], 'triage', providers.value)?.id ?? '';
     }
   } catch (e) {
     if (!controller.signal.aborted) providerError.value = e instanceof Error ? e.message : '模型配置读取失败';

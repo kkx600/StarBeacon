@@ -9,17 +9,20 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "@starbeacon/shared": "workspace:*",
-    "vue": "catalog:",
-    "vue-router": "catalog:",
-    "ant-design-vue": "catalog:",
     "@ant-design/icons-vue": "catalog:",
-    "echarts": "6.1.0"
+    "@starbeacon/shared": "workspace:*",
+    "ant-design-vue": "catalog:",
+    "echarts": "6.1.0",
+    "markdown-it": "15.2.2",
+    "pdfjs-dist": "6.5.438",
+    "vue": "catalog:",
+    "vue-router": "catalog:"
   },
   "devDependencies": {
-    "vite": "catalog:",
+    "@types/markdown-it": "14.2.0",
     "@vitejs/plugin-vue": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vue-tsc": "catalog:"
   },
   "license": "Apache-2.0"

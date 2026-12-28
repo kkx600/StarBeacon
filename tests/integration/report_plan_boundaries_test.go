@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -91,7 +92,7 @@ func TestReportPlanLeaseQualificationAtomicSubmissionAndQuotas(t *testing.T) {
 	require(t, err)
 	retried, err := f.Runtime.StartReportPlan(ctx, args, riverID, queue)
 	require(t, err)
-	if !lease.Execute || lease != retried {
+	if !lease.Execute || !reflect.DeepEqual(lease, retried) {
 		t.Fatal("准备恢复没有复用同一周期", lease, retried)
 	}
 	require(t, f.Runtime.CheckReportPlanLease(ctx, lease))

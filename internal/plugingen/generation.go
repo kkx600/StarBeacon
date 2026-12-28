@@ -21,7 +21,9 @@ import (
 
 const Queue = "plugin_generation"
 const PromptVersion = "response-plugin/1"
-const MaxDocumentationBytes = 12 * 1024
+
+// MaxDocumentationBytes 限制接口文档大小，能否放得下还取决于所选模型的上下文。
+const MaxDocumentationBytes = 256 * 1024
 
 var ErrInput = errors.New("联动插件生成参数无效")
 var ErrCredentials = errors.New("接口文档包含疑似凭据，请改成占位符")
@@ -111,7 +113,7 @@ func (r Request) Prompt() (string, error) {
 		Entries       []string `json:"required_entries"`
 		Documentation string   `json:"documentation"`
 	}{deviceTypes[r.DeviceType], r.entries(), r.Documentation}
-	if encode.Encode(material) != nil || buf.Len()+len(Instructions) > 24576 {
+	if encode.Encode(material) != nil {
 		return "", ErrInput
 	}
 	return strings.TrimSuffix(buf.String(), "\n"), nil

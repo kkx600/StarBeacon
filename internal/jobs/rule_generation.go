@@ -59,3 +59,8 @@ func (w *RuleGenerationWorker) Work(ctx context.Context, job *river.Job[rulegen.
 	}
 	return nil
 }
+
+// Timeout 与模型配置允许的最长等待一致。
+func (w *RuleGenerationWorker) Timeout(*river.Job[rulegen.Args]) time.Duration {
+	return modelJobTimeout
+}

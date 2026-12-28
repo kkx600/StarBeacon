@@ -18,7 +18,7 @@ func TestPluginGenerationHTTPBoundsAndUnavailableDependency(t *testing.T) {
 		{"fixture_generation", strings.Replace(good, `"device_type":"firewall"`, `"device_type":"firewall","device_type":"edr"`, 1), 400},
 		{"fixture_generation", strings.Replace(good, `"abilities"`, `"local_config_file":"/fixture","abilities"`, 1), 400},
 		{"fixture_generation", strings.Replace(good, "GET /health returns healthy", "Authorization: Bearer SYNTHETIC_TEST_TOKEN", 1), 400},
-		{"fixture_generation", strings.Replace(good, "GET /health returns healthy", strings.Repeat("x", 33*1024), 1), 400},
+		{"fixture_generation", strings.Replace(good, "GET /health returns healthy", strings.Repeat("x", 257*1024), 1), 400},
 		{"fixture_generation", good, 503},
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/response-plugin-generation/jobs", strings.NewReader(tc.body))

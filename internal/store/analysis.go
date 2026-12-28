@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/analytics"
@@ -88,22 +90,52 @@ func (p *Postgres) AnalysisHistory(ctx context.Context, user model.Principal, th
 		if err := tx.QueryRow(ctx, `SELECT id FROM analysis_threads WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now()`, user.TenantID, thread, user.ID).Scan(&id); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT request->>'question',COALESCE(answer->>'summary','') FROM analysis_jobs WHERE tenant_id=$1 AND thread_id=$2 AND created_by=$3 AND expires_at>now() AND state='succeeded' AND NOT (request ? 'purpose') ORDER BY created_at DESC,id DESC LIMIT 8`, user.TenantID, thread, user.ID)
+		// 中断或达到输出上限的回答也展示过，追问时需要带上。
+		rows, err := tx.Query(ctx, `SELECT request->>'question',id,COALESCE(NULLIF(answer->>'text',''),answer->>'summary') FROM analysis_jobs WHERE tenant_id=$1 AND thread_id=$2 AND created_by=$3 AND expires_at>now()
+		 AND COALESCE(NULLIF(answer->>'text',''),answer->>'summary','')<>'' AND NOT (request ? 'purpose') ORDER BY created_at DESC,id DESC LIMIT 40`, user.TenantID, thread, user.ID)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		for rows.Next() {
+		var jobs []string
+		if _, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (struct{}, error) {
 			var turn assistant.Turn
-			if err := rows.Scan(&turn.Question, &turn.Summary); err != nil {
-				return err
-			}
-			items = append(items, turn)
+			var id string
+			err := row.Scan(&turn.Question, &id, &turn.Summary)
+			items, jobs = append(items, turn), append(jobs, id)
+			return struct{}{}, err
+		}); err != nil {
+			return err
 		}
 		slices.Reverse(items)
-		return rows.Err()
+		slices.Reverse(jobs)
+		return priorAttachments(ctx, tx, user.TenantID, jobs, items)
 	})
 	return items, err
+}
+
+// priorAttachments 为历史问题补上附件，正文合计超过上限后只保留名称，避免一次读入过多内容。
+func priorAttachments(ctx context.Context, tx pgx.Tx, tenant string, jobs []string, turns []assistant.Turn) error {
+	if len(jobs) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT job_id,id,kind,name,size,truncated,total>4194304,CASE WHEN total<=4194304 THEN body ELSE '' END FROM (
+	 SELECT a.*,sum(octet_length(a.body)) OVER(ORDER BY a.created_at DESC,a.id) AS total FROM analysis_attachments a
+	 WHERE a.tenant_id=$1 AND a.job_id=ANY($2)) f ORDER BY created_at,id`, tenant, jobs)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var job string
+		var item assistant.Attachment
+		if err := rows.Scan(&job, &item.ID, &item.Kind, &item.Name, &item.Size, &item.Truncated, &item.Omitted, &item.Text); err != nil {
+			return err
+		}
+		if at := slices.Index(jobs, job); at >= 0 {
+			turns[at].Attachments = append(turns[at].Attachments, item)
+		}
+	}
+	return rows.Err()
 }
 
 func (p *Postgres) CreateAnalysis(ctx context.Context, user model.Principal, input assistant.Request, key string, evidence assistant.Evidence, prompt string, queue *river.Client[pgx.Tx], vault *secrets.Vault, requestID string) (assistant.Job, error) {
@@ -121,7 +153,12 @@ func (p *Postgres) CreateScheduledAnalysis(ctx context.Context, lease assistant.
 
 func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, input assistant.Request, key string, evidence assistant.Evidence, prompt string, queue *river.Client[pgx.Tx], vault *secrets.Vault, requestID string, planned *assistant.PlanLease, correction *reportCorrection) (assistant.Job, error) {
 	var job assistant.Job
-	if !contract.ValidID(key) || len(prompt) > 24576 {
+	limit := 24576
+	if input.Template() == assistant.ChatTemplate {
+		// 对话已按模型上下文裁剪，这里只防止异常输入。
+		limit = 16 << 20
+	}
+	if !contract.ValidID(key) || len(prompt) > limit {
 		return job, assistant.ErrInput
 	}
 	rawInput, err := json.Marshal(input)
@@ -200,7 +237,7 @@ func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, inp
 			category = "models"
 			if input.ThreadID == "" {
 				job.Request.ThreadID = RandomID("thread_")
-				title := []rune(input.Question)
+				title := []rune(strings.Join(strings.Fields(input.Question), " "))
 				if len(title) > 80 {
 					title = title[:80]
 				}
@@ -244,6 +281,9 @@ func (p *Postgres) createAnalysis(ctx context.Context, user model.Principal, inp
 			thread = job.Request.ThreadID
 		}
 		if err := tx.QueryRow(ctx, `INSERT INTO analysis_jobs(tenant_id,id,created_by,kind,thread_id,provider_id,provider_revision,revision,period_start,period_end,request,request_hash,idempotency_key_hash,template,evidence,prompt,prompt_hash,state,result,deadline,finished_at,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,now()+interval '5 minutes',CASE WHEN $18='succeeded' THEN clock_timestamp() ELSE NULL END,now()+make_interval(days=>COALESCE((SELECT days FROM retention_policies WHERE tenant_id=$1 AND category=$20),180))) RETURNING created_at,finished_at,expires_at`, user.TenantID, job.ID, user.ID, input.Kind, thread, provider, revision, job.Revision, input.Window.Start, input.Window.End, requestRaw, inputHash, Hash(key), job.Template, evidenceRaw, prompt, Hash(prompt), job.State, resultRaw, category).Scan(&job.CreatedAt, &job.FinishedAt, &job.ExpiresAt); err != nil {
+			return err
+		}
+		if err := linkAttachments(ctx, tx, user, job.ID, input.Attachments); err != nil {
 			return err
 		}
 		if input.Kind != "chat" {
@@ -491,7 +531,8 @@ func (p *Postgres) FinishAnalysis(ctx context.Context, tenant string, lease Anal
 		return ErrConflict
 	}
 	result.Text = ""
-	if result.State != "succeeded" {
+	// 对话逐字展示过的内容在中断后保留，固定格式的结果只在完整时保存。
+	if result.State != "succeeded" && (answer == nil || answer.Text == "") {
 		answer = nil
 	}
 	raw, err := json.Marshal(result)
@@ -503,7 +544,7 @@ func (p *Postgres) FinishAnalysis(ctx context.Context, tenant string, lease Anal
 		return err
 	}
 	return p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE analysis_jobs SET state=$4,result=$5,answer=$6,finished_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND state='running' AND lease_token=$3 AND deadline>now()`, tenant, lease.Job.ID, lease.Token, result.State, raw, answerRaw)
+		tag, err := tx.Exec(ctx, `UPDATE analysis_jobs SET state=$4,result=$5,answer=$6,partial='',finished_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2 AND state='running' AND lease_token=$3 AND deadline>now()`, tenant, lease.Job.ID, lease.Token, result.State, raw, answerRaw)
 		if err != nil {
 			return err
 		}
@@ -511,6 +552,82 @@ func (p *Postgres) FinishAnalysis(ctx context.Context, tenant string, lease Anal
 			return ErrConflict
 		}
 		return nil
+	})
+}
+
+// SaveAnalysisPartial 保存已生成的文本。租约失效后写入不生效，由最终保存报告冲突。
+func (p *Postgres) SaveAnalysisPartial(ctx context.Context, tenant string, lease AnalysisLease, text string) error {
+	return p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE analysis_jobs SET partial=$4 WHERE tenant_id=$1 AND id=$2 AND state='running' AND lease_token=$3`, tenant, lease.Job.ID, lease.Token, text)
+		return err
+	})
+}
+
+type AnalysisProgress struct {
+	ID              string
+	State           string
+	CancelRequested bool
+	Text            string
+}
+
+// AnalysisProgress 只读取状态与已生成的文本，供页面高频查询。
+func (p *Postgres) AnalysisProgress(ctx context.Context, user model.Principal, id string) (AnalysisProgress, error) {
+	out := AnalysisProgress{ID: id}
+	if !contract.ValidID(id) {
+		return out, pgx.ErrNoRows
+	}
+	err := p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT state,cancel_requested,partial FROM analysis_jobs WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now()`, user.TenantID, id, user.ID).
+			Scan(&out.State, &out.CancelRequested, &out.Text)
+	})
+	return out, err
+}
+
+// RenameAnalysisThread 修改对话名称，不影响排序。
+func (p *Postgres) RenameAnalysisThread(ctx context.Context, user model.Principal, id, title string) error {
+	title = strings.Join(strings.Fields(title), " ")
+	if !contract.ValidID(id) || title == "" || len([]rune(title)) > 80 || strings.ContainsFunc(title, unicode.IsControl) {
+		return assistant.ErrInput
+	}
+	return p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE analysis_threads SET title=$4 WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now()`, user.TenantID, id, user.ID, title)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = pgx.ErrNoRows
+		}
+		return err
+	})
+}
+
+// DeleteAnalysisThread 立即删除对话的附件，问答标记为到期后由定期清理删除。调用次数仍计入当日额度。
+func (p *Postgres) DeleteAnalysisThread(ctx context.Context, user model.Principal, id, request string) error {
+	if !contract.ValidID(id) {
+		return pgx.ErrNoRows
+	}
+	return p.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, user.TenantID+"/models"); err != nil {
+			return err
+		}
+		if err := recoverAnalysis(ctx, tx, user.TenantID); err != nil {
+			return err
+		}
+		var active int
+		if err := tx.QueryRow(ctx, `SELECT count(j.id) FILTER(WHERE j.state IN ('queued','running')) FROM analysis_threads t LEFT JOIN analysis_jobs j ON j.tenant_id=t.tenant_id AND j.thread_id=t.id
+		 WHERE t.tenant_id=$1 AND t.id=$2 AND t.created_by=$3 AND t.expires_at>now() GROUP BY t.id`, user.TenantID, id, user.ID).Scan(&active); err != nil {
+			return err
+		}
+		if active > 0 {
+			return ErrConflict
+		}
+		for _, query := range []string{
+			`DELETE FROM analysis_attachments a USING analysis_jobs j WHERE a.tenant_id=$1 AND j.tenant_id=$1 AND j.id=a.job_id AND j.thread_id=$2`,
+			`UPDATE analysis_jobs SET expires_at=clock_timestamp(),prompt='',answer=NULL WHERE tenant_id=$1 AND thread_id=$2`,
+			`UPDATE analysis_threads SET expires_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2`,
+		} {
+			if _, err := tx.Exec(ctx, query, user.TenantID, id); err != nil {
+				return err
+			}
+		}
+		return insertOperationAudit(ctx, tx, user, "analysis.thread.delete", id, request)
 	})
 }
 

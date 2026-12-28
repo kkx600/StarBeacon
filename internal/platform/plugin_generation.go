@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/kkx600/StarBeacon/internal/assistant"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/plugingen"
@@ -24,6 +25,8 @@ func pluginGenerationFailure(w http.ResponseWriter, r *http.Request, err error) 
 		httpapi.Fail(w, r, http.StatusBadRequest, "invalid_plugin_generation", "请核对设备类型、能力、文档、模型修订与本次数据使用许可")
 	case errors.Is(err, plugingen.ErrCredentials):
 		httpapi.Fail(w, r, http.StatusBadRequest, "plugin_document_credentials", err.Error())
+	case errors.Is(err, assistant.ErrContext):
+		httpapi.Fail(w, r, http.StatusBadRequest, "context_exceeded", "接口文档超出所选模型的上下文大小，请只保留相关章节或换用上下文更大的模型")
 	case errors.Is(err, response.ErrPermission):
 		httpapi.Fail(w, r, http.StatusForbidden, "plugin_generation_forbidden", "当前账号没有生成联动插件的权限")
 	default:
@@ -36,13 +39,13 @@ func (a *API) pluginGenerationAvailable() bool {
 }
 
 func (a *API) createPluginGeneration(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 32*1024)
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	key := r.Header.Get("Idempotency-Key")
 	var raw json.RawMessage
 	var input plugingen.Request
 	fields := []string{"provider_id", "provider_revision", "device_type", "abilities", "documentation", "allow_context"}
 	if r.URL.RawQuery != "" || len(r.Header.Values("Idempotency-Key")) != 1 || len(key) < 8 || !contract.ValidID(key) ||
-		httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), fields, 32*1024) != nil || json.Unmarshal(raw, &input) != nil {
+		httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), fields, 1<<20) != nil || json.Unmarshal(raw, &input) != nil {
 		pluginGenerationFailure(w, r, plugingen.ErrInput)
 		return
 	}

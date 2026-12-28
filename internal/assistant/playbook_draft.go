@@ -26,6 +26,9 @@ func (r Request) Template() string {
 	if r.Purpose == PlaybookDraft {
 		return PlaybookDraftTemplate
 	}
+	if r.Kind == "chat" {
+		return ChatTemplate
+	}
 	return TemplateVersion
 }
 
@@ -33,8 +36,24 @@ func (r Request) Instructions() string {
 	if r.Purpose == PlaybookDraft {
 		return playbookInstructions
 	}
+	if r.Kind == "chat" {
+		return chatInstructions
+	}
 	return Instructions
 }
+
+// Schema 返回固定格式作业的结构化输出约定，对话没有固定结构。
+func (r Request) Schema() (string, map[string]any) {
+	if r.Purpose == PlaybookDraft {
+		step := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"kind", "description"}, "properties": map[string]any{
+			"kind": map[string]any{"type": "string", "enum": draftKinds}, "description": map[string]any{"type": "string"}}}
+		return "starbeacon_playbook_draft", map[string]any{"type": "object", "additionalProperties": false, "required": []string{"summary", "steps"},
+			"properties": map[string]any{"summary": map[string]any{"type": "string"}, "steps": map[string]any{"type": "array", "items": step}}}
+	}
+	return "starbeacon_report", AnswerSchema()
+}
+
+var draftKinds = []string{"trigger", "triage", "condition", "approval", "protection", "plugin", "gateway", "verify", "notify", "compensate"}
 
 func DraftEvidence(window analytics.Window) (Evidence, error) {
 	if window.Validate() != nil {
@@ -58,7 +77,7 @@ func DecodePlaybookDraft(content string) (Answer, error) {
 		return Answer{}, ErrAnswer
 	}
 	for _, step := range data.Steps {
-		if !slices.Contains([]string{"trigger", "triage", "condition", "approval", "protection", "plugin", "gateway", "verify", "notify", "compensate"}, step.Kind) ||
+		if !slices.Contains(draftKinds, step.Kind) ||
 			!cleanText(step.Description, 240, false) || step.Description == "" {
 			return Answer{}, ErrAnswer
 		}

@@ -6,6 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	"io"
 	"net/http"
 	"strings"
@@ -16,21 +20,84 @@ import (
 
 const probeToolName = "verify_transport"
 
+// ProbeTokens 是验证请求的输出上限。带思考的模型会先消耗一部分输出，给得太少会被误判为不可用。
+const ProbeTokens = 1024
+
+// Probes 列出除连接与领域评测以外的能力验证。
+var Probes = []string{"structured", "tool", "stream", "vision", "search"}
+
+func probeTokens(cfg Config) int64 { return min(cfg.MaxOutputTokens, ProbeTokens) }
+
 func (c Client) Probe(ctx context.Context, cfg Config, purpose string) Result {
 	switch purpose {
 	case "structured":
 		schema := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ready"},
 			"properties": map[string]any{"ready": map[string]any{"type": "boolean"}}}
-		result := c.GenerateJSON(ctx, cfg, "以给定结构输出状态。", "设备状态已经确认，ready 为 true。", 64, "starbeacon_capability", schema)
+		result := c.GenerateJSON(ctx, cfg, "以给定结构输出状态。", "设备状态已经确认，ready 为 true。", probeTokens(cfg), "starbeacon_capability", schema)
 		if result.State == "succeeded" && !probeAccepted(result.Text, "ready") {
 			result.State, result.Code = "failed", "capability_output_mismatch"
 		}
 		return result
+	case "vision":
+		return c.probeVision(ctx, cfg)
+	case "search":
+		return c.probeSearch(ctx, cfg)
 	case "tool", "stream":
+		if cfg.Kind == KindClaude {
+			return c.probeClaude(ctx, cfg, purpose)
+		}
 		return c.probeTransport(ctx, cfg, purpose)
 	default:
 		return Result{State: "failed", Code: "invalid_config"}
 	}
+}
+
+// probeVision 发送一张纯色图片，模型说对颜色才算能识别图片。
+func (c Client) probeVision(ctx context.Context, cfg Config) Result {
+	canvas := image.NewRGBA(image.Rect(0, 0, 96, 96))
+	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.RGBA{R: 220, A: 255}), image.Point{}, draw.Src)
+	var data bytes.Buffer
+	if png.Encode(&data, canvas) != nil {
+		return Result{State: "failed", Code: "invalid_config"}
+	}
+	result := c.Converse(ctx, cfg, Conversation{Instructions: "只回答图片的主要颜色，不解释。", MaxTokens: probeTokens(cfg),
+		Messages: []Message{{Role: "user", Text: "这张图片是什么颜色？", Images: []Image{{MediaType: "image/png", Data: data.Bytes()}}}}})
+	if result.State == "succeeded" && !strings.Contains(result.Text, "红") && !strings.Contains(strings.ToLower(result.Text), "red") {
+		result.State, result.Code = "failed", "capability_output_mismatch"
+	}
+	return result
+}
+
+// probeSearch 要求联网回答。通义千问不返回来源，只能确认接口接受联网参数。
+func (c Client) probeSearch(ctx context.Context, cfg Config) Result {
+	result := c.Converse(ctx, cfg, Conversation{Instructions: "必须先联网搜索再回答，用一句话说明并给出来源。", MaxTokens: probeTokens(cfg), WebSearch: true,
+		Messages: []Message{{Role: "user", Text: "联网搜索 Suricata 官方网站，说明它是什么。"}}})
+	if result.State == "succeeded" && len(result.Links) == 0 && cfg.WebSearch != SearchQwen {
+		result.State, result.Code = "failed", "search_source_missing"
+	}
+	return result
+}
+
+func (c Client) probeClaude(ctx context.Context, cfg Config, purpose string) Result {
+	if purpose == "stream" {
+		parts := 0
+		result := c.Converse(ctx, cfg, Conversation{Instructions: "简短回复。", MaxTokens: probeTokens(cfg),
+			Messages: []Message{{Role: "user", Text: "请回复验证成功。"}}, OnText: func(string) { parts++ }})
+		if result.State == "succeeded" && parts == 0 {
+			result.State, result.Code = "failed", "capability_output_mismatch"
+		}
+		return result
+	}
+	started := time.Now()
+	out := Result{State: "failed", Code: "invalid_config"}
+	if cfg.Validate(c.Policy) == nil && cfg.Enabled {
+		work, cancel := context.WithTimeout(ctx, time.Duration(cfg.TimeoutSeconds)*time.Second)
+		defer cancel()
+		out = claudeToolProbe(work, c.httpClient(cfg, minimumResponseBytes), cfg)
+	}
+	elapsed := time.Since(started).Milliseconds()
+	out.DurationMS, out.Cost = &elapsed, cfg.Price.Cost(out.Usage)
+	return out
 }
 
 func probeAccepted(content, field string) bool {
@@ -50,14 +117,18 @@ func (c Client) probeTransport(ctx context.Context, cfg Config, purpose string) 
 	}
 	stream := purpose == "stream"
 	path := "/responses"
-	payload := map[string]any{"model": cfg.Model, "input": "请回复验证成功。", "max_output_tokens": 64, "store": false, "stream": stream}
+	payload := map[string]any{"model": cfg.Model, "input": "请回复验证成功。", "max_output_tokens": probeTokens(cfg), "store": false, "stream": stream}
 	function := map[string]any{"name": probeToolName, "description": "填写固定的能力测试结果",
 		"parameters": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ready"},
 			"properties": map[string]any{"ready": map[string]any{"type": "boolean"}}}, "strict": true}
 	if cfg.Kind == "openai_chat" {
 		path = "/chat/completions"
-		payload = map[string]any{"model": cfg.Model, "messages": []map[string]string{{"role": "user", "content": "能力测试，ready 为 true。"}},
-			"max_completion_tokens": 64, "store": false, "stream": stream}
+		payload = map[string]any{"model": cfg.Model, "messages": []map[string]string{{"role": "user", "content": "能力测试，ready 为 true。"}}, "stream": stream}
+		if cfg.LegacyTokenField {
+			payload["max_tokens"] = probeTokens(cfg)
+		} else {
+			payload["max_completion_tokens"], payload["store"] = probeTokens(cfg), false
+		}
 		if !stream {
 			payload["tools"] = []any{map[string]any{"type": "function", "function": function}}
 			payload["tool_choice"] = map[string]any{"type": "function", "function": map[string]string{"name": probeToolName}}

@@ -11,6 +11,7 @@ import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { formatModelCost, resultNames } from '../models/models';
 import { countText } from '../overview/overview';
+import AnswerText from './AnswerText.vue';
 import {
   analysisCodes,
   analysisFacts,
@@ -94,15 +95,16 @@ const metrics = computed(() => {
           {{ job.request.timezone || 'UTC' }}
         </p>
         <section v-if="job.answer" class="analysis-narrative">
-          <h2>{{ draft ? '处置编排草稿' : '模型概述' }}</h2>
-          <p>{{ job.answer.summary }}</p>
+          <h2>{{ draft ? '处置编排草稿' : job.answer.text ? '模型回答' : '模型概述' }}</h2>
+          <AnswerText v-if="job.answer.text" :text="job.answer.text" :sources="facts" />
+          <p v-else>{{ job.answer.summary }}</p>
           <ol v-if="job.answer.steps">
             <li v-for="(item, index) in job.answer.steps" :key="index">
               <strong>{{ draftStepNames[item.kind] }}</strong> {{ item.description }}
             </li>
           </ol>
           <template
-            v-else
+            v-else-if="!job.answer.text"
             v-for="group in [
               { label: '统计观察', items: job.answer.observations },
               { label: '调查建议', items: job.answer.recommendations },

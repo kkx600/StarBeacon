@@ -1,18 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
-import { Checkbox, Select, InputNumber, Switch, message } from 'ant-design-vue';
+import { AutoComplete, Checkbox, InputNumber, message, RadioGroup, Select, Switch } from 'ant-design-vue';
 import { registerAnt } from '../packages/shared/src/ant';
 import { useModels } from '../platform/src/features/models/useModels';
 import {
   checkTones,
+  defaultProvider,
   type ModelProvider,
   type ModelChange,
   type ModelCheck,
 } from '../platform/src/features/models/models';
 import ProviderForm from '../platform/src/features/models/ProviderForm.vue';
 import CheckDetail from '../platform/src/features/models/CheckDetail.vue';
-import ModelRoutesDialog from '../platform/src/features/models/ModelRoutesDialog.vue';
+import ModelRoutes from '../platform/src/features/models/ModelRoutes.vue';
+import { modelPresets, presetFor, tokenSize } from '../platform/src/features/models/presets';
 import ModelsWorkspace from '../platform/src/features/models/ModelsWorkspace.vue';
 import { button, click, closedMessage, deferred } from './fixtures';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
@@ -76,11 +78,20 @@ async function field(selector: string, value: string) {
   element!.dispatchEvent(new Event('input', { bubbles: true }));
   await flushPromises();
 }
-async function fillProvider() {
-  await field('input[id$="name"]', '企业生成服务');
-  await field('input[placeholder="https://models.example.com/v1"]', 'https://models.example.invalid/v1');
-  await field('input[placeholder="填写提供方实际支持的模型标识"]', 'owned-model');
+async function menu(name: string) {
+  await click('更多');
+  await vi.waitFor(() => expect(document.body.querySelector('.ant-dropdown-menu-item')).not.toBeNull());
+  [...document.body.querySelectorAll<HTMLElement>('.ant-dropdown-menu-item')]
+    .find(item => item.textContent?.trim() === name)!
+    .click();
+  await flushPromises();
 }
+async function fillProvider() {
+  await field('#provider-url', 'https://models.example.invalid/v1');
+  await field('#provider-model', 'owned-model');
+}
+const toggle = (wrapper: ReturnType<typeof mount>, name: string) =>
+  wrapper.findAllComponents(Switch).find(item => item.attributes('aria-label') === name)!;
 
 describe('模型列表、凭据和验证请求', () => {
   it('读取真实列表状态，刷新取消旧查询并隔离迟到响应', async () => {
@@ -151,37 +162,49 @@ describe('模型列表、凭据和验证请求', () => {
   });
 });
 
+describe('各类任务的默认模型', () => {
+  it('优先用指定的模型，没有指定时取第一个有凭据的，报告不自动选用', () => {
+    const second = { ...provider, id: 'model_second' },
+      keyless = { ...provider, id: 'model_keyless', has_key: false },
+      list = [keyless, provider, second],
+      route = (purpose: 'chat' | 'report', provider_id: string) => [
+        { purpose, provider_id, provider_revision: 1, revision: 1, updated_at: provider.updated_at },
+      ];
+    expect(defaultProvider(route('chat', second.id), 'chat', list)?.id).toBe(second.id);
+    expect(defaultProvider(route('chat', keyless.id), 'chat', list)?.id).toBe(provider.id);
+    expect(defaultProvider([], 'plugin_generation', list)?.id).toBe(provider.id);
+    expect(defaultProvider([], 'report', list)).toBeUndefined();
+    expect(defaultProvider(route('report', second.id), 'report', list)?.id).toBe(second.id);
+  });
+});
+
 describe('模型配置表单', () => {
-  it('名称、协议地址与模型标识必填，草稿保留且凭据不回显', async () => {
-    const wrapper = mount(ProviderForm, {
-      props: { record: null, pending: false, error: '' },
-      global,
-      attachTo: document.body,
-    });
+  const open = (record: ModelProvider | null) =>
+    mount(ProviderForm, { props: { record, pending: false, error: '' }, global, attachTo: document.body });
+  it('地址和模型必填，名称自动生成，凭据不回显', async () => {
+    const wrapper = open(null);
     await flushPromises();
-    await click('保存配置');
-    await vi.waitFor(() => expect(document.body.textContent).toContain('请输入提供方名称'));
+    await click('保存');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('请输入完整的 API 地址'));
+    await field('#provider-url', 'https://models.example.invalid/v1');
+    await click('保存');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('请选择或填写模型'));
     expect(wrapper.emitted('save')).toBeUndefined();
     await fillProvider();
-    await field('input[placeholder="私有服务不要求认证时可留空"]', 'owned-key');
-    await click('保存配置');
+    await field('#provider-key', 'owned-key');
+    await click('保存');
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
     const change = wrapper.emitted('save')![0]![0] as ModelChange;
     expect(change.id).toMatch(/^model_[a-f0-9]{32}$/);
     expect(change).toMatchObject({
       expected_revision: 0,
       replace_key: true,
-      config: {
-        api_key: 'owned-key',
-        allow_external: false,
-        max_output_tokens: 2048,
-        timeout_seconds: 30,
-        daily_requests: 100,
-      },
+      config: { name: '模型 owned-model', api_key: 'owned-key', allow_external: false, context_tokens: 131072 },
     });
+    expect(change.config).not.toHaveProperty('web_search');
     await wrapper.setProps({ error: '修订冲突' });
     expect(document.body.textContent).toContain('修订冲突');
-    await click('保存配置');
+    await click('保存');
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(2));
     expect((wrapper.emitted('save')![1]![0] as ModelChange).id).toBe(change.id);
     await wrapper.setProps({ pending: true });
@@ -190,12 +213,95 @@ describe('模型配置表单', () => {
     await click('取消');
     expect(wrapper.emitted('close')).toHaveLength(1);
   });
-  it('无效地址和缺少预算阻止提交，公网连接需明确开启', async () => {
-    const wrapper = mount(ProviderForm, {
-      props: { record: null, pending: false, error: '' },
-      global,
-      attachTo: document.body,
+  it('选择服务商后带出协议、地址和请求写法，切换协议时去掉不适用的选择', async () => {
+    const wrapper = open(null);
+    await flushPromises();
+    for (const item of modelPresets.filter(row => row.base_url)) {
+      document.body
+        .querySelectorAll<HTMLButtonElement>('.provider-presets button')
+        [modelPresets.indexOf(item)]!.click();
+      await flushPromises();
+      expect(document.body.querySelector<HTMLInputElement>('#provider-url')!.value).toBe(item.base_url);
+      expect(wrapper.findComponent(RadioGroup).props('value')).toBe(item.kind);
+      await field('#provider-model', 'owned-model');
+      await click('保存');
+      await vi.waitFor(() => expect(wrapper.emitted('save')?.at(-1)).toBeDefined());
+      const { config } = wrapper.emitted('save')!.at(-1)![0] as ModelChange;
+      expect(config).toMatchObject({ kind: item.kind, base_url: item.base_url, allow_external: true });
+      expect(config.web_search).toBe(item.capabilities.web_search);
+      expect(config.structured_output).toBe(item.capabilities.structured_output);
+      expect(config.legacy_token_field).toBe(item.capabilities.legacy_token_field);
+      expect(presetFor(item.base_url, true).key).toBe(item.key);
+    }
+    // DeepSeek 只支持 JSON 对象，换成 Claude 协议后恢复严格结构，联网改用接口自带工具。
+    [...document.body.querySelectorAll<HTMLButtonElement>('.provider-presets button')]
+      .find(item => item.textContent?.includes('DeepSeek'))!
+      .click();
+    await flushPromises();
+    await wrapper.findComponent(RadioGroup).setValue('anthropic_messages', 'value');
+    await toggle(wrapper, '图片识别').setValue(true, 'checked');
+    await toggle(wrapper, '默认联网').setValue(true, 'checked');
+    await field('#provider-model', 'owned-claude');
+    await click('保存');
+    const claude = (wrapper.emitted('save')!.at(-1)![0] as ModelChange).config;
+    expect(claude).toMatchObject({
+      kind: 'anthropic_messages',
+      web_search: 'builtin',
+      search_by_default: true,
+      vision: true,
     });
+    expect(claude).not.toHaveProperty('structured_output');
+    expect(claude).not.toHaveProperty('legacy_token_field');
+    await toggle(wrapper, '联网搜索').vm.$emit('update:checked', false);
+    await flushPromises();
+    await click('保存');
+    expect((wrapper.emitted('save')!.at(-1)![0] as ModelChange).config).not.toHaveProperty('search_by_default');
+    expect(presetFor('https://10.0.0.8/v1', false).key).toBe('private');
+    expect(presetFor('错误地址', true).key).toBe('other');
+    expect([32768, 1_000_000, 200000, 500].map(tokenSize)).toEqual(['32K', '1M', '200K', '500']);
+  });
+  it('读取模型列表后选择模型会更新上下文和图片能力，失败时可手动填写', async () => {
+    const wrapper = open(provider);
+    await flushPromises();
+    request.mockResolvedValueOnce({
+      items: [
+        { id: 'owned-vision', name: '识图模型', context_tokens: 262144, max_output_tokens: 1024, vision: true },
+        { id: 'owned-text' },
+      ],
+    });
+    await click('获取列表');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('已读取 2 个模型'));
+    expect(request).toHaveBeenLastCalledWith(
+      '/models/catalog',
+      expect.objectContaining({
+        body: {
+          provider_id: provider.id,
+          kind: 'openai_responses',
+          base_url: provider.base_url,
+          api_key: '',
+          allow_external: false,
+        },
+      }),
+    );
+    const input = wrapper.findComponent(AutoComplete);
+    expect(input.props('options')).toEqual([
+      { value: 'owned-vision', label: '识图模型 · 256K' },
+      { value: 'owned-text', label: 'owned-text' },
+    ]);
+    input.vm.$emit('update:value', 'owned-vision');
+    input.vm.$emit('select', 'owned-vision');
+    await flushPromises();
+    await click('保存');
+    await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
+    expect(wrapper.emitted('save')![0]![0]).toMatchObject({
+      config: { model: 'owned-vision', context_tokens: 262144, max_output_tokens: 1024, vision: true },
+    });
+    request.mockRejectedValueOnce(new Error('这个接口没有提供模型列表，请手动填写模型名称'));
+    await click('获取列表');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('没有提供模型列表'));
+  });
+  it('无效地址、缺少限额和输出占满上下文时阻止提交', async () => {
+    const wrapper = open(null);
     await fillProvider();
     for (const target of [
       'bad-address',
@@ -203,53 +309,55 @@ describe('模型配置表单', () => {
       'https://key@models.example.invalid/v1',
       'https://models.example.invalid/v1?key=secret',
     ]) {
-      await field('input[placeholder="https://models.example.com/v1"]', target);
-      await click('保存配置');
+      await field('#provider-url', target);
+      await click('保存');
       await vi.waitFor(() => expect(document.body.textContent).toMatch(/请输入完整|需使用 HTTPS/));
       expect(wrapper.emitted('save')).toBeUndefined();
     }
-    await field('input[placeholder="https://models.example.com/v1"]', provider.base_url);
-    await wrapper.findAllComponents(InputNumber)[0]!.setValue(null, 'value');
-    await click('保存配置');
-    await vi.waitFor(() => expect(document.body.textContent).toContain('请填写输出、超时和每日请求上限'));
-    await wrapper.findAllComponents(InputNumber)[0]!.setValue(1024, 'value');
-    await wrapper.findAllComponents(Switch)[1]!.setValue(true, 'checked');
-    await wrapper.findComponent(Select).setValue('openai_chat', 'value');
-    await click('保存配置');
+    await field('#provider-url', provider.base_url);
+    const context = wrapper.findAllComponents(InputNumber)[0]!;
+    await context.setValue(null, 'value');
+    await click('保存');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('请填写上下文、输出上限'));
+    await context.setValue(9000, 'value');
+    await click('保存');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('给输入留出空间'));
+    [...document.body.querySelectorAll<HTMLButtonElement>('.provider-context button')]
+      .find(item => item.textContent?.trim() === '64K')!
+      .click();
+    await toggle(wrapper, '允许连接公网').setValue(true, 'checked');
+    await click('保存');
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
     expect(wrapper.emitted('save')![0]![0]).toMatchObject({
-      config: { kind: 'openai_chat', allow_external: true, max_output_tokens: 1024 },
+      config: { allow_external: true, context_tokens: 65536 },
     });
   });
-  it('编辑保留凭据，改变目标时明确要求替换或清除', async () => {
-    const wrapper = mount(ProviderForm, {
-      props: { record: provider, pending: false, error: '' },
-      global,
-      attachTo: document.body,
-    });
+  it('编辑保留凭据，改变目标时明确要求重新填写', async () => {
+    const wrapper = open(provider);
     await flushPromises();
-    expect(document.body.querySelector('input[placeholder="私有服务不要求认证时可留空"]')).toBeNull();
-    await click('保存配置');
+    expect(document.body.querySelector('#provider-key')).toBeNull();
+    expect(document.body.textContent).toContain('已保存，不回显');
+    await click('保存');
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(1));
     expect(wrapper.emitted('save')![0]![0]).toMatchObject({
       id: provider.id,
       expected_revision: 2,
       replace_key: false,
-      config: { api_key: '' },
+      config: { api_key: '', context_tokens: 32768, max_output_tokens: 2048 },
     });
-    await field('input[placeholder="https://models.example.com/v1"]', 'https://other.example.invalid/v1');
-    await click('保存配置');
-    await vi.waitFor(() => expect(document.body.textContent).toContain('请替换或清除原凭据'));
-    await wrapper.findAllComponents(Select)[1]!.setValue('clear', 'value');
-    await click('保存配置');
+    await field('#provider-url', 'https://other.example.invalid/v1');
+    await click('保存');
+    await vi.waitFor(() => expect(document.body.textContent).toContain('请重新填写 API Key'));
+    await click('清除');
+    expect(document.body.textContent).toContain('保存后清除');
+    await click('保存');
     await vi.waitFor(() => expect(wrapper.emitted('save')).toHaveLength(2));
     expect(wrapper.emitted('save')![1]![0]).toMatchObject({
       replace_key: true,
       config: { api_key: '', base_url: 'https://other.example.invalid/v1' },
     });
-    await wrapper.setProps({ record: { ...provider, has_key: false } });
-    await wrapper.findAllComponents(Select)[1]!.setValue('keep', 'value');
-    expect(document.body.textContent).toContain('保持无凭据');
+    await click('重新填写');
+    expect(document.body.querySelector('#provider-key')).not.toBeNull();
   });
 });
 
@@ -263,11 +371,12 @@ describe('模型验证详情与工作区', () => {
     });
     const wrapper = mount(ModelsWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    await click('任务路由');
-    const selects = wrapper.findComponent(ModelRoutesDialog).findAllComponents(Select);
-    expect(selects[1]!.props('value')).toBe(decision.id);
-    await selects[1]!.setValue(provider.id, 'value');
-    await click('保存路由');
+    const selects = wrapper.findComponent(ModelRoutes).findAllComponents(Select);
+    expect(selects).toHaveLength(6);
+    expect(selects[0]!.props('value')).toBe(decision.id);
+    // 分类接口只能用于研判。
+    expect(selects[1]!.props('options')).toEqual([{ value: provider.id, label: provider.name }]);
+    await selects[0]!.setValue(provider.id, 'value');
     await vi.waitFor(() =>
       expect(request).toHaveBeenCalledWith(
         '/models/routes',
@@ -277,8 +386,8 @@ describe('模型验证详情与工作区', () => {
         }),
       ),
     );
-    await click('取消');
-    await click('结果');
+    await vi.waitFor(() => expect(message.success).toHaveBeenCalledWith('告警研判使用的模型已更新'));
+    await menu('能力验证与结果');
     await click('领域评测');
     await field('#model-probe-sample', 'sample_owned');
     await field('#model-probe-content', '登记设备的正常巡检。');
@@ -353,56 +462,76 @@ describe('模型验证详情与工作区', () => {
       refused: 'warning',
     });
   });
-  it('单一表格贯通配置、验证与结果，并展示历史修订与停用状态', async () => {
-    request.mockResolvedValueOnce({ items: [{ ...provider, check }], available: true });
+  it('卡片显示能力与测试结果，贯通配置、测试和移除', async () => {
+    request.mockResolvedValueOnce({
+      items: [
+        { ...provider, check, vision: true, web_search: 'builtin', search_by_default: true, context_tokens: 200000 },
+      ],
+      available: true,
+      routes: [{ purpose: 'chat', provider_id: provider.id, provider_revision: 2, revision: 1 }],
+    });
     const wrapper = mount(ModelsWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    expect(wrapper.findAll('.ant-table')).toHaveLength(1);
-    expect(wrapper.text()).toContain('已验证');
-    await click('配置');
-    await click('保存配置');
+    const card = wrapper.get('.model-card').text();
+    for (const text of ['已验证', '上下文 200K', '图片识别', '默认联网', '智能对话', '连接正常，用时 0.1 秒'])
+      expect(card).toContain(text);
+    await click('编辑');
+    await click('保存');
     await vi.waitFor(() => expect(message.success).toHaveBeenCalledWith('模型配置已保存'));
-    await click('连接验证');
-    await click('开始验证');
+    await click('测试连接');
+    await click('开始测试');
     await vi.waitFor(() => expect(message.success).toHaveBeenCalledWith('模型连接已验证'));
-    document.querySelector<HTMLButtonElement>('.ant-modal [aria-label="模型连接验证的说明"]')!.click();
-    await vi.waitFor(() => expect(document.body.textContent).toContain('安全研判评测另行执行'));
+    await menu('能力验证与结果');
+    await click('联网搜索').catch(() => undefined);
     (document.body.querySelector('.ant-modal-close') as HTMLButtonElement).click();
     await flushPromises();
-    await click('结果');
-    (document.body.querySelector('.ant-modal-close') as HTMLButtonElement).click();
-    await flushPromises();
-    await click('创建提供方');
-    await click('取消');
+    await menu('删除');
+    await vi.waitFor(() => expect(document.body.textContent).toContain(`删除 ${provider.name}？`));
+    [...document.body.querySelectorAll<HTMLButtonElement>('.ant-modal-confirm-btns button')].at(-1)!.click();
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        `/models/providers/${provider.id}?revision=2`,
+        expect.objectContaining({ method: 'DELETE' }),
+      ),
+    );
     request.mockResolvedValueOnce({
-      items: [{ ...provider, enabled: false, allow_external: true, check: { ...check, provider_revision: 1 } }],
+      items: [
+        { ...provider, enabled: false, check: { ...check, provider_revision: 1 } },
+        {
+          ...provider,
+          id: 'model_failed',
+          check: { ...check, state: 'failed', result: { ...check.result, code: 'provider_rejected' } },
+        },
+      ],
       available: true,
     });
     await click('刷新');
-    expect(wrapper.text()).toContain('停用');
-    expect(wrapper.text()).toContain('待验证');
-    expect(button('连接验证').disabled).toBe(true);
+    const cards = wrapper.findAll('.model-card');
+    expect(cards[0]!.text()).toContain('停用');
+    expect(cards[0]!.text()).toContain('需要重新测试');
+    expect(cards[1]!.text()).toContain('提供方拒绝请求');
+    expect(button('测试连接').disabled).toBe(true);
   });
-  it('未启用、空状态和读取／保存／验证异常保留可恢复入口', async () => {
+  it('未启用、空状态和读取／保存／测试异常保留可恢复入口', async () => {
     request.mockResolvedValueOnce({ items: [], available: false });
     const wrapper = mount(ModelsWorkspace, { global, attachTo: document.body });
     await flushPromises();
     expect(wrapper.text()).toContain('模型凭据服务未启用');
     expect(wrapper.text()).toContain('还没有模型');
-    expect(button('创建提供方').disabled).toBe(true);
+    expect(button('添加模型').disabled).toBe(true);
     request.mockRejectedValueOnce(new Error('模型服务超时'));
     await click('刷新');
     expect(wrapper.text()).toContain('模型服务超时');
     await click('重试');
-    await click('配置');
+    await click('编辑');
     request.mockRejectedValueOnce(new Error('模型修订冲突'));
-    await click('保存配置');
+    await click('保存');
     await vi.waitFor(() => expect(document.body.textContent).toContain('模型修订冲突'));
-    expect(document.body.querySelector<HTMLInputElement>('input[id$="name"]')?.value).toBe(provider.name);
+    expect(document.body.querySelector<HTMLInputElement>('#provider-name')?.value).toBe(provider.name);
     await click('取消');
     request.mockRejectedValueOnce(new Error('验证额度不足'));
-    await click('连接验证');
-    await click('开始验证');
+    await click('测试连接');
+    await click('开始测试');
     expect(wrapper.text()).toContain('验证额度不足');
   });
 });

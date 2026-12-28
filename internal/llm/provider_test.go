@@ -259,7 +259,7 @@ func TestResponseLimitsAndCancellation(t *testing.T) {
 
 func TestConfigAndOutboundRestrictions(t *testing.T) {
 	config := fixtureConfig("openai_chat", "https://models.example")
-	for _, mutate := range []func(*Config){func(c *Config) { c.Kind = "unknown" }, func(c *Config) { c.Name = "" }, func(c *Config) { c.Model = "\n" }, func(c *Config) { c.MaxOutputTokens = 63 }, func(c *Config) { c.MaxOutputTokens = 8193 }, func(c *Config) { c.TimeoutSeconds = 4 }, func(c *Config) { c.TimeoutSeconds = 121 }, func(c *Config) { c.DailyRequests = 0 }, func(c *Config) { c.DailyRequests = 10001 }, func(c *Config) { c.BaseURL = "https://model.example?key=secret" }, func(c *Config) { c.BaseURL = "http://model.example" }, func(c *Config) { c.BaseURL = "https://model.example/a/../v1" }, func(c *Config) { c.APIKey = " key" }} {
+	for _, mutate := range []func(*Config){func(c *Config) { c.Kind = "unknown" }, func(c *Config) { c.Name = "" }, func(c *Config) { c.Model = "\n" }, func(c *Config) { c.MaxOutputTokens = 63 }, func(c *Config) { c.MaxOutputTokens = 131073 }, func(c *Config) { c.MaxOutputTokens = 31000 }, func(c *Config) { c.TimeoutSeconds = 4 }, func(c *Config) { c.TimeoutSeconds = 601 }, func(c *Config) { c.DailyRequests = 0 }, func(c *Config) { c.DailyRequests = 10001 }, func(c *Config) { c.BaseURL = "https://model.example?key=secret" }, func(c *Config) { c.BaseURL = "http://model.example" }, func(c *Config) { c.BaseURL = "https://model.example/a/../v1" }, func(c *Config) { c.APIKey = " key" }} {
 		invalid := config
 		mutate(&invalid)
 		if invalid.Validate(outbound.Policy{}) == nil {
@@ -287,7 +287,7 @@ func TestConfigAndOutboundRestrictions(t *testing.T) {
 		instructions, prompt string
 		tokens               int64
 		disabled             bool
-	}{{"连接", "\x00", 64, false}, {"连接", strings.Repeat("a", 24577), 64, false}, {"连接", "连接", 257, false}, {"连接", "连接", 0, false}, {"连接", "连接", 64, true}, {"连接", string([]byte{0xff}), 64, false}} {
+	}{{"连接", "\x00", 64, false}, {"连接", "连接", 257, false}, {"连接", "连接", 0, false}, {"连接", "连接", 64, true}, {"连接", string([]byte{0xff}), 64, false}} {
 		config.Enabled = !test.disabled
 		result := (Client{}).Generate(context.Background(), config, test.instructions, test.prompt, test.tokens)
 		if result.Code != "invalid_config" {

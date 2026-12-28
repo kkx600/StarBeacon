@@ -52,3 +52,8 @@ func (w *PluginGenerationWorker) Work(ctx context.Context, job *river.Job[plugin
 	}
 	return nil
 }
+
+// Timeout 与模型配置允许的最长等待一致。
+func (w *PluginGenerationWorker) Timeout(*river.Job[plugingen.Args]) time.Duration {
+	return modelJobTimeout
+}

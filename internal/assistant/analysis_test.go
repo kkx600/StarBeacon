@@ -73,7 +73,7 @@ func TestReportCalendarAndRequestBoundaries(t *testing.T) {
 	if _, err := valid.Normalize(now); err != nil {
 		t.Fatal(err)
 	}
-	for _, change := range []func(*Request){func(r *Request) { r.ProviderID = "" }, func(r *Request) { r.ProviderID = "../../a" }, func(r *Request) { r.ProviderRevision = 0 }, func(r *Request) { r.AllowContext = false }, func(r *Request) { r.Question = "" }, func(r *Request) { r.Question = "secret\x00" }, func(r *Request) { r.Question = strings.Repeat("字", 4001) }, func(r *Request) { r.ThreadID = "bad/id" }, func(r *Request) { r.ParentID = "parent_owned" }, func(r *Request) { r.Window.End = r.Window.Start }, func(r *Request) { r.Timezone = "UTC" }, func(r *Request) { r.Period = "2026-10-01" }, func(r *Request) { r.Kind = "unknown" }} {
+	for _, change := range []func(*Request){func(r *Request) { r.ProviderID = "" }, func(r *Request) { r.ProviderID = "../../a" }, func(r *Request) { r.ProviderRevision = 0 }, func(r *Request) { r.AllowContext = false }, func(r *Request) { r.Question = "" }, func(r *Request) { r.Question = "secret\x00" }, func(r *Request) { r.Question = strings.Repeat("字", MaxQuestion+1) }, func(r *Request) { r.ThreadID = "bad/id" }, func(r *Request) { r.ParentID = "parent_owned" }, func(r *Request) { r.Window.End = r.Window.Start }, func(r *Request) { r.Timezone = "UTC" }, func(r *Request) { r.Period = "2026-10-01" }, func(r *Request) { r.Kind = "unknown" }} {
 		r := valid
 		change(&r)
 		if _, err := r.Normalize(now); err == nil {

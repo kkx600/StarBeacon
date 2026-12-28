@@ -2,7 +2,13 @@ import { computed, onScopeDispose, shallowRef } from 'vue';
 import { ApiError } from '@starbeacon/shared/api.ts';
 import { defaultPageSize } from '@starbeacon/shared/pagination.ts';
 import type { PluginDraft } from '@starbeacon/shared/responsePlugins.ts';
-import { generativeProvider, type ModelProvider, type ModelResult } from '../models/models';
+import {
+  defaultProvider,
+  generativeProvider,
+  type ModelProvider,
+  type ModelResult,
+  type ModelRoute,
+} from '../models/models';
 import { session } from '../../session';
 
 const endpoint = '/response-plugin-generation/jobs';
@@ -50,6 +56,7 @@ const errorMessage = (err: unknown, fallback: string) => (err instanceof Error ?
 
 export function usePluginGeneration() {
   const providers = shallowRef<ModelProvider[]>([]);
+  const preferred = shallowRef<string>();
   const page = shallowRef(initialPage);
   const cursors = shallowRef(['']);
   const pageSize = shallowRef(defaultPageSize);
@@ -78,10 +85,13 @@ export function usePluginGeneration() {
     optionsLoading.value = true;
     optionsError.value = '';
     try {
-      const result = await session.api.request<{ items: ModelProvider[]; available: boolean }>('/models/providers', {
-        signal: call.signal,
-      });
-      if (!call.signal.aborted) providers.value = result.available ? result.items.filter(generativeProvider) : [];
+      const result = await session.api.request<{ items: ModelProvider[]; available: boolean; routes?: ModelRoute[] }>(
+        '/models/providers',
+        { signal: call.signal },
+      );
+      if (call.signal.aborted) return;
+      providers.value = result.available ? result.items.filter(generativeProvider) : [];
+      preferred.value = defaultProvider(result.routes ?? [], 'plugin_generation', providers.value)?.id;
     } catch (err) {
       if (!call.signal.aborted) optionsError.value = errorMessage(err, '模型选项读取失败');
     } finally {
@@ -205,6 +215,7 @@ export function usePluginGeneration() {
     detailLoading,
     posting,
     unresolved,
+    preferred,
     loadProviders,
     loadHistory,
     move,

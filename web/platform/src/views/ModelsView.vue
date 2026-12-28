@@ -14,7 +14,7 @@ const tabs = computed(() => {
     { key: 'evaluations', label: '评估记录' },
   ];
   return session.current.value?.role === 'admin'
-    ? [{ key: 'providers', label: '模型提供方' }, ...policies, { key: 'mcp', label: 'MCP 服务' }]
+    ? [{ key: 'providers', label: '模型配置' }, ...policies, { key: 'mcp', label: 'MCP 服务' }]
     : policies;
 });
 </script>

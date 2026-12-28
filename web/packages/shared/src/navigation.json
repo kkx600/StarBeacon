@@ -254,7 +254,7 @@
     },
     {
       "id": "models",
-      "title": "模型与知识",
+      "title": "模型配置",
       "group": "ai",
       "pages": ["models", "knowledge"]
     },
@@ -655,7 +655,7 @@
       "id": "models",
       "workspace": "models",
       "path": "/ai/models",
-      "title": "模型提供方",
+      "title": "模型配置",
       "module": "models",
       "view": "providers",
       "admin": true

@@ -19,7 +19,13 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { modelJobTones, statusTone } from '@starbeacon/shared/statusTones.ts';
 import RuleEditorField from '@starbeacon/shared/components/RuleEditorField.vue';
 import { session } from '../../session';
-import { generativeProvider, resultNames, routedProvider, type ModelProvider, type ModelRoute } from '../models/models';
+import {
+  generativeProvider,
+  resultNames,
+  defaultProvider,
+  type ModelProvider,
+  type ModelRoute,
+} from '../models/models';
 import {
   generationCodes,
   generationStates,
@@ -145,7 +151,7 @@ async function readOptions() {
       throw new Error('模型或样本选项未能完整返回');
     providers.value = models.available ? models.items.filter(generativeProvider) : [];
     if (!form.provider_id)
-      form.provider_id = routedProvider(models.routes ?? [], 'rule_generation', providers.value)?.id;
+      form.provider_id = defaultProvider(models.routes ?? [], 'rule_generation', providers.value)?.id;
     samples.value = evidence.items;
   } catch (e) {
     if (!control.signal.aborted) optionsError.value = e instanceof Error ? e.message : '生成选项读取失败';

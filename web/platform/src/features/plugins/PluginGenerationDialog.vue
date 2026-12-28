@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, reactive, shallowRef } from 'vue';
+import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import { Checkbox, Modal as AModal, Select as ASelect, Tabs, type TableColumnType } from 'ant-design-vue';
 import ListPager from '@starbeacon/shared/components/ListPager.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
 import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
+import { acceptedFiles, extractText } from '../analysis/attachments';
 import {
   deviceTypes,
   generationAbilities,
@@ -37,6 +38,7 @@ const {
   detailLoading,
   posting,
   unresolved,
+  preferred,
   loadProviders,
   loadHistory,
   move,
@@ -85,8 +87,31 @@ const columns: TableColumnType<GenerationJob>[] = [
   { title: '操作', key: 'actions', width: 88, fixed: 'right' },
 ];
 
+watch(preferred, id => (form.provider ??= id));
 void loadProviders();
 void loadHistory();
+
+// 上传的文档转成文字后填入输入框，由使用者核对并去掉敏感内容再发送。
+const picker = ref<HTMLInputElement>(),
+  reading = shallowRef(false),
+  readNote = shallowRef('');
+async function readDocument(event: Event) {
+  const input = event.target as HTMLInputElement,
+    file = input.files?.[0];
+  input.value = '';
+  if (!file || reading.value) return;
+  reading.value = true;
+  readNote.value = '';
+  try {
+    const text = await extractText(file);
+    form.documentation = form.documentation.trim() ? `${form.documentation.trim()}\n\n${text}` : text;
+    readNote.value = `已读取 ${file.name}，请核对后再生成`;
+  } catch (cause) {
+    readNote.value = cause instanceof Error ? cause.message : '文档读取失败';
+  } finally {
+    reading.value = false;
+  }
+}
 
 function view(id: string) {
   detailID.value = id;
@@ -105,9 +130,9 @@ async function generate(retry = false) {
       !form.abilities.length ||
       !form.allow ||
       document.length < 12 ||
-      new TextEncoder().encode(document).length > 12 * 1024
+      new TextEncoder().encode(document).length > 256 * 1024
     ) {
-      formError.value = '请选择模型、设备能力并确认本次材料发送许可，接口文档限 12 KiB。';
+      formError.value = '请选择模型、设备能力并确认本次材料发送许可，接口文档限 256 KB。';
       return;
     }
     if (
@@ -187,11 +212,23 @@ async function generate(retry = false) {
             required
             extra="提供请求、响应与状态说明。用占位符替换令牌、密码及设备地址。"
           >
+            <div class="generation-upload">
+              <input
+                ref="picker"
+                type="file"
+                hidden
+                :accept="acceptedFiles"
+                aria-label="选择接口文档"
+                @change="readDocument"
+              />
+              <a-button size="small" :loading="reading" @click="picker?.click()">上传文档</a-button>
+              <span class="muted" role="status">{{ readNote || '支持文本、Markdown、JSON、Word、Excel 和 PDF' }}</span>
+            </div>
             <a-textarea
               v-model:value="form.documentation"
               aria-label="设备接口文档"
               :rows="7"
-              placeholder="粘贴相关接口文档，最多 12 KiB"
+              placeholder="粘贴接口文档，或上传文件后在这里核对"
             />
           </a-form-item>
           <a-form-item
@@ -292,5 +329,12 @@ async function generate(retry = false) {
 }
 .generation-document {
   overflow-wrap: anywhere;
+}
+.generation-upload {
+  display: flex;
+  gap: var(--related-gap);
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 12px;
 }
 </style>

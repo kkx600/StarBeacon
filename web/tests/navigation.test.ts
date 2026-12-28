@@ -263,7 +263,7 @@ describe('业务导航与路由契约', () => {
         active: 'providers',
         label: '功能',
         items: [
-          { key: 'providers', label: '模型提供方' },
+          { key: 'providers', label: '模型配置' },
           { key: 'policies', label: '决策策略' },
           { key: 'mcp', label: 'MCP 服务' },
         ],

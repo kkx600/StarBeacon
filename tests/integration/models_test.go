@@ -87,7 +87,7 @@ func TestModelConfigurationTLSVerificationIsolationAndBudgets(t *testing.T) {
 			_, _ = io.WriteString(w, `{"model":"owned-decision","answers":{"decision":{"type":"choice","choice":"investigate","confidence":0.8}},"usage":{"input_tokens":11,"output_tokens":2}}`)
 			return
 		}
-		if r.URL.Path != "/v1/responses" || r.Method != "POST" || r.Header.Get("Authorization") != "Bearer owned-model-integration-key" || json.NewDecoder(io.LimitReader(r.Body, 32769)).Decode(&payload) != nil || payload["store"] != false || payload["model"] != "owned-model" || payload["max_output_tokens"] != float64(64) {
+		if r.URL.Path != "/v1/responses" || r.Method != "POST" || r.Header.Get("Authorization") != "Bearer owned-model-integration-key" || json.NewDecoder(io.LimitReader(r.Body, 32769)).Decode(&payload) != nil || payload["store"] != false || payload["model"] != "owned-model" || payload["max_output_tokens"] != float64(256) {
 			w.WriteHeader(400)
 			return
 		}

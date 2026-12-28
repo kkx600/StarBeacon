@@ -38,7 +38,11 @@ func (w *AnalysisWorker) Work(ctx context.Context, job *river.Job[assistant.Args
 	if !lease.Execute {
 		return nil
 	}
-	result := w.Client.Generate(ctx, lease.Config, lease.Job.Request.Instructions(), lease.Prompt, lease.Config.MaxOutputTokens)
+	if lease.Job.Template == assistant.ChatTemplate {
+		return w.chat(ctx, job.Args.TenantID, lease)
+	}
+	name, schema := lease.Job.Request.Schema()
+	result := w.Client.GenerateJSON(ctx, lease.Config, lease.Job.Request.Instructions(), lease.Prompt, lease.Config.MaxOutputTokens, name, schema)
 	var answer *assistant.Answer
 	if result.State == "succeeded" {
 		var value assistant.Answer
@@ -56,13 +60,60 @@ func (w *AnalysisWorker) Work(ctx context.Context, job *river.Job[assistant.Args
 	} else if result.Code == "request_cancelled" {
 		result.State = "cancelled"
 	}
-	// 取消已发送的请求无法证明供应商没有执行；仍保留未知状态与实际用量。
-	finish, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	return w.finish(ctx, job.Args.TenantID, lease, result, answer)
+}
+
+// Timeout 覆盖队列默认期限，长回答由模型配置的超时控制。
+func (w *AnalysisWorker) Timeout(*river.Job[assistant.Args]) time.Duration { return modelJobTimeout }
+
+const modelJobTimeout = llm.MaxTimeout + 30*time.Second
+
+// 取消已发送的请求无法证明供应商没有执行；仍保留未知状态与实际用量。
+func (w *AnalysisWorker) finish(ctx context.Context, tenant string, lease store.AnalysisLease, result llm.Result, answer *assistant.Answer) error {
+	save, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
-	if err := w.DB.FinishAnalysis(finish, job.Args.TenantID, lease, result, answer); err != nil {
+	if err := w.DB.FinishAnalysis(save, tenant, lease, result, answer); err != nil {
 		return errors.New("分析作业结果保存失败，不自动重复模型调用")
 	}
 	return nil
+}
+
+// partialInterval 控制写入已生成文本的频率，兼顾显示流畅与数据库写入量。
+const partialInterval = 300 * time.Millisecond
+
+func (w *AnalysisWorker) chat(ctx context.Context, tenant string, lease store.AnalysisLease) error {
+	request := lease.Job.Request
+	frozen, err := assistant.ParseChat(lease.Prompt)
+	var messages []llm.Message
+	if err == nil {
+		messages, err = w.DB.AnalysisImages(ctx, tenant, lease.Job.ID, frozen)
+	}
+	if err != nil {
+		return w.finish(ctx, tenant, lease, llm.Result{State: "failed", Code: "analysis_input_invalid"}, nil)
+	}
+	var saved time.Time
+	result := w.Client.Converse(ctx, lease.Config, llm.Conversation{Instructions: request.Instructions(), Messages: messages,
+		MaxTokens: lease.Config.MaxOutputTokens, WebSearch: request.WebSearch, OnText: func(text string) {
+			if time.Since(saved) < partialInterval {
+				return
+			}
+			saved = time.Now()
+			// 中间内容只用于显示，写入失败不影响最终结果。
+			_ = w.DB.SaveAnalysisPartial(ctx, tenant, lease, text)
+		}})
+	var answer *assistant.Answer
+	if result.Text != "" {
+		value, err := assistant.DecodeChat(result.Text, result.Links, lease.Job.Evidence)
+		if err == nil {
+			answer = &value
+		} else if result.State == "succeeded" {
+			result.State, result.Code = "failed", "empty_response"
+		}
+	}
+	if result.Code == "request_cancelled" {
+		result.State = "cancelled"
+	}
+	return w.finish(ctx, tenant, lease, result, answer)
 }
 
 func NewAnalysis(db *store.Postgres, vault *secrets.Vault, policy outbound.Policy, source TriageSource, packets *PacketAnalysisWorker, reports ...ReportEvidence) (*river.Client[pgx.Tx], error) {

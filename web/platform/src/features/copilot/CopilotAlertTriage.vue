@@ -64,7 +64,7 @@ async function send() {
       v-if="models.error.value || triage.error.value || (!models.pending.value && !options.length)"
       type="warning"
       show-icon
-      :message="models.error.value || triage.error.value || '暂无可用模型，请在模型提供方配置。'"
+      :message="models.error.value || triage.error.value || '暂无可用模型，请先在“模型配置”中添加。'"
     />
     <Checkbox v-model:checked="allow" :disabled="working || triage.unconfirmed.value">
       允许把当前告警的研判材料发给所选模型

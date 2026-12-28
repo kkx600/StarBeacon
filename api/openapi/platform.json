@@ -16,6 +16,641 @@
     }
   ],
   "paths": {
+    "/api/v1/analysis/references": {
+      "post": {
+        "summary": "引用平台记录",
+        "description": "按当前账号的权限读取告警、事件、资产或规则，冻结成附件。引用告警时包含规则原文和所在会话的通信内容。",
+        "operationId": "attachAnalysisReference",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "alert",
+                      "incident",
+                      "asset",
+                      "rule"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "规则使用 SID，其余使用记录编号。"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "description": "告警的原始记录摘要，须与列表一致。"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisAttachment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analysis/attachments/{id}": {
+      "get": {
+        "summary": "读取附件内容",
+        "description": "返回将发送给模型的文字或图片，只对上传者开放。",
+        "operationId": "analysisAttachment",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisAttachmentContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "删除未发送的附件",
+        "description": "已随问题发送的附件属于对话，随对话一起删除。",
+        "operationId": "deleteAnalysisAttachment",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已处理，没有返回内容"
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/analysis/attachments": {
+      "post": {
+        "summary": "上传对话附件",
+        "description": "请求正文为文件原始字节，X-Filename 为经 URL 编码的文件名，单个文件不超过 20 MB。支持文本、GB18030 与 UTF-16 编码的日志、PNG、JPEG、GIF、docx、xlsx、pptx 和 PCAP。平台只保存解析后的文字或重新编码的图片。未发送的附件一天后删除。",
+        "operationId": "uploadAnalysisAttachment",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "X-Filename",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisAttachment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/providers/{id}": {
+      "delete": {
+        "summary": "移除模型",
+        "description": "停用并移除提供方，当前配置不再包含凭据。调用记录引用的历史版本按保留期限清理。被启用的自动处置策略引用时拒绝。",
+        "operationId": "removeModelProvider",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已处理，没有返回内容"
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/catalog": {
+      "post": {
+        "summary": "读取提供方的模型列表",
+        "description": "使用本次填写的凭据，或沿用已保存提供方的凭据。沿用时地址和协议必须与保存时一致。不产生生成费用。",
+        "operationId": "modelCatalog",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "provider_id": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "沿用该提供方已保存的凭据，留空时使用 api_key。"
+                  },
+                  "kind": {
+                    "$ref": "#/components/schemas/ModelKind"
+                  },
+                  "base_url": {
+                    "type": "string"
+                  },
+                  "api_key": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "writeOnly": true
+                  },
+                  "allow_external": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "base_url"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "maxItems": 1000,
+                      "items": {
+                        "$ref": "#/components/schemas/CatalogModel"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/packet-files/{kind}/{id}/conversation": {
       "get": {
         "summary": "还原告警或流量记录所在会话的双向内容",
@@ -8177,7 +8812,7 @@
                     "routes": {
                       "type": "array",
                       "items": {"$ref": "#/components/schemas/ModelRoute"},
-                      "maxItems": 4
+                      "maxItems": 6
                     }
                   },
                   "required": ["items", "available", "limit", "routes"]
@@ -10515,7 +11150,7 @@
             "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "maxLength": 64}
           }
         ],
-        "description": "服务端事件传输作业编号、状态与取消信息。终态详情通过同一作业读取接口获取。"
+        "description": "job 事件传输作业编号、状态与取消信息，text 事件传输对话已生成的全部文本。终态详情通过同一作业读取接口获取。"
       }
     },
     "/api/v1/analysis/jobs/{id}/cancel": {
@@ -10857,6 +11492,187 @@
       }
     },
     "/api/v1/analysis/threads/{id}": {
+      "patch": {
+        "summary": "修改对话名称",
+        "description": "",
+        "operationId": "renameAnalysisThread",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  }
+                },
+                "required": [
+                  "title"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "已处理，没有返回内容"
+          },
+          "400": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "删除对话",
+        "description": "附件立即删除，问答标记为到期并由定期清理删除。正在回答时拒绝。调用次数仍计入当日额度。",
+        "operationId": "deleteAnalysisThread",
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "已处理，没有返回内容"
+          },
+          "401": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "具体原因见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "summary": "读取授权对话及历史分页",
         "operationId": "analysisConversation",
@@ -33142,6 +33958,249 @@
       }
     },
     "schemas": {
+      "GeoPosition": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          }
+        },
+        "required": [
+          "longitude",
+          "latitude"
+        ],
+        "description": "地区的代表位置，不是地址的精确所在地。"
+      },
+      "AnalysisChatContext": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "truncated": {
+                  "type": "boolean"
+                },
+                "tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "sent_tokens": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "name",
+                "size",
+                "tokens",
+                "sent_tokens"
+              ]
+            }
+          },
+          "turns": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "带入的历史轮数。"
+          },
+          "dropped_turns": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "超出上下文而没有带入的轮数。"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "context_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "web_search": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "attachments",
+          "turns",
+          "dropped_turns",
+          "input_tokens",
+          "context_tokens",
+          "web_search"
+        ],
+        "description": "对话实际发送的内容。"
+      },
+      "AnalysisAttachmentContent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "text",
+              "platform"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string",
+            "contentEncoding": "base64"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "size",
+          "media_type"
+        ]
+      },
+      "AnalysisAttachment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "text",
+              "platform"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "估算的 Token 数，按偏大计算。"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "内容过长，只保留了开头部分。"
+          },
+          "media_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "size",
+          "tokens"
+        ]
+      },
+      "AnalysisLink": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "title",
+          "url"
+        ]
+      },
+      "CatalogModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "context_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "vision": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "ModelKind": {
+        "type": "string",
+        "enum": [
+          "openai_responses",
+          "openai_chat",
+          "anthropic_messages",
+          "jev",
+          "laya"
+        ],
+        "description": "openai_responses 与 openai_chat 为 OpenAI 的两种协议，anthropic_messages 为 Claude Messages 协议，jev 与 laya 为分类接口。"
+      },
       "PacketFileOrigin": {
         "type": "object",
         "required": [
@@ -36917,6 +37976,52 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "context_tokens": {
+            "type": "integer",
+            "minimum": 4096,
+            "maximum": 4000000,
+            "description": "模型的上下文窗口，未填写时按 32768 处理。"
+          },
+          "vision": {
+            "type": "boolean",
+            "description": "模型能识别图片。"
+          },
+          "web_search": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "search_options",
+              "qwen",
+              "zhipu",
+              "deepseek"
+            ],
+            "description": "联网搜索的请求写法，未填写表示不支持。builtin 用于 Responses 与 Claude，其余用于 Chat Completions。"
+          },
+          "search_by_default": {
+            "type": "boolean",
+            "description": "新对话默认联网。"
+          },
+          "structured_output": {
+            "type": "string",
+            "enum": [
+              "json_object",
+              "prompt"
+            ],
+            "description": "未填写时使用严格 JSON Schema。"
+          },
+          "legacy_token_field": {
+            "type": "boolean",
+            "description": "Chat Completions 接口只接受 max_tokens。"
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "description": "思考强度，未填写时使用模型默认。"
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -36924,7 +38029,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["openai_responses", "openai_chat", "jev", "laya"]
+            "enum": ["openai_responses", "openai_chat", "jev", "laya", "anthropic_messages"]
           },
           "base_url": {
             "type": "string",
@@ -36946,12 +38051,12 @@
           "max_output_tokens": {
             "type": "integer",
             "minimum": 64,
-            "maximum": 8192
+            "maximum": 131072
           },
           "timeout_seconds": {
             "type": "integer",
             "minimum": 5,
-            "maximum": 120
+            "maximum": 600
           },
           "daily_requests": {
             "type": "integer",
@@ -37107,7 +38212,7 @@
             ],
             "format": "date-time"
           },
-          "purpose": {"type": "string", "enum": ["connection", "structured", "tool", "stream", "domain"]}
+          "purpose": {"type": "string", "enum": ["connection", "structured", "tool", "stream", "vision", "search", "domain"]}
         },
         "required": [
           "id",
@@ -37122,6 +38227,52 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "context_tokens": {
+            "type": "integer",
+            "minimum": 4096,
+            "maximum": 4000000,
+            "description": "模型的上下文窗口，未填写时按 32768 处理。"
+          },
+          "vision": {
+            "type": "boolean",
+            "description": "模型能识别图片。"
+          },
+          "web_search": {
+            "type": "string",
+            "enum": [
+              "builtin",
+              "search_options",
+              "qwen",
+              "zhipu",
+              "deepseek"
+            ],
+            "description": "联网搜索的请求写法，未填写表示不支持。builtin 用于 Responses 与 Claude，其余用于 Chat Completions。"
+          },
+          "search_by_default": {
+            "type": "boolean",
+            "description": "新对话默认联网。"
+          },
+          "structured_output": {
+            "type": "string",
+            "enum": [
+              "json_object",
+              "prompt"
+            ],
+            "description": "未填写时使用严格 JSON Schema。"
+          },
+          "legacy_token_field": {
+            "type": "boolean",
+            "description": "Chat Completions 接口只接受 max_tokens。"
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "description": "思考强度，未填写时使用模型默认。"
+          },
           "id": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
@@ -37138,7 +38289,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["openai_responses", "openai_chat", "jev", "laya"]
+            "enum": ["openai_responses", "openai_chat", "jev", "laya", "anthropic_messages"]
           },
           "base_url": {
             "type": "string",
@@ -37160,12 +38311,12 @@
           "max_output_tokens": {
             "type": "integer",
             "minimum": 64,
-            "maximum": 8192
+            "maximum": 131072
           },
           "timeout_seconds": {
             "type": "integer",
             "minimum": 5,
-            "maximum": 120
+            "maximum": 600
           },
           "daily_requests": {
             "type": "integer",
@@ -37219,7 +38370,7 @@
             "type": "integer",
             "minimum": 1
           },
-          "purpose": {"type": "string", "enum": ["connection", "structured", "tool", "stream", "domain"]},
+          "purpose": {"type": "string", "enum": ["connection", "structured", "tool", "stream", "vision", "search", "domain"]},
           "evaluation": {"$ref": "#/components/schemas/ModelEvaluationInput"}
         },
         "required": [
@@ -37280,7 +38431,7 @@
       "ModelRoute": {
         "type": "object",
         "properties": {
-          "purpose": {"type": "string", "enum": ["triage", "chat", "report", "rule_generation"]},
+          "purpose": {"type": "string", "enum": ["triage", "chat", "report", "rule_generation", "playbook_draft", "plugin_generation"]},
           "provider_id": {"type": "string", "maxLength": 64},
           "provider_revision": {"type": "integer", "minimum": 0},
           "revision": {"type": "integer", "minimum": 1}
@@ -37291,7 +38442,7 @@
       "ModelRouteChange": {
         "type": "object",
         "properties": {
-          "purpose": {"type": "string", "enum": ["triage", "chat", "report", "rule_generation"]},
+          "purpose": {"type": "string", "enum": ["triage", "chat", "report", "rule_generation", "playbook_draft", "plugin_generation"]},
           "provider_id": {"type": "string", "maxLength": 64},
           "expected_revision": {"type": "integer", "minimum": 0}
         },
@@ -38464,6 +39615,20 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "attachments": {
+            "type": "array",
+            "maxItems": 10,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "随问题发送的附件，只用于对话。"
+          },
+          "web_search": {
+            "type": "boolean",
+            "description": "由模型提供方联网搜索，只用于对话。"
+          },
           "kind": {
             "enum": [
               "chat",
@@ -38515,7 +39680,7 @@
           },
           "question": {
             "type": "string",
-            "maxLength": 4000
+            "maxLength": 20000
           },
           "window": {
             "$ref": "#/components/schemas/AnalysisWindow"
@@ -38550,6 +39715,9 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "chat": {
+            "$ref": "#/components/schemas/AnalysisChatContext"
+          },
           "window": {
             "$ref": "#/components/schemas/AnalysisWindow"
           },
@@ -38601,6 +39769,23 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "text": {
+            "type": "string",
+            "description": "对话的 Markdown 回答，[[编号]] 引用本次统计。报告与草稿没有这一项。"
+          },
+          "links": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/AnalysisLink"
+            },
+            "description": "联网搜索引用的网页。"
+          },
+          "unverified": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "去掉的无效统计编号数。"
+          },
           "summary": {
             "type": "string",
             "maxLength": 1200
@@ -54192,8 +55377,8 @@
           "documentation": {
             "type": "string",
             "minLength": 12,
-            "maxLength": 12288,
-            "description": "UTF-8 不超过 12 KiB。使用占位符代替凭据和真实设备地址。"
+            "maxLength": 262144,
+            "description": "UTF-8 不超过 256 KiB，且不超过所选模型的上下文大小。使用占位符代替凭据和真实设备地址。"
           },
           "allow_context": {
             "type": "boolean",

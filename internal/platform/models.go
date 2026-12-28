@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,6 +22,8 @@ import (
 func (a *API) registerModels(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/models/providers", a.Auth.Require(true, a.modelProviders))
 	m.HandleFunc("POST /api/v1/models/providers", a.Auth.Require(true, a.saveModelProvider))
+	m.HandleFunc("DELETE /api/v1/models/providers/{id}", a.Auth.Require(true, a.deleteModelProvider))
+	m.HandleFunc("POST /api/v1/models/catalog", a.Auth.Require(true, a.modelCatalog))
 	m.HandleFunc("POST /api/v1/models/routes", a.Auth.Require(true, a.saveModelRoute))
 	capacity := make(chan struct{}, 4)
 	m.HandleFunc("POST /api/v1/models/providers/{id}/test", a.Auth.Require(true, func(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +42,8 @@ func modelFailure(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.Fail(w, r, 404, "not_found", "模型提供方不存在或不可访问")
 	case errors.Is(err, store.ErrConflict):
 		httpapi.Fail(w, r, 409, "conflict", "模型配置修订或验证状态已变化，请刷新后核对")
+	case errors.Is(err, store.ErrModelInUse):
+		httpapi.Fail(w, r, 409, "model_in_use", "自动处置策略正在使用这个模型，请先在策略中更换")
 	case errors.Is(err, store.ErrModelQuota):
 		httpapi.Fail(w, r, 429, "model_quota_exceeded", "模型请求额度或并发名额不足，请核对用量与执行记录")
 	case errors.Is(err, llm.ErrConfig), errors.Is(err, outbound.ErrTarget):
@@ -91,6 +96,52 @@ func (a *API) saveModelProvider(w http.ResponseWriter, r *http.Request) {
 	httpapi.JSON(w, 200, item)
 }
 
+func (a *API) deleteModelProvider(w http.ResponseWriter, r *http.Request) {
+	revision, err := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64)
+	if err != nil {
+		httpapi.Fail(w, r, 400, "invalid_request", "需要提供模型配置修订")
+		return
+	}
+	if err := a.DB.RemoveModelProvider(r.Context(), httpapi.Principal(r), r.PathValue("id"), revision, a.Vault, httpapi.RequestID(r)); err != nil {
+		modelFailure(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// modelCatalog 读取提供方公布的模型，供配置时选择。只使用本次填写或已保存的同一目标凭据。
+func (a *API) modelCatalog(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		ProviderID    string `json:"provider_id"`
+		Kind          string `json:"kind"`
+		BaseURL       string `json:"base_url"`
+		APIKey        string `json:"api_key"`
+		AllowExternal bool   `json:"allow_external"`
+	}
+	if httpapi.Decode(w, r, &input) != nil {
+		httpapi.Fail(w, r, 400, "invalid_request", "模型列表参数无效")
+		return
+	}
+	// 读取列表时还没有选定模型，名称和用量限制用占位值通过同一套校验。
+	config, err := a.DB.ModelCatalogConfig(r.Context(), httpapi.Principal(r).TenantID, input.ProviderID, llm.Config{Name: "catalog", Model: "catalog", Kind: input.Kind, BaseURL: input.BaseURL,
+		APIKey: input.APIKey, AllowExternal: input.AllowExternal, MaxOutputTokens: 1024, TimeoutSeconds: 15, DailyRequests: 1}, a.Vault)
+	if err != nil {
+		modelFailure(w, r, err)
+		return
+	}
+	models, result := (llm.Client{Policy: a.Outbound}).Catalog(r.Context(), config)
+	if result.State != "succeeded" {
+		message := map[string]string{"invalid_config": "请先填写有效的 API 地址", "target_denied": "地址不在允许的网络范围内。公网地址需要开启“允许连接公网”", "provider_rejected": "提供方拒绝了请求，请核对 API Key 和地址",
+			"invalid_response": "这个接口没有提供模型列表，请手动填写模型名称"}[result.Code]
+		if message == "" {
+			message = "暂时读不到模型列表，请手动填写模型名称"
+		}
+		httpapi.Fail(w, r, 422, "model_catalog_unavailable", message)
+		return
+	}
+	httpapi.JSON(w, 200, map[string]any{"items": models})
+}
+
 type modelEvaluationInput struct {
 	SampleID     string `json:"sample_id"`
 	Observation  string `json:"observation"`
@@ -134,7 +185,9 @@ func (a *API) testModelProvider(w http.ResponseWriter, r *http.Request) {
 		httpapi.JSON(w, 200, lease.Check)
 		return
 	}
-	work, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	// 带思考的模型和联网搜索需要更久，单独放宽这一个请求的写出期限。
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(75 * time.Second))
+	work, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	client := llm.Client{Policy: a.Outbound}
 	var result llm.Result
 	switch input.Purpose {
@@ -147,7 +200,7 @@ func (a *API) testModelProvider(w http.ResponseWriter, r *http.Request) {
 				result.State, result.Code = "failed", "capability_output_mismatch"
 			}
 		} else {
-			result = client.Generate(work, lease.Config, "你正在执行模型连接验证。请简短回复，不调用工具。", "请回复：连接成功。", 64)
+			result = client.Generate(work, lease.Config, "你正在执行模型连接验证。请简短回复，不调用工具。", "请回复：连接成功。", min(lease.Config.MaxOutputTokens, llm.ProbeTokens))
 		}
 	case "domain":
 		result = input.Evaluation.run(work, client, lease.Config, inputHash)

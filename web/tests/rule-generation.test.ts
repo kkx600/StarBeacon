@@ -586,9 +586,13 @@ describe('规则生成页面操作', () => {
     await click('提交生成');
     expect(document.body.textContent).toContain('填写不超过');
     await describeDetection(input.description);
+    // 没有指定用途时自动选中第一个可用模型，清空后需要重新选择。
+    const picker = selectByPlaceholder(wrapper, '选择支持严格 JSON 输出的模型');
+    expect(picker.props('value')).toBe(analysisProvider.id);
+    await picker.setValue(undefined, 'value');
     await click('提交生成');
     expect(document.body.textContent).toContain('请选择启用且具备凭据的模型');
-    await selectByPlaceholder(wrapper, '选择支持严格 JSON 输出的模型').setValue(analysisProvider.id, 'value');
+    await picker.setValue(analysisProvider.id, 'value');
     await click('提交生成');
     expect(document.body.textContent).toContain('请确认本次检测说明');
     await consent();

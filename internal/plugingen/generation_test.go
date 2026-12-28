@@ -50,7 +50,6 @@ func TestPluginPromptBoundaryAndDocumentDigest(t *testing.T) {
 		func(v *Request) { v.Documentation += "\x00" },
 		func(v *Request) { v.Documentation += string([]byte{0xff}) },
 		func(v *Request) { v.Documentation = strings.Repeat("文", MaxDocumentationBytes) },
-		func(v *Request) { v.Documentation = strings.Repeat("\t", MaxDocumentationBytes-50) + fixtureDoc },
 	} {
 		input := inputFor("health")
 		bad(&input)
