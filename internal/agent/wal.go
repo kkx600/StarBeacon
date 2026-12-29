@@ -93,7 +93,8 @@ func OpenWAL(path, tenant, sensor, registration string, maxBytes uint64) (*WAL, 
 	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 		return nil, e
 	}
-	db, e := bolt.Open(path, 0600, &bolt.Options{Timeout: time.Second})
+	// 断网积压排空后会留下大量空闲页。空闲页列表不随每次提交写盘，打开时重新扫描得到，提交速度不再受曾经的积压影响。
+	db, e := bolt.Open(path, 0600, &bolt.Options{Timeout: time.Second, NoFreelistSync: true, FreelistType: bolt.FreelistMapType})
 	if e != nil {
 		return nil, e
 	}
@@ -208,10 +209,7 @@ func (w *WAL) AppendBatch(source Source, entries []Entry) error {
 			if e != nil {
 				return e
 			}
-			p, e := json.Marshal(Pending{entry.Route, data})
-			if e != nil {
-				return e
-			}
+			p := Pending{entry.Route, data}.encode()
 			if n > w.MaxBytes || uint64(len(p)) > w.MaxBytes-n {
 				return ErrWALFull
 			}
@@ -267,8 +265,8 @@ func (w *WAL) nextEligible(stream string, after uint64, delayed map[datasource.K
 			}
 		}
 		for scanned := 0; k != nil && scanned < 2048; scanned++ {
-			var p Pending
-			if e := json.Unmarshal(v, &p); e != nil {
+			p, e := decodePending(v)
+			if e != nil {
 				return e
 			}
 			if len(delayed) == 0 && len(b.Records) != 0 && b.RouteToken != p.Route {
@@ -329,8 +327,8 @@ func (w *WAL) Confirm(b *sensorv1.EventBatch, ack *sensorv1.IngestAck) error {
 			if raw == nil {
 				continue
 			}
-			var p Pending
-			if e := json.Unmarshal(raw, &p); e != nil {
+			p, e := decodePending(raw)
+			if e != nil {
 				return e
 			}
 			want, e := proto.Marshal(r)

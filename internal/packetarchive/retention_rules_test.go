@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -135,5 +136,36 @@ func TestCaptureSkipsRuleTrafficBeforeDiskAndCountsIt(t *testing.T) {
 	}
 	if last.DurablePackets != uint64(len(frames)) {
 		t.Fatal("按规则跳过的报文没有计入已处理数", last.DurablePackets, len(frames))
+	}
+}
+
+func TestSealedSegmentsReleaseUnusedReservation(t *testing.T) {
+	s, _ := testSpool(t)
+	s.SegmentBytes, s.Quota = 16<<20, 64<<20
+	s.RetentionFile = filepath.Join(t.TempDir(), "retention.json")
+	if err := EnsureRetentionFile(s.RetentionFile); err != nil {
+		t.Fatal(err)
+	}
+	installRetention(t, s, `{"network_domain":"kept","revision":2,"mode":"full"}`)
+	if err := EnsureRetentionFile(s.RetentionFile); err != nil {
+		t.Fatal(err)
+	}
+	if o, err := s.RetentionObservation(); err != nil || o.Policy.NetworkDomain != "kept" {
+		t.Fatal("已有的策略被默认内容覆盖", o, err)
+	}
+	at := captureHeader().StartedAt
+	pending := hotRetention(t, s, "small_segment", at, ruleSessions(t, at, 40001))
+	full, err := s.Reserved()
+	if err != nil || full != s.SegmentBytes*3+packetReservationOverhead {
+		t.Fatal("写入期间没有按上限预留", full, err)
+	}
+	sealRetention(t, pending, at.Add(time.Second))
+	sealed, err := s.Reserved()
+	if err != nil || sealed >= full/2 || sealed < 3*20*400 {
+		t.Fatal("封存后没有按实际大小占用", sealed, full, err)
+	}
+	row, _ := retainedRecord(t, s, pending.ID)
+	if row.State != "ready" || row.Capture.Packets != 20 {
+		t.Fatal("缩减后不能完成归档", row.State, row.Capture.Packets)
 	}
 }

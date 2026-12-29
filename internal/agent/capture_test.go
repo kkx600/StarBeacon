@@ -112,7 +112,7 @@ func TestCaptureRenderOwnsProcessOutputsAndPassivelyCaptures(t *testing.T) {
 	s := &CaptureSupervisor{Engine: e, WAL: e.WAL, root: filepath.Dir(e.Config.StatePath), base: map[string]any{"run-as": map[string]any{"user": "unknown"}, "pid-file": "/external/pid", "outputs": []any{"external-log"},
 		"stream": map[string]any{"memcap": "64 MiB", "reassembly": map[string]any{"depth": "4 MiB"}}, "app-layer": map[string]any{"protocols": map[string]any{"rdp": nil}}}}
 	promiscuous := false
-	raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0", "capture1"}, Threads: 2, BPFFilter: "tcp port 80", Promiscuous: &promiscuous})
+	raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0", "capture1"}, Threads: 2, BPFFilter: "tcp port 80", Promiscuous: &promiscuous}, largeHost)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestCaptureRenderOwnsProcessOutputsAndPassivelyCaptures(t *testing.T) {
 		t.Fatal("生成配置污染了原模板")
 	}
 	s.base = map[string]any{"vars": nil, "detect": map[string]any{"profile": "high", "sgh-mpm-caching": "no", "sgh-mpm-caching-path": "/var/lib/suricata/cache"}}
-	if raw, err = s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 64, Promiscuous: &promiscuous}); err != nil || strings.Count(string(raw), ": 1 MiB") != 3 || !strings.Contains(string(raw), "ring-size: 6250\n") {
+	if raw, err = s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 64, Promiscuous: &promiscuous}, largeHost); err != nil || strings.Count(string(raw), ": 1 MiB") != 3 || !strings.Contains(string(raw), "ring-size: 6250\n") {
 		t.Fatal("模板没有给出重组深度时未使用默认值，或抓包环超出总量", err)
 	}
 }
@@ -384,13 +384,50 @@ func TestNativeCaptureBPFCompilerRejectsFilterBeforeProcessRestart(t *testing.T)
 	}
 }
 
+var largeHost = budgetFor(64<<30, 32)
+
+func TestCaptureBudgetFitsSmallHosts(t *testing.T) {
+	for _, c := range []struct {
+		memory      uint64
+		processors  int
+		threads     int
+		archive     int
+		reassembly  string
+		perThread   int
+		description string
+	}{
+		{0, 8, 4, 256, "1 GiB", 50_000, "读取不到内存"},
+		{16_368_000 << 10, 8, 4, 256, "1 GiB", 50_000, "标称 16 GB"},
+		{8_131_000 << 10, 4, 4, 128, "512 MiB", 50_000, "标称 8 GB"},
+		{4_009_000 << 10, 2, 2, 64, "256 MiB", 30_000, "标称 4 GB"},
+		{2 << 30, 1, 1, 64, "256 MiB", 30_000, "单核"},
+	} {
+		if b := budgetFor(c.memory, c.processors); b.Threads != c.threads || b.ArchiveMiB != c.archive || b.Reassembly != c.reassembly || b.Ring != c.perThread || b.Uploads < 1 {
+			t.Error(c.description, b)
+		}
+	}
+	e := captureFixture(t)
+	promiscuous := false
+	s := &CaptureSupervisor{Engine: e, WAL: e.WAL, root: t.TempDir(), base: map[string]any{"stream": map[string]any{"memcap": "2 GiB"}}}
+	raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0", "capture1"}, Threads: 2, Promiscuous: &promiscuous}, budgetFor(4<<30, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 用户在模板里给出更大的值时不缩小，抓包环按两个网卡共四个线程分摊。
+	for _, want := range []string{"memcap: 2 GiB\n", "memcap: 256 MiB\n", "memcap: 128 MiB\n", "hash-size: 65536\n", "ring-size: 15000\n"} {
+		if !strings.Contains(string(raw), want) {
+			t.Error("小内存主机的引擎配置缺少", want)
+		}
+	}
+}
+
 func TestCaptureRaisesOnlyInsufficientReassemblyMemory(t *testing.T) {
 	e := captureFixture(t)
 	s := &CaptureSupervisor{Engine: e, WAL: e.WAL, root: t.TempDir()}
 	promiscuous := false
 	for value, want := range map[any]any{nil: "1 GiB", "256 MiB": "1 GiB", "256mb": "1 GiB", 67108864: "1 GiB", "4 GiB": "4 GiB", "2gb": "2gb", 0: 0, "无效": "无效"} {
 		s.base = map[string]any{"stream": map[string]any{"reassembly": map[string]any{"memcap": value}}}
-		raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous})
+		raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous}, largeHost)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -414,7 +451,7 @@ func TestCaptureRaisesFlowAndSessionMemory(t *testing.T) {
 		{"2 GiB", "1gb", 1 << 20, "2 GiB", "1gb", 1 << 20},
 	} {
 		s.base = map[string]any{"flow": map[string]any{"memcap": c.flow, "hash-size": c.rows}, "stream": map[string]any{"memcap": c.session}}
-		raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous})
+		raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous}, largeHost)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -445,7 +482,7 @@ func TestNativeCaptureConfigurationRecordsFileDigests(t *testing.T) {
 		t.Fatal(err)
 	}
 	promiscuous := false
-	rendered, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous})
+	rendered, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous}, largeHost)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -134,7 +134,7 @@ func (w *WAL) Health(ctx context.Context, path string) model.HostHealth {
 		h.ProbeDrain = w.probeDrain()
 	}
 	if rulesPath != "" {
-		if hash, err := ruleFileDigest(rulesPath, control.MaxRuleText); err == nil {
+		if hash, err := observedFiles.digest(rulesPath, control.MaxRuleText); err == nil {
 			h.RegisteredRulesSHA256 = hash
 		} else {
 			h.RegisteredRulesAvailable = false

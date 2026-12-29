@@ -77,10 +77,7 @@ func (w *WAL) appendDeviceAlerts(plugin, name, device, expected, route string, p
 			if err != nil {
 				return err
 			}
-			body, err := json.Marshal(Pending{Route: route, Record: wire})
-			if err != nil {
-				return err
-			}
+			body := Pending{Route: route, Record: wire}.encode()
 			if size > w.MaxBytes || uint64(len(body)) > w.MaxBytes-size {
 				return ErrWALFull
 			}

@@ -127,7 +127,7 @@ func TestWALBatchesDoNotMixRoutesOrExceedBudgets(t *testing.T) {
 }
 
 func TestWALCorruptionFailsClosedAndPreservesUnconfirmedRecords(t *testing.T) {
-	for _, mode := range []string{"json", "protobuf", "changed_route", "changed_record", "count_zero", "bytes_zero"} {
+	for _, mode := range []string{"encoding", "protobuf", "changed_route", "changed_record", "count_zero", "bytes_zero"} {
 		t.Run(mode, func(t *testing.T) {
 			w, r, _ := readerFor(t, 1024*1024)
 			if err := r.Poll(context.Background()); err != nil {
@@ -141,12 +141,12 @@ func TestWALCorruptionFailsClosedAndPreservesUnconfirmedRecords(t *testing.T) {
 				b := tx.Bucket([]byte("alerts"))
 				k := key(batch.Records[0].Sequence)
 				raw := b.Get(k)
-				var v Pending
-				if err := json.Unmarshal(raw, &v); err != nil {
+				v, err := decodePending(raw)
+				if err != nil {
 					return err
 				}
 				switch mode {
-				case "json":
+				case "encoding":
 					return b.Put(k, []byte("{"))
 				case "protobuf":
 					v.Record = []byte{0xff}
@@ -161,15 +161,11 @@ func TestWALCorruptionFailsClosedAndPreservesUnconfirmedRecords(t *testing.T) {
 				case "bytes_zero":
 					return tx.Bucket([]byte("meta")).Put([]byte("pending_bytes"), key(0))
 				}
-				replacement, err := json.Marshal(v)
-				if err != nil {
-					return err
-				}
-				return b.Put(k, replacement)
+				return b.Put(k, v.encode())
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if mode == "json" || mode == "protobuf" {
+			if mode == "encoding" || mode == "protobuf" {
 				if _, err = w.Next("alerts"); err == nil {
 					t.Fatal("损坏持久队列仍生成上传批次")
 				}

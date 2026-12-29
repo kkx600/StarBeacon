@@ -91,7 +91,7 @@ func (p *ProtocolInspector) Observe(ctx context.Context) (result *protocolcap.Re
 	if err != nil {
 		return protocolFailure("native_protocol_inventory_unavailable")
 	}
-	binarySHA, err := ruleFileDigest(binary, 256*1024*1024)
+	binarySHA, err := observedFiles.digest(binary, 256*1024*1024)
 	if err != nil {
 		return protocolFailure("native_protocol_inventory_unavailable")
 	}
@@ -173,7 +173,7 @@ func (p *ProtocolInspector) inspect(ctx context.Context, binary, binarySHA strin
 		return protocolFailure("native_protocol_inventory_unavailable")
 	}
 	current, err := readRegularBounded(e.Config.SuricataConfig, 1024*1024, false)
-	currentBinarySHA, binaryErr := ruleFileDigest(binary, 256*1024*1024)
+	currentBinarySHA, binaryErr := observedFiles.digest(binary, 256*1024*1024)
 	currentActive, currentSource := p.captureSource(configSHA)
 	if err != nil || binaryErr != nil || currentBinarySHA != binarySHA || control.Digest(current) != configSHA || active != currentActive || source != currentSource {
 		return protocolFailure("protocol_observation_changed")

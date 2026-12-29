@@ -21,6 +21,8 @@ UMask=0077
 NoNewPrivileges=true
 CapabilityBoundingSet=CAP_NET_RAW
 AmbientCapabilities=CAP_NET_RAW
+# 允许检测引擎使用更高的调度优先级，处理器不足时先保证检测。
+LimitNICE=-10
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true

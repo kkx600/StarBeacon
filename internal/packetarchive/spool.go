@@ -459,6 +459,9 @@ func (s *Spool) untrackedBytes(tx *bolt.Tx) (int64, error) {
 // 保留既有暂存账目的三份归档和固定目录预留，允许重启后继续处理旧记录。
 const packetReservationOverhead = packetpolicy.SegmentReserveOverhead
 
+// 裁剪后的副本会改写段头，可能比原始文件略大，写入时的上限也不能低于 1 MiB。
+const sealedMargin = 1 << 20
+
 func (s *Spool) Begin(header Capture) (*PendingCapture, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -649,6 +652,15 @@ func (p *PendingCapture) Seal(ended time.Time, termination string, drops *uint64
 	}
 	p.closed = true
 	c, err := p.Recorder.Seal(ended, termination, drops)
+	var size int64
+	if err == nil {
+		var info os.FileInfo
+		if info, err = p.File.Stat(); err == nil {
+			size = info.Size()
+			// 归还文件末尾之后预先分配的空间。
+			err = p.File.Truncate(size)
+		}
+	}
 	if err == nil {
 		err = p.File.Sync()
 	}
@@ -686,6 +698,8 @@ func (p *PendingCapture) Seal(ended time.Time, termination string, drops *uint64
 			row.Code = plan.Degradation
 		}
 		row.State, row.Capture = "sealed", c
+		// 原始大小已经确定，不再按整段上限预留。流量较小或平台长时间断开时，同样的额度可以多保存很多段。
+		row.ReservedBytes = min(row.ReservedBytes, (size+sealedMargin)*3+packetReservationOverhead)
 		return nil
 	})
 }

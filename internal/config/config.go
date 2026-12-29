@@ -277,7 +277,14 @@ func Load(role string) (Config, error) {
 	if c.PacketCapture && (role != "agent" || !c.CaptureManaged) {
 		return c, fmt.Errorf("原包捕获要求采集器托管网卡配置")
 	}
-	c.PacketRetentionFile = env("PACKET_RETENTION_FILE", "")
+	// 采集器默认管理留存策略，页面据此提供策略和自定义规则。填写 off 时关闭，全部原样保存。
+	retention := ""
+	if c.Mode == "production" && c.PacketCapture && c.StatePath != "" {
+		retention = filepath.Join(filepath.Dir(c.StatePath), "packet-retention.json")
+	}
+	if c.PacketRetentionFile = env("PACKET_RETENTION_FILE", retention); c.PacketRetentionFile == "off" {
+		c.PacketRetentionFile = ""
+	}
 	if c.PacketRetentionFile != "" && (!c.PacketCapture || !filepath.IsAbs(c.PacketRetentionFile)) {
 		return c, fmt.Errorf("SB_PACKET_RETENTION_FILE 要求托管原包捕获和绝对路径")
 	}

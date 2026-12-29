@@ -84,7 +84,7 @@ func (m *EngineMonitor) Observe(ctx context.Context) (result *enginehealth.Repor
 	if err != nil {
 		return engineReport("unavailable", "engine_process_unverified")
 	}
-	rules, err := readRegularBounded(e.Config.SuricataRulesPath, control.MaxRuleText, false)
+	rules, err := observedFiles.record(e.Config.SuricataRulesPath, control.MaxRuleText, true)
 	if err != nil {
 		return engineReport("unavailable", "registered_rules_unavailable")
 	}
@@ -92,20 +92,20 @@ func (m *EngineMonitor) Observe(ctx context.Context) (result *enginehealth.Repor
 	if err != nil {
 		return engineReport("unavailable", "engine_ruleset_unavailable")
 	}
-	loaded, failed, err := observedRuleset(stats, ruleCount(string(rules)))
+	loaded, failed, err := observedRuleset(stats, rules.rules)
 	if err != nil {
 		return engineReport("unavailable", "engine_ruleset_mismatch")
 	}
 	after, err := e.engineIdentity(call)
-	actual, readErr := readRegularBounded(e.Config.SuricataRulesPath, control.MaxRuleText, false)
-	if err != nil || readErr != nil || before != after || control.Digest(actual) != control.Digest(rules) || call.Err() != nil {
+	current, readErr := identify(e.Config.SuricataRulesPath)
+	if err != nil || readErr != nil || before != after || current != rules.identity || call.Err() != nil {
 		return engineReport("unavailable", "engine_observation_changed")
 	}
 	source := "registered_process"
 	if e.Capture != nil {
 		source = "managed_process"
 	}
-	return &enginehealth.Report{SchemaVersion: enginehealth.Schema, State: "observed", Source: source, ObservedAt: time.Now().UTC(), PID: before.PID, StartedAt: time.UnixMilli(before.Started).UTC(), ConfigSHA256: before.ConfigSHA256, RulesSHA256: control.Digest(rules), FileRuleCount: ruleCount(string(rules)), RulesLoaded: loaded, RulesFailed: failed}
+	return &enginehealth.Report{SchemaVersion: enginehealth.Schema, State: "observed", Source: source, ObservedAt: time.Now().UTC(), PID: before.PID, StartedAt: time.UnixMilli(before.Started).UTC(), ConfigSHA256: before.ConfigSHA256, RulesSHA256: rules.digest, FileRuleCount: rules.rules, RulesLoaded: loaded, RulesFailed: failed}
 }
 
 type engineIdentity struct {

@@ -17,6 +17,8 @@ services:
       - seccomp=${SB_RELEASE:?}/docker/bubblewrap-seccomp.json
       - apparmor=${SB_APPARMOR:-unconfined}
       - systempaths=unconfined
+    # 允许检测引擎使用更高的调度优先级（20 减去此值），处理器不足时先保证检测。
+    ulimits: {nice: 30}
     env_file: /etc/starbeacon/collector.env
     environment:
       PATH: /etc/starbeacon/libexec:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin

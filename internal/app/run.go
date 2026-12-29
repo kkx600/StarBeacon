@@ -27,6 +27,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/console"
 	"github.com/kkx600/StarBeacon/internal/control"
 	"github.com/kkx600/StarBeacon/internal/governance"
+	"github.com/kkx600/StarBeacon/internal/hostmetrics"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/ingest"
 	"github.com/kkx600/StarBeacon/internal/jobs"
@@ -64,6 +65,8 @@ func Main(role string) {
 		slog.Error("配置不合法", "reason", e)
 		os.Exit(1)
 	}
+	// 平台三个程序与依赖服务同机时，按默认的回收方式堆可能长到存活数据的两倍，小内存主机会因此不足。
+	hostmetrics.LimitMemory(8, 384<<20)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if e = Run(ctx, role, c); e != nil && !errors.Is(e, context.Canceled) {

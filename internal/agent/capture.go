@@ -31,9 +31,6 @@ import (
 
 var ErrCaptureBusy = errors.New("采集配置或规则事务正在执行")
 
-// 标准档 500 Mbit/s 以大文件为主时，两个线程会因分配不均丢包，四个线程不丢。
-const defaultCaptureThreads = 4
-
 type CaptureSettings control.CaptureSettings
 
 type CaptureState struct {
@@ -64,7 +61,7 @@ func (s *CaptureSettings) normalize() error {
 		return errors.New("采集参数格式无效")
 	}
 	if s.Threads == 0 {
-		s.Threads = defaultCaptureThreads
+		s.Threads = hostBudget().Threads
 	}
 	if s.Promiscuous == nil {
 		value := true
@@ -199,7 +196,7 @@ func NewCaptureSupervisor(engine *Engine) (*CaptureSupervisor, error) {
 		return nil, err
 	}
 	s := &CaptureSupervisor{Engine: engine, WAL: engine.WAL, root: root, base: base, thresholdBase: thresholdBase}
-	s.state = CaptureState{CaptureSettings: CaptureSettings{Interfaces: []string{}, Threads: defaultCaptureThreads}, Managed: true, Status: "stopped"}
+	s.state = CaptureState{CaptureSettings: CaptureSettings{Interfaces: []string{}, Threads: hostBudget().Threads}, Managed: true, Status: "stopped"}
 	saved, err := s.WAL.LocalConfig()
 	if err != nil || json.Unmarshal(saved, &s.state) != nil {
 		return nil, errors.New("持久采集配置不可读取")
@@ -410,7 +407,7 @@ func (s *CaptureSupervisor) apply(ctx context.Context) {
 		s.failure("capture_spool_full")
 		return
 	}
-	raw, err := s.render(settings.CaptureSettings)
+	raw, err := s.render(settings.CaptureSettings, hostBudget())
 	if err != nil {
 		s.failure("capture_template_invalid")
 		return
@@ -507,7 +504,7 @@ func (s *CaptureSupervisor) suspend(ctx context.Context) {
 	s.mu.Unlock()
 }
 
-func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
+func (s *CaptureSupervisor) render(settings CaptureSettings, budget captureBudget) ([]byte, error) {
 	base := make(map[string]any, len(s.base))
 	for key, value := range s.base {
 		base[key] = value
@@ -524,9 +521,9 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	base["capture"] = map[string]any{"checksum-validation": "all", "disable-offloading": false}
 	hash := fnv.New32a()
 	_, _ = hash.Write([]byte(s.WAL.SensorID))
-	// 引擎默认的抓包环在 500 Mbit/s 下会因短时积压丢包。每线程最多 5 万包，约占 110 MiB，多线程多网卡时按总量分摊。
+	// 引擎默认的抓包环在 500 Mbit/s 下会因短时积压丢包。5 万包约占 110 MiB，多线程多网卡时按总量分摊。
 	// 抓包块每 10 毫秒交付一次，未装满也占用一块。线程多、单线程流量小时，小块才能让同样的内存缓冲更久。
-	ring := min(50_000, 400_000/max(1, len(settings.Interfaces)*settings.Threads))
+	ring := min(budget.Ring, budget.RingTotal/max(1, len(settings.Interfaces)*settings.Threads))
 	var interfaces []any
 	for i, name := range settings.Interfaces {
 		value := map[string]any{"interface": name, "threads": settings.Threads, "cluster-id": int((hash.Sum32()+uint32(i))%65000) + 1, "cluster-type": "cluster_flow", "defrag": true, "use-mmap": true, "tpacket-v3": true, "ring-size": ring, "block-size": 256 << 10, "disable-promisc": !*settings.Promiscuous, "checksum-checks": "kernel"}
@@ -543,17 +540,17 @@ func (s *CaptureSupervisor) render(settings CaptureSettings) ([]byte, error) {
 	}
 	// 模板的会话内存按小流量设置，用完后引擎不再跟踪新会话，且不计为丢包。
 	// 已关闭的会话保留 60 秒，500 Mbit/s 稳态重组约占 400 MiB。扫描或大量短连接每秒可新建数万条流，流表需要更大的空间。
-	raiseMemcap(reassembly, "1 GiB")
+	raiseMemcap(reassembly, budget.Reassembly)
 	stream := configSection(base, "stream")
-	raiseMemcap(stream, "256 MiB")
+	raiseMemcap(stream, budget.Stream)
 	if stream["midstream"] == nil {
 		// 引擎启动前已建立的长连接没有握手，默认不跟踪，既识别不出协议也不参与检测。
 		stream["midstream"] = true
 	}
 	flow := configSection(base, "flow")
-	raiseMemcap(flow, "512 MiB")
-	if rows := engineSize(flow["hash-size"]); rows < 1<<18 {
-		flow["hash-size"] = 1 << 18
+	raiseMemcap(flow, budget.Flow)
+	if rows := engineSize(flow["hash-size"]); rows < float64(budget.FlowRows) {
+		flow["hash-size"] = budget.FlowRows
 	}
 	if detect, ok := base["detect"].(map[string]any); ok || base["detect"] == nil {
 		detect = maps.Clone(detect)
@@ -711,8 +708,9 @@ func (s *CaptureSupervisor) launch(ctx context.Context, raw []byte, revision uin
 func startCaptureProcess(command *exec.Cmd, done chan struct{}) error {
 	started := make(chan error, 1)
 	go func() {
+		// 不解除绑定：线程提高过优先级，随协程结束一并退出，不能再交给其他协程使用。
 		runtime.LockOSThread()
-		defer runtime.UnlockOSThread()
+		favourCaptureProcess()
 		err := command.Start()
 		started <- err
 		if err == nil {

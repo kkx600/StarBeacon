@@ -335,6 +335,41 @@ func TestPacketControllerUploadCancellationAndInvalidReceiptQuarantine(t *testin
 	}
 }
 
+func TestPacketUploadYieldsWhileDetectionIsBehind(t *testing.T) {
+	p, _ := packetControllerFixture(t)
+	p.Config.CaptureSpoolBytes = 1 << 30
+	localPacketFixture(t, p, "packet_waiting", false)
+	unread := func(bytes string) {
+		p.Capture.mu.Lock()
+		p.Capture.state.SpoolBytes = bytes
+		p.Capture.mu.Unlock()
+	}
+	unread("300000000")
+	started := make(chan struct{}, 1)
+	client := packetProtocolClient(t, &packetProtocolServer{gate: func() {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- p.Upload(ctx, client) }()
+	select {
+	case <-started:
+		t.Fatal("检测日志积压时仍开始处理原包")
+	case <-time.After(700 * time.Millisecond):
+	}
+	unread("1000")
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("积压消化后没有恢复处理")
+	}
+	cancel()
+	<-done
+}
+
 func TestPacketUploadRunsSegmentsInParallelAndIsolatesFailure(t *testing.T) {
 	p, _ := packetControllerFixture(t)
 	ids := []string{"packet_a", "packet_b", "packet_c", "packet_d"}
@@ -342,12 +377,13 @@ func TestPacketUploadRunsSegmentsInParallelAndIsolatesFailure(t *testing.T) {
 		localPacketFixture(t, p, id, false)
 	}
 	var arrived sync.WaitGroup
+	packetUploads := hostBudget().Uploads
 	arrived.Add(packetUploads)
 	var entries atomic.Int32
 	together := make(chan struct{})
 	go func() { arrived.Wait(); close(together) }()
 	client := packetProtocolClient(t, &packetProtocolServer{reject: "packet_a", gate: func() {
-		if entries.Add(1) <= packetUploads {
+		if int(entries.Add(1)) <= packetUploads {
 			arrived.Done()
 		}
 		select {

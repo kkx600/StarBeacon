@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"os"
@@ -53,76 +54,123 @@ func uploadInterval(batch *sensorv1.EventBatch) time.Duration {
 	return 500 * time.Millisecond
 }
 
+// uploadWindow 是同一数据流同时等待确认的批次数。往返较慢或平台写入较慢时，逐批等待跟不上高流量。
+// 告警和日志数量少，按顺序逐批发送。
+func uploadWindow(streamID string) int {
+	if streamID == "context" {
+		return 4
+	}
+	return 1
+}
+
+// deliver 发送一批并在平台确认后从本地删除。wait 大于 0 表示平台要求其中一个来源稍后再发。
+func deliver(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, b *sensorv1.EventBatch) (source datasource.Key, wait time.Duration, err error) {
+	call, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if b.StreamId == "logs" && b.RouteToken == "" {
+		route, err := client.GetRoute(call, &sensorv1.RouteRequest{StreamId: b.StreamId})
+		if err != nil {
+			return source, 0, err
+		}
+		if route.TenantId != wal.TenantID || route.StreamId != b.StreamId || route.Token == "" || route.ExpiresAt == nil || !route.ExpiresAt.AsTime().After(time.Now()) {
+			return source, 0, fmt.Errorf("日志路由身份无效")
+		}
+		if err := wal.BindSyslogRoute(b, route.Token); err != nil {
+			return source, 0, err
+		}
+	}
+	stream, err := client.UploadEvents(call)
+	if err != nil {
+		return source, 0, err
+	}
+	defer func() { _ = stream.CloseSend() }()
+	// 发送失败的真正原因由接收端返回。
+	if err = stream.Send(b); err == nil || errors.Is(err, io.EOF) {
+		var ack *sensorv1.IngestAck
+		if ack, err = stream.Recv(); err == nil {
+			err = wal.Confirm(b, ack)
+		}
+	}
+	if status.Code(err) == codes.ResourceExhausted {
+		source, wait = sourceWait(stream.Trailer(), b)
+	}
+	return source, wait, err
+}
+
 func upload(ctx context.Context, client sensorv1.SensorServiceClient, wal *WAL, streamID string) {
+	type outcome struct {
+		source datasource.Key
+		wait   time.Duration
+		err    error
+	}
+	window := uploadWindow(streamID)
+	results := make(chan outcome, window)
+	inflight := 0
+	defer func() {
+		for ; inflight > 0; inflight-- {
+			<-results
+		}
+	}()
 	backoff := time.Second
 	delayed := map[datasource.Key]time.Time{}
+	// after 是已经读出的最后序号。rewind 表示要从最早的未确认记录重新读取，须等在途批次全部结束，避免同一记录重复发送。
 	var after uint64
+	rewind := false
+	ready := time.Now()
 	for ctx.Err() == nil {
-		now := time.Now()
 		for key, until := range delayed {
-			if !now.Before(until) {
+			if !time.Now().Before(until) {
 				delete(delayed, key)
-				after = 0
+				rewind = true
 			}
 		}
-		b, through, e := wal.nextEligible(streamID, after, delayed)
-		if e == nil && b == nil {
-			after = through
-			if !pause(ctx, 200*time.Millisecond) {
-				return
-			}
-			continue
+		if rewind && inflight == 0 {
+			after, rewind = 0, false
 		}
-		if e == nil {
-			call, cancel := context.WithTimeout(ctx, 20*time.Second)
-			if streamID == "logs" && b.RouteToken == "" {
-				route, err := client.GetRoute(call, &sensorv1.RouteRequest{StreamId: streamID})
-				if err != nil {
-					e = err
-				} else if route.TenantId != wal.TenantID || route.StreamId != streamID || route.Token == "" || route.ExpiresAt == nil || !route.ExpiresAt.AsTime().After(time.Now()) {
-					e = fmt.Errorf("日志路由身份无效")
-				} else {
-					e = wal.BindSyslogRoute(b, route.Token)
-				}
-			}
-			var stream grpc.BidiStreamingClient[sensorv1.EventBatch, sensorv1.IngestAck]
-			if e == nil {
-				stream, e = client.UploadEvents(call)
-			}
-			if e == nil {
-				e = stream.Send(b)
-			}
-			if e == nil {
-				var ack *sensorv1.IngestAck
-				ack, e = stream.Recv()
-				if e == nil {
-					e = wal.Confirm(b, ack)
-				}
-			}
-			if stream != nil {
-				_ = stream.CloseSend()
-			}
-			cancel()
-			if stream != nil && status.Code(e) == codes.ResourceExhausted && len(delayed) < 500 {
-				if key, wait := sourceWait(stream.Trailer(), b); wait > 0 {
-					delayed[key] = time.Now().Add(wait)
-					continue
-				}
-			}
-		}
-		if e != nil {
-			slog.Warn("事件上报待重试", "stream", streamID, "error", e)
+		fail := func(err error) {
+			slog.Warn("事件上报待重试", "stream", streamID, "error", err)
 			wal.setFailure("upload_"+streamID+"_unavailable", true)
-			if !pause(ctx, backoff+time.Duration(rand.Int64N(int64(backoff/2)))) {
-				return
+			ready = time.Now().Add(backoff + time.Duration(rand.Int64N(int64(backoff/2))))
+			backoff, rewind = min(backoff*2, transport.RetryLimit), true
+		}
+		for !rewind && inflight < window && !time.Now().Before(ready) {
+			b, through, err := wal.nextEligible(streamID, after, delayed)
+			if err != nil {
+				fail(err)
+				break
 			}
-			backoff = min(backoff*2, transport.RetryLimit)
-		} else {
-			backoff = time.Second
-			wal.setFailure("upload_"+streamID+"_unavailable", false)
-			if wait := uploadInterval(b); wait > 0 && !pause(ctx, wait) {
-				return
+			if b == nil {
+				after, ready = through, time.Now().Add(200*time.Millisecond)
+				break
 			}
+			after = b.Records[len(b.Records)-1].Sequence
+			// 数据不多时合并发送，不为零散事件反复提交。
+			ready = time.Now().Add(uploadInterval(b))
+			inflight++
+			go func() {
+				source, wait, err := deliver(ctx, client, wal, b)
+				results <- outcome{source, wait, err}
+			}()
+		}
+		var timer <-chan time.Time
+		if inflight < window && (!rewind || inflight == 0) {
+			timer = time.After(time.Until(ready))
+		}
+		select {
+		case done := <-results:
+			inflight--
+			switch {
+			case done.wait > 0 && len(delayed) < 500:
+				delayed[done.source], rewind = time.Now().Add(done.wait), true
+			case done.err != nil:
+				fail(done.err)
+			case !rewind:
+				backoff = time.Second
+				wal.setFailure("upload_"+streamID+"_unavailable", false)
+			}
+		case <-timer:
+		case <-ctx.Done():
+			return
 		}
 	}
 }

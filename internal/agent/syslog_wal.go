@@ -56,10 +56,7 @@ func (w *WAL) AppendSyslogBatch(items []SyslogInput) error {
 			if err != nil {
 				return err
 			}
-			saved, err := json.Marshal(Pending{Record: data})
-			if err != nil {
-				return err
-			}
+			saved := Pending{Record: data}.encode()
 			size := uint64(len(saved) + 64)
 			if pending > w.MaxBytes || size > w.MaxBytes-pending || logs > w.MaxBytes/4 || size > w.MaxBytes/4-logs {
 				return ErrWALFull
@@ -107,8 +104,8 @@ func (w *WAL) BindSyslogRoute(batch *sensorv1.EventBatch, token string) error {
 		bucket := tx.Bucket([]byte("logs"))
 		for _, r := range candidate.Records {
 			raw := bucket.Get(key(r.Sequence))
-			var p Pending
-			if len(raw) == 0 || json.Unmarshal(raw, &p) != nil || p.Route != "" {
+			p, e := decodePending(raw)
+			if e != nil || p.Route != "" {
 				return fmt.Errorf("日志待传路由已经变化")
 			}
 			want, e := proto.Marshal(r)
@@ -119,9 +116,12 @@ func (w *WAL) BindSyslogRoute(batch *sensorv1.EventBatch, token string) error {
 				return fmt.Errorf("日志待传内容已经变化")
 			}
 			p.Route = token
-			saved, e := json.Marshal(p)
-			if e != nil {
-				return e
+			saved := p.encode()
+			if raw[0] == '{' {
+				// 早期版本留下的记录沿用原格式，占用才与入队时预留的一致。
+				if saved, e = json.Marshal(p); e != nil {
+					return e
+				}
 			}
 			if len(saved) != len(raw)+64 {
 				return fmt.Errorf("日志路由预留不一致")

@@ -2,7 +2,9 @@ package packetarchive
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"os"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
@@ -35,6 +37,22 @@ const (
 var retentionPolicies = []byte("packet_retention_policies")
 
 type RetentionPolicy = packetpolicy.Policy
+
+// EnsureRetentionFile 在首次启动时建立默认策略，即智能留存。已有的文件保持不变，修改由页面或平台提交。
+func EnsureRetentionFile(path string) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = file.WriteString(`{"network_domain":"default","revision":1}` + "\n")
+	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
+		_ = os.Remove(path)
+	}
+	return err
+}
 
 func readRetentionPolicy(path string) (RetentionPolicy, error) {
 	policy := RetentionPolicy{Mode: RetentionSmart, PlainBytes: 1 << 20}

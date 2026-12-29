@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -56,6 +57,11 @@ func NewPacketArchiveController(c config.Config, w *WAL, capture *CaptureSupervi
 	spool, err := packetarchive.NewSpool(w.DB, c.PacketDir, w.TenantID, w.SensorID, w.RegistrationID, c.PacketSpoolBytes, c.PacketSegmentBytes)
 	if err != nil {
 		return nil, err
+	}
+	if c.PacketRetentionFile != "" {
+		if err := packetarchive.EnsureRetentionFile(c.PacketRetentionFile); err != nil {
+			return nil, fmt.Errorf("建立留存策略：%w", err)
+		}
 	}
 	spool.RetentionFile = c.PacketRetentionFile
 	return &PacketArchiveController{Config: c, Spool: spool, Capture: capture, WAL: w, transferIdle: packetarchive.TransferIdleTimeout, verifyWait: packetarchive.VerifyTimeout + time.Minute, progress: map[string]packetarchive.CaptureProgress{}, state: PacketArchiveState{Enabled: true, State: "waiting", Codec: c.PacketCodec, QuotaBytes: strconv.FormatInt(c.PacketSpoolBytes, 10), Interfaces: []packetarchive.CaptureProgress{}}}, nil
@@ -178,7 +184,7 @@ func (p *PacketArchiveController) captureInterfaces(ctx context.Context, setting
 			if _, err := net.InterfaceByName(name); err != nil {
 				return err
 			}
-			source, mac, err := packetarchive.OpenSource(name, *settings.Promiscuous, instructions, packetarchive.ArchiveBufferMiB)
+			source, mac, err := packetarchive.OpenSource(name, *settings.Promiscuous, instructions, hostBudget().ArchiveMiB)
 			if err != nil {
 				return err
 			}
@@ -190,20 +196,32 @@ func (p *PacketArchiveController) captureInterfaces(ctx context.Context, setting
 	return group.Wait()
 }
 
-// packetUploads 是同时封存和上传的原包段数。单段受压缩、摘要和平台核验限制，逐段处理跟不上高带宽留存。
-const packetUploads = 4
+// detectionBehind 表示未读的检测日志超过额度的四分之一。继续增长到额度时采集会停止，检测随之中断；原包暂存写满只影响原包。
+func (p *PacketArchiveController) detectionBehind() bool {
+	if p.Capture == nil {
+		return false
+	}
+	unread, _ := strconv.ParseInt(p.Capture.Snapshot().SpoolBytes, 10, 64)
+	return unread > max(p.Config.CaptureSpoolBytes/4, 128<<20)
+}
 
-// Upload 并行处理最早的几段原包。某段失败时单独退避，不阻塞后面的各段。
+// Upload 并行处理最早的几段原包。单段受压缩、摘要和平台核验限制，逐段处理跟不上高带宽留存。
+// 某段失败时单独退避，不阻塞后面的各段。
 func (p *PacketArchiveController) Upload(ctx context.Context, client sensorv1.SensorServiceClient) error {
+	packetUploads := hostBudget().Uploads
 	active := map[string]bool{}
 	finished := make(chan string)
 	slots := newUploadSlots(packetUploads)
 	var running sync.WaitGroup
 	defer running.Wait()
 	for ctx.Err() == nil {
-		rows, err := p.Spool.Pending(packetUploads)
-		if err != nil {
-			p.WAL.setFailure("packet_upload_unavailable", true)
+		var rows []packetarchive.LocalRecord
+		// 清单可能有上千个会话和帧，全部通道都在处理时不反复读取。检测日志积压时不开始新的压缩，把磁盘和处理器让给检测。
+		if len(active) < packetUploads && !p.detectionBehind() {
+			var err error
+			if rows, err = p.Spool.Pending(packetUploads); err != nil {
+				p.WAL.setFailure("packet_upload_unavailable", true)
+			}
 		}
 		for _, row := range rows {
 			if active[row.ID] || len(active) == packetUploads {
