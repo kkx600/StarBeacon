@@ -98,6 +98,8 @@ type Host struct {
 	Root string
 	// Own 设置文件属主，为空时使用系统调用。
 	Own func(name string, uid, gid int) error
+	// Cores 是处理器数量，为 0 时读取本机。
+	Cores int
 }
 
 const (

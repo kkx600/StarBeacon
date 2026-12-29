@@ -1,6 +1,12 @@
 package contract
 
-import "testing"
+import (
+	"bytes"
+	"encoding/base64"
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestSharedIndexNamesUseFrozenRetentionAndPeriodStart(t *testing.T) {
 	for _, tc := range []struct {
@@ -106,5 +112,46 @@ func TestIndexLayoutDefaultsOverridesAndBounds(t *testing.T) {
 	}
 	if PeriodDay.SpanDays() != 1 || PeriodWeek.SpanDays() != 7 || PeriodMonth.SpanDays() != 31 {
 		t.Fatal("生命周期跨度错误")
+	}
+}
+
+func TestDocumentIDOrdersByTimeAndBelongsToOneEvent(t *testing.T) {
+	at := time.Date(2026, 12, 29, 8, 0, 0, 0, time.UTC)
+	event := strings.Repeat("ab", 32)
+	id := DocumentID(event, at)
+	if len(id) != 22 || id != DocumentID(event, at) {
+		t.Fatal("同一事件的文档标识不固定", id)
+	}
+	if !DocumentServes(id, event) || !DocumentServes(event, event) {
+		t.Error("没有认出事件自己的文档标识")
+	}
+	for _, other := range []string{"", "event_other", id[:21], id + "A", DocumentID("event_other", at), "!" + id[1:]} {
+		if DocumentServes(other, event) {
+			t.Error("接受了其他事件的文档标识", other)
+		}
+	}
+	raw := func(at time.Time) []byte {
+		v, err := base64.RawURLEncoding.DecodeString(DocumentID(event, at))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	previous := raw(time.Time{})
+	for _, next := range []time.Time{time.UnixMilli(1), at, at.Add(time.Millisecond), at.Add(24 * time.Hour), at.AddDate(500, 0, 0)} {
+		if v := raw(next); bytes.Compare(previous, v) >= 0 {
+			t.Error("文档标识没有按时间递增", next)
+		} else {
+			previous = v
+		}
+	}
+}
+
+func TestValidIDMatchesTheDocumentedRule(t *testing.T) {
+	for id, want := range map[string]bool{"a": true, "0": true, "sensor_1": true, "a-b": true, strings.Repeat("a", 64): true,
+		"": false, "_a": false, "-a": false, "A": false, "a.b": false, "a b": false, "a\n": false, "名称": false, strings.Repeat("a", 65): false} {
+		if ValidID(id) != want {
+			t.Error(id, "的判断不符合规则")
+		}
 	}
 }

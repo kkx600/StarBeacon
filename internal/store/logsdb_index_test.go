@@ -71,7 +71,7 @@ func TestLogsDBIndexRejectsAnUnverifiedModeOrLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = es.verifyIndex(context.Background(), index, template, origin, 181); err == nil ||
+			if _, err = es.verifyIndex(context.Background(), index, template, origin, 181); err == nil ||
 				!strings.Contains(err.Error(), "静态设置或生命周期") {
 				t.Fatal("静态设置或时间起点漂移没有被明确拒绝", err)
 			}

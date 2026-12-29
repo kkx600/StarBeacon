@@ -189,7 +189,7 @@ func DecodeImpact(raw []byte, tenant string, d Definition, start, end time.Time)
 	for i, h := range decoded.Hits.Hits {
 		a := h.Source
 		matches := impactMatches(d, a)
-		if !contract.IndexServes(h.Index, "alerts") || h.ID != a.EventID || !contract.ValidID(a.EventID) || a.TenantID != tenant || a.Event.Kind != "alert" || !ValidDigest(a.RawSHA256) || !validSeverity(a.Severity) || a.Timestamp.Before(start) || !a.Timestamp.Before(end) || !slices.Contains(d.Sensors, Sensor{a.SensorID, a.RegistrationID}) || len(matches) == 0 {
+		if !contract.IndexServes(h.Index, "alerts") || !contract.DocumentServes(h.ID, a.EventID) || !contract.ValidID(a.EventID) || a.TenantID != tenant || a.Event.Kind != "alert" || !ValidDigest(a.RawSHA256) || !validSeverity(a.Severity) || a.Timestamp.Before(start) || !a.Timestamp.Before(end) || !slices.Contains(d.Sensors, Sensor{a.SensorID, a.RegistrationID}) || len(matches) == 0 {
 			return 0, nil, nil, ErrIncomplete
 		}
 		if i > 0 {

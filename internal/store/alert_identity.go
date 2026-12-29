@@ -100,7 +100,7 @@ func (s *Elasticsearch) readAlertIdentity(parent context.Context, tenant, id, di
 		return empty, ErrAlertIdentity
 	}
 	hit := result.Hits.Items[0]
-	if !contract.IndexServes(hit.Index, "alerts") || hit.ID != id || hit.Source.EventID != id || hit.Source.TenantID != tenant || hit.Source.RawSHA256 != digest || hit.Source.Event.Kind != "alert" {
+	if !contract.IndexServes(hit.Index, "alerts") || !contract.DocumentServes(hit.ID, id) || hit.Source.EventID != id || hit.Source.TenantID != tenant || hit.Source.RawSHA256 != digest || hit.Source.Event.Kind != "alert" {
 		return empty, ErrAlertIdentity
 	}
 	if slices.Contains(extraFields, "event.original") {

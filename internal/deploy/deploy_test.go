@@ -207,6 +207,34 @@ func (b *bench) owner(name string) owner {
 	return b.owners[info.Sys().(*syscall.Stat_t).Ino]
 }
 
+// 处理器较多时协议记录自动使用两个分片，手工设置的数量在重新安装后保留。
+func TestIndexShardsFollowTheProcessorCount(t *testing.T) {
+	b := newBench(t)
+	b.nginx(t, "platform")
+	b.authorityFiles(t)
+	worker := configDirectory + "/worker.env"
+	for _, step := range []struct {
+		cores        int
+		manual, want string
+	}{{8, "", ""}, {16, "", "context=2"}, {64, "", "context=2"}, {8, "context=4,logs=2", "context=4,logs=2"}, {32, "", "context=4,logs=2"}} {
+		b.Cores = step.cores
+		if step.manual != "" {
+			if err := b.write(worker, mergeSettings(b.text(t, worker), []setting{{"SB_ES_INDEX_SHARDS", step.manual}}), 0640, owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := b.Platform(platformPlan(upgrade.ModeDocker), b.release, nil, 32<<30, now); err != nil {
+			t.Fatal(err)
+		}
+		if got := ParseLinks(b.text(t, worker))["SB_ES_INDEX_SHARDS"]; got != step.want {
+			t.Errorf("%d 核时分片设置为 %q，应为 %q", step.cores, got, step.want)
+		}
+	}
+	if got := (Host{}).cores(); got < 1 {
+		t.Error("没有读到本机的处理器数量", got)
+	}
+}
+
 func TestRepeatedInstallKeepsSecretsAndLocalChanges(t *testing.T) {
 	b := newBench(t)
 	b.nginx(t, "platform")

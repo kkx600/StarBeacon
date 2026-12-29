@@ -62,7 +62,16 @@ func TestSharedIndexUsesFrozenNameLayoutAndAtLeastRetentionLifecycle(t *testing.
 			policies[name] = body.Policy.Phases["delete"].MinAge
 			fmt.Fprint(w, `{"acknowledged":true}`)
 		case strings.HasSuffix(r.URL.Path, "/_bulk"):
-			fmt.Fprint(w, `{"items":[{"create":{"_id":"event_owned","status":201}}]}`)
+			var item struct {
+				Create struct {
+					ID string `json:"_id"`
+				} `json:"create"`
+			}
+			json.NewDecoder(r.Body).Decode(&item)
+			if !contract.DocumentServes(item.Create.ID, "event_owned") || item.Create.ID == "event_owned" {
+				t.Error("新索引没有使用时间开头的文档标识", item.Create.ID)
+			}
+			fmt.Fprintf(w, `{"items":[{"create":{"_id":%q,"status":201}}]}`, item.Create.ID)
 		case r.Method == "PUT":
 			var body struct {
 				Settings map[string]any `json:"settings"`

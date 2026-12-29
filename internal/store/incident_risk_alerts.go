@@ -86,11 +86,11 @@ func (s *Elasticsearch) riskAlerts(ctx context.Context, tenant string, refs []in
 				continue
 			}
 			h := b.Sample.Hits.Hits[0]
-			if h.ID != b.Key || !contract.IndexServes(h.Index, "alerts") {
+			if !contract.DocumentServes(h.ID, b.Key) || !contract.IndexServes(h.Index, "alerts") {
 				continue
 			}
 			for _, r := range batch {
-				if r.EventID != h.ID {
+				if r.EventID != b.Key {
 					continue
 				}
 				if doc, ok := riskOriginal(h.Source, r, tenant, cutoff); ok {

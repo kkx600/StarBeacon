@@ -182,7 +182,7 @@ func (s *Elasticsearch) coverageBatch(ctx context.Context, tenant, index string,
 				return meterQuality{}, analytics.ErrIncomplete
 			}
 			at = fact.Start.UTC()
-		} else if hits[0].ID != fact.EventID || !contract.ValidID(fact.EventID) || !contract.ValidID(fact.Generation) || !assessment.ValidDigest(fact.Digest) {
+		} else if !contract.DocumentServes(hits[0].ID, fact.EventID) || !contract.ValidID(fact.EventID) || !contract.ValidID(fact.Generation) || !assessment.ValidDigest(fact.Digest) {
 			return meterQuality{}, analytics.ErrIncomplete
 		}
 		if at.Before(window.Start) || !at.Before(window.End) {

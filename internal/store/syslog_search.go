@@ -81,7 +81,7 @@ func (s *Elasticsearch) SearchLogs(ctx context.Context, tenant string, q syslogd
 			return out, fmt.Errorf("日志排序结果无效")
 		}
 		t, timeErr := time.Parse(time.RFC3339Nano, sortTime)
-		if !logIndexServes(hit.Index, v.Partition) || timeErr != nil || !t.Equal(v.ReceivedAt) || sortID != hit.ID || hit.ID != v.EventID || v.TenantID != tenant || v.SchemaVersion != "syslog.index.v1" || !v.Record.Binding.Valid() || v.Record.RawBase64 != "" || v.ReceivedAt.Before(q.Start) || !v.ReceivedAt.Before(q.End) || v.ReceivedAt.After(previousTime) || v.ReceivedAt.Equal(previousTime) && (previousID == "" || v.EventID >= previousID) {
+		if !logIndexServes(hit.Index, v.Partition) || timeErr != nil || !t.Equal(v.ReceivedAt) || sortID != v.EventID || !contract.DocumentServes(hit.ID, v.EventID) || v.TenantID != tenant || v.SchemaVersion != "syslog.index.v1" || !v.Record.Binding.Valid() || v.Record.RawBase64 != "" || v.ReceivedAt.Before(q.Start) || !v.ReceivedAt.Before(q.End) || v.ReceivedAt.After(previousTime) || v.ReceivedAt.Equal(previousTime) && (previousID == "" || v.EventID >= previousID) {
 			return out, fmt.Errorf("日志来源或排序无法核对")
 		}
 		// 查询级隔离之外，再核对不可变身份，避免跨租户或损坏来源混入结果。
@@ -154,7 +154,7 @@ func (s *Elasticsearch) LogDetail(ctx context.Context, tenant, partition, id str
 	raw, err := json.Marshal(v.Record)
 	record, original, decodeErr := syslogdata.DecodeRecord(raw)
 	seq, seqErr := parsePositiveSequence(record.SourceSequence)
-	if err != nil || decodeErr != nil || seqErr != nil || !logIndexServes(hit.Index, partition) || v.MessageTruncated || hit.ID != id || v.EventID != id || v.TenantID != tenant || v.SchemaVersion != "syslog.index.v1" || v.Partition != partition || v.EventID != contract.SyslogEventID(tenant, v.RegistrationID, record.Binding.SourceID, record.SourceEpoch, seq) || syslogdata.Hash(raw) != v.PayloadSHA256 {
+	if err != nil || decodeErr != nil || seqErr != nil || !logIndexServes(hit.Index, partition) || v.MessageTruncated || !contract.DocumentServes(hit.ID, id) || v.EventID != id || v.TenantID != tenant || v.SchemaVersion != "syslog.index.v1" || v.Partition != partition || v.EventID != contract.SyslogEventID(tenant, v.RegistrationID, record.Binding.SourceID, record.SourceEpoch, seq) || syslogdata.Hash(raw) != v.PayloadSHA256 {
 		return empty, fmt.Errorf("日志原始事实无法核对")
 	}
 	expected := syslogdata.Parse(record, original)

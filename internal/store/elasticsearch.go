@@ -29,10 +29,12 @@ import (
 )
 
 type Elasticsearch struct {
-	API         *esapi.API
-	client      *elastictransport.Client
-	mu          sync.Mutex
-	indices     map[string]bool
+	API     *esapi.API
+	client  *elastictransport.Client
+	mu      sync.Mutex
+	indices map[string]bool
+	// timed 记录已核对的索引是否使用时间开头的文档标识，与 indices 同步维护。
+	timed       map[string]bool
 	policies    map[int]bool
 	templates   map[string]bool
 	indexFlight singleflight.Group
@@ -76,7 +78,7 @@ func OpenES(address, key string) (*Elasticsearch, error) {
 	if e != nil {
 		return nil, e
 	}
-	return &Elasticsearch{API: esapi.New(c), client: c, indices: map[string]bool{}, policies: map[int]bool{}, templates: map[string]bool{}}, nil
+	return &Elasticsearch{API: esapi.New(c), client: c, indices: map[string]bool{}, timed: map[string]bool{}, policies: map[int]bool{}, templates: map[string]bool{}}, nil
 }
 func (s *Elasticsearch) Ping(ctx context.Context) error {
 	res, e := s.API.Info(s.API.Info.WithContext(ctx))
@@ -163,6 +165,20 @@ func (s *Elasticsearch) IndexKnown(index string) bool {
 	return s.indices[index]
 }
 
+// timedIndexAlias 标记使用时间开头文档标识的索引。升级时已经存在的索引没有这个别名，继续使用原来的标识，避免重投的批次写入两份。
+const timedIndexAlias = "sb-time-ordered-id"
+
+// documentID 返回事件在指定索引中的文档标识。
+func (s *Elasticsearch) documentID(index, eventID string, at time.Time) string {
+	s.mu.Lock()
+	timed := s.timed[index]
+	s.mu.Unlock()
+	if timed {
+		return contract.DocumentID(eventID, at)
+	}
+	return eventID
+}
+
 const mapping = `{"dynamic":"strict","properties":{
 "schema_version":{"type":"keyword"},"event_id":{"type":"keyword"},"tenant_id":{"type":"keyword"},"sensor_id":{"type":"keyword"},"sensor_registration_id":{"type":"keyword"},"source_generation_id":{"type":"keyword"},"source_offset":{"type":"keyword"},"sequence":{"type":"keyword"},"raw_sha256":{"type":"keyword"},"@timestamp":{"type":"date_nanos"},"observed_at":{"type":"date_nanos"},"received_at":{"type":"date_nanos"},
 "event":{"properties":{"kind":{"type":"keyword"},"dataset":{"type":"keyword"},"original":{"type":"text","index":false}}},
@@ -200,10 +216,15 @@ func (s *Elasticsearch) EnsureIndex(ctx context.Context, index, partition string
 		for name, value := range template.settings() {
 			settings[name] = value
 		}
+		if target.Stream != "alerts" {
+			// 每次刷新都会产生一个新段，段越多写入越慢。协议记录和日志最多晚 5 秒可以检索，告警仍为 1 秒。
+			settings["index.refresh_interval"] = "5s"
+		}
 		body, e := json.Marshal(struct {
 			Settings map[string]any  `json:"settings"`
 			Mappings json.RawMessage `json:"mappings"`
-		}{settings, json.RawMessage(template.mapping)})
+			Aliases  map[string]any  `json:"aliases"`
+		}{settings, json.RawMessage(template.mapping), map[string]any{timedIndexAlias: struct{}{}}})
 		if e != nil {
 			return nil, e
 		}
@@ -226,17 +247,18 @@ func (s *Elasticsearch) EnsureIndex(ctx context.Context, index, partition string
 				return nil, &IndexCreateError{Status: res.StatusCode, CapacityLimited: limited}
 			}
 		}
+		timed := !res.IsError()
 		if res.IsError() || target.LogsDB {
-			if err := s.verifyIndex(ctx, index, template, target.Start, policyDays); err != nil {
+			if timed, err = s.verifyIndex(ctx, index, template, target.Start, policyDays); err != nil {
 				return nil, err
 			}
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if len(s.indices) > 1024 {
-			s.indices = map[string]bool{}
+			s.indices, s.timed = map[string]bool{}, map[string]bool{}
 		}
-		s.indices[index] = true
+		s.indices[index], s.timed[index] = true, timed
 		return nil, nil
 	})
 	return err
@@ -245,7 +267,7 @@ func (s *Elasticsearch) Bulk(ctx context.Context, index string, items []model.Al
 	ids := make([]string, len(items))
 	docs := make([]json.RawMessage, len(items))
 	for i, item := range items {
-		ids[i] = item.EventID
+		ids[i] = s.documentID(index, item.EventID, item.Timestamp)
 		raw, err := json.Marshal(item)
 		if err != nil {
 			out := make([]error, len(items))
@@ -335,6 +357,7 @@ func (s *Elasticsearch) forgetIndex(index string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.indices, index)
+	delete(s.timed, index)
 }
 
 func (s *Elasticsearch) storedDocuments(ctx context.Context, index string, ids []string, positions []int, fields []string) (map[string]json.RawMessage, error) {
@@ -692,10 +715,10 @@ func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q mode
 		for _, kind := range kinds {
 			allowed = allowed || kind == h.Source.Event.Kind
 		}
-		if !contract.IndexServes(h.Index, stream) || !contract.ValidID(h.ID) || h.ID != h.Source.EventID || h.Source.TenantID != tenant || !allowed || h.Source.Timestamp.Before(q.Start) || !h.Source.Timestamp.Before(q.End) || seen[h.ID] {
+		if !contract.IndexServes(h.Index, stream) || !contract.ValidID(h.Source.EventID) || !contract.DocumentServes(h.ID, h.Source.EventID) || h.Source.TenantID != tenant || !allowed || h.Source.Timestamp.Before(q.Start) || !h.Source.Timestamp.Before(q.End) || seen[h.Source.EventID] {
 			return model.SearchResult{Items: []model.Alert{}, Page: q.Page, PageSize: q.PageSize}, fmt.Errorf("事件检索记录不符合来源、时间或唯一性约束")
 		}
-		seen[h.ID] = true
+		seen[h.Source.EventID] = true
 		if err := verifyWorkflowHit(q, h.Source); err != nil {
 			return model.SearchResult{}, err
 		}

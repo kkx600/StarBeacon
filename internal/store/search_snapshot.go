@@ -230,7 +230,7 @@ func (s *Elasticsearch) scanEventPIT(ctx context.Context, tenant, dataset string
 			for _, kind := range kinds {
 				allowed = allowed || kind == hit.Source.Event.Kind
 			}
-			if !contract.IndexServes(hit.Index, dataset) || !contract.ValidID(hit.ID) || hit.ID != hit.Source.EventID || hit.Source.TenantID != tenant || !allowed || hit.Source.Timestamp.Before(q.Start) || !hit.Source.Timestamp.Before(q.End) || seen[hit.ID] || !withOriginal && hit.Source.Event.Original != "" || len(hit.Sort) != 1 {
+			if !contract.IndexServes(hit.Index, dataset) || !contract.ValidID(hit.Source.EventID) || !contract.DocumentServes(hit.ID, hit.Source.EventID) || hit.Source.TenantID != tenant || !allowed || hit.Source.Timestamp.Before(q.Start) || !hit.Source.Timestamp.Before(q.End) || seen[hit.Source.EventID] || !withOriginal && hit.Source.Event.Original != "" || len(hit.Sort) != 1 {
 				return 0, errors.New("导出记录与身份、时间或来源约束不一致")
 			}
 			number := string(hit.Sort[0])
@@ -244,7 +244,7 @@ func (s *Elasticsearch) scanEventPIT(ctx context.Context, tenant, dataset string
 					return 0, errors.New("快照排序未向前推进")
 				}
 			}
-			seen[hit.ID], after = true, json.Number(number)
+			seen[hit.Source.EventID], after = true, json.Number(number)
 			if err = verifyWorkflowHit(q, hit.Source); err != nil {
 				return 0, err
 			}

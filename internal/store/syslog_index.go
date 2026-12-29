@@ -24,7 +24,8 @@ func (s *Elasticsearch) BulkLogs(ctx context.Context, index string, items []sysl
 	ids := make([]string, len(items))
 	docs := make([]json.RawMessage, len(items))
 	for i, v := range items {
-		ids[i] = v.EventID
+		// 接收时间在重传时会变化，文档标识使用采集器记录的观测时间。
+		ids[i] = s.documentID(index, v.EventID, v.Record.ObservedAt)
 		var source any = v
 		if target.LogsDB {
 			// 普通 LogsDB 索引也要求 @timestamp。Syslog 的索引时间与列表使用同一个接收时刻。
@@ -64,7 +65,6 @@ func (s *Elasticsearch) BulkLogs(ctx context.Context, index string, items []sysl
 	})
 }
 
-// verifyIndex 核对同名既有索引具有固定映射、分区起点和生命周期，禁止在未知索引上继续写入。
 // policyCovers 判断索引的删除时间不早于约定期限。有组织延长已有数据时，共享索引会放宽到更长的期限。
 func policyCovers(name string, days int) bool {
 	match := policyPattern.FindStringSubmatch(name)
@@ -75,41 +75,43 @@ func policyCovers(name string, days int) bool {
 	return actual >= days
 }
 
-func (s *Elasticsearch) verifyIndex(ctx context.Context, index string, template sharedTemplate, origin time.Time, days int) error {
+// verifyIndex 核对同名既有索引具有固定映射、分区起点和生命周期，禁止在未知索引上继续写入。timed 表示索引使用时间开头的文档标识。
+func (s *Elasticsearch) verifyIndex(ctx context.Context, index string, template sharedTemplate, origin time.Time, days int) (timed bool, err error) {
 	var body map[string]struct {
 		Mappings json.RawMessage `json:"mappings"`
 		Settings json.RawMessage `json:"settings"`
+		Aliases  map[string]any  `json:"aliases"`
 	}
 	res, err := s.API.Indices.Get([]string{index}, s.API.Indices.Get.WithContext(ctx), s.API.Indices.Get.WithFlatSettings(template.sortTime != ""))
 	if err = response(res, err, &body); err != nil {
-		return err
+		return false, err
 	}
 	v, ok := body[index]
 	var actual, want map[string]any
 	if !ok || len(body) != 1 || json.Unmarshal(v.Mappings, &actual) != nil || json.Unmarshal([]byte(template.mapping), &want) != nil {
-		return fmt.Errorf("既有索引映射无法核对")
+		return false, fmt.Errorf("既有索引映射无法核对")
 	}
 	if template.sortTime != "" {
 		// 9.5.4 在普通 LogsDB 索引也安装时间戳元字段。已声明的字段类型仍以模板为准。
 		want["_data_stream_timestamp"] = map[string]any{"enabled": true}
 	}
 	if !reflect.DeepEqual(actual, want) {
-		return fmt.Errorf("既有索引映射无法核对")
+		return false, fmt.Errorf("既有索引映射无法核对")
 	}
 	if template.sortTime != "" {
 		var settings map[string]any
 		expected := template.settings()
 		expected["index.lifecycle.origination_date"] = fmt.Sprint(origin.UnixMilli())
 		if json.Unmarshal(v.Settings, &settings) != nil {
-			return fmt.Errorf("LogsDB 索引静态设置或生命周期无法核对")
+			return false, fmt.Errorf("LogsDB 索引静态设置或生命周期无法核对")
 		}
 		name, _ := settings["index.lifecycle.name"].(string)
 		if !policyCovers(name, days) {
-			return fmt.Errorf("既有索引生命周期无法核对")
+			return false, fmt.Errorf("既有索引生命周期无法核对")
 		}
 		expected["index.lifecycle.name"] = name
 		if !sameIndexSettings(settings, expected, false) {
-			return fmt.Errorf("LogsDB 索引静态设置或生命周期无法核对")
+			return false, fmt.Errorf("LogsDB 索引静态设置或生命周期无法核对")
 		}
 	} else {
 		var settings struct {
@@ -121,19 +123,20 @@ func (s *Elasticsearch) verifyIndex(ctx context.Context, index string, template 
 			} `json:"index"`
 		}
 		if json.Unmarshal(v.Settings, &settings) != nil {
-			return fmt.Errorf("既有索引生命周期格式无效")
+			return false, fmt.Errorf("既有索引生命周期格式无效")
 		}
 		actualOrigin, originErr := settings.Index.Lifecycle.OriginationDate.Int64()
 		if !policyCovers(settings.Index.Lifecycle.Name, days) || originErr != nil || actualOrigin != origin.UnixMilli() {
-			return fmt.Errorf("既有索引生命周期无法核对")
+			return false, fmt.Errorf("既有索引生命周期无法核对")
 		}
 	}
+	_, timed = v.Aliases[timedIndexAlias]
 	ready, err := s.retentionPolicyExists(ctx, days)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !ready {
-		return fmt.Errorf("既有索引生命周期尚未确认")
+		return false, fmt.Errorf("既有索引生命周期尚未确认")
 	}
-	return nil
+	return timed, nil
 }

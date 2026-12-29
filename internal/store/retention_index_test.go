@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/model"
 )
 
@@ -84,9 +85,9 @@ func TestConcurrentIndexCreationFreezesExpiryAndRejectsAutomaticDrift(t *testing
 			fmt.Fprint(w, `{"acknowledged":true}`)
 		case strings.HasSuffix(r.URL.Path, "/_bulk"):
 			if missing {
-				fmt.Fprint(w, `{"items":[{"create":{"_id":"owned","status":404}}]}`)
+				fmt.Fprintf(w, `{"items":[{"create":{"_id":%q,"status":404}}]}`, contract.DocumentID("owned", time.Time{}))
 			} else {
-				fmt.Fprint(w, `{"items":[{"create":{"_id":"owned","status":201}}]}`)
+				fmt.Fprintf(w, `{"items":[{"create":{"_id":%q,"status":201}}]}`, contract.DocumentID("owned", time.Time{}))
 			}
 		case r.Method == "PUT":
 			var body struct {

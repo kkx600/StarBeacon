@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -511,7 +512,7 @@ func (h Host) platformSettings(p Plan, release string, links map[string]string) 
 			{"SB_REPORT_PDF_URL", links["REPORT_PDF_URL"]}, {"SB_PACKET_ANALYSIS_ROOTFS", parser}, {"SB_GEOIP_DATABASE", platformRoot + "/current/share/geoip/ip2region_v4.xdb"},
 			{"SB_OUTBOUND_PRIVATE_NETWORKS", p.Networks}, {"SB_UPGRADE_INBOX", platformState + "/upgrade"}, {"SB_UPGRADE_REPORT", platformRoot + "/status"}, {"SB_UPGRADE_PUBLIC_KEY", publicKeyFile}, trust},
 		"ingest": {plain, {"SB_GRPC_ADDR", listen(p.IngestPort)}, {"SB_NATS_REPLICAS", links["NATS_REPLICAS"]}, {"SB_ES_REPLICAS", links["ES_REPLICAS"]}, trust},
-		"worker": {plain, {"SB_ES_URL", links["ES_URL"]}, {"SB_ES_REPLICAS", links["ES_REPLICAS"]}, {"SB_NATS_REPLICAS", links["NATS_REPLICAS"]}, {"SB_OUTBOUND_PRIVATE_NETWORKS", p.Networks}, trust},
+		"worker": {plain, {"SB_ES_URL", links["ES_URL"]}, {"SB_ES_REPLICAS", links["ES_REPLICAS"]}, {"SB_NATS_REPLICAS", links["NATS_REPLICAS"]}, {"SB_OUTBOUND_PRIVATE_NETWORKS", p.Networks}, {"SB_ES_INDEX_SHARDS", h.shards(p)}, trust},
 	}
 	for role, settings := range files {
 		template, err := os.ReadFile(filepath.Join(release, "config", role+".env"))
@@ -548,6 +549,27 @@ func (h Host) site(p Plan, release string) error {
 		}
 	}
 	return h.write(name, content, 0644, owner{})
+}
+
+// shards 返回协议记录每天使用的分片数，空值表示默认的一个。同一分片的写入有锁竞争，处理器较多时两个分片约快五分之一。
+// 按天建立索引并保留 180 天，每多一个分片就多占 180 个名额，单节点默认上限为 1,000，因此不自动使用更多。已经设置过的值保持不变。
+func (h Host) shards(p Plan) string {
+	if content, err := h.read(configDirectory + "/worker.env"); err == nil {
+		if value := ParseLinks(content)["SB_ES_INDEX_SHARDS"]; value != "" {
+			return value
+		}
+	}
+	if p.hosts(Elasticsearch) && h.cores() >= 16 {
+		return "context=2"
+	}
+	return ""
+}
+
+func (h Host) cores() int {
+	if h.Cores > 0 {
+		return h.Cores
+	}
+	return runtime.NumCPU()
 }
 
 // sizing 按主机内存分配检索和数据库的缓存，给程序和其他服务留出余量。

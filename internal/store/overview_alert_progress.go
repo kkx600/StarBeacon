@@ -185,7 +185,7 @@ func (s *Elasticsearch) readDeclaredAlerts(ctx context.Context, tenant string, w
 		for _, hit := range page.Hits.Hits {
 			a := hit.Source
 			source := expected[a.EventID]
-			if source == nil || !slices.Contains(batch, a.EventID) || hit.ID != a.EventID || !contract.IndexServes(hit.Index, "alerts") || a.TenantID != tenant || a.Event.Kind != "alert" || a.SensorID != source.sensor || a.RegistrationID != source.registration || a.SourceGenerationID != source.plugin {
+			if source == nil || !slices.Contains(batch, a.EventID) || !contract.DocumentServes(hit.ID, a.EventID) || !contract.IndexServes(hit.Index, "alerts") || a.TenantID != tenant || a.Event.Kind != "alert" || a.SensorID != source.sensor || a.RegistrationID != source.registration || a.SourceGenerationID != source.plugin {
 				continue
 			}
 			if _, ok := found[a.EventID]; ok {
@@ -243,7 +243,7 @@ func identifyUnlistedAlerts(tenant string, w analytics.Window, sources []*expect
 		for _, hit := range page.Hits.Hits {
 			a := hit.Source
 			r, err := contract.ReadDeviceAlertRecord([]byte(a.Event.Original))
-			if err != nil || contract.DeviceAlertID(tenant, a.RegistrationID, r.PluginID, r.DeviceID, r.Alert.ID) != hit.ID {
+			if err != nil || !contract.DocumentServes(hit.ID, contract.DeviceAlertID(tenant, a.RegistrationID, r.PluginID, r.DeviceID, r.Alert.ID)) {
 				continue
 			}
 			s := known[binding{a.SensorID, a.RegistrationID, r.PluginID, r.DeviceID}]

@@ -121,5 +121,5 @@ func (s *Elasticsearch) PipelineSearchVisible(ctx context.Context, probe Pipelin
 	if out.TimedOut || out.Shards.Failed > 0 {
 		return false, errors.New("搜索可见性查询结果不完整")
 	}
-	return len(out.Hits.Items) == 1 && out.Hits.Items[0].ID == probe.EventID, nil
+	return len(out.Hits.Items) == 1 && contract.DocumentServes(out.Hits.Items[0].ID, probe.EventID), nil
 }
