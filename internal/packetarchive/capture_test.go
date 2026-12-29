@@ -11,6 +11,7 @@ import (
 
 	"github.com/gopacket/gopacket"
 	"github.com/gopacket/gopacket/pcapgo"
+	bolt "go.etcd.io/bbolt"
 )
 
 type captureFixture struct {
@@ -172,5 +173,89 @@ func TestCaptureRejectsInvalidBudgetAndMissingSource(t *testing.T) {
 	source := &captureFixture{}
 	if err := CapturePackets(context.Background(), s, h, 0, source, time.Now, nil); !errors.Is(err, ErrIntegrity) {
 		t.Fatal(err)
+	}
+}
+
+// 分段写过一半就在后台建好下一段。换段不丢报文，没有用上的分段不留下记录、文件和额度。
+func TestCapturePreparesTheNextSegmentAndReturnsUnusedOnes(t *testing.T) {
+	s, _ := testSpool(t)
+	s.Quota = 64 << 20
+	h := captureHeader()
+	clock := h.StartedAt
+	ctx, cancel := context.WithCancel(context.Background())
+	payload := bytes.Repeat([]byte{0x31}, 100_000)
+	calls := 0
+	var durable, last uint64
+	source := &captureFixture{stats: func() (*uint64, error) { v := uint64(0); return &v, nil }}
+	source.read = func() ([]byte, gopacket.CaptureInfo, *uint16, error) {
+		// 每段约 10 个报文，停在第五段写过一半之后。
+		if calls++; calls == 48 {
+			cancel()
+			return nil, gopacket.CaptureInfo{}, nil, ErrPollTimeout
+		}
+		clock = clock.Add(1100 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
+		return payload, gopacket.CaptureInfo{Timestamp: clock, CaptureLength: len(payload), Length: len(payload)}, nil, nil
+	}
+	states := map[string]int{}
+	if err := CapturePackets(ctx, s, h, 10*time.Minute, source, func() time.Time { return clock }, func(v CaptureProgress) {
+		states[v.State]++
+		if durable = v.DurablePackets; durable < last {
+			t.Error("已持久保存的数量倒退", last, durable)
+		}
+		last = durable
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	packets, reserved := uint64(0), int64(0)
+	for _, row := range rows {
+		if row.State != "sealed" || row.Capture.Packets == 0 || row.Capture.EndedAt.Before(row.Capture.StartedAt) {
+			t.Error("封存的分段不完整", row.State, row.Capture.Packets)
+		}
+		packets += row.Capture.Packets
+		reserved += row.ReservedBytes
+	}
+	if packets != 47 || durable != 47 || states["sealed"] != len(rows) || len(rows) < 4 {
+		t.Error("报文、封存次数或持久数量不符", packets, durable, states, len(rows))
+	}
+	files, err := os.ReadDir(s.Dir)
+	if err != nil || len(files) != len(rows) {
+		t.Error("留下了没有用上的分段文件", len(files), len(rows), err)
+	}
+	var used int64
+	if err = s.DB.View(func(tx *bolt.Tx) error { used, err = usageValue(tx); return err }); err != nil || used != reserved {
+		t.Error("没有归还提前预留的额度", used, reserved, err)
+	}
+}
+
+func TestPreparedSegmentReservesOnlyWhatItUses(t *testing.T) {
+	s, _ := testSpool(t)
+	pending, err := s.Begin(captureHeader())
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := bytes.Repeat([]byte{0x42}, 1000)
+	for range 200 {
+		if err = pending.Recorder.Write(gopacket.CaptureInfo{Timestamp: captureHeader().StartedAt, CaptureLength: len(payload), Length: len(payload)}, payload, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = pending.Discard(); !errors.Is(err, ErrIntegrity) {
+		t.Fatal("写有报文的分段不能丢弃", err)
+	}
+	if err = pending.Seal(captureHeader().StartedAt.Add(time.Second), "rotation", nil); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := s.Record(pending.ID)
+	row, err := s.Prepare(t.Context(), pending.ID, "zstd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := row.Manifest.Encoding.StoredBytes + packetReservationOverhead; row.ReservedBytes != want || row.ReservedBytes >= before.ReservedBytes {
+		t.Error("压缩后没有按实际大小占用额度", before.ReservedBytes, row.ReservedBytes, want)
 	}
 }

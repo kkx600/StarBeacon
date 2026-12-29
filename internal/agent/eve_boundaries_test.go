@@ -145,35 +145,35 @@ func TestEVEBackpressureCancellationAndRecordLimitsPreserveCheckpoint(t *testing
 	}
 	t.Run("bounded_batch", func(t *testing.T) {
 		w, r, path := readerFor(t, 8*1024*1024)
-		if err := os.WriteFile(path, []byte(strings.Repeat(eveSample+"\n", contract.MaxBatchRecords+1)), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(strings.Repeat(eveSample+"\n", pollRecords+1)), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.Poll(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		n, _, _ := w.Stats()
-		if n != contract.MaxBatchRecords {
+		if n != pollRecords {
 			t.Fatal("单次读取未遵守批量上限", n)
 		}
 		if err := r.Poll(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		n, _, _ = w.Stats()
-		if n != contract.MaxBatchRecords+1 {
+		if n != pollRecords+1 {
 			t.Fatal("下一次读取丢失剩余事件", n)
 		}
 	})
 	t.Run("large_line_batch", func(t *testing.T) {
-		w, r, path := readerFor(t, 16*1024*1024)
+		w, r, path := readerFor(t, 32*1024*1024)
 		line := `{"event_type":"alert","body":"` + strings.Repeat("a", contract.MaxPayloadBytes-100) + `"}` + "\n"
-		if err := os.WriteFile(path, []byte(strings.Repeat(line, 6)), 0600); err != nil {
+		if err := os.WriteFile(path, []byte(strings.Repeat(line, 20)), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if err := r.Poll(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 		n, _, _ := w.Stats()
-		if n == 0 || n >= 6 {
+		if n == 0 || n >= 20 {
 			t.Fatal("载荷字节预算没有限制批量", n)
 		}
 		if err := r.Poll(context.Background()); err != nil {

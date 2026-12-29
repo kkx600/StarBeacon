@@ -68,7 +68,7 @@ func TestUploadCursorIsIndependentOfQuarantinedHistory(t *testing.T) {
 	if _, err = nextPending(s); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("已隔离记录仍被重复上传", err)
 	}
-	if info, err := os.Stat(filepath.Join(s.Dir, row.ID+".raw")); err != nil || info.Size() == 0 {
+	if info, err := os.Stat(filepath.Join(s.Dir, row.ID+".stored")); err != nil || info.Size() == 0 {
 		t.Fatal("隔离删除了原件", err)
 	}
 }
@@ -80,7 +80,7 @@ func TestSpoolRebuildsDerivedQueuesWithoutChangingOriginals(t *testing.T) {
 	if err := s.Quarantine(first.ID, "capture_failure"); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(filepath.Join(s.Dir, second.ID+".raw"))
+	before, err := os.ReadFile(filepath.Join(s.Dir, second.ID+".stored"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestSpoolRebuildsDerivedQueuesWithoutChangingOriginals(t *testing.T) {
 	if err != nil || got.ID != second.ID || got.ManifestSHA256 != second.ManifestSHA256 {
 		t.Fatal("恢复改变了待传对象", err)
 	}
-	after, err := os.ReadFile(filepath.Join(s.Dir, second.ID+".raw"))
+	after, err := os.ReadFile(filepath.Join(s.Dir, second.ID+".stored"))
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("恢复改变了捕获原字节", err)
 	}
@@ -124,7 +124,7 @@ func TestSpoolCursorRejectsIdentityStateAndSequenceDrift(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			s, db := testSpool(t)
 			row := readyCapture(t, s, "packet_corrupt")
-			original, err := os.ReadFile(filepath.Join(s.Dir, row.ID+".raw"))
+			original, err := os.ReadFile(filepath.Join(s.Dir, row.ID+".stored"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -175,7 +175,7 @@ func TestSpoolCursorRejectsIdentityStateAndSequenceDrift(t *testing.T) {
 			} else if _, err = nextPending(s); !errors.Is(err, ErrIntegrity) {
 				t.Fatal("无效上传对象被接受", err)
 			}
-			after, err := os.ReadFile(filepath.Join(s.Dir, row.ID+".raw"))
+			after, err := os.ReadFile(filepath.Join(s.Dir, row.ID+".stored"))
 			if err != nil || !bytes.Equal(original, after) {
 				t.Fatal("拒绝目录损坏时改变了原件", err)
 			}
@@ -223,7 +223,7 @@ func TestSpoolRecoveryRejectsInvalidPersistentState(t *testing.T) {
 			if _, err := NewSpool(db, s.Dir, s.TenantID, s.SensorID, s.RegistrationID, s.Quota, s.SegmentBytes); !errors.Is(err, ErrIntegrity) {
 				t.Fatal("损坏持久状态被恢复成可传原包", err)
 			}
-			if _, err := os.Stat(filepath.Join(s.Dir, row.ID+".raw")); err != nil {
+			if _, err := os.Stat(filepath.Join(s.Dir, row.ID+".stored")); err != nil {
 				t.Fatal("恢复失败丢失原件", err)
 			}
 		})

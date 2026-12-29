@@ -454,7 +454,7 @@ func rewriteRetained(ctx context.Context, in, out *os.File, c Capture, flows []r
 	return result, sessions, nil
 }
 
-func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.File) (Capture, []RetentionSession, *os.File, error) {
+func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.File, limit int64) (Capture, []RetentionSession, *os.File, error) {
 	capture := row.Capture
 	plan := row.Seal
 	if plan == nil {
@@ -522,8 +522,7 @@ func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.
 	if err != nil {
 		return capture, nil, nil, err
 	}
-	compacted, sessions, err := rewriteRetained(ctx, raw, staged, capture, flows, plan.Policy, &summary, len(alerts) != 0,
-		(row.ReservedBytes-packetReservationOverhead)/3)
+	compacted, sessions, err := rewriteRetained(ctx, raw, staged, capture, flows, plan.Policy, &summary, len(alerts) != 0, limit)
 	if err != nil || summary.RetainedBytes == summary.OriginalBytes {
 		_ = staged.Close()
 		_ = os.Remove(staged.Name())

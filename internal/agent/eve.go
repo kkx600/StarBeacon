@@ -33,7 +33,18 @@ type EVEReader struct {
 	CanSwitch    func(context.Context, string) (bool, error)
 	Attribute    func([]byte, time.Time) (json.RawMessage, error)
 	ObserveStats func([]byte, time.Time)
+	// Overloaded 为真时只保存告警和引擎统计，跳过其余记录，避免暂存写满后检测被迫停止。Skipped 接收已经跳过的条数。
+	Overloaded func() bool
+	Skipped    func(int)
 }
+
+// 每次提交需要两次刷盘。没有积压时读到末尾即提交；积压时合并提交，磁盘较慢时也能跟上。
+const (
+	pollRecords = 8000
+	pollBytes   = 16 << 20
+	// 跳过的记录不写入本地队列，一次可以多读一些。
+	pollSkipped = 10 * pollRecords
+)
 
 func fileID(i os.FileInfo) string {
 	if s, ok := i.Sys().(*syscall.Stat_t); ok {
@@ -129,9 +140,10 @@ func (r *EVEReader) Poll(ctx context.Context) error {
 	reader := bufio.NewReaderSize(r.file, 64*1024)
 	next := r.source
 	entries := make([]Entry, 0, 100)
-	bytesRead := 0
+	bytesRead, skipped := 0, 0
+	overloaded := r.Overloaded != nil && r.Overloaded()
 	commit := func() error {
-		if len(entries) == 0 {
+		if len(entries) == 0 && skipped == 0 {
 			return nil
 		}
 		if next.PrefixBytes == 0 {
@@ -145,6 +157,10 @@ func (r *EVEReader) Poll(ctx context.Context) error {
 			return e
 		}
 		r.source = next
+		if skipped > 0 && r.Skipped != nil {
+			r.Skipped(skipped)
+		}
+		skipped = 0
 		if r.ObserveStats != nil {
 			for _, entry := range entries {
 				if entry.Record.EventType == "stats" {
@@ -161,8 +177,7 @@ func (r *EVEReader) Poll(ctx context.Context) error {
 		}
 		return cause
 	}
-	// 每次提交需要两次刷盘。积压时合并到批次上限，平时读到末尾即提交，不增加等待。
-	for range contract.MaxBatchRecords {
+	for len(entries) < pollRecords && skipped < pollSkipped {
 		if ctx.Err() != nil {
 			return fail(ctx.Err())
 		}
@@ -242,12 +257,17 @@ func (r *EVEReader) Poll(ctx context.Context) error {
 			}
 			break
 		}
+		if overloaded && !essential(line) {
+			next.Offset += uint64(len(line))
+			skipped++
+			continue
+		}
 		payload := bytes.Clone(line[:len(line)-1])
 		// 空行同样保留原始字节，由规范化隔离队列记录，避免零长载荷阻塞上传。
 		if len(payload) == 0 {
 			payload = bytes.Clone(line)
 		}
-		if bytesRead+len(payload) > contract.MaxBatchBytes {
+		if bytesRead+len(payload) > pollBytes {
 			break
 		}
 		now := time.Now().UTC()
@@ -275,7 +295,7 @@ func (r *EVEReader) Poll(ctx context.Context) error {
 			if err != nil {
 				return fail(err)
 			}
-			if bytesRead+len(payload)+len(metadata) > contract.MaxBatchBytes {
+			if bytesRead+len(payload)+len(metadata) > pollBytes {
 				break
 			}
 			if len(metadata) > 0 {
@@ -289,6 +309,14 @@ func (r *EVEReader) Poll(ctx context.Context) error {
 		entries = append(entries, Entry{Stream: stream, Route: route, Record: record})
 	}
 	return commit()
+}
+
+// essential 判断一条记录在过载时是否仍要保存。无法识别的内容照常保存，由平台隔离。
+func essential(line []byte) bool {
+	var header struct {
+		EventType string `json:"event_type"`
+	}
+	return json.Unmarshal(line, &header) != nil || header.EventType == "alert" || header.EventType == "stats" || header.EventType == ""
 }
 
 func prefix(file *os.File, n int) (string, error) {

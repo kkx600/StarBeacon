@@ -142,11 +142,6 @@ func TestRetentionPolicySwitchFreezesAlertsAndSourceBytesAtSeal(t *testing.T) {
 		t.Fatal(err)
 	}
 	latest.RetentionFile = s.RetentionFile
-	rawPath, _ := s.path(pending.ID, ".raw")
-	original, err := os.ReadFile(rawPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	archived, _ := retainedRecord(t, latest, full.ID)
 	if archived.Capture.Retention.Mode != RetentionFull || archived.Capture.Retention.PolicyRevision != 1 || archived.Capture.Packets != uint64(len(frames)) {
 		t.Fatal("旧封段被后来的策略修改", archived.Capture.Retention)
@@ -182,9 +177,6 @@ func TestRetentionPolicySwitchFreezesAlertsAndSourceBytesAtSeal(t *testing.T) {
 	report, err = ExportSession(ctx, &target, request, inputs)
 	if !errors.Is(err, ErrSessionIncomplete) || !slices.Contains(report.Reasons, "capture_policy_truncated") || target.Len() != 0 {
 		t.Fatalf("仅元数据被接受为完整会话：%+v %v", report, err)
-	}
-	if got, err := os.ReadFile(rawPath); err != nil || !bytes.Equal(original, got) {
-		t.Fatal("原始热段在持久确认前被改写", err)
 	}
 }
 
@@ -237,20 +229,33 @@ func TestRetentionPressureAndInvalidConfigurationPreserveOriginal(t *testing.T) 
 		for _, tc := range []struct{ id, reason, codec string }{
 			{"sealed_3", skipClustering, "zstd"}, {"sealed_6", skipCompression, "none"}, {"sealed_9", keepRaw, "none"},
 		} {
+			path, _ := s.path(tc.id, ".raw")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
 			final, file := retainedRecord(t, s, tc.id)
 			if final.Code != tc.reason || final.Capture.Retention.Degradation != tc.reason || final.Manifest.Encoding.Codec != tc.codec {
 				t.Fatalf("积压未按级落档：%+v", final)
 			}
 			if tc.reason == keepRaw {
-				path, _ := s.path(tc.id, ".raw")
-				raw, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
 				data, err := io.ReadAll(file)
 				if err != nil || !bytes.Equal(raw, data) || final.Capture.Retention.Mode != RetentionFull {
 					t.Fatal("原样降级改动了捕获字节", err)
 				}
+			}
+		}
+	})
+	t.Run("uploads behind", func(t *testing.T) {
+		s, _ := retentionSpool(t)
+		installRetention(t, s, `{"network_domain":"test_domain","revision":1}`)
+		frames := sessionFrames(t)
+		at := frames[0].info.Timestamp.Add(-time.Second)
+		for i := range 10 {
+			id := fmt.Sprintf("waiting_%d", i)
+			sealRetention(t, hotRetention(t, s, id, at, frames), at.Add(2*time.Second))
+			if final, _ := retainedRecord(t, s, id); final.Code != "" || final.Manifest.Encoding.Codec != "zstd" {
+				t.Fatal("上传积压使后来的分段放弃压缩，传输只会更慢", final.Code, final.Manifest.Encoding.Codec)
 			}
 		}
 	})

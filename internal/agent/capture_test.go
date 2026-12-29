@@ -45,7 +45,7 @@ func TestCaptureSettingsRejectsUnavailableAndExcessiveTargets(t *testing.T) {
 		}
 	}
 	settings := CaptureSettings{Interfaces: []string{}, BPFFilter: "  tcp port 80  "}
-	if err := settings.normalize(); err != nil || settings.Threads != 4 || settings.Promiscuous == nil || !*settings.Promiscuous || settings.BPFFilter != "tcp port 80" {
+	if err := settings.normalize(); err != nil || settings.Threads != hostBudget().Threads || settings.Promiscuous == nil || !*settings.Promiscuous || settings.BPFFilter != "tcp port 80" {
 		t.Fatal("默认采集参数无效", settings, err)
 	}
 	interfaces, err := Interfaces()
@@ -397,12 +397,15 @@ func TestCaptureBudgetFitsSmallHosts(t *testing.T) {
 		description string
 	}{
 		{0, 8, 4, 256, "1 GiB", 50_000, "读取不到内存"},
-		{16_368_000 << 10, 8, 4, 256, "1 GiB", 50_000, "标称 16 GB"},
+		{16_368_000 << 10, 8, 4, 512, "2 GiB", 50_000, "标称 16 GB"},
+		{33_000_000 << 10, 16, 8, 512, "2 GiB", 50_000, "16 核"},
+		{64 << 30, 64, 16, 512, "2 GiB", 50_000, "64 核"},
 		{8_131_000 << 10, 4, 4, 128, "512 MiB", 50_000, "标称 8 GB"},
 		{4_009_000 << 10, 2, 2, 64, "256 MiB", 30_000, "标称 4 GB"},
 		{2 << 30, 1, 1, 64, "256 MiB", 30_000, "单核"},
 	} {
-		if b := budgetFor(c.memory, c.processors); b.Threads != c.threads || b.ArchiveMiB != c.archive || b.Reassembly != c.reassembly || b.Ring != c.perThread || b.Uploads < 1 {
+		if b := budgetFor(c.memory, c.processors); b.Threads != c.threads || b.ArchiveMiB != c.archive || b.Reassembly != c.reassembly || b.Ring != c.perThread || b.Uploads < 1 || b.Uploads > max(4, c.processors/2) || b.Uploads > 8 ||
+			b.Prepares < 1 || b.Prepares > max(1, c.processors/3) || b.Prepares > 6 {
 			t.Error(c.description, b)
 		}
 	}
@@ -425,7 +428,7 @@ func TestCaptureRaisesOnlyInsufficientReassemblyMemory(t *testing.T) {
 	e := captureFixture(t)
 	s := &CaptureSupervisor{Engine: e, WAL: e.WAL, root: t.TempDir()}
 	promiscuous := false
-	for value, want := range map[any]any{nil: "1 GiB", "256 MiB": "1 GiB", "256mb": "1 GiB", 67108864: "1 GiB", "4 GiB": "4 GiB", "2gb": "2gb", 0: 0, "无效": "无效"} {
+	for value, want := range map[any]any{nil: largeHost.Reassembly, "256 MiB": largeHost.Reassembly, "256mb": largeHost.Reassembly, 67108864: largeHost.Reassembly, "4 GiB": "4 GiB", "2gb": "2gb", 0: 0, "无效": "无效"} {
 		s.base = map[string]any{"stream": map[string]any{"reassembly": map[string]any{"memcap": value}}}
 		raw, err := s.render(CaptureSettings{Interfaces: []string{"capture0"}, Threads: 1, Promiscuous: &promiscuous}, largeHost)
 		if err != nil {

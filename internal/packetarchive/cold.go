@@ -50,8 +50,9 @@ func RecompressCold(ctx context.Context, target io.Writer, source RangeSource, w
 		RawSHA256: warm.RawSHA256, Codec: "zstd", Implementation: CodecVersion, Level: ColdLevel, Frames: make([]Frame, 0, len(warm.Frames))}
 	rawHash, sourceHash, targetHash := sha256.New(), sha256.New(), sha256.New()
 	var encoded []byte
+	var buffer frameBuffer
 	for _, frame := range warm.Frames {
-		raw, stored, err := readArchiveFrame(ctx, source, frame, warm.frameCodec(frame), decoder)
+		raw, stored, err := readArchiveFrame(ctx, source, frame, warm.frameCodec(frame), decoder, &buffer)
 		if err != nil {
 			return Encoding{}, err
 		}

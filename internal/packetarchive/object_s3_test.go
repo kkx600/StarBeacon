@@ -3,11 +3,14 @@ package packetarchive
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +28,7 @@ type ownedS3Fixture struct {
 	version     string
 	enabled     bool
 	corrupt     bool
+	change      func([]byte) []byte
 	ignoreRange bool
 	denied      bool
 	puts        int
@@ -109,6 +113,9 @@ func fixtureS3(t *testing.T) (*S3Objects, *ownedS3Fixture) {
 			data := bytes.Clone(f.data)
 			if f.corrupt && len(data) > 0 {
 				data[0] ^= 1
+			}
+			if f.change != nil {
+				data = f.change(data)
 			}
 			if header := r.Header.Get("Range"); header != "" && !f.ignoreRange {
 				var start, end int
@@ -198,6 +205,39 @@ func TestS3ObjectsOfficialSDKPinsVersionAndVerifiesActualBytes(t *testing.T) {
 	f.mu.Unlock()
 	if len(deletes) != 2 || deletes[0] != version {
 		t.Fatal("删除未绑定具体版本")
+	}
+}
+
+// 内容已经核对过的本地文件写入后，回读内容不同、变短或变长都不能确认。
+func TestS3ObjectsComparesReadBackWithVerifiedFile(t *testing.T) {
+	data := bytes.Repeat([]byte("verified capture"), 20_000)
+	key, digest := testObjectKey(data), Digest(data)
+	path := filepath.Join(t.TempDir(), "verified")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func([]byte) []byte{
+		"identical": nil,
+		"changed":   func(b []byte) []byte { b[len(b)-1] ^= 1; return b },
+		"shorter":   func(b []byte) []byte { return b[:len(b)-1] },
+		"longer":    func(b []byte) []byte { return append(b, 0) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			objects, f := fixtureS3(t)
+			f.change = change
+			version, err := objects.Put(t.Context(), key, VerifiedFile{file}, int64(len(data)), digest)
+			if change == nil && (err != nil || version != "owned-immutable-version") {
+				t.Fatal("一致的对象没有确认", version, err)
+			}
+			if change != nil && !errors.Is(err, ErrIntegrity) {
+				t.Fatal("与本地文件不一致的对象被确认", version, err)
+			}
+		})
 	}
 }
 

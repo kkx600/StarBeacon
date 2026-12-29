@@ -19,6 +19,21 @@ func OrderedFlow(a, b netip.AddrPort, protocol uint8, vlan string) (Flow, bool) 
 	return Flow{a, b, protocol, vlan}, false
 }
 
+// vlanNames 预先生成标签文本，避免逐包分配内存。
+var vlanNames = func() (names [4096]string) {
+	for i := range names {
+		names[i] = strconv.Itoa(i)
+	}
+	return names
+}()
+
+func vlanName(id uint16) string {
+	if int(id) < len(vlanNames) {
+		return vlanNames[id]
+	}
+	return strconv.Itoa(int(id))
+}
+
 type frame struct {
 	flow         Flow
 	backward     bool
@@ -33,7 +48,7 @@ func measure(raw []byte, wire int, stripped *uint16) (out frame, ok bool) {
 	}
 	var vlan string
 	if stripped != nil {
-		vlan = strconv.FormatUint(uint64(*stripped), 10)
+		vlan = vlanName(*stripped)
 	}
 	offset := 14
 	protocol := binary.BigEndian.Uint16(raw[12:14])
@@ -44,7 +59,7 @@ func measure(raw []byte, wire int, stripped *uint16) (out frame, ok bool) {
 		if vlan != "" {
 			vlan += ","
 		}
-		vlan += strconv.FormatUint(uint64(binary.BigEndian.Uint16(raw[offset:offset+2])&0xfff), 10)
+		vlan += vlanName(binary.BigEndian.Uint16(raw[offset:offset+2]) & 0xfff)
 		protocol = binary.BigEndian.Uint16(raw[offset+2 : offset+4])
 		offset += 4
 	}

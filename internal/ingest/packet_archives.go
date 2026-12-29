@@ -190,7 +190,7 @@ func (s *Server) receivePacketArchive(ctx context.Context, stream grpc.ClientStr
 		if _, err = file.Seek(0, io.SeekStart); err != nil {
 			return status.Error(codes.Unavailable, "原包制品读取不可用")
 		}
-		version, e := s.Packets.Put(ctx, row.ObjectKey, file, manifest.Encoding.StoredBytes, manifest.Encoding.StoredSHA256)
+		version, e := s.Packets.Put(ctx, row.ObjectKey, packetarchive.VerifiedFile{File: file}, manifest.Encoding.StoredBytes, manifest.Encoding.StoredSHA256)
 		if e != nil {
 			return status.Error(codes.Unavailable, "原包对象版本未持久确认，请保留原件")
 		}

@@ -156,7 +156,7 @@ func TestSealedSegmentsReleaseUnusedReservation(t *testing.T) {
 	at := captureHeader().StartedAt
 	pending := hotRetention(t, s, "small_segment", at, ruleSessions(t, at, 40001))
 	full, err := s.Reserved()
-	if err != nil || full != s.SegmentBytes*3+packetReservationOverhead {
+	if err != nil || full != s.SegmentBytes+packetReservationOverhead {
 		t.Fatal("写入期间没有按上限预留", full, err)
 	}
 	sealRetention(t, pending, at.Add(time.Second))

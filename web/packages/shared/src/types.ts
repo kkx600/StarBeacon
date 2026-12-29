@@ -486,6 +486,7 @@ const healthErrors: Record<string, string> = {
   wal_unavailable: '本地队列异常',
   control_unavailable: '主平台控制连接异常',
   eve_source_unavailable: 'EVE 数据读取受阻',
+  protocol_records_skipped: '流量过大或上报受阻，暂时只保存告警，协议和会话记录不完整',
   upload_alerts_unavailable: '告警上报受阻',
   upload_context_unavailable: '协议数据上报受阻',
   packet_capture_unavailable: '独立原包捕获受阻，请核对网卡、过滤器和暂存额度',

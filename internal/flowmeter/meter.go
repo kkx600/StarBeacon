@@ -31,6 +31,9 @@ type flowSession struct {
 	synSequence uint32
 	closed      bool
 	label       Label
+	// row 指向 window 中属于这个会话的计数，换到下一个时间窗后重新查找。
+	window *tally
+	row    *sampleCount
 }
 
 type sampleCount struct {
@@ -44,7 +47,7 @@ type tally struct {
 	changed  bool
 	limited  bool
 	drops    *uint64
-	rows     map[flowSample]sampleCount
+	rows     map[flowSample]*sampleCount
 	other    Bucket
 }
 
@@ -52,18 +55,24 @@ type Meter struct {
 	mu          sync.Mutex
 	iface       string
 	epoch       string
-	sessions    map[Flow]flowSession
+	sessions    map[Flow]*flowSession
 	windows     map[int64]*tally
 	historySize int
 	dropBase    *uint64
 	closedUntil time.Time
 	coverageAt  time.Time
+	// 上一个报文所在的时间窗和会话。
+	current     *tally
+	currentFrom int64
+	recentFlow  Flow
+	recent      *flowSession
 }
 
 func New(iface, epoch string) *Meter {
-	return &Meter{iface: iface, epoch: epoch, sessions: make(map[Flow]flowSession), windows: make(map[int64]*tally)}
+	return &Meter{iface: iface, epoch: epoch, sessions: make(map[Flow]*flowSession), windows: make(map[int64]*tally)}
 }
 
+// Observe 计入一个报文。每个报文都会经过这里，已知会话只查一次会话表，连续到来的同一会话不再查表。
 func (m *Meter) Observe(raw []byte, wire int, vlan *uint16, stamp time.Time) {
 	data, ok := measure(raw, wire, vlan)
 	if !ok || stamp.IsZero() {
@@ -71,57 +80,86 @@ func (m *Meter) Observe(raw []byte, wire int, vlan *uint16, stamp time.Time) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	start := stamp.UTC().Truncate(Interval)
-	if start.Before(m.closedUntil) {
-		return
-	}
-	sample := m.windows[start.Unix()]
-	if sample == nil {
-		sample = &tally{start: start, rows: make(map[flowSample]sampleCount)}
-		m.windows[start.Unix()] = sample
-	}
-	if sample.revision > 0 {
-		return
-	}
-	flow := data.flow
-	session, tracked := m.sessions[flow]
 	point := stamp.UnixNano()
-	seenFlow := flow.Protocol != 0 && point >= session.epoch
-	newSession := seenFlow && (session.epoch == 0 || point-session.last > int64(sessionIdle) || data.syn && (session.closed || session.synSequence != data.sequence))
+	sample := m.window(stamp, point)
+	if sample == nil {
+		return
+	}
+	flow, session := data.flow, m.recent
+	if session == nil || m.recentFlow != flow {
+		session = m.sessions[flow]
+	}
+	seenFlow := flow.Protocol != 0 && (session == nil || point >= session.epoch)
+	newSession := seenFlow && (session == nil || point-session.last > int64(sessionIdle) || data.syn && (session.closed || session.synSequence != data.sequence))
 	if newSession {
-		session = flowSession{epoch: point, synSequence: data.sequence, label: Label{Status: "unknown"}}
+		if session == nil && len(m.sessions) >= maxSessions {
+			// 会话表已满时仍按地址计入未识别流量，只是不再跟踪这个会话。
+			seenFlow, newSession = false, false
+			sample.limited = true
+		} else {
+			session = &flowSession{epoch: point, synSequence: data.sequence, label: Label{Status: "unknown"}}
+		}
 	}
-	if seenFlow && !tracked && len(m.sessions) >= maxSessions {
-		// 会话表已满时仍按地址计入未识别流量，只是不再跟踪这个会话。
-		seenFlow, newSession = false, false
-		sample.limited = true
-	}
+	var row *sampleCount
 	key := flowSample{flow: flow}
 	if seenFlow {
 		key.epoch = session.epoch
+		if session.window == sample {
+			row = session.row
+		}
 	}
-	value, found := sample.rows[key]
+	if row == nil {
+		row = sample.rows[key]
+	}
+	found := row != nil
 	if !found {
 		if len(sample.rows) >= maxFlowsPerWindow {
 			sample.limited = true
-			sample.other.add(packetCount(data, false, false))
+			sample.other.count(data, false, false)
 			sample.changed = true
 			return
 		}
-		value.Label = session.label
-		if !seenFlow {
-			value.Label = Label{Status: "unknown"}
+		row = &sampleCount{Label: Label{Status: "unknown"}}
+		if seenFlow {
+			row.Label = session.label
 		}
+		sample.rows[key] = row
 		m.historySize++
 	}
 	if seenFlow {
 		session.last = max(point, session.last)
 		session.closed = session.closed || data.closing
-		m.sessions[flow] = session
+		session.window, session.row = sample, row
+		if newSession {
+			m.sessions[flow] = session
+		}
+		m.recentFlow, m.recent = flow, session
 	}
-	value.Count.add(packetCount(data, seenFlow && !found, newSession))
-	sample.rows[key] = value
+	row.Count.count(data, seenFlow && !found, newSession)
 	sample.changed = true
+}
+
+// window 返回报文所属的时间窗，已经上报的时间窗返回空。报文大多落在同一个窗口，记住上次的结果。
+func (m *Meter) window(stamp time.Time, point int64) *tally {
+	if m.current == nil || point < m.currentFrom || point >= m.currentFrom+int64(Interval) {
+		start := stamp.UTC().Truncate(Interval)
+		if start.Before(m.closedUntil) {
+			return nil
+		}
+		sample := m.windows[start.Unix()]
+		if sample == nil {
+			sample = &tally{start: start}
+			m.windows[start.Unix()] = sample
+		}
+		if sample.rows == nil {
+			sample.rows = make(map[flowSample]*sampleCount)
+		}
+		m.current, m.currentFrom = sample, start.UnixNano()
+	}
+	if m.current.revision > 0 {
+		return nil
+	}
+	return m.current
 }
 
 // Coverage 从实际打开采集套接字时开始。空窗口区分观察到零流量和观测缺失。
@@ -143,20 +181,20 @@ func (m *Meter) Limit(at time.Time) {
 	}
 }
 
-func packetCount(data frame, active, fresh bool) Bucket {
-	count := Bucket{Packets: 1}
+// count 计入一个报文。active 表示会话在这个时间窗首次出现，fresh 表示新会话。
+func (b *Bucket) count(data frame, active, fresh bool) {
+	b.Packets++
 	if data.backward {
-		count.BToA = data.bytes
+		b.BToA += data.bytes
 	} else {
-		count.AToB = data.bytes
+		b.AToB += data.bytes
 	}
 	if active {
-		count.Active = 1
+		b.Active++
 	}
 	if fresh {
-		count.New = 1
+		b.New++
 	}
-	return count
 }
 
 func (m *Meter) Classify(flow Flow, stamp time.Time, label Label) bool {
@@ -177,12 +215,10 @@ func (m *Meter) Classify(flow Flow, stamp time.Time, label Label) bool {
 		return true
 	}
 	session.label = label
-	m.sessions[flow] = session
 	key := flowSample{flow, session.epoch}
 	for _, window := range m.windows {
 		if value, exists := window.rows[key]; exists {
-			value.Label = label
-			window.rows[key], window.changed = value, true
+			value.Label, window.changed = label, true
 		}
 	}
 	return true
@@ -228,7 +264,10 @@ func (m *Meter) Flush(at time.Time, drops *uint64) []Window {
 			delete(m.windows, key)
 		}
 	}
+	m.current, m.recent = nil, nil
 	for flow, session := range m.sessions {
+		// 不再引用已经上报的时间窗，使其能及时释放。
+		session.window, session.row = nil, nil
 		if at.UnixNano()-session.last > int64(sessionRetention) {
 			delete(m.sessions, flow)
 		}

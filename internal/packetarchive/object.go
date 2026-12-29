@@ -1,6 +1,7 @@
 package packetarchive
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
 )
@@ -191,6 +193,39 @@ type sectionFile struct {
 }
 
 func (f *sectionFile) Close() error { return f.file.Close() }
+
+// VerifiedFile 是内容已经与摘要核对过的本地文件。写入对象存储后回读时与它逐字节比较，不再重新计算摘要。
+type VerifiedFile struct{ *os.File }
+
+// matches 核对 source 与本地文件的前 size 字节完全一致，且没有多余内容。
+func (f VerifiedFile) matches(ctx context.Context, source io.Reader, size int64) error {
+	n, err := copyContext(ctx, &compareWriter{local: f.File}, io.LimitReader(source, size+1))
+	if err == nil && n != size {
+		err = ErrIntegrity
+	}
+	return err
+}
+
+type compareWriter struct {
+	local  io.ReaderAt
+	offset int64
+	buffer []byte
+}
+
+func (w *compareWriter) Write(p []byte) (int, error) {
+	w.buffer = slices.Grow(w.buffer[:0], len(p))[:len(p)]
+	if n, err := w.local.ReadAt(w.buffer, w.offset); n < len(p) {
+		if err == io.EOF {
+			err = ErrIntegrity
+		}
+		return 0, err
+	}
+	if !bytes.Equal(w.buffer, p) {
+		return 0, ErrIntegrity
+	}
+	w.offset += int64(len(p))
+	return len(p), nil
+}
 
 func verifyStored(ctx context.Context, source io.Reader, size int64, digest string) error {
 	hash := sha256.New()

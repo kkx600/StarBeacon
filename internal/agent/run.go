@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -55,10 +56,11 @@ func uploadInterval(batch *sensorv1.EventBatch) time.Duration {
 }
 
 // uploadWindow 是同一数据流同时等待确认的批次数。往返较慢或平台写入较慢时，逐批等待跟不上高流量。
+// 1 Gbit/s 的流量每秒约有 6,000 条记录，平台繁忙时一批要等 0.2 至 1 秒，12 批才能跟上。没有积压时每半秒只发一批，不受影响。
 // 告警和日志数量少，按顺序逐批发送。
 func uploadWindow(streamID string) int {
 	if streamID == "context" {
-		return 4
+		return 12
 	}
 	return 1
 }
@@ -198,6 +200,11 @@ func sourceWait(trailer metadata.MD, batch *sensorv1.EventBatch) (datasource.Key
 	return datasource.Key{}, 0
 }
 func Run(ctx context.Context, c config.Config) error {
+	if os.Getenv("GOMAXPROCS") == "" {
+		// 压缩原包会占满 Go 的全部执行位，抓包循环每次写完都要重新排队，1 Gbit/s 时越落越远，直到内核缓冲溢出。
+		// 执行位多于处理器后由操作系统分配时间，占用少的抓包线程总能及时得到处理器。
+		runtime.GOMAXPROCS(2 * runtime.GOMAXPROCS(0))
+	}
 	var identity *probepki.Local
 	if c.IdentityDir != "" {
 		var err error
@@ -453,6 +460,8 @@ func Run(ctx context.Context, c config.Config) error {
 			return attribution, err
 		}
 	}
+	pressure := &overload{wal: wal, capture: capture}
+	reader.Overloaded, reader.Skipped = pressure.Active, func(n int) { pressure.skipped.Add(int64(n)) }
 	if capture != nil {
 		reader.CanSwitch = capture.CanSwitchSource
 		reader.ObserveStats = capture.ObserveStats

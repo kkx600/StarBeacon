@@ -182,7 +182,9 @@ type sealPlan struct {
 	Degradation string          `json:"degradation,omitempty"`
 }
 
-func freezeRetention(tx *bolt.Tx, policy RetentionPolicy, failed bool) (*sealPlan, error) {
+// freezeRetention 冻结本段的留存策略。waiting 是已封存但还没有轮到压缩的段数，压缩跟不上时才降级；
+// 上传缓慢时继续充分压缩，改传原件只会更慢。
+func freezeRetention(tx *bolt.Tx, policy RetentionPolicy, failed bool, waiting int) (*sealPlan, error) {
 	plan := &sealPlan{Policy: policy, AlertCutoff: uint64(tx.ID())}
 	if failed {
 		if !policy.Valid() {
@@ -215,12 +217,12 @@ func freezeRetention(tx *bolt.Tx, policy RetentionPolicy, failed bool) (*sealPla
 			return nil, err
 		}
 	}
-	switch pending := tx.Bucket(spoolWork).Stats().KeyN; {
-	case pending >= 9:
+	switch {
+	case waiting >= 8:
 		plan.Degradation = keepRaw
-	case pending >= 6:
+	case waiting >= 5:
 		plan.Degradation = skipCompression
-	case pending >= 3:
+	case waiting >= 2:
 		plan.Degradation = skipClustering
 	}
 	return plan, nil

@@ -29,7 +29,7 @@ func testSpool(t *testing.T) (*Spool, *bolt.DB) {
 	return s, db
 }
 
-func readyCapture(t *testing.T, s *Spool, id string) LocalRecord {
+func sealedCapture(t *testing.T, s *Spool, id string) {
 	t.Helper()
 	header := captureHeader()
 	header.ID = id
@@ -44,6 +44,11 @@ func readyCapture(t *testing.T, s *Spool, id string) LocalRecord {
 	if err = p.Seal(header.StartedAt.Add(time.Second), "rotation", nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func readyCapture(t *testing.T, s *Spool, id string) LocalRecord {
+	t.Helper()
+	sealedCapture(t, s, id)
 	row, err := s.Prepare(context.Background(), id, "zstd")
 	if err != nil {
 		t.Fatal(err)
@@ -57,9 +62,21 @@ func acknowledgement(row LocalRecord) Acknowledgement {
 
 func TestSpoolPreservesOriginalUntilExactDurableConfirmation(t *testing.T) {
 	s, _ := testSpool(t)
-	row := readyCapture(t, s, "packet_ready")
-	rawPath, _ := s.path(row.ID, ".raw")
+	sealedCapture(t, s, "packet_ready")
+	rawPath, _ := s.path("packet_ready", ".raw")
 	original, err := os.ReadFile(rawPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := s.Prepare(t.Context(), "packet_ready", "zstd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Lstat(rawPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("制品核对完成后仍保留原始文件", err)
+	}
+	storedPath, _ := s.path(row.ID, ".stored")
+	artifact, err := os.ReadFile(storedPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,13 +99,13 @@ func TestSpoolPreservesOriginalUntilExactDurableConfirmation(t *testing.T) {
 		if err = s.Confirm(bad); err == nil {
 			t.Fatal("不完整确认被接受")
 		}
-		if got, e := os.ReadFile(rawPath); e != nil || !bytes.Equal(got, original) {
-			t.Fatal("原始文件被提前回收", e)
+		if got, e := os.ReadFile(storedPath); e != nil || !bytes.Equal(got, artifact) {
+			t.Fatal("原包制品被提前回收", e)
 		}
 	}
 	used, err := s.Reserved()
-	if err != nil || used < 3*1024*1024 {
-		t.Fatal(used, err)
+	if err != nil || used != int64(len(artifact))+packetReservationOverhead {
+		t.Fatal("平台确认前没有按制品大小占用额度", used, err)
 	}
 	if err = s.Confirm(good); err != nil {
 		t.Fatal(err)
@@ -319,7 +336,7 @@ func TestSpoolClosedDatabaseAndDamagedFilesFailClosed(t *testing.T) {
 	t.Run("事务连接中断", func(t *testing.T) {
 		s, db := testSpool(t)
 		row := readyCapture(t, s, "packet_db_closed")
-		path, _ := s.path(row.ID, ".raw")
+		path, _ := s.path(row.ID, ".stored")
 		before, _ := os.ReadFile(path)
 		if err := db.Close(); err != nil {
 			t.Fatal(err)
@@ -335,7 +352,10 @@ func TestSpoolClosedDatabaseAndDamagedFilesFailClosed(t *testing.T) {
 }
 
 func nextPending(s *Spool) (LocalRecord, error) {
-	rows, err := s.Pending(1)
+	rows, err := s.Sealed(1, nil)
+	if err == nil && len(rows) == 0 {
+		rows, err = s.Pending(1, nil)
+	}
 	if err == nil && len(rows) == 0 {
 		err = os.ErrNotExist
 	}

@@ -94,7 +94,8 @@ func OpenWAL(path, tenant, sensor, registration string, maxBytes uint64) (*WAL, 
 		return nil, e
 	}
 	// 断网积压排空后会留下大量空闲页。空闲页列表不随每次提交写盘，打开时重新扫描得到，提交速度不再受曾经的积压影响。
-	db, e := bolt.Open(path, 0600, &bolt.Options{Timeout: time.Second, NoFreelistSync: true, FreelistType: bolt.FreelistMapType})
+	// 事件约 1 KB 一条，16 KiB 的页比默认的 4 KiB 少写四分之三的次数。只对新建的文件生效，已有文件沿用原来的页大小。
+	db, e := bolt.Open(path, 0600, &bolt.Options{Timeout: time.Second, NoFreelistSync: true, FreelistType: bolt.FreelistMapType, PageSize: 16 << 10})
 	if e != nil {
 		return nil, e
 	}
@@ -187,57 +188,117 @@ func (w *WAL) Append(source Source, stream, route string, r *sensorv1.EventRecor
 }
 
 // AppendBatch 一次同步提交事件和最终来源位置，避免逐行刷盘限制吞吐。
+// AppendBatch 在一个事务中保存事件和来源的读取位置。entries 为空时只推进位置，用于跳过不保存的记录。
 func (w *WAL) AppendBatch(source Source, entries []Entry) error {
-	if len(entries) == 0 || len(entries) > contract.MaxBatchRecords {
+	if len(entries) > pollRecords {
 		return fmt.Errorf("本地提交记录数不合法")
+	}
+	// 队列、原包和任务共用一个写事务，编号、摘要和编码在取得写锁之前完成。
+	// 期间序号被其他写入推进时，在事务内按新的序号重新编码。
+	var base streamSequences
+	if err := w.DB.View(func(tx *bolt.Tx) error { base = readSequences(tx.Bucket([]byte("meta"))); return nil }); err != nil {
+		return err
+	}
+	ready, err := w.encodeEntries(base, entries)
+	if err != nil {
+		return err
+	}
+	state, err := json.Marshal(source)
+	if err != nil {
+		return err
 	}
 	return w.DB.Update(func(tx *bolt.Tx) error {
 		m := tx.Bucket([]byte("meta"))
+		last := readSequences(m)
+		if last != base {
+			if ready, err = w.encodeEntries(last, entries); err != nil {
+				return err
+			}
+			base = last
+		}
 		n := uintValue(m.Get([]byte("pending_bytes")))
-		for _, entry := range entries {
-			if (entry.Stream != "alerts" && entry.Stream != "context") || entry.Route == "" || entry.Record == nil {
-				return fmt.Errorf("数据流、路由或事件不合法")
+		buckets := map[string]*bolt.Bucket{}
+		for _, stream := range []string{"alerts", "context"} {
+			buckets[stream] = appendBucket(tx, stream)
+		}
+		for _, item := range ready {
+			r := item.record
+			// 协议记录最多用到九成，其余留给告警。协议记录写不进时留在检测日志的暂存中等待。
+			limit := w.MaxBytes
+			if item.stream == "context" && r.EventType != "stats" {
+				limit -= w.MaxBytes / 10
 			}
-			r := proto.Clone(entry.Record).(*sensorv1.EventRecord)
-			seq := uintValue(m.Get([]byte(entry.Stream+"_sequence"))) + 1
-			if seq == 0 {
-				return fmt.Errorf("本地序列已耗尽")
-			}
-			r.Sequence = seq
-			r.EventId = contract.EventID(w.TenantID, w.RegistrationID, r.SourceGenerationId, r.SourceOffset, r.RecordOrdinal)
-			data, e := proto.Marshal(r)
-			if e != nil {
-				return e
-			}
-			p := Pending{entry.Route, data}.encode()
-			if n > w.MaxBytes || uint64(len(p)) > w.MaxBytes-n {
+			if n > limit || uint64(len(item.saved)) > limit-n {
 				return ErrWALFull
 			}
-			if e = tx.Bucket([]byte(entry.Stream)).Put(key(seq), p); e != nil {
+			if e := buckets[item.stream].Put(key(r.Sequence), item.saved); e != nil {
 				return e
 			}
-			if e = m.Put([]byte(entry.Stream+"_sequence"), key(seq)); e != nil {
-				return e
+			if item.stream == "alerts" {
+				last.alerts = r.Sequence
+			} else {
+				last.context = r.Sequence
 			}
-			if entry.Stream == "alerts" && w.packetArchives != nil && w.packetArchives.Spool.RetentionFile != "" && r.ObservedAt.IsValid() {
-				if e = packetarchive.RecordRetentionAlert(tx, r.Payload, r.EventId, r.ObservedAt.AsTime()); e != nil {
+			if item.stream == "alerts" && w.packetArchives != nil && w.packetArchives.Spool.RetentionFile != "" && r.ObservedAt.IsValid() {
+				if e := packetarchive.RecordRetentionAlert(tx, r.Payload, r.EventId, r.ObservedAt.AsTime()); e != nil {
 					return e
 				}
 			}
-			n += uint64(len(p))
+			n += uint64(len(item.saved))
 		}
-		if e := m.Put([]byte("pending_bytes"), key(n)); e != nil {
-			return e
-		}
-		state, e := json.Marshal(source)
-		if e := m.Put([]byte("pending_count"), key(uintValue(m.Get([]byte("pending_count")))+uint64(len(entries)))); e != nil {
-			return e
-		}
-		if e != nil {
-			return e
+		for name, value := range map[string]uint64{"alerts_sequence": last.alerts, "context_sequence": last.context,
+			"pending_bytes": n, "pending_count": uintValue(m.Get([]byte("pending_count"))) + uint64(len(entries))} {
+			if e := m.Put([]byte(name), key(value)); e != nil {
+				return e
+			}
 		}
 		return m.Put([]byte("source"), state)
 	})
+}
+
+type streamSequences struct{ alerts, context uint64 }
+
+func readSequences(meta *bolt.Bucket) streamSequences {
+	return streamSequences{uintValue(meta.Get([]byte("alerts_sequence"))), uintValue(meta.Get([]byte("context_sequence")))}
+}
+
+type encodedEntry struct {
+	stream string
+	record *sensorv1.EventRecord
+	saved  []byte
+}
+
+// encodeEntries 从 last 之后依次编号，生成写入队列的内容。
+func (w *WAL) encodeEntries(last streamSequences, entries []Entry) ([]encodedEntry, error) {
+	out := make([]encodedEntry, 0, len(entries))
+	for _, entry := range entries {
+		if (entry.Stream != "alerts" && entry.Stream != "context") || entry.Route == "" || entry.Record == nil {
+			return nil, fmt.Errorf("数据流、路由或事件不合法")
+		}
+		sequence := &last.context
+		if entry.Stream == "alerts" {
+			sequence = &last.alerts
+		}
+		if *sequence++; *sequence == 0 {
+			return nil, fmt.Errorf("本地序列已耗尽")
+		}
+		r := proto.Clone(entry.Record).(*sensorv1.EventRecord)
+		r.Sequence = *sequence
+		r.EventId = contract.EventID(w.TenantID, w.RegistrationID, r.SourceGenerationId, r.SourceOffset, r.RecordOrdinal)
+		data, err := proto.Marshal(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, encodedEntry{entry.Stream, r, Pending{entry.Route, data}.encode()})
+	}
+	return out, nil
+}
+
+// appendBucket 返回按序号追加的队列。新记录总在末尾，页面写到九成再分裂，写盘量比默认的一半少四成以上。
+func appendBucket(tx *bolt.Tx, stream string) *bolt.Bucket {
+	bucket := tx.Bucket([]byte(stream))
+	bucket.FillPercent = 0.9
+	return bucket
 }
 func (w *WAL) Next(stream string) (*sensorv1.EventBatch, error) {
 	b, _, err := w.nextEligible(stream, 0, nil)
@@ -312,7 +373,15 @@ func (w *WAL) Confirm(b *sensorv1.EventBatch, ack *sensorv1.IngestAck) error {
 	if e := contract.ValidateAck(b, ack); e != nil {
 		return e
 	}
-	return w.DB.Update(func(tx *bolt.Tx) error {
+	wanted := make([][]byte, len(b.Records))
+	for i, r := range b.Records {
+		var e error
+		if wanted[i], e = proto.Marshal(r); e != nil {
+			return e
+		}
+	}
+	// 几批事件往往同时得到确认，合并成一次提交，减少与写入争用刷盘。
+	return w.DB.Batch(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket([]byte(b.StreamId))
 		if bucket == nil {
 			return fmt.Errorf("数据流不存在")
@@ -322,7 +391,7 @@ func (w *WAL) Confirm(b *sensorv1.EventBatch, ack *sensorv1.IngestAck) error {
 		logs := uintValue(m.Get([]byte("logs_pending_bytes")))
 		count := uintValue(m.Get([]byte("pending_count")))
 		var confirmed uint64
-		for _, r := range b.Records {
+		for i, r := range b.Records {
 			raw := bucket.Get(key(r.Sequence))
 			if raw == nil {
 				continue
@@ -331,11 +400,7 @@ func (w *WAL) Confirm(b *sensorv1.EventBatch, ack *sensorv1.IngestAck) error {
 			if e != nil {
 				return e
 			}
-			want, e := proto.Marshal(r)
-			if e != nil {
-				return e
-			}
-			if p.Route != b.RouteToken || (b.StreamId == "logs" && len(p.Route) != 64) || !bytes.Equal(want, p.Record) {
+			if p.Route != b.RouteToken || (b.StreamId == "logs" && len(p.Route) != 64) || !bytes.Equal(wanted[i], p.Record) {
 				return fmt.Errorf("确认与本地记录不一致")
 			}
 			// 损坏的容量账目不能通过无符号下溢变成成功回收；保留事件供核对恢复。

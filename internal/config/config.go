@@ -385,7 +385,7 @@ func Load(role string) (Config, error) {
 			return c, fmt.Errorf("原包冷层存储类别须支持指定版本的即时范围读取")
 		}
 	}
-	c.WALBytes, err = strconv.ParseUint(env("WAL_BYTES", "268435456"), 10, 64)
+	c.WALBytes, err = strconv.ParseUint(env("WAL_BYTES", "1073741824"), 10, 64)
 	if err != nil || c.WALBytes < 4*1024*1024 {
 		return c, fmt.Errorf("SB_WAL_BYTES 必须至少为 4 MiB")
 	}

@@ -8,14 +8,14 @@ import (
 )
 
 func TestWindowKeepsProductTotalsWhenAddressPairsExceedRows(t *testing.T) {
-	window := &tally{start: time.Unix(1790000000/5*5, 0).UTC(), rows: map[flowSample]sampleCount{}}
+	window := &tally{start: time.Unix(1790000000/5*5, 0).UTC(), rows: map[flowSample]*sampleCount{}}
 	labels := []Label{{Status: "unknown"}, {Status: "candidate", Product: "drive", ProductName: "云盘", Category: "storage"}}
 	want := map[Label]uint64{}
 	for i := range 3 * MaxRows {
 		label := labels[i%len(labels)]
 		address := netip.AddrFrom4([4]byte{10, 0, byte(i / 250), byte(i % 250)})
 		flow := Flow{A: netip.AddrPortFrom(address, 1000), B: netip.MustParseAddrPort("192.0.2.1:443")}
-		window.rows[flowSample{flow: flow}] = sampleCount{Label: label, Count: Bucket{AToB: uint64(100 + i), Packets: 1, Active: 1}}
+		window.rows[flowSample{flow: flow}] = &sampleCount{Label: label, Count: Bucket{AToB: uint64(100 + i), Packets: 1, Active: 1}}
 		want[label] += uint64(100 + i)
 	}
 	rows, limited := aggregate(window)

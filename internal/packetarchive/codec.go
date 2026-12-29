@@ -187,7 +187,10 @@ func frameDecoder(encoding Encoding) (*zstd.Decoder, error) {
 	return zstd.NewReader(nil, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(window+MaxFrameBytes), zstd.WithDecoderMaxWindow(window), zstd.WithDecodeAllCapLimit(true))
 }
 
-func readArchiveFrame(ctx context.Context, source RangeSource, frame Frame, codec string, decoder *zstd.Decoder) (raw, stored []byte, err error) {
+// frameBuffer 供连续读取多个块时复用，内容只在读取下一块之前有效。
+type frameBuffer struct{ stored, raw []byte }
+
+func readArchiveFrame(ctx context.Context, source RangeSource, frame Frame, codec string, decoder *zstd.Decoder, buffer *frameBuffer) (raw, stored []byte, err error) {
 	if err = ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -196,23 +199,27 @@ func readArchiveFrame(ctx context.Context, source RangeSource, frame Frame, code
 		return nil, nil, err
 	}
 	// 声明长度之外仍读取一个字节，拒绝忽略 Range 或返回额外内容的存储端。
-	stored, err = io.ReadAll(io.LimitReader(reader, frame.StoredLength+1))
+	expected := int(frame.StoredLength)
+	buffer.stored = slices.Grow(buffer.stored[:0], expected+1)[:expected+1]
+	n, err := io.ReadFull(reader, buffer.stored)
 	closeErr := reader.Close()
-	if err != nil {
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, nil, err
 	}
 	if closeErr != nil {
 		return nil, nil, closeErr
 	}
-	if int64(len(stored)) != frame.StoredLength || Digest(stored) != frame.StoredSHA256 {
+	stored = buffer.stored[:n]
+	if n != expected || Digest(stored) != frame.StoredSHA256 {
 		return nil, nil, ErrIntegrity
 	}
 	raw = stored
 	if codec == "zstd" {
-		raw, err = decoder.DecodeAll(stored, make([]byte, 0, frame.RawLength))
+		buffer.raw, err = decoder.DecodeAll(stored, slices.Grow(buffer.raw[:0], int(frame.RawLength)))
 		if err != nil {
 			return nil, nil, ErrIntegrity
 		}
+		raw = buffer.raw
 	}
 	// 未压缩的数据块与存储内容相同，上面已经核对过摘要。
 	if int64(len(raw)) != frame.RawLength || codec == "zstd" && Digest(raw) != frame.RawSHA256 || codec != "zstd" && frame.RawSHA256 != frame.StoredSHA256 {
@@ -231,8 +238,8 @@ func parallel(tasks ...func()) {
 	group.Wait()
 }
 
-// verifyEncoded 回读刚写入本机的制品，核对每块落盘字节的摘要，并确认压缩块可以还原。
-// 压缩块带有 Zstandard 校验和，解码时一并核对，不需要再计算原始内容和整段的摘要。
+// verifyEncoded 回读刚写入本机的制品，确认每一块都能得到原始内容。
+// 压缩块带有 Zstandard 校验和，解码时一并核对，不再计算摘要。未压缩的块核对摘要。
 func verifyEncoded(ctx context.Context, file io.ReaderAt, index Encoding) error {
 	if index.Validate() != nil {
 		return ErrIntegrity
@@ -253,19 +260,11 @@ func verifyEncoded(ctx context.Context, file io.ReaderAt, index Encoding) error 
 		if _, err = file.ReadAt(stored, frame.StoredOffset); err != nil {
 			return err
 		}
-		var decoded error
-		check := []func(){func() {
-			if Digest(stored) != frame.StoredSHA256 {
-				err = ErrIntegrity
-			}
-		}}
 		if index.frameCodec(frame) == "zstd" {
-			check = append(check, func() { raw, decoded = decoder.DecodeAll(stored, raw[:0]) })
-		} else if frame.RawSHA256 != frame.StoredSHA256 || frame.RawLength != frame.StoredLength {
-			return ErrIntegrity
-		}
-		parallel(check...)
-		if err != nil || decoded != nil || len(check) == 2 && int64(len(raw)) != frame.RawLength {
+			if raw, err = decoder.DecodeAll(stored, raw[:0]); err != nil || int64(len(raw)) != frame.RawLength {
+				return ErrIntegrity
+			}
+		} else if frame.RawSHA256 != frame.StoredSHA256 || frame.RawLength != frame.StoredLength || Digest(stored) != frame.StoredSHA256 {
 			return ErrIntegrity
 		}
 	}
@@ -283,26 +282,28 @@ func ReadRange(ctx context.Context, target io.Writer, source RangeSource, index 
 	if decoder != nil {
 		defer decoder.Close()
 	}
+	// 各块的摘要已经覆盖全部存储内容。读取整段时另外核对原始内容的总摘要。
 	full := offset == 0 && length == index.RawBytes
-	rawHash, storedHash := sha256.New(), sha256.New()
+	rawHash := sha256.New()
+	var buffer frameBuffer
 	end := offset + length
 	for _, frame := range index.Frames {
 		if frame.RawOffset+frame.RawLength <= offset || frame.RawOffset >= end {
 			continue
 		}
-		raw, stored, err := readArchiveFrame(ctx, source, frame, index.frameCodec(frame), decoder)
+		raw, _, err := readArchiveFrame(ctx, source, frame, index.frameCodec(frame), decoder, &buffer)
 		if err != nil {
 			return err
 		}
 		if full {
-			parallel(func() { _, _ = rawHash.Write(raw) }, func() { _, _ = storedHash.Write(stored) })
+			_, _ = rawHash.Write(raw)
 		}
 		first, last := max(offset-frame.RawOffset, 0), min(end-frame.RawOffset, frame.RawLength)
 		if _, err = io.Copy(target, bytes.NewReader(raw[first:last])); err != nil {
 			return err
 		}
 	}
-	if full && (hex.EncodeToString(rawHash.Sum(nil)) != index.RawSHA256 || hex.EncodeToString(storedHash.Sum(nil)) != index.StoredSHA256) {
+	if full && hex.EncodeToString(rawHash.Sum(nil)) != index.RawSHA256 {
 		return ErrIntegrity
 	}
 	return nil

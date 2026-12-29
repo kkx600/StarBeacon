@@ -30,6 +30,7 @@ var spoolBucket = []byte("packet_archives")
 var spoolIndex = []byte("packet_archive_index")
 var spoolQueue = []byte("packet_archive_queue")
 var spoolWork = []byte("packet_archive_work")
+var spoolSealed = []byte("packet_archive_sealed")
 var spoolConfirmed = []byte("packet_archive_confirmed")
 var spoolUsage = []byte("packet_archive_usage")
 
@@ -112,13 +113,19 @@ func indexRecord(tx *bolt.Tx, row LocalRecord) error {
 		return err
 	}
 	key := sequenceKey(row.Sequence)
-	// 上传游标只包含可处理状态；保留现场的隔离记录仍占用容量和历史目录。
-	if row.State == "sealed" || row.State == "ready" || row.State == "acknowledged" {
-		if err = tx.Bucket(spoolWork).Put(key, []byte(row.ID)); err != nil {
+	// 待压缩和待上传分开排队，上传缓慢时不影响压缩。保留现场的隔离记录仍占用容量和历史目录。
+	for _, queue := range []struct {
+		name   []byte
+		member bool
+	}{{spoolSealed, row.State == "sealed"}, {spoolWork, row.State == "ready" || row.State == "acknowledged"}} {
+		if queue.member {
+			err = tx.Bucket(queue.name).Put(key, []byte(row.ID))
+		} else {
+			err = tx.Bucket(queue.name).Delete(key)
+		}
+		if err != nil {
 			return err
 		}
-	} else if err = tx.Bucket(spoolWork).Delete(key); err != nil {
-		return err
 	}
 	if row.State == "confirmed" {
 		if err = tx.Bucket(spoolQueue).Delete(key); err != nil {
@@ -171,13 +178,16 @@ type Spool struct {
 	SegmentBytes                       int64
 	TenantID, SensorID, RegistrationID string
 	RetentionFile                      string
-	mu                                 sync.Mutex
+	// Workers 是同时压缩的段数，等待压缩的段超出这个数量才开始降级。
+	Workers int
+	mu      sync.Mutex
 }
 
 type PendingCapture struct {
 	spool    *Spool
 	File     *os.File
 	Recorder *Recorder
+	out      *backgroundWriter
 	ID       string
 	closed   bool
 }
@@ -210,7 +220,7 @@ func NewSpool(db *bolt.DB, dir, tenant, sensor, registration string, quota, segm
 		if b.Stats().KeyN > maxSpoolRecords+maxConfirmedCache {
 			return ErrQuota
 		}
-		for _, name := range [][]byte{spoolIndex, spoolQueue, spoolWork, spoolConfirmed, spoolUsage} {
+		for _, name := range [][]byte{spoolIndex, spoolQueue, spoolSealed, spoolWork, spoolConfirmed, spoolUsage} {
 			if tx.Bucket(name) != nil {
 				if err = tx.DeleteBucket(name); err != nil {
 					return err
@@ -343,16 +353,29 @@ func (s *Spool) List() (rows []LocalRecord, err error) {
 	return rows, err
 }
 
-// Pending 按封存顺序返回最早的若干待上传记录，不含隔离现场保留的中断文件。各段互相独立，可以同时压缩和上传。
-func (s *Spool) Pending(limit int) ([]LocalRecord, error) {
+// Sealed 按封存顺序返回最早的若干待压缩记录，跳过 busy 中正在处理的。各段互相独立，可以同时压缩。
+func (s *Spool) Sealed(limit int, busy map[string]bool) ([]LocalRecord, error) {
+	return s.queued(spoolSealed, limit, busy, "sealed")
+}
+
+// Pending 按封存顺序返回最早的若干待上传记录，跳过 busy 中正在处理的，不含隔离现场保留的中断文件。
+func (s *Spool) Pending(limit int, busy map[string]bool) ([]LocalRecord, error) {
+	return s.queued(spoolWork, limit, busy, "ready", "acknowledged")
+}
+
+func (s *Spool) queued(queue []byte, limit int, busy map[string]bool, states ...string) ([]LocalRecord, error) {
 	var rows []LocalRecord
 	err := s.DB.View(func(tx *bolt.Tx) error {
-		c := tx.Bucket(spoolWork).Cursor()
+		c := tx.Bucket(queue).Cursor()
 		for k, id := c.First(); k != nil && len(rows) < limit; k, id = c.Next() {
+			// 清单可能有上千个会话和帧，正在处理的不重复读取。
+			if busy[string(id)] {
+				continue
+			}
 			var meta spoolEntry
 			var row LocalRecord
 			if len(k) != 8 || json.Unmarshal(tx.Bucket(spoolIndex).Get(id), &meta) != nil || meta.ID != string(id) || !s.owns(meta.Capture) || meta.Sequence != binary.BigEndian.Uint64(k) ||
-				meta.State != "sealed" && meta.State != "ready" && meta.State != "acknowledged" {
+				!slices.Contains(states, meta.State) {
 				return ErrIntegrity
 			}
 			if readPacketRecord(tx.Bucket(spoolBucket).Get(id), &row) != nil || row.ID != meta.ID || row.State != meta.State || row.Sequence != meta.Sequence || !reflect.DeepEqual(row.Capture, meta.Capture) || !s.owns(row.Capture) {
@@ -433,7 +456,8 @@ func (s *Spool) untrackedBytes(tx *bolt.Tx) (int64, error) {
 					if json.Unmarshal(raw, &meta) != nil || meta.ID != id || !s.owns(meta.Capture) {
 						return 0, ErrIntegrity
 					}
-					known = meta.ReservedBytes > 0
+					// 制品完成后原始文件随即删除。中途退出留下的原始文件不在预留之内，单独计入。
+					known = meta.ReservedBytes > 0 && !(meta.State == "ready" && strings.HasSuffix(file.Name(), ".raw"))
 					if known {
 						if info.Size() > meta.ReservedBytes-knownUsage[id] {
 							return 0, ErrQuota
@@ -456,15 +480,39 @@ func (s *Spool) untrackedBytes(tx *bolt.Tx) (int64, error) {
 	return total, nil
 }
 
-// 保留既有暂存账目的三份归档和固定目录预留，允许重启后继续处理旧记录。
+// 每段另加的固定目录预留。
 const packetReservationOverhead = packetpolicy.SegmentReserveOverhead
 
 // 裁剪后的副本会改写段头，可能比原始文件略大，写入时的上限也不能低于 1 MiB。
 const sealedMargin = 1 << 20
 
+// admit 核对能否再建立一段，返回已占用的额度和这一段的预留。
+// 采集和等待压缩期间只有一份原始文件。压缩时另需裁剪副本和制品两份临时空间，不以假设压缩率承诺空间。
+// 始终给一段的压缩留出空间，避免暂存被未压缩的分段占满后无法继续。
+func (s *Spool) admit(tx *bolt.Tx) (used, reserve int64, err error) {
+	if tx.Bucket(spoolQueue).Stats().KeyN >= maxSpoolRecords {
+		return 0, 0, ErrQuota
+	}
+	if used, err = usageValue(tx); err != nil {
+		return 0, 0, err
+	}
+	orphans, err := s.untrackedBytes(tx)
+	if err != nil {
+		return 0, 0, err
+	}
+	reserve = s.SegmentBytes + packetReservationOverhead
+	if used > s.Quota || orphans > s.Quota-used || reserve+2*s.SegmentBytes > s.Quota-used-orphans {
+		return 0, 0, ErrQuota
+	}
+	return used, reserve, nil
+}
+
+// HasRoom 返回暂存能否再建立一段。写满后据此等待，不必反复打开抓包套接字。
+func (s *Spool) HasRoom() bool {
+	return s.DB.View(func(tx *bolt.Tx) error { _, _, err := s.admit(tx); return err }) == nil
+}
+
 func (s *Spool) Begin(header Capture) (*PendingCapture, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if header.ID == "" {
 		value := make([]byte, 16)
 		if _, err := rand.Read(value); err != nil {
@@ -482,28 +530,17 @@ func (s *Spool) Begin(header Capture) (*PendingCapture, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 容量同时预留原始副本、压缩制品和派生目录，不以假设压缩率承诺空间。
-	reserve := s.SegmentBytes*3 + packetReservationOverhead
-	row := LocalRecord{ID: header.ID, State: "capturing", Capture: header, ReservedBytes: reserve, CreatedAt: time.Now().UTC()}
+	row := LocalRecord{ID: header.ID, State: "capturing", Capture: header, CreatedAt: time.Now().UTC()}
 	err = s.DB.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(spoolBucket)
 		if b.Get([]byte(row.ID)) != nil {
 			return ErrIntegrity
 		}
-		if tx.Bucket(spoolQueue).Stats().KeyN >= maxSpoolRecords {
-			return ErrQuota
-		}
-		used, err := usageValue(tx)
+		used, reserve, err := s.admit(tx)
 		if err != nil {
 			return err
 		}
-		orphans, err := s.untrackedBytes(tx)
-		if err != nil {
-			return err
-		}
-		if used > s.Quota || orphans > s.Quota-used || reserve > s.Quota-used-orphans {
-			return ErrQuota
-		}
+		row.ReservedBytes = reserve
 		row.Sequence, err = b.NextSequence()
 		if err != nil {
 			return err
@@ -535,21 +572,24 @@ func (s *Spool) Begin(header Capture) (*PendingCapture, error) {
 			return nil, err
 		}
 	}
-	recorder, err := NewRecorder(file, header, s.SegmentBytes)
+	out := newBackgroundWriter(steadyWrites(file))
+	recorder, err := NewRecorder(out, header, s.SegmentBytes)
 	if err != nil {
+		_ = out.close()
 		_ = file.Close()
 		_ = s.fail(row.ID, "capture_header_unavailable")
 		return nil, err
 	}
-	return &PendingCapture{spool: s, File: file, Recorder: recorder, ID: header.ID}, nil
+	return &PendingCapture{spool: s, File: file, Recorder: recorder, out: out, ID: header.ID}, nil
 }
 
 func (s *Spool) update(id string, apply func(*LocalRecord) error) error {
 	return s.updateTx(id, func(_ *bolt.Tx, row *LocalRecord) error { return apply(row) })
 }
 
+// updateTx 与同时发生的其他状态更新和事件确认合并提交。apply 可能执行多次，只能依据传入的记录计算结果。
 func (s *Spool) updateTx(id string, apply func(*bolt.Tx, *LocalRecord) error) error {
-	return s.DB.Update(func(tx *bolt.Tx) error {
+	return s.DB.Batch(func(tx *bolt.Tx) error {
 		b := tx.Bucket(spoolBucket)
 		raw := b.Get([]byte(id))
 		if raw == nil {
@@ -652,6 +692,9 @@ func (p *PendingCapture) Seal(ended time.Time, termination string, drops *uint64
 	}
 	p.closed = true
 	c, err := p.Recorder.Seal(ended, termination, drops)
+	if written := p.out.close(); err == nil {
+		err = written
+	}
 	var size int64
 	if err == nil {
 		var info os.FileInfo
@@ -690,7 +733,8 @@ func (p *PendingCapture) Seal(ended time.Time, termination string, drops *uint64
 		}
 		if p.spool.RetentionFile != "" {
 			current, observedErr := p.spool.retentionObservation(tx)
-			plan, err := freezeRetention(tx, current.Policy, observedErr != nil)
+			waiting := tx.Bucket(spoolSealed).Stats().KeyN - max(1, p.spool.Workers)
+			plan, err := freezeRetention(tx, current.Policy, observedErr != nil, waiting)
 			if err != nil {
 				return err
 			}
@@ -698,10 +742,40 @@ func (p *PendingCapture) Seal(ended time.Time, termination string, drops *uint64
 			row.Code = plan.Degradation
 		}
 		row.State, row.Capture = "sealed", c
-		// 原始大小已经确定，不再按整段上限预留。流量较小或平台长时间断开时，同样的额度可以多保存很多段。
-		row.ReservedBytes = min(row.ReservedBytes, (size+sealedMargin)*3+packetReservationOverhead)
+		// 原始大小已经确定，不再按整段上限预留。流量较小时，同样的额度可以多保存很多段。
+		row.ReservedBytes = min(row.ReservedBytes, size+sealedMargin+packetReservationOverhead)
 		return nil
 	})
+}
+
+// Discard 删除提前建立但没有用上的空分段，归还预留的空间。
+func (p *PendingCapture) Discard() error {
+	if p.closed || p.Recorder.Capture.Packets != 0 {
+		return ErrIntegrity
+	}
+	p.closed = true
+	_ = p.out.close()
+	closed := p.File.Close()
+	part, err := p.spool.path(p.ID, ".part")
+	if err != nil {
+		return err
+	}
+	if err = os.Remove(part); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return errors.Join(closed, p.spool.DB.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(spoolBucket)
+		var row LocalRecord
+		if readPacketRecord(b.Get([]byte(p.ID)), &row) != nil || row.State != "capturing" {
+			return ErrIntegrity
+		}
+		used, err := usageValue(tx)
+		if err != nil || used < row.ReservedBytes {
+			return ErrIntegrity
+		}
+		key := sequenceKey(row.Sequence)
+		return errors.Join(b.Delete([]byte(p.ID)), tx.Bucket(spoolIndex).Delete([]byte(p.ID)), tx.Bucket(spoolQueue).Delete(key), writeUsage(tx, used-row.ReservedBytes))
+	}))
 }
 
 // Abort 保留已经写入的原始字节与容量账目，不能把中断文件当作完整切片或提前回收。
@@ -711,6 +785,7 @@ func (p *PendingCapture) Abort(code string) error {
 	}
 	p.closed = true
 	_ = p.Recorder.Flush()
+	_ = p.out.close()
 	_ = p.File.Sync()
 	_ = p.File.Close()
 	return p.spool.fail(p.ID, code)
@@ -746,6 +821,29 @@ func openFile(path string, limit int64) (*os.File, error) {
 }
 
 // Prepare 压缩并核对一段已封存的原包。不同记录可以并行，同一记录由调用方保证只处理一次。
+// claim 为压缩占用裁剪副本和制品的空间。空间不足时返回 ErrQuota，等其他分段处理完再试。
+// 早期版本封存的分段已经预留了三份，不再增加。
+func (s *Spool) claim(id string, size, limit int64) error {
+	return s.updateTx(id, func(tx *bolt.Tx, row *LocalRecord) error {
+		if row.ReservedBytes >= size+2*limit {
+			return nil
+		}
+		used, err := usageValue(tx)
+		if err != nil {
+			return err
+		}
+		orphans, err := s.untrackedBytes(tx)
+		if err != nil {
+			return err
+		}
+		if used > s.Quota || orphans > s.Quota-used || 2*limit > s.Quota-used-orphans {
+			return ErrQuota
+		}
+		row.ReservedBytes += 2 * limit
+		return nil
+	})
+}
+
 func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, error) {
 	row, err := s.Record(id)
 	if err != nil {
@@ -757,30 +855,23 @@ func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, err
 	if row.State != "sealed" {
 		return row, ErrIntegrity
 	}
-	if err = s.DB.View(func(tx *bolt.Tx) error {
-		used, e := usageValue(tx)
-		if e != nil {
-			return e
-		}
-		orphan, e := s.untrackedBytes(tx)
-		if e != nil {
-			return e
-		}
-		if used > s.Quota || orphan > s.Quota-used {
-			return ErrQuota
-		}
-		return nil
-	}); err != nil {
-		return row, err
-	}
 	rawPath, _ := s.path(id, ".raw")
 	targetPath, _ := s.path(id, ".stored")
-	source, err := openFile(rawPath, (row.ReservedBytes-packetReservationOverhead)/3)
+	source, err := openFile(rawPath, MaxSegmentBytes)
 	if err != nil {
 		return row, err
 	}
 	defer source.Close()
-	capture, sessions, input, err := s.finalizeRetention(ctx, row, source)
+	info, err := source.Stat()
+	if err != nil {
+		return row, err
+	}
+	// 裁剪后的副本和制品各自的大小上限。
+	limit := min(info.Size()+sealedMargin, max(info.Size(), s.SegmentBytes))
+	if err = s.claim(id, info.Size(), limit); err != nil {
+		return row, err
+	}
+	capture, sessions, input, err := s.finalizeRetention(ctx, row, source, limit)
 	if err != nil {
 		return row, err
 	}
@@ -807,7 +898,7 @@ func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, err
 		index, directory, err = encodePackedSegment(ctx, file, input, capture, sessions, codec, cluster)
 	} else {
 		frameBytes := DefaultFrameBytes
-		if row.ReservedBytes > packetpolicy.LegacySegmentBytes*3+packetReservationOverhead {
+		if limit > packetpolicy.LegacySegmentBytes {
 			frameBytes = MaxFrameBytes
 		}
 		index, err = EncodeFrames(ctx, file, input, codec, frameBytes)
@@ -853,6 +944,9 @@ func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, err
 	if err != nil {
 		return row, err
 	}
+	// 转为待上传后随时可能被平台确认并删除文件，直到原始文件清理完才放开。
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	err = s.update(id, func(r *LocalRecord) error {
 		if r.State != "sealed" {
 			return ErrIntegrity
@@ -860,12 +954,19 @@ func (s *Spool) Prepare(ctx context.Context, id, codec string) (LocalRecord, err
 		r.State, r.Capture, r.Manifest, r.ManifestSHA256 = "ready", capture, &manifest, digest
 		r.Index = flowIndex
 		r.Seal = nil
+		// 此后只保留制品，不再按三份预留。
+		r.ReservedBytes = min(r.ReservedBytes, index.StoredBytes+packetReservationOverhead)
 		if capture.Retention != nil {
 			r.Code = capture.Retention.Degradation
 		}
 		return nil
 	})
 	if err != nil {
+		return row, err
+	}
+	// 制品已经落盘并逐帧核对，原始文件不再需要。平台中断时，同样的额度可以多缓存数倍的时长。
+	// 中途退出时原始文件留到平台确认后删除，其间计入额度。
+	if err = os.Remove(rawPath); err != nil {
 		return row, err
 	}
 	return s.Record(id)

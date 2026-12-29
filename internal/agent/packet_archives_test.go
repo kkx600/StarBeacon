@@ -229,6 +229,29 @@ func packetProtocolClient(t *testing.T, server *packetProtocolServer) sensorv1.S
 	return sensorv1.NewSensorServiceClient(conn)
 }
 
+// keptPacket 核对本机仍有完整制品，并能还原出原始文件。
+func keptPacket(t *testing.T, p *PacketArchiveController, row packetarchive.LocalRecord, original []byte) {
+	t.Helper()
+	file, err := os.Open(filepath.Join(p.Spool.Dir, row.ID+".stored"))
+	if err != nil {
+		t.Fatal("本机没有保留原包制品", err)
+	}
+	defer file.Close()
+	var restored bytes.Buffer
+	encoding := row.Manifest.Encoding
+	if err = packetarchive.ReadRange(t.Context(), &restored, packetarchive.RangeFile(file), encoding, 0, encoding.RawBytes); err != nil || !bytes.Equal(restored.Bytes(), original) {
+		t.Fatal("保留的制品不能还原原始文件", err)
+	}
+}
+
+// uploadAll 与采集器一样同时压缩和上传。
+func uploadAll(ctx context.Context, p *PacketArchiveController, client sensorv1.SensorServiceClient) error {
+	var tasks sync.WaitGroup
+	defer tasks.Wait()
+	tasks.Go(func() { p.prepareLoop(ctx) })
+	return p.Upload(ctx, client)
+}
+
 func TestPacketUploadConfirmsExactAcknowledgementAndPreservesFailures(t *testing.T) {
 	for _, v := range []struct {
 		name   string
@@ -254,10 +277,7 @@ func TestPacketUploadConfirmsExactAcknowledgementAndPreservesFailures(t *testing
 			if err := p.uploadOne(ctx, client, row); !errors.Is(err, packetarchive.ErrIntegrity) {
 				t.Fatal("异常持久确认被接受", err)
 			}
-			got, err := os.ReadFile(filepath.Join(p.Spool.Dir, row.ID+".raw"))
-			if err != nil || !bytes.Equal(got, original) {
-				t.Fatal("异常确认回收或改变了原件", err)
-			}
+			keptPacket(t, p, row, original)
 		})
 	}
 	p, _ := packetControllerFixture(t)
@@ -285,7 +305,7 @@ func TestPacketControllerUploadCancellationAndInvalidReceiptQuarantine(t *testin
 			client := packetProtocolClient(t, &packetProtocolServer{fail: fail, mutate: func(a *sensorv1.PacketArchiveAck) { a.ObjectVersion = "null" }})
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan error, 1)
-			go func() { done <- p.Upload(ctx, client) }()
+			go func() { done <- uploadAll(ctx, p, client) }()
 			deadline := time.Now().Add(5 * time.Second)
 			for {
 				w.mu.RLock()
@@ -312,10 +332,7 @@ func TestPacketControllerUploadCancellationAndInvalidReceiptQuarantine(t *testin
 			if err != nil || current.State != want {
 				t.Fatal("故障处理改变了原件状态边界", current.State, err)
 			}
-			got, err := os.ReadFile(filepath.Join(p.Spool.Dir, row.ID+".raw"))
-			if err != nil || !bytes.Equal(got, original) {
-				t.Fatal("上报失败未保留原件", err)
-			}
+			keptPacket(t, p, current, original)
 		})
 	}
 	p, _ := packetControllerFixture(t)
@@ -323,7 +340,7 @@ func TestPacketControllerUploadCancellationAndInvalidReceiptQuarantine(t *testin
 	localPacketFixture(t, p, "packet_loop", false)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- p.Upload(ctx, client) }()
+	go func() { done <- uploadAll(ctx, p, client) }()
 	deadline := time.Now().Add(5 * time.Second)
 	for p.Snapshot().LastConfirmedID == "" && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
@@ -335,7 +352,53 @@ func TestPacketControllerUploadCancellationAndInvalidReceiptQuarantine(t *testin
 	}
 }
 
-func TestPacketUploadYieldsWhileDetectionIsBehind(t *testing.T) {
+// 某段的原始文件不见了时只有这一段等待重试，后面的分段照常压缩，小规格主机只有一个压缩任务也不例外。
+func TestPacketPreparationSkipsFailingSegment(t *testing.T) {
+	p, w := packetControllerFixture(t)
+	p.Spool.Workers = 1
+	for _, id := range []string{"packet_missing", "packet_next", "packet_last"} {
+		localPacketFixture(t, p, id, false)
+	}
+	missing := filepath.Join(p.Spool.Dir, "packet_missing.raw")
+	content, err := os.ReadFile(missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(missing); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); p.prepareLoop(ctx) }()
+	defer func() { cancel(); <-done }()
+	state := func(id, want string) {
+		t.Helper()
+		for deadline := time.Now().Add(8 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			row, err := p.Spool.Record(id)
+			if err == nil && row.State == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("分段没有到达预期状态", id, want, row.State, err)
+			}
+		}
+	}
+	state("packet_next", "ready")
+	state("packet_last", "ready")
+	state("packet_missing", "sealed")
+	w.mu.RLock()
+	failed := w.failures["packet_upload_unavailable"]
+	w.mu.RUnlock()
+	if !failed {
+		t.Fatal("归档失败没有进入健康状态")
+	}
+	if err = os.WriteFile(missing, content, 0400); err != nil {
+		t.Fatal(err)
+	}
+	state("packet_missing", "ready")
+}
+
+func TestPacketPreparationYieldsWhileDetectionIsBehind(t *testing.T) {
 	p, _ := packetControllerFixture(t)
 	p.Config.CaptureSpoolBytes = 1 << 30
 	localPacketFixture(t, p, "packet_waiting", false)
@@ -354,7 +417,7 @@ func TestPacketUploadYieldsWhileDetectionIsBehind(t *testing.T) {
 	}})
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- p.Upload(ctx, client) }()
+	go func() { done <- uploadAll(ctx, p, client) }()
 	select {
 	case <-started:
 		t.Fatal("检测日志积压时仍开始处理原包")
@@ -377,7 +440,7 @@ func TestPacketUploadRunsSegmentsInParallelAndIsolatesFailure(t *testing.T) {
 		localPacketFixture(t, p, id, false)
 	}
 	var arrived sync.WaitGroup
-	packetUploads := hostBudget().Uploads
+	packetUploads := min(len(ids), hostBudget().Uploads) // 并行路数随主机规格变化，不会超过待传的段数
 	arrived.Add(packetUploads)
 	var entries atomic.Int32
 	together := make(chan struct{})
@@ -394,7 +457,7 @@ func TestPacketUploadRunsSegmentsInParallelAndIsolatesFailure(t *testing.T) {
 	}})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- p.Upload(ctx, client) }()
+	go func() { done <- uploadAll(ctx, p, client) }()
 	states := func() (confirmed int) {
 		for _, id := range ids[1:] {
 			if row, err := p.Spool.Record(id); err == nil && row.State == "confirmed" {

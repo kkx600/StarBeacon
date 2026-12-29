@@ -64,6 +64,7 @@ func NewPacketArchiveController(c config.Config, w *WAL, capture *CaptureSupervi
 		}
 	}
 	spool.RetentionFile = c.PacketRetentionFile
+	spool.Workers = hostBudget().Prepares
 	return &PacketArchiveController{Config: c, Spool: spool, Capture: capture, WAL: w, transferIdle: packetarchive.TransferIdleTimeout, verifyWait: packetarchive.VerifyTimeout + time.Minute, progress: map[string]packetarchive.CaptureProgress{}, state: PacketArchiveState{Enabled: true, State: "waiting", Codec: c.PacketCodec, QuotaBytes: strconv.FormatInt(c.PacketSpoolBytes, 10), Interfaces: []packetarchive.CaptureProgress{}}}, nil
 }
 func (p *PacketArchiveController) Snapshot() PacketArchiveState {
@@ -97,7 +98,13 @@ func (p *PacketArchiveController) Start(ctx context.Context) {
 	run, cancel := context.WithCancel(ctx)
 	p.cancel = cancel
 	p.done = make(chan struct{})
-	go func() { defer close(p.done); p.captureLoop(run) }()
+	go func() {
+		defer close(p.done)
+		var tasks sync.WaitGroup
+		tasks.Go(func() { p.captureLoop(run) })
+		tasks.Go(func() { p.prepareLoop(run) })
+		tasks.Wait()
+	}()
 }
 func (p *PacketArchiveController) Close() {
 	if p.cancel != nil {
@@ -132,14 +139,22 @@ func (p *PacketArchiveController) captureLoop(ctx context.Context) {
 				stop = nil
 				complete = nil
 				current = ""
-				code := "packet_source_unavailable"
-				if errors.Is(err, packetarchive.ErrQuota) {
-					code = "packet_spool_full"
+				if !errors.Is(err, packetarchive.ErrQuota) {
+					p.setState("failed", "packet_source_unavailable")
+					if !pause(ctx, 5*time.Second) {
+						return
+					}
+					break
 				}
-				p.setState("failed", code)
-				if !pause(ctx, 5*time.Second) {
-					return
+				// 上传完一段就有空间，尽快恢复，减少原包缺口。
+				p.setState("failed", "packet_spool_full")
+				for wait := true; wait; wait = !p.Spool.HasRoom() {
+					if !pause(ctx, 500*time.Millisecond) {
+						return
+					}
 				}
+				// 等待期间采集配置可能已经修改，重新读取后再开始。
+				continue
 			default:
 			}
 		}
@@ -205,49 +220,112 @@ func (p *PacketArchiveController) detectionBehind() bool {
 	return unread > max(p.Config.CaptureSpoolBytes/4, 128<<20)
 }
 
-// Upload 并行处理最早的几段原包。单段受压缩、摘要和平台核验限制，逐段处理跟不上高带宽留存。
-// 某段失败时单独退避，不阻塞后面的各段。
+// prepareLoop 压缩已封存的分段。它不占用上传通道，也不依赖平台连接，平台中断期间暂存中只保留压缩后的制品。
+func (p *PacketArchiveController) prepareLoop(ctx context.Context) {
+	p.each(ctx, p.Spool.Workers, func(limit int, busy map[string]bool) ([]packetarchive.LocalRecord, error) {
+		// 检测日志积压时不开始新的压缩，把磁盘和处理器让给检测。
+		if p.detectionBehind() {
+			return nil, nil
+		}
+		return p.Spool.Sealed(limit, busy)
+	}, func(row packetarchive.LocalRecord, failures int) time.Duration {
+		done, err := p.Spool.Prepare(ctx, row.ID, p.Config.PacketCodec)
+		if errors.Is(err, packetarchive.ErrQuota) {
+			// 暂存放不下更多临时文件时先处理完前面的分段，不算故障。采集停止时另有提示。
+			return 500 * time.Millisecond
+		}
+		if err != nil {
+			// 小规格主机只有一个压缩任务。某段处理不了时让出位置，不能挡住后面的各段。
+			if ctx.Err() != nil || p.abandon(row.ID, err) {
+				return 0
+			}
+			return min(time.Second<<min(failures, 10), transport.RetryLimit)
+		}
+		if last := done.Capture.Retention; last != nil && (last.OriginalPackets > 0 || last.Degradation != "") {
+			p.mu.Lock()
+			p.state.LastSeal = last
+			p.mu.Unlock()
+		}
+		return 0
+	})
+}
+
+// Upload 并行上传最早的几段原包。每段都要等平台核验和保存，逐段上传跟不上高带宽留存。
 func (p *PacketArchiveController) Upload(ctx context.Context, client sensorv1.SensorServiceClient) error {
-	packetUploads := hostBudget().Uploads
-	active := map[string]bool{}
-	finished := make(chan string)
-	slots := newUploadSlots(packetUploads)
+	limit := hostBudget().Uploads
+	slots := newUploadSlots(limit)
+	p.each(ctx, limit, p.Spool.Pending, func(row packetarchive.LocalRecord, _ int) time.Duration {
+		p.uploadUntilConfirmed(ctx, client, row, slots)
+		return 0
+	})
+	return nil
+}
+
+// each 同时处理最早的若干段，同一段不会重复开始。handle 返回需要重试的间隔，等待期间先处理后面的各段，返回 0 表示处理完。
+func (p *PacketArchiveController) each(ctx context.Context, limit int, next func(int, map[string]bool) ([]packetarchive.LocalRecord, error), handle func(row packetarchive.LocalRecord, failures int) time.Duration) {
+	type outcome struct {
+		id    string
+		retry time.Duration
+	}
+	// busy 包含正在处理和等待重试的分段。
+	busy, failures, due := map[string]bool{}, map[string]int{}, map[string]time.Time{}
+	active := 0
+	finished := make(chan outcome)
 	var running sync.WaitGroup
 	defer running.Wait()
 	for ctx.Err() == nil {
+		for id, at := range due {
+			if !time.Now().Before(at) {
+				delete(due, id)
+				delete(busy, id)
+			}
+		}
 		var rows []packetarchive.LocalRecord
-		// 清单可能有上千个会话和帧，全部通道都在处理时不反复读取。检测日志积压时不开始新的压缩，把磁盘和处理器让给检测。
-		if len(active) < packetUploads && !p.detectionBehind() {
+		if active < limit {
 			var err error
-			if rows, err = p.Spool.Pending(packetUploads); err != nil {
+			if rows, err = next(limit-active, busy); err != nil {
 				p.WAL.setFailure("packet_upload_unavailable", true)
 			}
 		}
 		for _, row := range rows {
-			if active[row.ID] || len(active) == packetUploads {
-				continue
-			}
-			active[row.ID] = true
+			busy[row.ID] = true
+			active++
+			count := failures[row.ID]
 			running.Go(func() {
-				p.uploadUntilConfirmed(ctx, client, row, slots)
+				retry := handle(row, count)
 				select {
-				case finished <- row.ID:
+				case finished <- outcome{row.ID, retry}:
 				case <-ctx.Done():
 				}
 			})
 		}
 		wait := time.NewTimer(200 * time.Millisecond)
 		select {
-		case id := <-finished:
-			delete(active, id)
+		case result := <-finished:
+			active--
+			if result.retry > 0 {
+				failures[result.id]++
+				due[result.id] = time.Now().Add(result.retry)
+			} else {
+				delete(failures, result.id)
+				delete(busy, result.id)
+			}
 		case <-wait.C:
 		case <-ctx.Done():
 		}
 		wait.Stop()
 	}
-	return nil
 }
 
+// abandon 记录一次失败。内容无法通过核对的分段改为隔离并返回 true，不再重试。
+func (p *PacketArchiveController) abandon(id string, err error) bool {
+	slog.Warn("原包归档待重试", "archive_id", id, "error", err)
+	p.WAL.setFailure("packet_upload_unavailable", true)
+	return (errors.Is(err, packetarchive.ErrIntegrity) || status.Code(err) == codes.DataLoss) &&
+		p.Spool.Quarantine(id, "packet_validation_failed") == nil
+}
+
+// uploadUntilConfirmed 失败多半由链路或平台造成，换一段同样会失败，因此占着通道退避，不去尝试后面的各段。
 func (p *PacketArchiveController) uploadUntilConfirmed(ctx context.Context, client sensorv1.SensorServiceClient, row packetarchive.LocalRecord, slots *uploadSlots) {
 	for backoff := time.Second; ; backoff = min(backoff*2, transport.RetryLimit) {
 		if !slots.acquire(ctx) {
@@ -258,23 +336,15 @@ func (p *PacketArchiveController) uploadUntilConfirmed(ctx context.Context, clie
 		if ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			slog.Warn("原包上传待重试", "archive_id", row.ID, "error", err)
-		}
-		p.WAL.setFailure("packet_upload_unavailable", err != nil)
 		if err == nil {
+			p.WAL.setFailure("packet_upload_unavailable", false)
 			p.mu.Lock()
 			at := time.Now().UTC()
 			p.state.LastConfirmedID, p.state.LastConfirmedAt = row.ID, &at
 			p.mu.Unlock()
 			return
 		}
-		if errors.Is(err, packetarchive.ErrIntegrity) || status.Code(err) == codes.DataLoss {
-			if p.Spool.Quarantine(row.ID, "packet_validation_failed") == nil {
-				return
-			}
-		}
-		if !pause(ctx, backoff) {
+		if p.abandon(row.ID, err) || !pause(ctx, backoff) {
 			return
 		}
 	}
@@ -288,14 +358,6 @@ func (p *PacketArchiveController) uploadSegment(ctx context.Context, client sens
 	}
 	if row.State == "acknowledged" && row.Acknowledgement != nil {
 		return p.Spool.Confirm(*row.Acknowledgement)
-	}
-	if row, err = p.Spool.Prepare(ctx, row.ID, p.Config.PacketCodec); err != nil {
-		return err
-	}
-	if last := row.Capture.Retention; last != nil && (last.OriginalPackets > 0 || last.Degradation != "") {
-		p.mu.Lock()
-		p.state.LastSeal = last
-		p.mu.Unlock()
 	}
 	return p.uploadOne(ctx, client, row)
 }

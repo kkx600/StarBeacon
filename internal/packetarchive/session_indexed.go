@@ -98,7 +98,7 @@ func walkIndexedFlow(ctx context.Context, input SessionInput, key flowKey, budge
 		if *budget < 0 {
 			return ErrLimit
 		}
-		raw, _, err := readArchiveFrame(ctx, input.Range, frame, encoding.frameCodec(frame), decoder)
+		raw, _, err := readArchiveFrame(ctx, input.Range, frame, encoding.frameCodec(frame), decoder, &frameBuffer{})
 		if err != nil {
 			return err
 		}

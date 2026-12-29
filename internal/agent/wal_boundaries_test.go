@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	bolt "go.etcd.io/bbolt"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -33,7 +36,7 @@ func TestWALInvalidRecordsAndSequenceOverflowAreAtomic(t *testing.T) {
 	valid := Entry{Stream: "alerts", Route: "route_test", Record: batch.Records[0]}
 	badUTF8 := proto.Clone(valid.Record).(*sensorv1.EventRecord)
 	badUTF8.EventType = string([]byte{0xff})
-	for _, entries := range [][]Entry{nil, make([]Entry, contract.MaxBatchRecords+1), {{Stream: "bad", Route: "route_test", Record: valid.Record}}, {{Stream: "alerts", Record: valid.Record}}, {{Stream: "alerts", Route: "route_test"}}, {valid, {Stream: "alerts", Route: "route_test", Record: badUTF8}}} {
+	for _, entries := range [][]Entry{make([]Entry, pollRecords+1), {{Stream: "bad", Route: "route_test", Record: valid.Record}}, {{Stream: "alerts", Record: valid.Record}}, {{Stream: "alerts", Route: "route_test"}}, {valid, {Stream: "alerts", Route: "route_test", Record: badUTF8}}} {
 		if err := w.AppendBatch(Source{Offset: 999}, entries); err == nil {
 			t.Fatal("无效记录进入本地队列")
 		}
@@ -245,5 +248,71 @@ func TestLocalAuditExpiryAndConfigurationTransaction(t *testing.T) {
 	}
 	if err := w2.SaveLocalConfig([]byte(`{}`), "admin", "request_reject"); err == nil {
 		t.Fatal("存储异常被返回为配置成功")
+	}
+}
+
+// 编号和编码在写事务之外进行。多处同时写入时序号仍须连续，编号与内容一致，确认后全部清除。
+func TestWALConcurrentAppendsKeepSequencesContiguous(t *testing.T) {
+	w, r, _ := readerFor(t, 8<<20)
+	if err := r.Poll(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sample, err := w.Next("alerts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const writers, rounds, size = 4, 8, 25
+	var first uint64
+	if err := w.DB.Update(func(tx *bolt.Tx) error {
+		first = readSequences(tx.Bucket([]byte("meta"))).context + 1
+		if err := tx.DeleteBucket([]byte("context")); err != nil {
+			return err
+		}
+		_, err := tx.CreateBucket([]byte("context"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var tasks errgroup.Group
+	for writer := range writers {
+		tasks.Go(func() error {
+			for round := range rounds {
+				var entries []Entry
+				for i := range size {
+					record := proto.Clone(sample.Records[0]).(*sensorv1.EventRecord)
+					record.SourceOffset = uint64((writer*rounds+round)*size + i)
+					entries = append(entries, Entry{Stream: "context", Route: "route_owned", Record: record})
+				}
+				if err := w.AppendBatch(Source{}, entries); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	if err := tasks.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	if err := w.DB.View(func(tx *bolt.Tx) error {
+		next := first
+		return tx.Bucket([]byte("context")).ForEach(func(k, raw []byte) error {
+			p, err := decodePending(raw)
+			if err != nil {
+				return err
+			}
+			var r sensorv1.EventRecord
+			if err = proto.Unmarshal(p.Record, &r); err != nil {
+				return err
+			}
+			if binary.BigEndian.Uint64(k) != next || r.Sequence != next || seen[r.EventId] {
+				return fmt.Errorf("第 %d 条的编号或身份不一致：%d %s", next, r.Sequence, r.EventId)
+			}
+			seen[r.EventId] = true
+			next++
+			return nil
+		})
+	}); err != nil || len(seen) != writers*rounds*size {
+		t.Fatal("并发写入后序号不连续", len(seen), err)
 	}
 }

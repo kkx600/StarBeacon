@@ -13,6 +13,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/packetarchive"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/transport"
+	"golang.org/x/net/bpf"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -105,10 +106,16 @@ func (c *flowCapture) run(ctx context.Context) error {
 	return nil
 }
 
+// meterSnapLength 是计量从每个报文读取的字节数，只需要到传输层报文头。内核不再复制正文，同样的缓冲能容纳更多报文。
+const meterSnapLength = 512
+
 func (c *flowCapture) capture(ctx context.Context, settings CaptureSettings) error {
 	call, cancel := context.WithTimeout(ctx, 15*time.Second)
-	filter, err := compileCaptureFilter(call, c.supervisor.Engine.Config, settings.BPFFilter, packetarchive.SnapLength)
+	filter, err := compileCaptureFilter(call, c.supervisor.Engine.Config, settings.BPFFilter, meterSnapLength)
 	cancel()
+	if err == nil && len(filter) == 0 {
+		filter, err = bpf.Assemble([]bpf.Instruction{bpf.RetConstant{Val: meterSnapLength}})
+	}
 	if err != nil {
 		return err
 	}
@@ -161,10 +168,14 @@ func (c *flowCapture) captureSource(ctx context.Context, name string, source pac
 		meter.Limit(now)
 		flush(now.Truncate(flowmeter.Interval).Add(flowmeter.Interval))
 	}()
-	for ctx.Err() == nil {
+	for packets := 0; ctx.Err() == nil; packets++ {
 		raw, info, vlan, err := source.Read()
 		if err == nil {
 			meter.Observe(raw, info.Length, vlan, info.Timestamp)
+			// 报文连续到来时每 32 个核对一次时间；没有报文时读取会按时返回。
+			if packets%32 != 0 {
+				continue
+			}
 		} else if !errors.Is(err, packetarchive.ErrPollTimeout) {
 			return err
 		}

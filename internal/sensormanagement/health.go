@@ -55,7 +55,7 @@ func freshHealthTime(t, now time.Time, maxAge time.Duration) bool {
 }
 
 // blockingErrors 是会造成流量、告警或原包缺失的采集器故障，优先于资源占用显示。
-var blockingErrors = []string{"packet_capture_unavailable", "eve_source_unavailable", "wal_unavailable", "upload_alerts_unavailable", "upload_context_unavailable"}
+var blockingErrors = []string{"packet_capture_unavailable", "eve_source_unavailable", "wal_unavailable", "upload_alerts_unavailable", "upload_context_unavailable", "protocol_records_skipped"}
 
 func hostPercent(v *float64) bool { return v != nil && *v >= 0 && *v <= 100 }
 

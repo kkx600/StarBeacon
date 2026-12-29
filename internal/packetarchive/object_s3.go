@@ -98,7 +98,12 @@ func (s *S3Objects) put(ctx context.Context, key string, source io.Reader, size 
 		return "", err
 	}
 	defer object.Close()
-	if err = verifyStored(ctx, object, size, digest); err != nil {
+	if local, ok := source.(VerifiedFile); ok {
+		err = local.matches(ctx, object, size)
+	} else {
+		err = verifyStored(ctx, object, size, digest)
+	}
+	if err != nil {
 		return "", err
 	}
 	return result.VersionID, s.verifyAuditLock(ctx, key, result.VersionID, until)

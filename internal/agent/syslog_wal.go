@@ -61,7 +61,7 @@ func (w *WAL) AppendSyslogBatch(items []SyslogInput) error {
 			if pending > w.MaxBytes || size > w.MaxBytes-pending || logs > w.MaxBytes/4 || size > w.MaxBytes/4-logs {
 				return ErrWALFull
 			}
-			if err = tx.Bucket([]byte("logs")).Put(key(sequence), saved); err != nil {
+			if err = appendBucket(tx, "logs").Put(key(sequence), saved); err != nil {
 				return err
 			}
 			if err = meta.Put(sourceKey, key(sourceSequence)); err != nil {
