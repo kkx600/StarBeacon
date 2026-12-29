@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
@@ -91,6 +93,12 @@ func consume(ctx context.Context, name string, consumer jetstream.Consumer, limi
 				case e == nil || ctx.Err() != nil:
 				case errors.Is(e, jetstream.ErrNoHeartbeat):
 					slog.Warn("等待消息超时，继续领取", "stream", name)
+				case interrupted(e):
+					slog.Warn("消息队列暂时不可用，稍后继续领取", "stream", name, "error", e)
+					select {
+					case <-time.After(interruptedWait):
+					case <-ctx.Done():
+					}
 				default:
 					return e
 				}
@@ -99,4 +107,14 @@ func consume(ctx context.Context, name string, consumer jetstream.Consumer, limi
 		})
 	}
 	return group.Wait()
+}
+
+// interruptedWait 是队列暂时不可用时再次领取前的等待时间。
+const interruptedWait = 2 * time.Second
+
+// interrupted 判断领取失败是否由队列短暂不可用引起，例如节点重启、集群选举或正在重连。
+// 这时退出进程会打断正在执行的研判和报告，等待恢复即可。
+func interrupted(err error) bool {
+	return slices.ContainsFunc([]error{nats.ErrNoResponders, nats.ErrTimeout, nats.ErrDisconnected, nats.ErrConnectionReconnecting, jetstream.ErrConsumerLeadershipChanged, jetstream.ErrServerShutdown},
+		func(known error) bool { return errors.Is(err, known) })
 }
