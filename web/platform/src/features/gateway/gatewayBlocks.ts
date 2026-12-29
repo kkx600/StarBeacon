@@ -329,6 +329,8 @@ export const gatewayCodes: Record<string, string> = {
   observation_unavailable: '缺少可用的出侧观察证据',
   traffic_continued: '出侧仍有流量',
   observer_changed: '网关观察绑定已变化',
+  device_unverified: '联动设备没有验证过，未自动封禁',
+  device_failing: '联动设备连续失败，未自动封禁',
   executor_changed: '执行网关的配置或能力已变化',
   mirror_observer_inactive: '原观测采集器已离线、停用或更换注册',
   observer_unavailable: '观察口不可用',

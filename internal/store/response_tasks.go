@@ -14,6 +14,7 @@ import (
 	responseapi "github.com/kkx600/StarBeacon/internal/response"
 )
 
+// CreateResponseTask 签发人工联动任务。设置了人工处置审批时，封禁和隔离先登记为申请，返回的是申请编号。
 func (p *Postgres) CreateResponseTask(ctx context.Context, u model.Principal, sensor, key string, v responseapi.Request, signer ed25519.PrivateKey) (string, error) {
 	if u.Role != "admin" {
 		return "", responseapi.ErrPermission
@@ -25,8 +26,20 @@ func (p *Postgres) CreateResponseTask(ctx context.Context, u model.Principal, se
 	if err != nil {
 		return "", err
 	}
-	return p.CreateTask(ctx, u, sensor, v.Kind, key, raw, signer)
+	var id string
+	err = p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		if responseapi.CreatesLease(v.Kind) {
+			var err error
+			if id, err = submitResponseRequest(ctx, tx, u, sensor, key, v, signer); err != nil || id != "" {
+				return err
+			}
+		}
+		id, err = createTaskTx(ctx, tx, u, sensor, v.Kind, key, raw, signer, false)
+		return err
+	})
+	return id, err
 }
+
 func responseTaskActor(ctx context.Context, tx pgx.Tx, u model.Principal) error {
 	if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout='2s'; SET LOCAL statement_timeout='5s'`); err != nil {
 		return err

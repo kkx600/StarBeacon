@@ -99,6 +99,11 @@ func ReadIntent(raw []byte, kind string) (Intent, error) {
 	return result, nil
 }
 
+// ValidReason 核对审批和撤回时填写的说明。
+func ValidReason(reason string, required bool) bool {
+	return reason == "" && !required || validText(reason, 500)
+}
+
 func (v Intent) Validate(kind string) error {
 	if !contract.ValidID(v.ConnectorID) || !validHash(v.ConfigSHA256) || !validText(v.Reason, 500) {
 		return ErrInput

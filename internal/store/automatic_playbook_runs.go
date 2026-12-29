@@ -272,22 +272,6 @@ func runPlaybookStep(ctx context.Context, tx pgx.Tx, r *automaticPlaybookRun, st
 		required := step.Flow.Approvals()
 		if action.IsAction() {
 			required = max(required, action.Flow.Approvals())
-			if action.Plugin != nil {
-				var count int
-				err := tx.QueryRow(ctx, `SELECT COALESCE((v.definition->>'approval_count')::int,1)
-					FROM decision_policies h JOIN decision_policy_revisions v
-					ON (v.tenant_id,v.policy_id,v.revision)=(h.tenant_id,h.id,h.revision)
-					WHERE h.tenant_id=$1 AND h.id=$2 AND h.revision=$3 AND h.active`,
-					r.actor.TenantID, action.Plugin.Policy.ID, action.Plugin.Policy.Revision).Scan(&count)
-				if errors.Is(err, pgx.ErrNoRows) {
-					failPlaybookStep(r, step, now, "authorization_revoked", step.Flow.OnFailure)
-					return nil, nil
-				}
-				if err != nil {
-					return nil, err
-				}
-				required = max(required, count)
-			}
 		}
 		return nil, beginPlaybookApproval(ctx, tx, r, step, action, required, now, next)
 	case "plugin", "gateway":

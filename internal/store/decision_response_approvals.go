@@ -3,13 +3,14 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"slices"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/model"
+	"github.com/kkx600/StarBeacon/internal/notify"
 )
 
 // 审批只使用同一评估、输入与修订。撤权会令已有审批失效，直到发起新的评估。
@@ -19,7 +20,7 @@ func decisionApprovalProgress(ctx context.Context, tx pgx.Tx, e decision.Evaluat
 		Required:         e.Policy.Definition.RequiredApprovals(),
 		Approvals:        []decision.ResponseApproval{},
 	}
-	if out.Required == 1 {
+	if out.Required == 1 && len(e.Policy.Definition.ApproverIDs) == 0 {
 		return out, nil
 	}
 	rows, err := tx.Query(ctx, `SELECT a.actor_id,a.created_at,a.step,a.input_hash,a.request,
@@ -89,9 +90,33 @@ func insertDecisionApproval(ctx context.Context, tx pgx.Tx, u model.Principal, e
 	}
 	progress.Request = &request
 	progress.Approvals = append(progress.Approvals, decision.ResponseApproval{ActorID: u.ID, CreatedAt: now})
+	if level := len(progress.Approvals) + 1; level <= progress.Required {
+		if err := noticeNextDecisionApproval(ctx, tx, e, level, now); err != nil {
+			return err
+		}
+	}
 	return insertOperationAudit(ctx, tx, u, "decision.response.approve", e.ID, model.RequestMetadataFrom(ctx).RequestID)
 }
 
-func approvedDecisionBy(progress decision.ApprovalProgress, actor string) bool {
-	return slices.ContainsFunc(progress.Approvals, func(record decision.ResponseApproval) bool { return record.ActorID == actor })
+// 上一级确认后通知下一级，截止时间与原方案一致。
+func noticeNextDecisionApproval(ctx context.Context, tx pgx.Tx, e decision.Evaluation, level int, now time.Time) error {
+	object, deadline := e.ID, e.Result.EvaluatedAt.Add(decision.ConfirmationWindow)
+	err := tx.QueryRow(ctx, `SELECT id,confirmation_deadline FROM decision_continuous_runs WHERE tenant_id=$1 AND evaluation_id=$2 AND confirmation_deadline IS NOT NULL`,
+		e.TenantID, e.ID).Scan(&object, &deadline)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if !deadline.After(now) {
+		return nil
+	}
+	return queueResponseNotice(ctx, tx, e.TenantID, notify.ResponseEvent{Kind: notify.ResponseDecisionPending, ObjectID: object,
+		Level: level, OccurredAt: now, ConfirmUntil: &deadline})
+}
+
+func decisionApprovers(progress decision.ApprovalProgress) []string {
+	out := make([]string, 0, len(progress.Approvals))
+	for _, record := range progress.Approvals {
+		out = append(out, record.ActorID)
+	}
+	return out
 }

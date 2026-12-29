@@ -1,5 +1,6 @@
 import { session } from '../../session';
 import { automationLevels, isResponseChannel, policyID, type AutomationLevel } from './decisionPolicies';
+import { validApprovers, type ApproverLevel } from '../approvals/approvers';
 import type { ContinuousRecord, DecisionPlanSummary } from './continuousDecisions';
 import { validIsolationBinding } from './isolation';
 import { isCount, isDateText, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
@@ -9,11 +10,22 @@ export const levelOptions = Object.entries(automationLevels).map(([value, label]
   label,
 }));
 export const automationLocation = { path: '/system/settings', query: { section: 'automation' } };
+// 场景配置了自动执行，但目前会改为人工确认或不执行的原因。
+export const automaticBlockers = {
+  model_changed: '指定的模型已停用或修订变化，不会执行',
+  score_degraded: '模型准确率下降，改为人工确认',
+  score_samples: '人工结论不足 50 条，改为人工确认',
+  sensor_offline: '采集器离线，不会执行',
+  device_unavailable: '联动设备未就绪，不会执行',
+  device_unverified: '联动设备没有验证过，改为人工确认',
+  device_failing: '联动设备连续 3 次失败或结果未知，改为人工确认',
+} as const;
 export interface AutomationSettings {
   revision: number;
   ceiling: AutomationLevel;
   paused: boolean;
   emergency_stopped: boolean;
+  manual_approvers: ApproverLevel[];
 }
 export interface AutomationScene {
   id: string;
@@ -23,6 +35,7 @@ export interface AutomationScene {
   level: AutomationLevel;
   effective: AutomationLevel;
   small_block_max_seconds: number;
+  blockers: (keyof typeof automaticBlockers)[];
 }
 export interface AutomationState {
   settings: AutomationSettings;
@@ -75,7 +88,9 @@ export function validSettings(v: unknown): v is AutomationSettings {
     isCount(v.revision) &&
     validLevel(v.ceiling) &&
     typeof v.paused === 'boolean' &&
-    typeof v.emergency_stopped === 'boolean'
+    typeof v.emergency_stopped === 'boolean' &&
+    Array.isArray(v.manual_approvers) &&
+    validApprovers(v.manual_approvers, v.manual_approvers.length)
   );
 }
 function validScene(v: unknown): v is AutomationScene {
@@ -89,7 +104,9 @@ function validScene(v: unknown): v is AutomationScene {
     validLevel(v.level) &&
     validLevel(v.effective) &&
     isCount(v.small_block_max_seconds) &&
-    v.small_block_max_seconds <= 7200
+    v.small_block_max_seconds <= 7200 &&
+    Array.isArray(v.blockers) &&
+    v.blockers.every(code => typeof code === 'string' && Object.hasOwn(automaticBlockers, code))
   );
 }
 export async function readAutomation(signal: AbortSignal): Promise<AutomationState> {
@@ -236,7 +253,8 @@ export async function readPlans(cursor: string, limit: number, signal: AbortSign
     return (
       r.schema_version === 'decision-continuous.v1' &&
       r.tenant_id === user.tenant_id &&
-      r.created_by === user.id &&
+      policyID(r.created_by) &&
+      (user.decision_policy_access || r.created_by === user.id) &&
       r.state === 'awaiting_confirmation' &&
       policyID(r.id) &&
       policyID(r.evaluation_id) &&

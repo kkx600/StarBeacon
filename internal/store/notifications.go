@@ -211,6 +211,9 @@ func enqueueSelectedMessageTx(ctx context.Context, tx pgx.Tx, message notify.Mes
 		event := message.Response
 		stream = notify.ResponseStream
 		upstream = "response:" + event.Kind + ":" + event.ObjectID + ":" + strconv.Itoa(event.Step)
+		if event.Level > 0 {
+			upstream += ":" + strconv.Itoa(event.Level)
+		}
 	case message.Report != nil:
 		stream, upstream = notify.ReportStream, "report:"+message.Report.ID
 	}

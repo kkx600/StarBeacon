@@ -18,7 +18,10 @@ import {
   type PolicyRecord,
 } from '../decisions/decisionPolicies';
 import { useDecisionPolicies } from '../decisions/useDecisionPolicies';
+import ApprovalLevels from '../approvals/ApprovalLevels.vue';
+import { encodeLevels, levelIDs, readApprovers, type Approver } from '../approvals/approvers';
 import {
+  automaticBlockers,
   levelOptions,
   readAutomation,
   validSettings,
@@ -42,8 +45,14 @@ const policies = useDecisionPolicies(false);
 let reader: AbortController | undefined;
 let writer: AbortController | undefined;
 let sceneReader: AbortController | undefined;
+const manual = shallowRef<string[][]>([]);
+const approvers = shallowRef<Approver[]>([]);
 const dirty = computed(
-  () => state.value && (state.value.settings.ceiling !== ceiling.value || state.value.settings.paused !== paused.value),
+  () =>
+    state.value &&
+    (state.value.settings.ceiling !== ceiling.value ||
+      state.value.settings.paused !== paused.value ||
+      JSON.stringify(state.value.settings.manual_approvers.map(levelIDs)) !== JSON.stringify(manual.value)),
 );
 const columns: TableColumnType<AutomationScene>[] = [
   { key: 'scene', title: '场景', width: 210 },
@@ -51,8 +60,11 @@ const columns: TableColumnType<AutomationScene>[] = [
   { dataIndex: 'level', key: 'level', title: '配置级别', width: 108 },
   { dataIndex: 'effective', key: 'effective', title: '有效级别', width: 108 },
   { key: 'limit', title: '小影响上限', width: 125 },
+  { key: 'blockers', title: '自动执行条件', width: 300 },
   { key: 'action', title: '操作', width: 76, fixed: 'right' },
 ];
+
+const automatic = (scene: AutomationScene) => scene.active && ['conditional', 'full'].includes(scene.level);
 
 async function load() {
   reader?.abort();
@@ -62,11 +74,16 @@ async function load() {
   error.value = '';
   saveError.value = '';
   try {
-    const data = await readAutomation(request.signal);
+    const [data, people] = await Promise.all([
+      readAutomation(request.signal),
+      canManageDecisionPolicies(session.current.value) ? readApprovers(request.signal) : [],
+    ]);
     if (request.signal.aborted) return;
     state.value = data;
     ceiling.value = data.settings.ceiling;
     paused.value = data.settings.paused;
+    manual.value = data.settings.manual_approvers.map(level => [...levelIDs(level)]);
+    approvers.value = people;
   } catch (cause) {
     if (!request.signal.aborted) error.value = cause instanceof Error ? cause.message : '读取自动处置设置失败。';
   } finally {
@@ -82,7 +99,12 @@ async function save() {
   try {
     const result = await session.api.request<unknown>('/decision-automation', {
       method: 'PUT',
-      body: { expected_revision: state.value.settings.revision, ceiling: ceiling.value, paused: paused.value },
+      body: {
+        expected_revision: state.value.settings.revision,
+        ceiling: ceiling.value,
+        paused: paused.value,
+        manual_approvers: encodeLevels(manual.value) ?? manual.value,
+      },
       signal: request.signal,
     });
     if (request.signal.aborted) return;
@@ -161,6 +183,17 @@ onScopeDispose(() => {
         <p class="muted">
           全局上限约束所有场景。{{ isAdmin ? '取消暂停并保存后，具备原授权的场景按有效级别处理新告警。' : '' }}
         </p>
+        <div class="automation-manual">
+          <span>人工处置审批</span>
+          <ApprovalLevels v-model:levels="manual" :approvers="approvers" optional :disabled="saving || !isAdmin" />
+          <p class="muted">
+            {{
+              manual.length
+                ? '管理员手动提交的封禁和隔离先登记为申请，在“AI 值守 > 处置申请”中逐级审批，一小时内有效。不能审批自己的申请。解除不需要审批。'
+                : '管理员手动提交的封禁和隔离直接执行。'
+            }}
+          </p>
+        </div>
       </form>
     </StatePanel>
   </section>
@@ -180,7 +213,7 @@ onScopeDispose(() => {
       description="当前没有决策场景。"
       @retry="load"
     >
-      <ListTable :columns="columns" :data-source="state?.scenes ?? []" :scroll="{ x: 717 }">
+      <ListTable :columns="columns" :data-source="state?.scenes ?? []" :scroll="{ x: 1017 }">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'scene'">
             <div>{{ record.name }}</div>
@@ -194,6 +227,11 @@ onScopeDispose(() => {
           <template v-else-if="column.key === 'level'">{{ automationLevels[record.level] }}</template>
           <template v-else-if="column.key === 'effective'">{{ automationLevels[record.effective] }}</template>
           <template v-else-if="column.key === 'limit'">{{ record.small_block_max_seconds }} 秒</template>
+          <template v-else-if="column.key === 'blockers'">
+            <span v-if="!automatic(record)" class="muted">未配置自动执行</span>
+            <StatusTag v-else-if="!record.blockers.length" value="已满足" tone="success" />
+            <div v-for="code in record.blockers" v-else :key="code">{{ automaticBlockers[code] }}</div>
+          </template>
           <Button
             v-else-if="column.key === 'action'"
             type="link"
@@ -236,6 +274,11 @@ onScopeDispose(() => {
 }
 .automation-controls :deep(.ant-select) {
   min-width: 124px;
+}
+.automation-manual {
+  display: grid;
+  gap: var(--related-gap);
+  max-width: 720px;
 }
 .automation-fields p {
   margin: 0;

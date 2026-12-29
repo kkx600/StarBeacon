@@ -5,8 +5,8 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { toneOf } from '@starbeacon/shared/terms.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { session } from '../../session';
+import { approverNames } from '../approvals/approvers';
 import {
-  automaticApprovalStep,
   automaticOutcomes,
   automaticRunStates,
   canConfirmPlaybook,
@@ -28,7 +28,7 @@ const pending = computed(() => props.execution.approval);
 const steps = computed(() => new Map(props.run.definition.steps.map(step => [step.flow?.id, step])));
 const frozenAction = computed(() => steps.value.get(pending.value?.action_id));
 const approvalPosition = computed(() => pending.value?.decisions.length ?? 0);
-const nextReviewer = computed(() => automaticApprovalStep(props.run)?.approver_ids?.[approvalPosition.value]);
+const nextReviewer = computed(() => pending.value?.approver_ids?.[approvalPosition.value]);
 const confirmable = computed(() => canConfirmPlaybook(props.run, session.current.value?.id));
 const cancellable = computed(() => ['queued', 'running', 'awaiting_confirmation'].includes(props.execution.state));
 const status = computed(() => automaticRunStates[props.execution.state]);
@@ -103,7 +103,7 @@ onScopeDispose(() => active?.abort());
     <p v-if="execution.cancelled_at">已登记取消请求 · {{ formatTime(execution.cancelled_at) }}</p>
     <section v-if="pending" class="approval-block" aria-label="当前确认">
       <h3>顺序确认 {{ approvalPosition }} / {{ pending.required }}</h3>
-      <p v-if="nextReviewer" class="technical">当前确认人 {{ nextReviewer }}</p>
+      <p v-if="nextReviewer" class="technical">当前确认人 {{ approverNames(nextReviewer, []) }}</p>
       <p v-for="item in pending.decisions" :key="item.actor_id">
         <span class="technical">{{ item.actor_id }}</span> 已确认 · {{ formatTime(item.at) }}
       </p>

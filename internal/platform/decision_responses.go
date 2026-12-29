@@ -27,6 +27,8 @@ func decisionResponseFailure(w http.ResponseWriter, r *http.Request, err error) 
 		httpapi.Fail(w, r, 409, "emergency_stopped", err.Error())
 	case errors.Is(err, decision.ErrApprovals):
 		httpapi.Fail(w, r, 409, "decision_approval_conflict", err.Error())
+	case errors.Is(err, decision.ErrNotTurn):
+		httpapi.Fail(w, r, 403, "approval_not_assigned", err.Error())
 	case errors.Is(err, decision.ErrPlanClosed):
 		httpapi.Fail(w, r, 409, "decision_plan_closed", err.Error())
 	case errors.Is(err, watchlist.ErrProtected):

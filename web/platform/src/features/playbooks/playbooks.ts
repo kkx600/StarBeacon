@@ -1,4 +1,5 @@
 import { session } from '../../session';
+import { mayApprove, type ApproverLevel } from '../approvals/approvers';
 import { draftStepNames, type DraftStep } from '../analysis/analysis';
 import { validAssessment, type AlertAssessment } from '../alerts/assessment';
 import type { TriageJob, TriageRequest } from '../alerts/triage';
@@ -108,7 +109,7 @@ export interface StepFlow {
   verdict_routes?: { verdict: Verdict; next: string }[];
   condition?: 'confirmed' | 'high_severity' | 'confidence_met';
   approval_count?: number;
-  approver_ids?: string[];
+  approver_ids?: ApproverLevel[];
   channel_ids?: string[];
   timeout_seconds: number;
   max_attempts: number;
@@ -130,6 +131,7 @@ export interface PlaybookApproval {
   step_id: string;
   action_id?: string;
   required: number;
+  approver_ids?: ApproverLevel[];
   deadline: string;
   decisions: { actor_id: string; revision: number; at: string }[];
 }
@@ -298,18 +300,6 @@ export function insertFlowSteps(steps: Step[], selected: number, kind: StepKind)
   if (kind !== 'end') linked.next = ids[0];
   return added.map((step, i) => newFlowStep(step.kind, ids[i]!, ids[i + 1] ?? next));
 }
-export function automaticApprovalStep(run: PlaybookRun) {
-  const pending = run.automation?.approval;
-  if (!pending) return undefined;
-  const current = run.definition.steps.find(step => step.flow?.id === pending.step_id);
-  if (current?.kind === 'gateway' || current?.kind === 'plugin') {
-    return (
-      run.definition.steps.find(step => step.kind === 'approval' && step.flow?.next === pending.step_id)?.flow ??
-      current.flow
-    );
-  }
-  return current?.flow;
-}
 export function canConfirmPlaybook(run: PlaybookRun, actor?: string, now = Date.now()) {
   const approval = run.automation?.approval;
   if (
@@ -320,8 +310,11 @@ export function canConfirmPlaybook(run: PlaybookRun, actor?: string, now = Date.
     approval.decisions.some(decision => decision.actor_id === actor)
   )
     return false;
-  const next = automaticApprovalStep(run)?.approver_ids?.[approval.decisions.length];
-  return !next || next === actor;
+  return mayApprove(
+    approval.approver_ids,
+    approval.decisions.map(decision => decision.actor_id),
+    actor,
+  );
 }
 export function actionSteps(kind: StepKind): Step[] {
   return (

@@ -24,6 +24,8 @@ type ResponseConnector struct {
 	Observation        string     `json:"observation"`
 	TaskSupported      bool       `json:"task_supported"`
 	IsolationSupported bool       `json:"isolation_supported,omitempty"`
+	// Qualification 说明设备能否用于自动处置：verified、unverified 或 failing。
+	Qualification string `json:"qualification"`
 }
 
 type ResponseConnectorPage struct {
@@ -136,7 +138,22 @@ func (p *Postgres) responseConnectors(ctx context.Context, u model.Principal, q 
 			v.IsolationSupported = v.Health.Supports(responseapi.IsolateKind) && slices.Contains(health.TaskCapabilities, responseapi.IsolateKind) && slices.Contains(health.TaskCapabilities, responseapi.IsolationReadKind) && slices.Contains(health.TaskCapabilities, responseapi.ReleaseKind)
 			out.Items = append(out.Items, v)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		for i := range out.Items {
+			v := &out.Items[i]
+			kind := "response.block"
+			if !v.TaskSupported && v.IsolationSupported {
+				kind = responseapi.IsolateKind
+			}
+			var err error
+			if v.Qualification, err = deviceQualification(ctx, tx, u.TenantID, v.Health.ConnectorID, v.Health.ConfigSHA256, kind); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return ResponseConnectorPage{}, err

@@ -2,7 +2,14 @@
 import { formatNumber } from '../utils/format';
 import { onScopeDispose, shallowRef } from 'vue';
 import type { ResponseDevice } from '../responseDevices';
-import { deviceCondition, deviceConditions, deviceConditionTones, usableDevice } from '../responseDevices';
+import {
+  deviceCondition,
+  deviceConditions,
+  deviceConditionTones,
+  deviceQualifications,
+  deviceQualificationTones,
+  usableDevice,
+} from '../responseDevices';
 import { formatTime } from '../types';
 import ListTable from './ListTable.vue';
 import StatusTag from './StatusTag.vue';
@@ -24,6 +31,7 @@ const columns = [
   { title: '执行探针', dataIndex: 'sensor_name', width: 140, ellipsis: true },
   { title: '接口版本', dataIndex: 'version', width: 92, className: 'technical', ellipsis: true },
   { title: '当前条件', key: 'status', width: 156 },
+  { title: '自动处置', key: 'qualification', width: 104 },
   { title: '最长封禁', key: 'ttl', width: 100 },
   { title: '设备核验时间', key: 'observed', width: 152 },
   { title: '操作', key: 'actions', width: 206, fixed: 'right' as const },
@@ -38,9 +46,14 @@ function badge(device: ResponseDevice) {
     :columns="columns"
     :data-source="items"
     :row-key="(v: ResponseDevice) => v.sensor_id + '/' + v.connector_id"
-    :scroll="{ x: 1276 }"
+    :scroll="{ x: 1380 }"
     ><template #bodyCell="{ column, record }"
       ><StatusTag v-if="column.key === 'status'" v-bind="badge(record)" />
+      <StatusTag
+        v-else-if="column.key === 'qualification'"
+        :value="deviceQualifications[record.qualification as ResponseDevice['qualification']]"
+        :tone="deviceQualificationTones[record.qualification as ResponseDevice['qualification']]"
+      />
       <template v-else-if="column.key === 'ttl'">{{ formatNumber(record.max_ttl_seconds) }} 秒</template
       ><template v-else-if="column.key === 'observed'">{{
         record.observation === 'pending' ? '无数据' : formatTime(record.observed_at)

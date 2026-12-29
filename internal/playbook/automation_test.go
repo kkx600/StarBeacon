@@ -75,7 +75,7 @@ func TestAutomaticPlaybookGraphRequiresReachableBoundedPaths(t *testing.T) {
 		{"不接受无限网段", func(d *Definition) { d.Steps[5].Flow.Scope.Sources = []string{"0.0.0.0/0"} }},
 		{"不接受未对齐网段", func(d *Definition) { d.Steps[5].Flow.Scope.Sources = []string{"192.0.2.4/24"} }},
 		{"无界重试", func(d *Definition) { d.Steps[5].Flow.MaxAttempts = MaxAttempts + 1 }},
-		{"确认人重复", func(d *Definition) { d.Steps[4].Flow.ApproverIDs[1] = "user_one" }},
+		{"确认人重复", func(d *Definition) { d.Steps[4].Flow.ApproverIDs[1] = decision.ApproverLevel{"user_one"} }},
 		{"仅有插件步骤可绑定插件", func(d *Definition) { d.Steps[4].Plugin = d.Steps[5].Plugin }},
 		{"不接受自定义脚本", func(d *Definition) { d.Steps[8].Kind = "script" }},
 	} {

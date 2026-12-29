@@ -55,7 +55,7 @@ func verifyNativeContinuousDecision(t *testing.T, ctx context.Context, client *l
 	client.request("GET", "/decision-automation", "", nil, &automation, 200)
 	paused := false
 	client.request("PUT", "/decision-automation", "", decision.AutomationChange{
-		ExpectedRevision: automation.Settings.Revision, Ceiling: decision.Full, Paused: &paused,
+		ExpectedRevision: automation.Settings.Revision, Ceiling: decision.Full, Paused: &paused, ManualApprovers: decision.Approvers{},
 	}, nil, 200)
 	read := func(job triage.Job) decision.ContinuousRecord {
 		var result decision.ContinuousRecord

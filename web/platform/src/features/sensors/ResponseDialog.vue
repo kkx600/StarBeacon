@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { Modal as AModal } from 'ant-design-vue';
 import ResponseBlockForm from '@starbeacon/shared/components/ResponseBlockForm.vue';
 import type { Sensor } from '@starbeacon/shared/types.ts';
@@ -10,9 +11,11 @@ import { readSensorDirectory } from '@starbeacon/shared/sensors.ts';
 import { emptyDeviceQuery, readDevicePage, usableDevice } from '@starbeacon/shared/responseDevices.ts';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { session } from '../../session';
+import { requestLocation, submissionKind } from '../approvals/responseRequests';
 const message = useFeedback();
 const props = defineProps<{ sensor: Sensor | null; binding?: ResponseConnector | null }>();
 const emit = defineEmits<{ close: []; submitted: [id: string] }>();
+const router = useRouter();
 const connectors = shallowRef<ResponseConnector[]>([]),
   pending = shallowRef(false),
   saving = shallowRef(false),
@@ -142,10 +145,16 @@ async function submit() {
       { method: 'POST', headers: { 'Idempotency-Key': frozen.key }, body: frozen.body, signal: request.signal },
     );
     if (request.signal.aborted) return;
-    if (!result || typeof result.id !== 'string' || !/^task_[a-f0-9]{32}$/.test(result.id))
-      throw new Error('平台提交回执不完整，请核对原提交。');
+    const kind = submissionKind(result);
+    if (!kind) throw new Error('平台提交回执不完整，请核对原提交。');
     attempt = undefined;
     unconfirmed.value = false;
+    if (kind === 'request') {
+      message.success('处置申请已提交，审批通过后执行');
+      emit('close');
+      void router.push(requestLocation);
+      return;
+    }
     message.success('联动任务已受理，请在任务记录中核对设备配置状态');
     emit('submitted', result.id);
   } catch (cause) {

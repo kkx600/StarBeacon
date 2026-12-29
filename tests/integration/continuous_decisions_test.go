@@ -41,6 +41,7 @@ func continuousAutomationFixtureWithLimit(t *testing.T, ctx context.Context, mod
 	edit.Definition.AutomationLevel = level
 	edit.Definition.Continuous = &decision.ContinuousConfig{ProviderID: job.Request.ProviderID, ProviderRevision: 1}
 	if mode == "automatic" {
+		qualifyDevice(t, f.Owner, u.TenantID, "sensor_response", input.ConnectorID, input.ConfigSHA256, "response.block")
 		edit.Definition.Continuous.Automatic = &decision.AutomaticConfig{SensorID: "sensor_response", RegistrationID: "registration_response", ConnectorID: input.ConnectorID, ConfigSHA256: input.ConfigSHA256, TTLSeconds: 60, CooldownSeconds: 3600, MaxHourlyActions: maxHourlyActions, AcceptUncalibratedScore: true}
 	}
 	_, err = f.Runtime.CreateDecisionEvaluation(ctx, u, "continuous_policy_shadow", request)

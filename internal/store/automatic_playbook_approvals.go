@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/notify"
 	"github.com/kkx600/StarBeacon/internal/playbook"
@@ -16,15 +18,39 @@ func playbookApprovalDigest(r automaticPlaybookRun, approval playbook.AutomaticA
 	return playbook.Digest(struct {
 		Run, Revision, Evidence, Step, Action string
 		Required                              int
+		Approvers                             decision.Approvers
 		Deadline                              time.Time
 		Protection                            playbook.Result
 	}{r.ID, r.SHA256, r.material.Evidence.SHA256, approval.StepID, approval.ActionID,
-		approval.Required, approval.Deadline.UTC(), lastPlaybookResult(r.Run, "protection")})
+		approval.Required, approval.ApproverIDs, approval.Deadline.UTC(), lastPlaybookResult(r.Run, "protection")})
 }
 
+// beginPlaybookApproval 冻结确认人数、各级审批人与时限。设备策略指定了审批人时以策略为准，编排不能放宽。
 func beginPlaybookApproval(ctx context.Context, tx pgx.Tx, r *automaticPlaybookRun, step, action playbook.Step, required int, now time.Time, next *time.Time) error {
 	x := r.Automation
-	pending := playbook.AutomaticApproval{StepID: step.Flow.ID, Required: required, Deadline: *x.Deadline,
+	approvers := step.Flow.ApproverIDs
+	if parent, ok := r.Definition.Parent(step.Flow.ID); step.IsAction() && ok && parent.Kind == "approval" {
+		approvers = parent.Flow.ApproverIDs
+	}
+	if action.Plugin != nil {
+		var policy decision.Definition
+		err := tx.QueryRow(ctx, `SELECT v.definition FROM decision_policies h JOIN decision_policy_revisions v
+			ON (v.tenant_id,v.policy_id,v.revision)=(h.tenant_id,h.id,h.revision)
+			WHERE h.tenant_id=$1 AND h.id=$2 AND h.revision=$3 AND h.active`,
+			r.actor.TenantID, action.Plugin.Policy.ID, action.Plugin.Policy.Revision).Scan(&policy)
+		if errors.Is(err, pgx.ErrNoRows) {
+			failPlaybookStep(r, step, now, "authorization_revoked", step.Flow.OnFailure)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		required = max(required, policy.RequiredApprovals())
+		if len(policy.ApproverIDs) > 0 {
+			approvers = policy.ApproverIDs
+		}
+	}
+	pending := playbook.AutomaticApproval{StepID: step.Flow.ID, Required: required, ApproverIDs: approvers, Deadline: *x.Deadline,
 		Decisions: []playbook.ApprovalDecision{}}
 	if action.IsAction() {
 		pending.ActionID = action.Flow.ID
@@ -34,6 +60,14 @@ func beginPlaybookApproval(ctx context.Context, tx pgx.Tx, r *automaticPlaybookR
 	*next = pending.Deadline
 	return queueResponseNotice(ctx, tx, r.actor.TenantID, notify.ResponseEvent{Kind: notify.ResponsePlaybookPending, ObjectID: r.ID,
 		Step: playbookStepNumber(r.Definition, step.Flow.ID), OccurredAt: now})
+}
+
+func playbookApprovers(approval playbook.AutomaticApproval) []string {
+	out := make([]string, 0, len(approval.Decisions))
+	for _, v := range approval.Decisions {
+		out = append(out, v.ActorID)
+	}
+	return out
 }
 
 func samePlaybookApprover(approval playbook.AutomaticApproval, actor string) bool {
@@ -101,14 +135,8 @@ func (p *Postgres) DecideAutomaticPlaybook(ctx context.Context, u model.Principa
 		if !ok {
 			return playbook.ErrPermission
 		}
-		reviewers := step.Flow.ApproverIDs
-		if step.IsAction() {
-			if parent, ok := run.Definition.Parent(step.Flow.ID); ok && parent.Kind == "approval" {
-				reviewers = parent.Flow.ApproverIDs
-			}
-		}
-		if len(pending.Decisions) < len(reviewers) && reviewers[len(pending.Decisions)] != u.ID {
-			return playbook.ErrPermission
+		if !pending.ApproverIDs.Allows(playbookApprovers(*pending), u.ID) {
+			return decision.ErrNotTurn
 		}
 		authorized, err := automaticPlaybookAuthorized(ctx, tx, run)
 		if err != nil {
@@ -143,6 +171,9 @@ func (p *Postgres) DecideAutomaticPlaybook(ctx context.Context, u model.Principa
 				advancePlaybookStep(&run, result, step.Flow.Next)
 			}
 			due = now
+		} else if err := queueResponseNotice(ctx, tx, u.TenantID, notify.ResponseEvent{Kind: notify.ResponsePlaybookPending, ObjectID: run.ID,
+			Step: playbookStepNumber(run.Definition, pending.StepID), Level: len(pending.Decisions) + 1, OccurredAt: now}); err != nil {
+			return err
 		}
 		if err := saveAutomaticPlaybook(ctx, tx, &run, &due, u, audit); err != nil {
 			return err

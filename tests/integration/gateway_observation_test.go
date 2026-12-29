@@ -263,6 +263,7 @@ func TestGatewayObservationFollowUpDeviceAndNotification(t *testing.T) {
 	savePolicy(0, 409)
 	follow.Generation--
 	savePolicy(0, 200)
+	qualifyDevice(t, f.db.Owner, f.id.TenantID, f.id.SensorID, device.ConnectorID, device.ConfigSHA256, "response.block")
 	const source, dest = "10.203.35.3", "10.203.36.3"
 	paused, native := storeGatewayObservation(f, source, dest, 41070, gatewayblock.FlowPaused)
 	if d := f.next(); d != nil {
@@ -291,7 +292,7 @@ func TestGatewayObservationFollowUpDeviceAndNotification(t *testing.T) {
 		t.Helper()
 		current := f.gatewayRecord(paused.EventID)
 		var count int
-		require(t, f.db.Owner.Pool.QueryRow(ctx, `SELECT count(*) FROM sensor_tasks WHERE tenant_id=$1 AND kind='response.block'`, f.id.TenantID).Scan(&count))
+		require(t, f.db.Owner.Pool.QueryRow(ctx, `SELECT count(*) FROM sensor_tasks WHERE tenant_id=$1 AND kind='response.block' AND created_by<>'fixture'`, f.id.TenantID).Scan(&count))
 		if current.FollowUpState != "pending" || current.FollowUpTaskID != "" || count != 0 || writes() != 0 {
 			t.Fatal("失败事务遗留了任务或消耗了预授权", current, count)
 		}

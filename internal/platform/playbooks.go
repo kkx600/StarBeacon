@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/gatewayblock"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/playbook"
@@ -45,6 +46,8 @@ func playbookFailure(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.Fail(w, r, 400, "invalid_playbook", "请核对编排名、步骤和修订")
 	case errors.Is(err, playbook.ErrPermission):
 		httpapi.Fail(w, r, 403, "playbook_forbidden", "当前账号不能操作此编排")
+	case errors.Is(err, decision.ErrNotTurn):
+		httpapi.Fail(w, r, 403, "approval_not_assigned", err.Error())
 	case errors.Is(err, pgx.ErrNoRows):
 		httpapi.Fail(w, r, 404, "not_found", "编排、告警或本人运行记录不存在或不可访问")
 	case errors.Is(err, playbook.ErrSource), errors.Is(err, store.ErrAlertIdentity), errors.Is(err, store.ErrConflict):

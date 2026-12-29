@@ -62,6 +62,7 @@ const device: ResponseDevice = {
   host_observed_at: connector.observed_at,
   observation: 'fresh',
   task_supported: true,
+  qualification: 'verified',
 };
 const registration = {
   policy,
@@ -280,6 +281,7 @@ describe('受控编排工作台', () => {
         sha256: event.raw_sha256,
         step_id: approval.flow!.id,
         required: 2,
+        approver_ids: [principal.id, 'next_reviewer'],
         deadline: '2099-01-01T00:00:00Z',
         decisions: [],
       },

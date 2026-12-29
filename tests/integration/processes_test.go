@@ -872,6 +872,8 @@ func testLiveRolesCaptureToSearchNotificationAndReplay(t *testing.T, managed boo
 	verifyNativeRuleGeneration(t, ctx, platformHTTP, collectorHTTP, provider.URL, modelCalls)
 	triageJob := verifyNativeAlertTriage(t, ctx, platformHTTP, alerts.Items[0], triageProvider.URL, triageCalls)
 	verifyNativeCorrelation(t, platformHTTP, alerts.Items[0])
+	// 先由人工封禁并解除一次，设备验证通过后才能自动处置。应急停止恢复之后产生的告警才会自动执行。
+	verifyNativeResponse(t, ctx, platformHTTP, identity.SensorID, responseDevice)
 	if !managed {
 		extra, err := testpcap.HTTPPathFrom(false, "/starbeacon/validation-continuous", "192.0.2.50")
 		require(t, err)
@@ -885,7 +887,6 @@ func testLiveRolesCaptureToSearchNotificationAndReplay(t *testing.T, managed boo
 		})
 		verifyNativeContinuousDecision(t, ctx, platformHTTP, autoAlerts.Items[0], identity.SensorID, responseDevice, triageProvider.URL)
 	}
-	verifyNativeResponse(t, ctx, platformHTTP, identity.SensorID, responseDevice)
 	if !managed {
 		// 离线 PCAP 的保留测试地址仅连接协议夹具，不封禁真实管理链路。
 		verifyNativeDecisionResponse(t, ctx, platformHTTP, triageJob, identity.SensorID, responseDevice)

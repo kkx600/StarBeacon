@@ -20,6 +20,7 @@ const (
 	ResponseEmergencyResumed     = "emergency_resumed"
 	ResponseCalibrationDegraded  = "calibration_degraded"
 	ResponseExecutorSwitched     = "executor_switched"
+	ResponseRequestPending       = "request_pending"
 )
 
 // 处置通知仅外发用于平台核对的标识和时间。
@@ -29,14 +30,17 @@ type ResponseEvent struct {
 	OccurredAt   time.Time  `json:"occurred_at"`
 	ConfirmUntil *time.Time `json:"confirm_until,omitempty"`
 	Step         int        `json:"step,omitempty"`
+	// Level 是等待确认的审批级别，第一级不注明。
+	Level int `json:"level,omitempty"`
 }
 
 func (e ResponseEvent) Valid() bool {
-	if !contract.ValidID(e.ObjectID) || e.OccurredAt.Year() < 2000 || e.OccurredAt.Year() > 2100 {
+	if !contract.ValidID(e.ObjectID) || e.OccurredAt.Year() < 2000 || e.OccurredAt.Year() > 2100 ||
+		e.Level != 0 && (e.Level < 2 || e.Level > 3 || e.Kind != ResponseDecisionPending && e.Kind != ResponsePlaybookPending && e.Kind != ResponseRequestPending) {
 		return false
 	}
 	switch e.Kind {
-	case ResponseDecisionPending:
+	case ResponseDecisionPending, ResponseRequestPending:
 		return e.Step == 0 && e.ConfirmUntil != nil && e.ConfirmUntil.After(e.OccurredAt) && e.ConfirmUntil.Year() <= 2100
 	case ResponsePlaybookPending, ResponsePlaybookUnknown, ResponsePlaybookNotification:
 		return e.Step >= 1 && e.Step <= 32 && e.ConfirmUntil == nil
@@ -71,10 +75,14 @@ func (e ResponseEvent) text(id string) string {
 		ResponseEmergencyResumed:     "应急停止已解除",
 		ResponseCalibrationDegraded:  "模型准确率下降，自动处置已改为人工确认",
 		ResponseExecutorSwitched:     "联动设备已改由另一台采集器执行",
+		ResponseRequestPending:       "人工处置申请等待审批",
 	}
 	text := "星烽 StarBeacon " + titles[e.Kind] + "\n记录 " + e.ObjectID
 	if e.Step > 0 {
 		text += " · 步骤 " + strconv.Itoa(e.Step)
+	}
+	if e.Level > 0 {
+		text += "\n等待第 " + strconv.Itoa(e.Level) + " 级审批"
 	}
 	if e.ConfirmUntil != nil {
 		text += "\n确认截止 " + e.ConfirmUntil.UTC().Format(time.RFC3339)

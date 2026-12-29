@@ -844,6 +844,39 @@
         }
       }
     },
+    "/api/v1/response-requests": {
+      "get": {
+        "summary": "人工处置申请",
+        "description": "最近 100 条人工封禁和隔离申请，等待审批的在前。",
+        "x-required-permission": "decision_policy_access",
+        "responses": {
+          "200": {"description": "处置申请", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/ResponseRequest"}}}}}}},
+          "400": {"description": "不接受查询参数", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "没有决策策略权限", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "处置申请暂时无法读取", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/response-requests/{id}/decision": {
+      "post": {
+        "summary": "同意、驳回或撤回处置申请",
+        "description": "由轮到的审批人同意或驳回，申请人只能撤回。最后一级同意时重新核对设备、目标和额度，以申请人的身份签发任务；核对失败时不消耗这次审批，恢复后可以继续。",
+        "x-required-permission": "decision_policy_access",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["decision"], "properties": {"decision": {"enum": ["approve", "reject", "withdraw"]}, "reason": {"type": "string", "maxLength": 500, "description": "驳回时必填。"}}}}}},
+        "responses": {
+          "200": {"description": "更新后的申请", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResponseRequest"}}}},
+          "400": {"description": "决定或原因无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "没有轮到当前账号，或审批自己提交的申请", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "申请不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "申请已经结束、超过时限，或设备、目标和人员状态已变化", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {"description": "联动任务额度已用尽", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "服务暂时不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/response-devices": {
       "get": {
         "summary": "平台集中配置的联动设备",
@@ -21114,6 +21147,19 @@
         }
       }
     },
+    "/api/v1/decision-policies/approvers": {
+      "get": {
+        "summary": "可以指定为审批人的账号",
+        "x-required-permission": "decision_policy_access",
+        "responses": {
+          "200": {"description": "账号", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "plan_access"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "plan_access": {"type": "boolean", "description": "能否查看决策策略产生的处置方案。为 false 时只能审批编排和人工处置申请。"}}}}}}}}},
+          "400": {"description": "不接受查询参数", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "没有决策策略权限", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "账号目录暂时无法读取", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/decision-policies/gateways": {
       "get": {
         "summary": "读取已启用的受控网关研判策略",
@@ -22366,7 +22412,8 @@
                   "properties": {
                     "id": {
                       "type": "string",
-                      "pattern": "^task_[a-f0-9]{32}$"
+                      "pattern": "^(task|request)_[a-f0-9]{32}$",
+                      "description": "联动任务编号。开启人工处置审批后，封禁和隔离返回处置申请编号，审批通过后才签发任务。"
                     }
                   },
                   "required": [
@@ -48518,6 +48565,50 @@
         "additionalProperties": false,
         "description": "不同产品均参与冲突判断，最多展示 16 条命中，每条最多 8 条依据。原材料与 ID 排序的规则快照分别绑定 SHA-256；不保存流量归因或模型置信度，不生成告警或网络动作。"
       },
+      "ApproverLevels": {
+        "type": "array",
+        "maxItems": 3,
+        "description": "按审批顺序列出各级审批人。一级只有一人时是字符串，多人时是数组，空数组表示任何有处置权限的人。每人只能确认一级。",
+        "items": {
+          "oneOf": [
+            {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+            {"type": "array", "maxItems": 8, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}
+          ]
+        }
+      },
+      "ResponseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "sensor_id", "sensor_name", "kind", "intent", "approver_ids", "approvals", "created_by", "created_at", "confirm_until", "state", "note", "task_id", "closed_at"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^request_[a-f0-9]{32}$"},
+          "sensor_id": {"type": "string"},
+          "sensor_name": {"type": "string"},
+          "kind": {"enum": ["response.block", "response.isolate"]},
+          "intent": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["connector_id", "config_sha256", "ttl_seconds", "reason"],
+            "properties": {
+              "connector_id": {"type": "string"},
+              "config_sha256": {"type": "string"},
+              "target_ip": {"type": "string"},
+              "ttl_seconds": {"type": "integer", "minimum": 30, "maximum": 3600},
+              "reason": {"type": "string", "maxLength": 500},
+              "asset": {"type": "object", "additionalProperties": false, "required": ["asset_id", "asset_revision"], "properties": {"asset_id": {"type": "string"}, "asset_revision": {"type": "integer", "minimum": 1}}}
+            }
+          },
+          "approver_ids": {"$ref": "#/components/schemas/ApproverLevels"},
+          "approvals": {"type": "array", "maxItems": 3, "items": {"type": "object", "additionalProperties": false, "required": ["actor_id", "revision", "at"], "properties": {"actor_id": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}, "at": {"type": "string", "format": "date-time"}}}},
+          "created_by": {"type": "string"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "confirm_until": {"type": "string", "format": "date-time", "description": "审批截止时间，提交后一小时。"},
+          "state": {"enum": ["pending", "issued", "rejected", "withdrawn", "expired"]},
+          "note": {"type": "string", "maxLength": 500, "description": "驳回或撤回原因。"},
+          "task_id": {"type": "string", "description": "已签发的联动任务，未签发时为空。"},
+          "closed_at": {"type": ["string", "null"], "format": "date-time"}
+        }
+      },
       "ResponseManagedDeviceSpec": {
         "type": "object",
         "additionalProperties": false,
@@ -48698,11 +48789,12 @@
       "DecisionAutomationSettings": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["revision", "ceiling", "paused", "emergency_stopped"],
+        "required": ["revision", "ceiling", "paused", "manual_approvers", "emergency_stopped"],
         "properties": {
           "revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
           "ceiling": {"$ref": "#/components/schemas/DecisionAutomationLevel"},
           "paused": {"type": "boolean"},
+          "manual_approvers": {"$ref": "#/components/schemas/ApproverLevels"},
           "emergency_stopped": {"type": "boolean"}
         }
       },
@@ -48745,11 +48837,12 @@
       "DecisionAutomationChange": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["expected_revision", "ceiling", "paused"],
+        "required": ["expected_revision", "ceiling", "paused", "manual_approvers"],
         "properties": {
           "expected_revision": {"type": "integer", "minimum": 0, "maximum": 9007199254740990},
           "ceiling": {"$ref": "#/components/schemas/DecisionAutomationLevel"},
-          "paused": {"type": "boolean"}
+          "paused": {"type": "boolean"},
+          "manual_approvers": {"allOf": [{"$ref": "#/components/schemas/ApproverLevels"}], "description": "人工下发封禁和隔离时的各级审批人，空数组表示直接执行。"}
         }
       },
       "DecisionAutomationState": {
@@ -48764,7 +48857,7 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["id", "name", "revision", "active", "level", "effective", "small_block_max_seconds"],
+              "required": ["id", "name", "revision", "active", "level", "effective", "small_block_max_seconds", "blockers"],
               "properties": {
                 "id": {"type": "string", "maxLength": 64},
                 "name": {"type": "string", "maxLength": 128},
@@ -48772,7 +48865,8 @@
                 "active": {"type": "boolean"},
                 "level": {"$ref": "#/components/schemas/DecisionAutomationLevel"},
                 "effective": {"$ref": "#/components/schemas/DecisionAutomationLevel"},
-                "small_block_max_seconds": {"type": "integer", "minimum": 1, "maximum": 7200}
+                "small_block_max_seconds": {"type": "integer", "minimum": 1, "maximum": 7200},
+                "blockers": {"type": "array", "description": "场景配置了自动执行，但目前会改为人工确认或不执行的原因。", "items": {"enum": ["model_changed", "score_degraded", "score_samples", "sensor_offline", "device_unavailable", "device_unverified", "device_failing"]}}
               }
             }
           }
@@ -48947,7 +49041,11 @@
             "minimum": 1,
             "maximum": 3,
             "default": 1,
-            "description": "人工处置所需的同租户不同确认人数量。每位确认人使用同一种决策策略授权。"
+            "description": "人工处置的审批级数，各级由不同的人依次确认。"
+          },
+          "approver_ids": {
+            "allOf": [{"$ref": "#/components/schemas/ApproverLevels"}],
+            "description": "各级审批人，级数与 approval_count 一致。省略时每一级都由任何具备决策策略权限的人确认。审批人须能查看处置方案。"
           }
         },
         "required": [
@@ -53610,7 +53708,8 @@
               "last_seen",
               "host_observed_at",
               "observation",
-              "task_supported"
+              "task_supported",
+              "qualification"
             ],
             "properties": {
               "sensor_id": {
@@ -53656,6 +53755,10 @@
               "isolation_supported": {
                 "type": "boolean",
                 "description": "设备和采集器声明支持主机隔离、回读及解除。"
+              },
+              "qualification": {
+                "enum": ["verified", "unverified", "failing"],
+                "description": "能否用于自动处置。verified 表示当前配置下有一次处置生效并回读到解除；failing 表示最近 3 次都失败或结果未知。"
               }
             }
           }
@@ -58643,7 +58746,7 @@
           "verdict_routes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["verdict", "next"], "properties": {"verdict": {"$ref": "#/components/schemas/PlaybookVerdict"}, "next": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}}, "maxItems": 4},
           "condition": {"enum": ["confirmed", "high_severity", "confidence_met"]},
           "approval_count": {"type": "integer", "minimum": 1, "maximum": 3},
-          "approver_ids": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}, "maxItems": 3},
+          "approver_ids": {"$ref": "#/components/schemas/ApproverLevels"},
           "channel_ids": {"type": "array", "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}, "maxItems": 8},
           "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 3600},
           "max_attempts": {"type": "integer", "minimum": 1, "maximum": 4},
@@ -58697,6 +58800,7 @@
           "action_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
           "required": {"type": "integer", "minimum": 1, "maximum": 3},
           "deadline": {"type": "string", "format": "date-time"},
+          "approver_ids": {"$ref": "#/components/schemas/ApproverLevels"},
           "decisions": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["actor_id", "revision", "at"], "properties": {"actor_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}, "revision": {"type": "integer", "minimum": 1}, "at": {"type": "string", "format": "date-time"}}}, "maxItems": 3}
         }
       },

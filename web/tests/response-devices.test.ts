@@ -47,6 +47,7 @@ function device(): ResponseDevice {
     host_observed_at: at,
     observation: 'fresh',
     task_supported: true,
+    qualification: 'verified',
     connector_id: 'connector_hq',
     device_id: 'device_hq',
     version: 'fixture/1',

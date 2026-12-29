@@ -109,7 +109,7 @@ func TestAutomaticPlaybookAdmissionApprovalAndRestart(t *testing.T) {
 	branch := automaticStep("condition", "choose", "confirm")
 	branch.Flow.Condition, branch.Flow.Otherwise = "high_severity", "record"
 	review := automaticStep("approval", "confirm", "record")
-	review.Flow.ApprovalCount, review.Flow.ApproverIDs = 2, []string{firstAccount.ID, secondAccount.ID}
+	review.Flow.ApprovalCount, review.Flow.ApproverIDs = 2, decision.Approvers{{firstAccount.ID}, {secondAccount.ID}}
 	review.Flow.OnTimeout, review.Flow.OnFailure = "end", "record"
 	definition := playbook.Definition{Name: "已登记条件自动运行", Steps: []playbook.Step{
 		trigger, branch, review, automaticStep("record", "record", "end"), automaticStep("end", "end", ""),

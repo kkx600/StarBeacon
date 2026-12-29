@@ -67,6 +67,7 @@ func TestDecisionIsolationUniqueNetworkBindingMandatoryConfirmationAndFullCeilin
 	candidate := store.DecisionCandidate{Principal: u, Policy: policy}
 	source.Answer.Recommendation, source.Answer.References = decision.IsolateHost, []string{"source.ip", "rule.id"}
 	ceiling := saveAutomationCeiling(t, ctx, db, u, decision.Conditional, false)
+	qualifyDevice(t, db.Owner, u.TenantID, assetBinding.SensorID, assetBinding.ConnectorID, assetBinding.ConfigSHA256, response.IsolateKind)
 	newJob := func(id, address string, prompt triage.Answer) triage.Job {
 		t.Helper()
 		job := source

@@ -32,7 +32,7 @@ func responseProtectionList(id, target string) watchlist.Change {
 func assertResponseProtectionCounts(t *testing.T, ctx context.Context, f *isolatedDatabase, tenant string, tasks, proofs int) {
 	t.Helper()
 	var actualTasks, actualProofs int
-	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM sensor_tasks WHERE tenant_id=$1),(SELECT count(*) FROM response_watchlist_checks WHERE tenant_id=$1)`, tenant).Scan(&actualTasks, &actualProofs))
+	require(t, f.Owner.Pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM sensor_tasks WHERE tenant_id=$1 AND created_by<>'fixture'),(SELECT count(*) FROM response_watchlist_checks WHERE tenant_id=$1)`, tenant).Scan(&actualTasks, &actualProofs))
 	if actualTasks != tasks || actualProofs != proofs {
 		t.Fatal("授权任务与保护证明数量不一致", actualTasks, actualProofs, tasks, proofs)
 	}

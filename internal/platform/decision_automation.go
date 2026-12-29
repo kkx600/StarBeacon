@@ -68,7 +68,7 @@ func (a *API) decisionAutomation(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) saveDecisionAutomation(w http.ResponseWriter, r *http.Request) {
 	var input decision.AutomationChange
-	if decodeAutomation(w, r, &input, "expected_revision", "ceiling", "paused") != nil || !input.Valid() {
+	if decodeAutomation(w, r, &input, "expected_revision", "ceiling", "paused", "manual_approvers") != nil || !input.Valid() {
 		decisionFailure(w, r, decision.ErrInput)
 		return
 	}

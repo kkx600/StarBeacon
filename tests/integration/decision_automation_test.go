@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -38,7 +39,7 @@ func TestDecisionAutomationDefaultCeilingPauseAndShadowQualification(t *testing.
 	client := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, u.Username, password)
 	var automation decision.AutomationState
 	client.request("GET", "/decision-automation", "", nil, &automation, 200)
-	if automation.Settings != decision.DefaultAutomationSettings() || len(automation.Scenes) != 1 ||
+	if !reflect.DeepEqual(automation.Settings, decision.DefaultAutomationSettings()) || len(automation.Scenes) != 1 ||
 		automation.Scenes[0].Level != decision.Full || automation.Scenes[0].Effective != decision.Approval {
 		t.Fatal("升级未压住历史自动级别", automation)
 	}
@@ -60,7 +61,7 @@ func TestDecisionAutomationDefaultCeilingPauseAndShadowQualification(t *testing.
 	}
 	off := false
 	client.request("PUT", "/decision-automation", "", decision.AutomationChange{
-		ExpectedRevision: 0, Ceiling: decision.Full, Paused: &off,
+		ExpectedRevision: 0, Ceiling: decision.Full, Paused: &off, ManualApprovers: decision.Approvers{},
 	}, nil, 409)
 	req := boundDecisionRequest(pending)
 	bad := req
@@ -382,7 +383,7 @@ func TestDecisionPlanReviewRaceAndSettingsRollback(t *testing.T) {
 	client := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, view.Username, password)
 	client.request("GET", "/decision-automation", "", nil, nil, 200)
 	client.request("POST", "/decision-automation/pause", "", nil, nil, 403)
-	client.request("PUT", "/decision-automation", "", decision.AutomationChange{Ceiling: decision.Full, Paused: &off}, nil, 403)
+	client.request("PUT", "/decision-automation", "", decision.AutomationChange{Ceiling: decision.Full, Paused: &off, ManualApprovers: decision.Approvers{}}, nil, 403)
 	e, pending := completeContinuous(t, ctx, f, c, job, signer)
 	if copy, err := f.Runtime.DecisionPlans(ctx, view, "pending", "", 20); err != nil || len(copy.Items) != 0 {
 		t.Fatal("只读用户取得其他账号的研判材料", copy, err)
@@ -390,7 +391,7 @@ func TestDecisionPlanReviewRaceAndSettingsRollback(t *testing.T) {
 	if _, err := f.Runtime.DecisionPlans(ctx, u, "pending", "continuous_absent", 20); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal("未核对分页游标归属", err)
 	}
-	change := decision.AutomationChange{Ceiling: decision.Full, Paused: &off}
+	change := decision.AutomationChange{Ceiling: decision.Full, Paused: &off, ManualApprovers: decision.Approvers{}}
 	for _, statement := range []string{"SELECT COALESCE(a.revision,0)", "INSERT INTO decision_automation_settings", "INSERT INTO operation_audits"} {
 		fault, tracer := disconnectedStore(t, ctx, f.RuntimeDSN, statement)
 		_, err := fault.ChangeDecisionAutomation(ctx, u, &change)

@@ -146,6 +146,13 @@ func authorizeGatewayFollowUp(ctx context.Context, tx pgx.Tx, id transport.Senso
 	if err != nil {
 		return nil, err
 	}
+	state, err := deviceQualification(ctx, tx, id.TenantID, follow.ConnectorID, follow.ConfigSHA256, "response.block")
+	if err != nil {
+		return nil, err
+	}
+	if state != DeviceVerified {
+		return skip("device_" + state)
+	}
 	// 和人工响应任务、持续授权使用同一设备行锁、预算锁和保护名单锁的顺序。
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, id.TenantID+"/response-tasks"); err != nil {
 		return nil, err

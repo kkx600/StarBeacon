@@ -9,7 +9,7 @@ import (
 
 func TestDecisionAutomationHTTPBoundsAndUnavailableStorage(t *testing.T) {
 	a := &API{}
-	validChange := `{"expected_revision":0,"ceiling":"full","paused":false}`
+	validChange := `{"expected_revision":0,"ceiling":"full","paused":false,"manual_approvers":[]}`
 	validRejection := `{"plan_sha256":"` + strings.Repeat("a", 64) + `","reason":"核对材料后驳回"}`
 	for _, tc := range []struct {
 		name, method, path, input string
@@ -20,11 +20,11 @@ func TestDecisionAutomationHTTPBoundsAndUnavailableStorage(t *testing.T) {
 		{"多余参数", "GET", "/decision-automation?extra=1", "", a.decisionAutomation, 400},
 		{"合法保存", "PUT", "/decision-automation", validChange, a.saveDecisionAutomation, 503},
 		{"带参数保存", "PUT", "/decision-automation?expected_revision=0", validChange, a.saveDecisionAutomation, 400},
-		{"级别未知", "PUT", "/decision-automation", `{"expected_revision":0,"ceiling":"automatic","paused":false}`, a.saveDecisionAutomation, 400},
+		{"级别未知", "PUT", "/decision-automation", `{"expected_revision":0,"ceiling":"automatic","paused":false,"manual_approvers":[]}`, a.saveDecisionAutomation, 400},
 		{"缺暂停字段", "PUT", "/decision-automation", `{"expected_revision":0,"ceiling":"observe"}`, a.saveDecisionAutomation, 400},
-		{"空修订", "PUT", "/decision-automation", `{"expected_revision":null,"ceiling":"approval","paused":false}`, a.saveDecisionAutomation, 400},
-		{"重复字段", "PUT", "/decision-automation", `{"expected_revision":0,"ceiling":"full","ceiling":"observe","paused":false}`, a.saveDecisionAutomation, 400},
-		{"过大修订", "PUT", "/decision-automation", `{"expected_revision":9007199254740991,"ceiling":"full","paused":false}`, a.saveDecisionAutomation, 400},
+		{"空修订", "PUT", "/decision-automation", `{"expected_revision":null,"ceiling":"approval","paused":false,"manual_approvers":[]}`, a.saveDecisionAutomation, 400},
+		{"重复字段", "PUT", "/decision-automation", `{"expected_revision":0,"ceiling":"full","ceiling":"observe","paused":false,"manual_approvers":[]}`, a.saveDecisionAutomation, 400},
+		{"过大修订", "PUT", "/decision-automation", `{"expected_revision":9007199254740991,"ceiling":"full","paused":false,"manual_approvers":[]}`, a.saveDecisionAutomation, 400},
 		{"合法暂停", "POST", "/decision-automation/pause", "", a.pauseDecisionAutomation, 503},
 		{"暂停含请求体", "POST", "/decision-automation/pause", "{}", a.pauseDecisionAutomation, 400},
 		{"合法目录", "GET", "/decision-plans", "", a.decisionPlans, 503},

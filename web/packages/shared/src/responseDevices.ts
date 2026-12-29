@@ -22,7 +22,15 @@ export interface ResponseDevice extends ResponseConnector {
   observation: 'fresh' | 'stale' | 'pending';
   task_supported: boolean;
   isolation_supported?: boolean;
+  qualification: keyof typeof deviceQualifications;
 }
+// 设备能否用于自动处置：须有一次处置生效并回读到解除，且最近没有连续失败。
+export const deviceQualifications = { verified: '已验证', unverified: '未验证', failing: '连续失败' } as const;
+export const deviceQualificationTones = {
+  verified: 'success',
+  unverified: 'neutral',
+  failing: 'danger',
+} as const satisfies Record<keyof typeof deviceQualifications, StatusTone>;
 export interface DevicePage {
   items: ResponseDevice[];
   next_cursor: string;
@@ -186,6 +194,8 @@ export async function readDevicePage(v: unknown, q: DeviceQuery): Promise<Device
       !['online', 'offline', 'disabled'].includes(String(row.sensor_status)) ||
       typeof row.task_supported !== 'boolean' ||
       (row.isolation_supported !== undefined && typeof row.isolation_supported !== 'boolean') ||
+      typeof row.qualification !== 'string' ||
+      !Object.hasOwn(deviceQualifications, row.qualification) ||
       !validConnectorCapabilities(row.capabilities) ||
       (row.isolation_supported === true &&
         (!Array.isArray(row.capabilities) || !row.capabilities.includes('isolate'))) ||

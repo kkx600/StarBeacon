@@ -1,3 +1,4 @@
+import { validApprovers, type ApproverLevel } from '../approvals/approvers';
 import { goJSONDigest } from '@starbeacon/shared/utils/goJSONDigest.ts';
 import { triageScore, validTriageJob, type ConfidenceKind, type TriageJob } from '../alerts/triage';
 import { isDateText, isID, isLimitations, isRecord, isSHA256 } from '@starbeacon/shared/utils/validate.ts';
@@ -96,6 +97,7 @@ export interface PolicyDefinition {
   automation_level?: AutomationLevel;
   small_block_max_seconds?: number;
   approval_count?: number;
+  approver_ids?: ApproverLevel[];
 }
 export interface PolicyChange {
   id: string;
@@ -256,6 +258,7 @@ export function orderedPolicy(d: PolicyDefinition): PolicyDefinition {
     ...(d.automation_level ? { automation_level: d.automation_level } : {}),
     ...(d.small_block_max_seconds ? { small_block_max_seconds: d.small_block_max_seconds } : {}),
     ...(d.approval_count ? { approval_count: d.approval_count } : {}),
+    ...(d.approver_ids?.length ? { approver_ids: d.approver_ids } : {}),
   };
 }
 export function validPolicyDefinition(v: unknown): v is PolicyDefinition {
@@ -264,9 +267,11 @@ export function validPolicyDefinition(v: unknown): v is PolicyDefinition {
     continuous = Object.hasOwn(v, 'continuous'),
     level = Object.hasOwn(v, 'automation_level'),
     limit = Object.hasOwn(v, 'small_block_max_seconds'),
-    approvals = Object.hasOwn(v, 'approval_count');
+    approvals = Object.hasOwn(v, 'approval_count'),
+    approvers = Object.hasOwn(v, 'approver_ids');
   return (
-    Object.keys(v).length === 7 + Number(continuous) + Number(level) + Number(limit) + Number(approvals) &&
+    Object.keys(v).length ===
+      7 + Number(continuous) + Number(level) + Number(limit) + Number(approvals) + Number(approvers) &&
     v.schema_version === 'decision-policy.v1' &&
     (continuous
       ? validContinuous(v.continuous, mode) &&
@@ -281,6 +286,7 @@ export function validPolicyDefinition(v: unknown): v is PolicyDefinition {
         Number(v.small_block_max_seconds) <= 7200)) &&
     (!approvals ||
       (Number.isSafeInteger(v.approval_count) && Number(v.approval_count) >= 1 && Number(v.approval_count) <= 3)) &&
+    (!approvers || validApprovers(v.approver_ids, Math.max(1, Number(v.approval_count ?? 1)))) &&
     text(v.expression, 2048, true, true) &&
     new TextEncoder().encode(v.expression).length <= 2048 &&
     typeof v.threshold === 'number' &&

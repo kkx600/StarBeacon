@@ -41,20 +41,20 @@ type Scope struct {
 }
 
 type Flow struct {
-	ID             string         `json:"id"`
-	Next           string         `json:"next,omitempty"`
-	Otherwise      string         `json:"otherwise,omitempty"`
-	OnTimeout      string         `json:"on_timeout,omitempty"`
-	OnFailure      string         `json:"on_failure,omitempty"`
-	VerdictRoutes  []VerdictRoute `json:"verdict_routes,omitempty"`
-	Condition      string         `json:"condition,omitempty"`
-	ApprovalCount  int            `json:"approval_count,omitempty"`
-	ApproverIDs    []string       `json:"approver_ids,omitempty"`
-	ChannelIDs     []string       `json:"channel_ids,omitempty"`
-	TimeoutSeconds int            `json:"timeout_seconds"`
-	MaxAttempts    int            `json:"max_attempts"`
-	Scope          *Scope         `json:"scope,omitempty"`
-	Compensation   string         `json:"compensation,omitempty"`
+	ID             string             `json:"id"`
+	Next           string             `json:"next,omitempty"`
+	Otherwise      string             `json:"otherwise,omitempty"`
+	OnTimeout      string             `json:"on_timeout,omitempty"`
+	OnFailure      string             `json:"on_failure,omitempty"`
+	VerdictRoutes  []VerdictRoute     `json:"verdict_routes,omitempty"`
+	Condition      string             `json:"condition,omitempty"`
+	ApprovalCount  int                `json:"approval_count,omitempty"`
+	ApproverIDs    decision.Approvers `json:"approver_ids,omitempty"`
+	ChannelIDs     []string           `json:"channel_ids,omitempty"`
+	TimeoutSeconds int                `json:"timeout_seconds"`
+	MaxAttempts    int                `json:"max_attempts"`
+	Scope          *Scope             `json:"scope,omitempty"`
+	Compensation   string             `json:"compensation,omitempty"`
 }
 
 func (f Flow) edges() []string {
@@ -149,7 +149,7 @@ func (s Step) validFlow() bool {
 		f.Condition != "" && s.Kind != "condition" || len(f.VerdictRoutes) != 0 && s.Kind != "triage" ||
 		(f.ApprovalCount != 0 || len(f.ApproverIDs) != 0) && s.Kind != "approval" && !s.IsAction() ||
 		f.ApprovalCount < 0 || f.ApprovalCount > decision.MaxApprovals ||
-		!validKeys(f.ApproverIDs, decision.MaxApprovals, contract.ValidID) || len(f.ApproverIDs) > 0 && len(f.ApproverIDs) != f.Approvals() ||
+		!f.ApproverIDs.Valid(f.Approvals()) ||
 		f.Compensation != "" && s.Kind != "compensate" || !validKeys(f.ChannelIDs, 8, contract.ValidID) || len(f.ChannelIDs) > 0 && s.Kind != "notify" {
 		return false
 	}
@@ -341,12 +341,14 @@ type ApprovalDecision struct {
 }
 
 type AutomaticApproval struct {
-	SHA256    string             `json:"sha256"`
-	StepID    string             `json:"step_id"`
-	ActionID  string             `json:"action_id,omitempty"`
-	Required  int                `json:"required"`
-	Deadline  time.Time          `json:"deadline"`
-	Decisions []ApprovalDecision `json:"decisions"`
+	SHA256   string `json:"sha256"`
+	StepID   string `json:"step_id"`
+	ActionID string `json:"action_id,omitempty"`
+	Required int    `json:"required"`
+	// ApproverIDs 是发起确认时确定的各级审批人。
+	ApproverIDs decision.Approvers `json:"approver_ids,omitempty"`
+	Deadline    time.Time          `json:"deadline"`
+	Decisions   []ApprovalDecision `json:"decisions"`
 }
 
 type ApprovalInput struct {

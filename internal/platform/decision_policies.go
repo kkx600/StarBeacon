@@ -29,6 +29,7 @@ func (a *API) registerDecisionPolicies(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/decision-policies", a.Auth.Require(false, a.decisionPolicies))
 	m.HandleFunc("GET /api/v1/decision-policies/providers", a.requireDecisionPolicyAccess(a.decisionProviders))
 	m.HandleFunc("GET /api/v1/decision-policies/gateways", a.requireDecisionPolicyAccess(a.decisionGateways))
+	m.HandleFunc("GET /api/v1/decision-policies/approvers", a.requireDecisionPolicyAccess(a.approvers))
 	m.HandleFunc("GET /api/v1/decision-policies/{id}/revisions/{revision}", a.Auth.Require(false, a.decisionPolicy))
 	m.HandleFunc("GET /api/v1/decision-policies/{id}/revisions/{revision}/triggers", a.requireDecisionPolicyAccess(a.automaticTriages))
 	m.HandleFunc("POST /api/v1/decision-policies", a.requireDecisionPolicyAccess(a.saveDecisionPolicy))
@@ -60,6 +61,22 @@ func (a *API) decisionGateways(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items, err := a.DB.DecisionGatewayOptions(r.Context(), httpapi.Principal(r))
+	if err != nil {
+		decisionFailure(w, r, err)
+		return
+	}
+	httpapi.JSON(w, 200, map[string]any{"items": items})
+}
+
+func (a *API) approvers(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		decisionFailure(w, r, decision.ErrInput)
+		return
+	}
+	if !a.decisionReady(w, r) {
+		return
+	}
+	items, err := a.DB.Approvers(r.Context(), httpapi.Principal(r))
 	if err != nil {
 		decisionFailure(w, r, err)
 		return
@@ -100,7 +117,7 @@ func decodeDecision(w http.ResponseWriter, r *http.Request, target any) error {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16384)
 	var raw json.RawMessage
-	if httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"id", "policy_id", "expected_revision", "name", "description", "active", "definition", "schema_version", "mode", "expression", "threshold", "candidate_action", "max_age_seconds", "protected_prefixes", "triage_id", "continuous", "provider_id", "provider_revision", "automatic", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "cooldown_seconds", "max_hourly_actions", "accept_uncalibrated_score", "trigger", "severities", "max_daily_jobs", "allow_model_context", "automation_level", "small_block_max_seconds", "approval_count", "gateway", "revision"}, 16384) != nil {
+	if httpapi.Decode(w, r, &raw) != nil || contract.JSONFields(string(raw), []string{"id", "policy_id", "expected_revision", "name", "description", "active", "definition", "schema_version", "mode", "expression", "threshold", "candidate_action", "max_age_seconds", "protected_prefixes", "triage_id", "continuous", "provider_id", "provider_revision", "automatic", "sensor_id", "registration_id", "connector_id", "config_sha256", "ttl_seconds", "cooldown_seconds", "max_hourly_actions", "accept_uncalibrated_score", "trigger", "severities", "max_daily_jobs", "allow_model_context", "automation_level", "small_block_max_seconds", "approval_count", "approver_ids", "gateway", "revision"}, 16384) != nil {
 		return decision.ErrInput
 	}
 	var root, definition, continuous map[string]json.RawMessage
@@ -134,6 +151,8 @@ func decisionFailure(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.Fail(w, r, 409, "decision_mode_unavailable", "持续决策需要指定模型修订；自动执行还须完整绑定探针、设备、期限、频率及评分授权")
 	case errors.Is(err, decision.ErrShadowRequired):
 		httpapi.Fail(w, r, 409, "decision_shadow_required", err.Error())
+	case errors.Is(err, decision.ErrApprovers):
+		httpapi.Fail(w, r, 409, "approver_unavailable", err.Error())
 	case errors.Is(err, decision.ErrPermission):
 		httpapi.Fail(w, r, 403, "decision_policy_forbidden", "当前账号不再具有决策策略操作权限，请重新登录并核对权限")
 	case errors.Is(err, decision.ErrQuota):

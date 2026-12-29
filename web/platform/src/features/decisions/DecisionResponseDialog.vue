@@ -11,6 +11,7 @@ import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import { session } from '../../session';
 import { confidenceText } from '../alerts/triage';
 import { isResponseChannel } from './decisionPolicies';
+import { approverNames, mayApprove, readApprovers, type Approver } from '../approvals/approvers';
 import { validEvaluation, type EvaluationRecord } from './decisionEvaluations';
 import { validContinuousRecord, type ContinuousRecord } from './continuousDecisions';
 import {
@@ -29,6 +30,7 @@ const emit = defineEmits<{ close: []; saved: [] }>(),
 const sensors = shallowRef<Sensor[]>([]),
   existing = shallowRef<DecisionResponseRecord | null>(null),
   approval = shallowRef<ApprovalProgress>(),
+  approvers = shallowRef<Approver[]>([]),
   pending = ref(false),
   saving = ref(false),
   error = ref(''),
@@ -64,7 +66,20 @@ const approvedRequest = computed(() => approval.value?.request);
 const approvedByUser = computed(() =>
   approval.value?.approvals.some(item => item.actor_id === session.current.value?.id),
 );
-const approvalBlocked = computed(() => !!approval.value?.revoked || !!approvedByUser.value);
+const levels = computed(() => props.record.policy.definition.approver_ids);
+const notAssigned = computed(
+  () =>
+    !!approval.value &&
+    !approvedByUser.value &&
+    !mayApprove(
+      levels.value,
+      approval.value.approvals.map(item => item.actor_id),
+      session.current.value?.id,
+    ),
+);
+const approvalBlocked = computed(
+  () => !!approval.value?.revoked || !!approvedByUser.value || (notAssigned.value && !unconfirmed.value),
+);
 const eligible = computed(
   () =>
     canManageDecisionPolicies(session.current.value) &&
@@ -110,14 +125,18 @@ async function load() {
     );
     if (read.signal.aborted) return;
     if (!result || typeof result !== 'object' || !('item' in result)) throw new Error('处置记录读取不完整，请重试。');
-    if ((props.record.policy.definition.approval_count ?? 1) > 1) {
-      const progress = await session.api.request<unknown>(
-        '/decision-evaluations/' + encodeURIComponent(props.record.id) + '/response/approvals',
-        { signal: read.signal },
-      );
+    if ((props.record.policy.definition.approval_count ?? 1) > 1 || levels.value) {
+      const [progress, people] = await Promise.all([
+        session.api.request<unknown>(
+          '/decision-evaluations/' + encodeURIComponent(props.record.id) + '/response/approvals',
+          { signal: read.signal },
+        ),
+        readApprovers(read.signal),
+      ]);
       if (read.signal.aborted) return;
       if (!validResponseApprovals(progress, props.record)) throw new Error('审批记录与原评估不一致。');
       approval.value = progress;
+      approvers.value = people;
     }
     if (result.item !== null) {
       if (!(await validDecisionResponse(result.item, props.record, u.tenant_id)))
@@ -354,9 +373,13 @@ onScopeDispose(() => {
     </dl>
     <section v-if="approval" class="section-gap" aria-label="顺序确认">
       <p>已确认 {{ approval.approvals.length }} / {{ approval.required }}</p>
-      <ol v-if="approval.approvals.length">
-        <li v-for="item in approval.approvals" :key="item.actor_id">
-          {{ item.actor_id }} · {{ formatTime(item.created_at) }}
+      <ol class="approval-progress">
+        <li v-for="step in approval.required" :key="step">
+          <template v-if="approval.approvals[step - 1]"
+            >{{ approverNames(approval.approvals[step - 1]!.actor_id, approvers) }} 已确认 ·
+            {{ formatTime(approval.approvals[step - 1]!.created_at) }}</template
+          >
+          <span v-else class="muted">等待 {{ approverNames(levels?.[step - 1], approvers) }}</span>
         </li>
       </ol>
       <a-alert
@@ -369,7 +392,13 @@ onScopeDispose(() => {
         v-else-if="approvedByUser && !existing"
         type="info"
         show-icon
-        message="你的确认已登记，等待另一位具备权限的用户确认。"
+        message="你的确认已登记，等待下一级审批人确认。"
+      />
+      <a-alert
+        v-else-if="notAssigned && !existing"
+        type="info"
+        show-icon
+        message="当前级别由指定的审批人确认，你可以查看方案。"
       />
     </section>
     <StatePanel
@@ -519,6 +548,10 @@ onScopeDispose(() => {
 .decision-response-context dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.approval-progress {
+  margin: 0 0 var(--related-gap);
+  padding-left: 20px;
 }
 .decision-response-grid {
   display: grid;

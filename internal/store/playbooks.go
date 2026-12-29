@@ -111,8 +111,7 @@ func (p *Postgres) PlaybookOptions(ctx context.Context, u model.Principal) (Play
 			{&out.Gateways, `SELECT id,definition->>'name' AS name,revision FROM gateway_block_policies
 			WHERE tenant_id=$1 AND definition->>'enabled'='true' AND definition->>'trigger' IN ('review','managed_review')
 				AND NOT (definition ? 'follow_up') AND (definition->>'valid_until')::timestamptz>now()`},
-			{&out.Approvers, `SELECT id,username AS name,0::bigint AS revision FROM users
-				WHERE tenant_id=$1 AND active AND (role='admin' OR decision_policy_access)`},
+			{&out.Approvers, approverOptions},
 			{&out.Channels, `SELECT id,name,0::bigint AS revision FROM notification_channels
 				WHERE tenant_id=$1 AND enabled AND streams ? 'response'`},
 		}
@@ -318,13 +317,11 @@ func playbookIssues(ctx context.Context, tx pgx.Tx, tenant string, d playbook.De
 	}
 	for i, s := range d.Steps {
 		if s.Flow != nil && len(s.Flow.ApproverIDs) > 0 {
-			var count int
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM users WHERE tenant_id=$1 AND id=ANY($2) AND active
-				AND (role='admin' OR decision_policy_access)`, tenant, s.Flow.ApproverIDs).Scan(&count); err != nil {
-				return nil, err
-			}
-			if count != len(s.Flow.ApproverIDs) {
+			err := approversCurrent(ctx, tx, tenant, s.Flow.ApproverIDs)
+			if errors.Is(err, decision.ErrApprovers) {
 				issues = append(issues, playbook.Issue{Step: i, Code: "approver_current"})
+			} else if err != nil {
+				return nil, err
 			}
 		}
 		if s.Flow != nil && len(s.Flow.ChannelIDs) > 0 {

@@ -82,6 +82,7 @@ func (a *API) Handler() http.Handler {
 	a.registerGovernance(m)
 	a.registerUpgrades(m)
 	a.registerResponseDevices(m)
+	a.registerResponseRequests(m)
 	httpapi.Health(m, a.Ready)
 	m.HandleFunc("GET /api/v1/sensors", a.Auth.Require(false, a.sensors))
 	m.HandleFunc("POST /api/v1/addresses/resolve", a.Auth.Require(false, a.resolveAddresses))

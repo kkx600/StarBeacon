@@ -37,15 +37,19 @@ func (l Level) Valid() bool { return l.rank() >= 0 }
 func (l Level) Below(other Level) bool { return l.rank() < other.rank() }
 
 type AutomationSettings struct {
-	Revision           int64      `json:"revision"`
-	Ceiling            Level      `json:"ceiling"`
-	Paused             bool       `json:"paused"`
+	Revision int64 `json:"revision"`
+	Ceiling  Level `json:"ceiling"`
+	Paused   bool  `json:"paused"`
+	// ManualApprovers 是人工下发封禁和隔离时的各级审批人，留空时直接执行。
+	ManualApprovers    Approvers  `json:"manual_approvers"`
 	EmergencyStopped   bool       `json:"emergency_stopped"`
 	EmergencyStartedAt *time.Time `json:"-"`
 	AutomaticAfter     *time.Time `json:"-"`
 }
 
-func DefaultAutomationSettings() AutomationSettings { return AutomationSettings{Ceiling: Approval} }
+func DefaultAutomationSettings() AutomationSettings {
+	return AutomationSettings{Ceiling: Approval, ManualApprovers: Approvers{}}
+}
 
 func (s AutomationSettings) Effective(level Level) Level {
 	ceiling := s.Ceiling
@@ -64,13 +68,15 @@ func (s AutomationSettings) AllowsAutomatic(required Level, observedAt time.Time
 }
 
 type AutomationChange struct {
-	ExpectedRevision int64 `json:"expected_revision"`
-	Ceiling          Level `json:"ceiling"`
-	Paused           *bool `json:"paused"`
+	ExpectedRevision int64     `json:"expected_revision"`
+	Ceiling          Level     `json:"ceiling"`
+	Paused           *bool     `json:"paused"`
+	ManualApprovers  Approvers `json:"manual_approvers"`
 }
 
 func (c AutomationChange) Valid() bool {
-	return c.ExpectedRevision >= 0 && c.ExpectedRevision < 9007199254740991 && c.Ceiling.Valid() && c.Paused != nil
+	return c.ExpectedRevision >= 0 && c.ExpectedRevision < 9007199254740991 && c.Ceiling.Valid() && c.Paused != nil &&
+		len(c.ManualApprovers) <= MaxApprovals && c.ManualApprovers.Valid(len(c.ManualApprovers))
 }
 
 type SceneLevel struct {
@@ -81,6 +87,8 @@ type SceneLevel struct {
 	Level                Level  `json:"level"`
 	Effective            Level  `json:"effective"`
 	SmallBlockMaxSeconds int    `json:"small_block_max_seconds"`
+	// Blockers 是配置了自动执行、但目前会改为人工确认或不执行的原因。
+	Blockers []string `json:"blockers"`
 }
 
 type AutomationState struct {
@@ -107,6 +115,7 @@ func (d Definition) ShadowCriteria() Definition {
 	d.AutomationLevel = ""
 	d.SmallBlockMaxSeconds = 0
 	d.ApprovalCount = 0
+	d.ApproverIDs = nil
 	d.Continuous = nil
 	return d
 }

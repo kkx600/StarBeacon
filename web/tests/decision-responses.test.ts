@@ -207,6 +207,7 @@ describe('研判到人工处置的界面', () => {
       config_sha256: '',
       ttl_seconds: 0,
     };
+    const people = { items: [{ id: first.id, name: '值班员', plan_access: true }] };
     const initial = { evaluation_sha256: e.sha256, required: 2, approvals: [], revoked: false };
     const approved = {
       ...initial,
@@ -219,7 +220,13 @@ describe('研判到人工处置的界面', () => {
     );
     request.mockImplementation((path: string, options) =>
       Promise.resolve(
-        options?.method === 'POST' ? { approval: approved } : path.endsWith('/approvals') ? initial : { item: null },
+        options?.method === 'POST'
+          ? { approval: approved }
+          : path.endsWith('/approvers')
+            ? people
+            : path.endsWith('/approvals')
+              ? initial
+              : { item: null },
       ),
     );
     const firstDialog = await modal(e);
@@ -227,6 +234,8 @@ describe('研判到人工处置的界面', () => {
     await submit();
     expect(request.mock.lastCall?.[1].body).toEqual(input);
     expect(body().text()).toContain('已确认 1 / 2');
+    expect(body().text()).toContain('值班员 已确认');
+    expect(body().text()).toContain('等待 任何有处置权限的人');
     expect((body().get('button[type=submit]').element as HTMLButtonElement).disabled).toBe(true);
     firstDialog.unmount();
 
@@ -239,7 +248,15 @@ describe('研判到人工处置的界面', () => {
       false,
     );
     request.mockImplementation((path: string, options) =>
-      Promise.resolve(options?.method === 'POST' ? receipt : path.endsWith('/approvals') ? approved : { item: null }),
+      Promise.resolve(
+        options?.method === 'POST'
+          ? receipt
+          : path.endsWith('/approvers')
+            ? people
+            : path.endsWith('/approvals')
+              ? approved
+              : { item: null },
+      ),
     );
     const secondDialog = await modal(e);
     await vi.waitFor(() =>

@@ -409,7 +409,10 @@ describe('值守方案核对', () => {
     let failing = true;
     request.mockImplementation(async (path: string) => {
       if (path === '/decision-automation')
-        return { settings: { revision: 1, ceiling: 'approval', paused: false, emergency_stopped: false }, scenes: [] };
+        return {
+          settings: { revision: 1, ceiling: 'approval', paused: false, emergency_stopped: false, manual_approvers: [] },
+          scenes: [],
+        };
       if (path.startsWith('/decision-plans/metrics?'))
         return {
           timezone: 'UTC',
@@ -587,13 +590,15 @@ describe('持续决策表单与授权详情交互', () => {
     const e = await evaluation(),
       s = responseSensor();
     request.mockImplementation(async (path: string) =>
-      path === '/models/providers'
-        ? {
-            items: [
-              { id: e.result.provider_id, revision: e.result.provider_revision, name: '研判模型', enabled: true },
-            ],
-          }
-        : { items: [s], next_cursor: '' },
+      path === '/decision-policies/approvers'
+        ? { items: [] }
+        : path === '/models/providers'
+          ? {
+              items: [
+                { id: e.result.provider_id, revision: e.result.provider_revision, name: '研判模型', enabled: true },
+              ],
+            }
+          : { items: [s], next_cursor: '' },
     );
     const w = mount(DecisionPolicyForm, {
       props: {
@@ -638,9 +643,11 @@ describe('持续决策表单与授权详情交互', () => {
   it('结论不足时是否自动执行须明确选择，并冻结当前注册与配置摘要', async () => {
     const s = responseSensor();
     request.mockImplementation(async (path: string) =>
-      path === '/models/providers'
-        ? { items: [{ id: 'provider_owned', revision: 3, name: '本地研判模型', enabled: true }] }
-        : { items: [s], next_cursor: '' },
+      path === '/decision-policies/approvers'
+        ? { items: [] }
+        : path === '/models/providers'
+          ? { items: [{ id: 'provider_owned', revision: 3, name: '本地研判模型', enabled: true }] }
+          : { items: [s], next_cursor: '' },
     );
     const w = mount(DecisionPolicyForm, {
       props: { record: null, busy: false, unconfirmed: false, error: '' },
@@ -701,6 +708,7 @@ describe('持续决策表单与授权详情交互', () => {
     user.value = { ...principal, role: 'viewer', decision_policy_access: true };
     request.mockImplementation(async (path: string) => {
       if (path === '/decision-policies/gateways') return { items: options };
+      if (path === '/decision-policies/approvers') return { items: [] };
       if (path === '/decision-policies/providers')
         return {
           items: [{ id: e.result.provider_id, revision: e.result.provider_revision, name: '验收模型', enabled: true }],
@@ -755,7 +763,9 @@ describe('持续决策表单与授权详情交互', () => {
   });
   it('模型目录损坏或读取中断时显示错误，关闭后忽略迟到数据', async () => {
     const e = await evaluation('approval');
-    request.mockResolvedValue({ items: [{ id: '/', enabled: true }] });
+    request.mockImplementation(async (path: string) => ({
+      items: path === '/decision-policies/approvers' ? [] : [{ id: '/', enabled: true }],
+    }));
     const w = mount(DecisionPolicyForm, {
       props: { record: e.policy, busy: false, unconfirmed: false, error: '' },
       attachTo: document.body,

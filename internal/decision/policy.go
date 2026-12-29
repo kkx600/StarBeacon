@@ -79,6 +79,7 @@ type Definition struct {
 	AutomationLevel      Level             `json:"automation_level,omitempty"`
 	SmallBlockMaxSeconds int               `json:"small_block_max_seconds,omitempty"`
 	ApprovalCount        int               `json:"approval_count,omitempty"`
+	ApproverIDs          Approvers         `json:"approver_ids,omitempty"`
 }
 
 func (d Definition) Validate() error {
@@ -87,7 +88,7 @@ func (d Definition) Validate() error {
 	}
 	if d.AutomationLevel != "" && (!d.AutomationLevel.Valid() || d.Mode == "shadow" && d.AutomationLevel != Observe ||
 		d.Mode == "approval" && Approval.Below(d.AutomationLevel)) ||
-		d.SmallBlockMaxSeconds < 0 || d.SmallBlockMaxSeconds > MaxSmallBlock || d.ApprovalCount < 0 || d.ApprovalCount > MaxApprovals {
+		d.SmallBlockMaxSeconds < 0 || d.SmallBlockMaxSeconds > MaxSmallBlock || d.ApprovalCount < 0 || d.ApprovalCount > MaxApprovals || !d.ApproverIDs.Valid(d.RequiredApprovals()) {
 		return ErrInput
 	}
 	if d.Mode != "shadow" && d.Continuous == nil || d.Continuous != nil && d.Continuous.Validate(d.Mode) != nil {

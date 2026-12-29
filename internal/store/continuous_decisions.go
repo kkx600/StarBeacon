@@ -168,6 +168,9 @@ func (p *Postgres) CompleteContinuousDecision(ctx context.Context, c DecisionCan
 		}
 		if decision.Approval.Below(level) {
 			allowed, err := automaticScoreAllowed(ctx, tx, u.TenantID, policy, job)
+			if err == nil && allowed {
+				allowed, err = automaticDeviceAllowed(ctx, tx, u.TenantID, policy)
+			}
 			if err != nil {
 				return err
 			}

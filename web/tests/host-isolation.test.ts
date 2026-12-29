@@ -65,6 +65,7 @@ function device(): ResponseDevice {
     observed_at: at,
     observation: 'fresh',
     task_supported: false,
+    qualification: 'verified',
     isolation_supported: true,
     status: 'ready',
     capabilities: ['isolate'],

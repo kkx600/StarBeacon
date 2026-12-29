@@ -9,6 +9,7 @@ import { usableDevice } from '@starbeacon/shared/responseDevices.ts';
 import { session } from '../../session';
 import type { EDRBinding, InventoryRecord } from './inventory';
 import { matchesEDRDevice, readEDRDevices } from './edrDevices';
+import { requestLocation, submissionKind } from '../approvals/responseRequests';
 
 const props = defineProps<{ record: InventoryRecord; binding: EDRBinding }>();
 defineEmits<{ close: [] }>();
@@ -18,7 +19,8 @@ const device = shallowRef<ResponseDevice>(),
   saving = shallowRef(false),
   loadError = shallowRef(''),
   error = shallowRef(''),
-  taskID = shallowRef('');
+  taskID = shallowRef(''),
+  submitted = shallowRef<ReturnType<typeof submissionKind>>();
 const retry = shallowRef(false);
 let controller: AbortController | undefined;
 let attempt: { key: string; input: object } | undefined;
@@ -93,7 +95,8 @@ async function submit() {
       { method: 'POST', headers: { 'Idempotency-Key': attempt.key }, body: attempt.input, signal: current.signal },
     );
     if (current.signal.aborted) return;
-    if (!result || !/^task_[a-f0-9]{32}$/.test(result.id)) throw new Error('提交回执不完整，请核对原提交。');
+    submitted.value = submissionKind(result);
+    if (!submitted.value) throw new Error('提交回执不完整，请核对原提交。');
     taskID.value = result.id;
     retry.value = false;
     attempt = undefined;
@@ -139,7 +142,8 @@ onScopeDispose(() => controller?.abort());
     <p>资产 {{ record.data.name }} · 修订 {{ record.revision }}</p>
     <p class="technical">{{ binding.device_id }} / {{ binding.host_id }}</p>
     <div v-if="taskID" class="dialog-actions">
-      <RouterLink :to="{ path: '/response/actions', query: { task: taskID } }">查看已受理任务</RouterLink>
+      <RouterLink v-if="submitted === 'request'" :to="requestLocation">已提交审批，查看处置申请</RouterLink>
+      <RouterLink v-else :to="{ path: '/response/actions', query: { task: taskID } }">查看已受理任务</RouterLink>
       <a-button @click="$emit('close')">关闭</a-button>
     </div>
     <StatePanel

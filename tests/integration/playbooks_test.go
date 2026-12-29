@@ -479,7 +479,7 @@ func TestPlaybookPublicationAndGatewayAuthorizationReceipt(t *testing.T) {
 	f.client.request("POST", endpoint2, stopRun.StepKey, request2, &gateway, 202)
 	ack(&stopRun, 3, 200)
 	paused := false
-	f.client.request("PUT", "/decision-automation", "", decision.AutomationChange{Ceiling: decision.Observe, Paused: &paused}, nil, 200)
+	f.client.request("PUT", "/decision-automation", "", decision.AutomationChange{Ceiling: decision.Observe, Paused: &paused, ManualApprovers: decision.Approvers{}}, nil, 200)
 	f.blocked(event2.EventID, "authorization_revoked")
 	ack(&stopRun, 4, 200)
 	if stopRun.State != "stopped" || stopRun.Results[4].Outcome != "authorization_denied" {

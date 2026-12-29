@@ -77,6 +77,7 @@ func TestAutomaticTriageIndexedEvidenceConcurrencyQuotaAndContinuousDecision(t *
 	require(t, err)
 	change := decisionPolicyInput("policy_auto")
 	change.Definition.Mode = "automatic"
+	qualifyDevice(t, f.Owner, u.TenantID, "sensor_response", response.ConnectorID, response.ConfigSHA256, "response.block")
 	change.Definition.Continuous = &decision.ContinuousConfig{ProviderID: "provider_auto", ProviderRevision: 1, Automatic: &decision.AutomaticConfig{SensorID: "sensor_response", RegistrationID: "registration_response", ConnectorID: response.ConnectorID, ConfigSHA256: response.ConfigSHA256, TTLSeconds: 60, CooldownSeconds: 3600, MaxHourlyActions: 1, AcceptUncalibratedScore: true}, Trigger: &decision.TriageTrigger{Severities: []string{"high"}, MaxDailyJobs: 2, AllowModelContext: true}}
 	policy := enableAutomaticPolicyFixture(t, ctx, f, u, change, "auto_enable")
 	es, err := store.OpenES(os.Getenv("SB_ES_URL"), "")

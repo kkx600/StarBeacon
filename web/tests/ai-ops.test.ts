@@ -38,7 +38,7 @@ vi.mock('../platform/src/session', () => ({
     },
   },
 }));
-const settings = { revision: 2, ceiling: 'full', paused: false, emergency_stopped: false };
+const settings = { revision: 2, ceiling: 'full', paused: false, emergency_stopped: false, manual_approvers: [] };
 const metrics = {
   timezone: 'UTC',
   start: '2026-11-26T00:00:00Z',
@@ -485,6 +485,7 @@ describe('AI 值守和全局助手', () => {
               level: 'approval',
               effective: 'approval',
               small_block_max_seconds: 7200,
+              blockers: [],
             },
           ],
         };
@@ -499,6 +500,7 @@ describe('AI 值守和全局助手', () => {
         };
       }
       if (path === '/decision-calibrations') return { items: [], required_samples: 50, recent_samples: 30 };
+      if (path === '/decision-policies/approvers') return { items: [] };
       if (path === '/models/providers' || path === '/decision-policies/providers')
         return { items: [analysisProvider], available: true };
       throw new Error(path);
@@ -518,7 +520,7 @@ describe('AI 值守和全局助手', () => {
           '/decision-automation',
           expect.objectContaining({
             method: 'PUT',
-            body: { expected_revision: 2, ceiling: 'full', paused: false },
+            body: { expected_revision: 2, ceiling: 'full', paused: false, manual_approvers: [] },
           }),
         );
       } else {

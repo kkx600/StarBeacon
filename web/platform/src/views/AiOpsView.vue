@@ -3,7 +3,7 @@ import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue';
 import { Alert, Button, RadioGroup, type TableColumnType } from 'ant-design-vue';
 import { PauseCircleOutlined } from '@ant-design/icons-vue';
-import { RouterLink } from 'vue-router';
+import { RouterLink, useRoute } from 'vue-router';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { useCursorPageSize } from '@starbeacon/shared/composables/useCursorPageSize.ts';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
@@ -34,15 +34,23 @@ import {
   type PlanRow,
 } from '../features/decisions/automation';
 import PlanReviewDialog from '../features/decisions/PlanReviewDialog.vue';
+import ResponseRequests from '../features/approvals/ResponseRequests.vue';
+import { readRequests } from '../features/approvals/responseRequests';
 import { emergencyLocation } from '../features/settings/emergency';
 
-type View = 'pending' | 'activity';
-const options: { value: View; label: string }[] = [
+type View = 'pending' | 'requests' | 'activity';
+const reviewer = computed(() => canManageDecisionPolicies(session.current.value));
+const waiting = shallowRef(0);
+const options = computed<{ value: View; label: string }[]>(() => [
   { value: 'pending', label: '待确认' },
+  ...(reviewer.value
+    ? [{ value: 'requests' as const, label: waiting.value ? `处置申请（${waiting.value}）` : '处置申请' }]
+    : []),
   { value: 'activity', label: '处置流水' },
-];
+]);
 const feedback = useFeedback();
-const view = shallowRef<View>('pending');
+const view = shallowRef<View>(useRoute().query.view === 'requests' && reviewer.value ? 'requests' : 'pending');
+const requests = shallowRef<InstanceType<typeof ResponseRequests>>();
 const settings = shallowRef<AutomationSettings>();
 const metrics = shallowRef<PlanMetrics>();
 const statsFailure = shallowRef('');
@@ -117,6 +125,11 @@ function explainCode(item: PlanActivity) {
 }
 async function loadRows() {
   rowRequest?.abort();
+  if (view.value === 'requests') {
+    pending.value = false;
+    void requests.value?.refresh();
+    return;
+  }
   const request = new AbortController();
   rowRequest = request;
   pending.value = true;
@@ -142,8 +155,13 @@ async function loadSummary() {
   summaryRequest = request;
   settingsFailure.value = '';
   statsFailure.value = '';
-  const [a, b] = await Promise.allSettled([readAutomation(request.signal), readMetrics(request.signal)]);
+  const [a, b, c] = await Promise.allSettled([
+    readAutomation(request.signal),
+    readMetrics(request.signal),
+    reviewer.value ? readRequests(request.signal) : [],
+  ]);
   if (request.signal.aborted) return;
+  if (c.status === 'fulfilled') waiting.value = c.value.filter(item => item.state === 'pending').length;
   if (a.status === 'fulfilled') settings.value = a.value.settings;
   else {
     settings.value = undefined;
@@ -260,7 +278,9 @@ onScopeDispose(() => {
       />
       <span v-if="metrics" class="muted">今日统计时区 {{ metrics.timezone }}</span>
     </div>
+    <ResponseRequests v-if="view === 'requests'" ref="requests" @pending="waiting = $event" />
     <StatePanel
+      v-else
       :loading="pending"
       :error="planError"
       :empty="!current?.items.length"
@@ -320,6 +340,7 @@ onScopeDispose(() => {
       </ListTable>
     </StatePanel>
     <ListPager
+      v-if="view !== 'requests'"
       mode="cursor"
       :page="cursors.length"
       :page-size="pageSize"

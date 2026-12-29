@@ -267,6 +267,13 @@ func preparePlaybookPlugin(ctx context.Context, tx pgx.Tx, r automaticPlaybookRu
 	}
 	// 底层策略只允许确认时，编排级别不能替它授权。
 	out.review = policy.Definition.Level().Below(out.level)
+	if !out.review {
+		state, err := deviceQualification(ctx, tx, tenant, b.ConnectorID, b.ConfigSHA256, policyLease(policy.Definition))
+		if err != nil {
+			return out, err
+		}
+		out.review = state != DeviceVerified
+	}
 	if !out.review && policy.Definition.Continuous.Automatic != nil {
 		allowed, err := automaticScoreAllowed(ctx, tx, tenant, policy, job)
 		if err != nil {

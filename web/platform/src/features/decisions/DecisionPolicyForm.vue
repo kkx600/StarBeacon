@@ -7,6 +7,8 @@ import type { Sensor } from '@starbeacon/shared/types.ts';
 import type { ModelProvider } from '../models/models';
 import { eligibleResponseSensor } from './decisionResponses';
 import { session } from '../../session';
+import ApprovalLevels from '../approvals/ApprovalLevels.vue';
+import { approvalLevels, encodeLevels, readApprovers, type Approver } from '../approvals/approvers';
 import {
   policyActions,
   policyModes,
@@ -41,7 +43,7 @@ const form = reactive({
   threshold: d?.threshold ?? 0.8,
   action: d?.candidate_action ?? 'investigate',
   age: d?.max_age_seconds ?? 3600,
-  approvalCount: d?.approval_count ?? 1,
+  levels: approvalLevels(d?.approval_count ?? 1, d?.approver_ids),
   prefixes: d?.protected_prefixes.join('\n') ?? '',
 });
 const continuous = reactive({
@@ -75,6 +77,7 @@ type GatewayOption = NonNullable<NonNullable<PolicyRecord['definition']['continu
 const providers = shallowRef<ProviderOption[]>([]),
   sensors = shallowRef<Sensor[]>([]),
   gateways = shallowRef<GatewayOption[]>([]),
+  approvers = shallowRef<Approver[]>([]),
   bindingsPending = ref(false),
   bindingsError = ref('');
 const channel = computed(() => isResponseChannel(form.action));
@@ -102,6 +105,7 @@ const localError = ref(''),
 let stopped = false,
   read: AbortController | undefined;
 function input(): PolicyChange {
+  const approverIDs = encodeLevels(form.levels);
   const changedMode = d?.mode !== continuous.mode;
   const levelChange =
     props.automation &&
@@ -170,7 +174,8 @@ function input(): PolicyChange {
           }),
       ...(requestedLevel ? { automation_level: requestedLevel } : {}),
       ...(limit !== undefined ? { small_block_max_seconds: limit } : {}),
-      ...(form.approvalCount > 1 ? { approval_count: form.approvalCount } : {}),
+      ...(form.levels.length > 1 ? { approval_count: form.levels.length } : {}),
+      ...(approverIDs ? { approver_ids: approverIDs } : {}),
     },
   };
 }
@@ -183,8 +188,9 @@ async function readBindings() {
   bindingsError.value = '';
   try {
     const path = session.current.value?.role === 'admin' ? '/models/providers' : '/decision-policies/providers';
-    const [value, rows, gatewayOptions] = await Promise.all([
+    const [value, people, rows, gatewayOptions] = await Promise.all([
       session.api.request<{ items: ProviderOption[] }>(path, { signal: c.signal }),
+      readApprovers(c.signal),
       continuous.mode === 'automatic' && !gateway.value ? readSensorDirectory(session.api, c.signal) : [],
       gateway.value
         ? session.api.request<{ items: GatewayOption[] }>('/decision-policies/gateways', { signal: c.signal })
@@ -217,6 +223,7 @@ async function readBindings() {
       )
     )
       throw new Error('网关策略目录不完整，请刷新后核对。');
+    approvers.value = people.filter(v => v.plan_access);
     sensors.value = rows;
     gateways.value = gatewayOptions.items;
   } catch (e) {
@@ -270,7 +277,7 @@ watch(
   { flush: 'post' },
 );
 watch(
-  () => [form.expression, form.threshold, form.action, form.age, form.prefixes, form.approvalCount],
+  () => [form.expression, form.threshold, form.action, form.age, form.prefixes, form.levels],
   () => {
     validation.value = '';
     read?.abort();
@@ -478,16 +485,6 @@ onScopeDispose(() => {
       <template v-if="continuous.mode !== 'shadow'">
         <h3 class="form-section-title">模型与执行范围</h3>
         <a-alert v-if="bindingsError" type="error" show-icon :message="bindingsError" class="section-gap" />
-        <a-form-item label="人工处置确认人数" html-for="decision-approval-count">
-          <a-input-number
-            id="decision-approval-count"
-            v-model:value="form.approvalCount"
-            :min="1"
-            :max="3"
-            :precision="0"
-          />
-          <p class="muted">同租户具备决策策略权限的不同账号依次确认。</p>
-        </a-form-item>
         <a-form-item label="指定模型" required extra="固定提供方修订。模型停用或修订变化后，本策略不再授权执行。"
           ><a-select
             :value="continuous.provider_id || undefined"
@@ -637,6 +634,13 @@ onScopeDispose(() => {
             >
           </template>
         </template>
+        <a-form-item
+          class="section-gap"
+          label="处置审批"
+          extra="各级由不同的人依次确认，上一级确认后通知下一级。审批人须具备决策策略权限。"
+        >
+          <ApprovalLevels v-model:levels="form.levels" :approvers="approvers" :disabled="locked" />
+        </a-form-item>
       </template>
       <h3 class="form-section-title">表达式与保护范围</h3>
       <a-form-item

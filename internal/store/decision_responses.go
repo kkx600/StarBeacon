@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -178,7 +179,7 @@ func (p *Postgres) submitDecisionResponse(ctx context.Context, u model.Principal
 		if err != nil {
 			return err
 		}
-		if policy.Definition.RequiredApprovals() > 1 {
+		if policy.Definition.RequiredApprovals() > 1 || len(policy.Definition.ApproverIDs) > 0 {
 			progress, err := decisionApprovalProgress(ctx, tx, evaluation)
 			if err != nil {
 				return err
@@ -186,12 +187,14 @@ func (p *Postgres) submitDecisionResponse(ctx context.Context, u model.Principal
 			if progress.Revoked || progress.Request != nil && decisionResponseInput(id, *progress.Request) != decisionResponseInput(id, request) {
 				return decision.ErrApprovals
 			}
-			if approvedDecisionBy(progress, u.ID) {
+			if decided := decisionApprovers(progress); slices.Contains(decided, u.ID) {
 				if !registerApproval {
 					return decision.ErrApprovals
 				}
 				pending = &progress
 				return nil
+			} else if !policy.Definition.ApproverIDs.Allows(decided, u.ID) {
+				return decision.ErrNotTurn
 			}
 			if len(progress.Approvals)+1 < progress.Required && !registerApproval {
 				return decision.ErrApprovals

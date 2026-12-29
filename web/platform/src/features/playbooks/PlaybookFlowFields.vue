@@ -2,6 +2,8 @@
 import { computed } from 'vue';
 import { InputNumber, Select } from 'ant-design-vue';
 import type { SelectValue } from 'ant-design-vue/es/select';
+import ApprovalLevels from '../approvals/ApprovalLevels.vue';
+import { approvalLevels, encodeLevels } from '../approvals/approvers';
 import {
   verdictNames,
   type Automation,
@@ -32,6 +34,13 @@ const triggerFilters = [
   { key: 'asset_groups', label: '资产组编号' },
   { key: 'network_domains', label: '网络域' },
 ] as const;
+const reviewers = computed({
+  get: () => approvalLevels(props.flow.approval_count ?? 1, props.flow.approver_ids),
+  set: value => {
+    props.flow.approval_count = value.length;
+    props.flow.approver_ids = encodeLevels(value);
+  },
+});
 const conditions = [
   { value: 'confirmed', label: '研判为真实攻击' },
   { value: 'high_severity', label: '告警为高危及以上' },
@@ -122,17 +131,9 @@ function setScope(side: 'sources' | 'destinations', value: SelectValue) {
     <Select id="flow-condition" v-model:value="flow.condition" :options="conditions" :disabled="disabled" />
   </template>
   <template v-if="step.kind === 'approval'">
-    <label for="flow-approval-count">所需确认人数</label>
-    <InputNumber id="flow-approval-count" v-model:value="flow.approval_count" :min="1" :max="3" :disabled="disabled" />
-    <label for="flow-approvers">确认人顺序</label>
-    <Select
-      id="flow-approvers"
-      v-model:value="flow.approver_ids"
-      mode="multiple"
-      :options="approvers.map(item => ({ value: item.id, label: item.name }))"
-      placeholder="留空时由不同的策略授权用户确认"
-      :disabled="disabled"
-    />
+    <span>审批级别</span>
+    <ApprovalLevels v-model:levels="reviewers" :approvers="approvers" :disabled="disabled" />
+    <p class="muted">各级由不同的人依次确认。联动设备的决策策略指定了审批人时，以策略为准。</p>
   </template>
   <template v-if="action">
     <label for="flow-sources">来源网段</label>

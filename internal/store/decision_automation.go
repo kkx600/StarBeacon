@@ -26,14 +26,14 @@ func decisionAutomationSettings(ctx context.Context, tx pgx.Tx, tenant string) (
 	var out decision.AutomationSettings
 	err := tx.QueryRow(ctx, `SELECT COALESCE(a.revision,0),COALESCE(a.ceiling,$2),COALESCE(a.paused,false),
 		e.id IS NOT NULL AND e.resumed_at IS NULL,CASE WHEN e.resumed_at IS NULL THEN e.started_at END,
-		GREATEST(a.automatic_after,e.resumed_at)
+		GREATEST(a.automatic_after,e.resumed_at),COALESCE(a.manual_approvers,'[]')
 		FROM (VALUES ($1::text)) AS x(tenant_id)
 		LEFT JOIN decision_automation_settings a ON a.tenant_id=x.tenant_id
 		LEFT JOIN LATERAL (
 			SELECT id,started_at,resumed_at FROM response_emergencies WHERE tenant_id=x.tenant_id
 			ORDER BY started_at DESC,id DESC LIMIT 1
 		) e ON true`, tenant, decision.DefaultAutomationSettings().Ceiling).
-		Scan(&out.Revision, &out.Ceiling, &out.Paused, &out.EmergencyStopped, &out.EmergencyStartedAt, &out.AutomaticAfter)
+		Scan(&out.Revision, &out.Ceiling, &out.Paused, &out.EmergencyStopped, &out.EmergencyStartedAt, &out.AutomaticAfter, &out.ManualApprovers)
 	return out, err
 }
 
@@ -67,6 +67,7 @@ func (p *Postgres) DecisionAutomation(ctx context.Context, u model.Principal) (d
 			return err
 		}
 		defer rows.Close()
+		definitions := []decision.Definition{}
 		for rows.Next() {
 			var scene decision.SceneLevel
 			var raw []byte
@@ -83,9 +84,24 @@ func (p *Postgres) DecisionAutomation(ctx context.Context, u model.Principal) (d
 			if scene.Active {
 				scene.Effective = out.Settings.Effective(scene.Level)
 			}
-			out.Scenes = append(out.Scenes, scene)
+			out.Scenes, definitions = append(out.Scenes, scene), append(definitions, definition)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		now := time.Now().UTC()
+		for i := range out.Scenes {
+			scene := &out.Scenes[i]
+			scene.Blockers = []string{}
+			if !scene.Active || !decision.Approval.Below(scene.Level) {
+				continue
+			}
+			if scene.Blockers, err = automaticBlockers(ctx, tx, u.TenantID, definitions[i], now); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	return out, err
 }
@@ -119,7 +135,10 @@ func (p *Postgres) ChangeDecisionAutomation(ctx context.Context, u model.Princip
 			if change.ExpectedRevision != out.Revision {
 				return ErrConflict
 			}
-			out.Ceiling, out.Paused = change.Ceiling, *change.Paused
+			if err := approversCurrent(ctx, tx, u.TenantID, change.ManualApprovers); err != nil {
+				return err
+			}
+			out.Ceiling, out.Paused, out.ManualApprovers = change.Ceiling, *change.Paused, append(decision.Approvers{}, change.ManualApprovers...)
 			action = "decision.automation.save"
 		}
 		if out.Paused != previous.Paused {
@@ -127,10 +146,10 @@ func (p *Postgres) ChangeDecisionAutomation(ctx context.Context, u model.Princip
 			out.AutomaticAfter = &now
 		}
 		out.Revision++
-		if _, err := tx.Exec(ctx, `INSERT INTO decision_automation_settings(tenant_id,revision,ceiling,paused,automatic_after)
-			VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id) DO UPDATE SET
-			revision=EXCLUDED.revision,ceiling=EXCLUDED.ceiling,paused=EXCLUDED.paused,automatic_after=EXCLUDED.automatic_after`,
-			u.TenantID, out.Revision, out.Ceiling, out.Paused, out.AutomaticAfter); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO decision_automation_settings(tenant_id,revision,ceiling,paused,automatic_after,manual_approvers)
+			VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(tenant_id) DO UPDATE SET
+			revision=EXCLUDED.revision,ceiling=EXCLUDED.ceiling,paused=EXCLUDED.paused,automatic_after=EXCLUDED.automatic_after,manual_approvers=EXCLUDED.manual_approvers`,
+			u.TenantID, out.Revision, out.Ceiling, out.Paused, out.AutomaticAfter, out.ManualApprovers); err != nil {
 			return err
 		}
 		effective := out.Effective(decision.Full)
@@ -173,7 +192,7 @@ func qualifyDecisionPromotion(ctx context.Context, tx pgx.Tx, u model.Principal,
 		WHERE v.tenant_id=$1 AND v.created_by=$2 AND v.policy_id=$3 AND v.status='matched' AND v.expires_at>now()
 		  AND (v.record->'policy'->'definition'->>'mode'='shadow' OR v.record->'policy'->'definition'->>'automation_level'='observe')
 		  AND jsonb_set(v.record->'policy'->'definition','{mode}','"shadow"'::jsonb) -
-		      ARRAY['continuous','automation_level','small_block_max_seconds','approval_count']::text[] = $4::jsonb
+		      ARRAY['continuous','automation_level','small_block_max_seconds','approval_count','approver_ids']::text[] = $4::jsonb
 		  AND v.record->'result'->>'provider_id'=$5 AND v.record->'result'->>'provider_revision'=$6::bigint::text
 		ORDER BY v.sequence DESC LIMIT 1`, u.TenantID, u.ID, change.ID, raw, next.Continuous.ProviderID, next.Continuous.ProviderRevision))
 	if errors.Is(err, pgx.ErrNoRows) {
