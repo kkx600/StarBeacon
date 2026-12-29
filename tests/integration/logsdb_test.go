@@ -173,7 +173,7 @@ func TestBasicLogsDBRegularIndicesQueriesAndStorage(t *testing.T) {
 				logsDBRequest(t, ctx, esURL, "POST", "/"+index+"/_refresh", nil, 200)
 				source := logsDBDecode[struct {
 					Source map[string]any `json:"_source"`
-				}](t, logsDBRequest(t, ctx, esURL, "GET", "/"+index+"/_doc/t27_fixture_00000", nil, 200))
+				}](t, logsDBRequest(t, ctx, esURL, "GET", "/"+index+"/_doc/"+contract.DocumentID("t27_fixture_00000", stamp), nil, 200))
 				want := maps.Clone(expected)
 				if index == candidate && stream == "logs" {
 					want["@timestamp"] = want["received_at"]

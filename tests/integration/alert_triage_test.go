@@ -275,12 +275,7 @@ func TestAlertTriageRealQueueEvidenceOwnershipCancellationAndRecovery(t *testing
 	input.Note = "源告警回收后不能出站"
 	var missing triage.Job
 	a.request("POST", path, "missing_source_owned", input, &missing, 202)
-	deleted, err := es.API.Delete(index, alert.EventID, es.API.Delete.WithRefresh("true"), es.API.Delete.WithContext(ctx))
-	require(t, err)
-	if deleted.IsError() {
-		t.Fatal("源告警删除夹具失败", deleted.StatusCode)
-	}
-	deleted.Body.Close()
+	deleteEvent(t, ctx, es, index, alert.EventID)
 	var riverID int64
 	require(t, f.Owner.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT river_job_id FROM alert_triage_jobs WHERE tenant_id=$1 AND id=$2`, tenant, missing.ID).Scan(&riverID)

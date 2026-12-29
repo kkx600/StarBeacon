@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,19 @@ func sharedEventIndex(t *testing.T, stream, day string) string {
 	index, err := contract.EventIndexName(stream, 180, contract.DefaultIndexLayout().For(stream).Period, day)
 	require(t, err)
 	return index
+}
+
+// deleteEvent 按事件编号删除一条文档。文档标识随索引建立的版本不同，不能直接用事件编号代替。
+func deleteEvent(t *testing.T, ctx context.Context, es *store.Elasticsearch, index, event string) {
+	t.Helper()
+	response, err := es.API.DeleteByQuery([]string{index}, strings.NewReader(`{"query":{"term":{"event_id":"`+event+`"}}}`), es.API.DeleteByQuery.WithRefresh(true), es.API.DeleteByQuery.WithContext(ctx))
+	require(t, err)
+	defer response.Body.Close()
+	var result struct{ Deleted int }
+	require(t, json.NewDecoder(response.Body).Decode(&result))
+	if response.IsError() || result.Deleted != 1 {
+		t.Fatal("事件文档没有删除", response.StatusCode, result.Deleted)
+	}
 }
 
 // deleteTenantEvents 只删除测试租户在共享索引中的文档；共享索引同时承载其他租户，不能整体删除。

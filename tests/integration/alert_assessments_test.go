@@ -234,12 +234,7 @@ func TestAlertAssessmentRealOwnershipHistoryAndImmutableEvidence(t *testing.T) {
 	_ = r.Body.Close()
 	a.request("POST", path, "duplicate_source", assessment.Change{ExpectedRevision: 23, Spec: change.Spec}, nil, 409)
 	// 共享索引同时承载其他租户，只移除重复身份文档。
-	r, err = es.API.Delete(duplicateIndex, duplicate.EventID, es.API.Delete.WithRefresh("true"), es.API.Delete.WithContext(ctx))
-	require(t, err)
-	_ = r.Body.Close()
-	if r.IsError() {
-		t.Fatal("身份冲突验收文档未能回收", r.StatusCode)
-	}
+	deleteEvent(t, ctx, es, duplicateIndex, duplicate.EventID)
 	// 清理固化期限后的操作记录，不影响 ES 原始证据。
 	require(t, f.Owner.TenantTx(ctx, user.TenantID, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE alert_assessment_changes SET expires_at=now()-interval '1 day' WHERE tenant_id=$1`, user.TenantID); err != nil {

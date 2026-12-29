@@ -88,6 +88,7 @@ VALUES($1,$2,$3,$4,($5::timestamptz AT TIME ZONE 'UTC')::date,$6,$7,'pending',$5
 	recoveredSnapshot := page.Snapshot
 	expectGroupOperations(t, group, tenant, q.Window, "0", "0", "0")
 	// 已索引和暂存原文从同一目录读取。索引缺项时整个指标暂不可用。
+	defer deleteTenantEvents(t, es, tenant)
 	noES := authenticatedFaultHTTP(t, ctx, f.Runtime, &platform.API{DB: f.Runtime}, tenant, password)
 	for {
 		l, err := f.Runtime.LeaseQuality(ctx, tenant)
@@ -108,12 +109,6 @@ VALUES($1,$2,$3,$4,($5::timestamptz AT TIME ZONE 'UTC')::date,$6,$7,'pending',$5
 			}
 			require(t, result[0])
 		}
-		t.Cleanup(func() {
-			resp, _ := es.API.Delete(l.Index, l.ID)
-			if resp != nil {
-				resp.Body.Close()
-			}
-		})
 		require(t, f.Runtime.FinishQuality(ctx, l, true))
 		resp, err := es.API.Indices.Refresh(es.API.Indices.Refresh.WithIndex(l.Index))
 		require(t, err)
