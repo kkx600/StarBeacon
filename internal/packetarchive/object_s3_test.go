@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -29,6 +30,7 @@ type ownedS3Fixture struct {
 	puts        int
 	deletes     []string
 	conditional string
+	retained    string
 }
 
 func fixtureS3(t *testing.T) (*S3Objects, *ownedS3Fixture) {
@@ -60,6 +62,10 @@ func fixtureS3(t *testing.T) (*S3Objects, *ownedS3Fixture) {
 			fmt.Fprintf(w, `<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>%s</Status></VersioningConfiguration>`, state)
 			return
 		}
+		if _, ok := r.URL.Query()["retention"]; ok {
+			fmt.Fprintf(w, `<Retention xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Mode>COMPLIANCE</Mode><RetainUntilDate>%s</RetainUntilDate></Retention>`, f.retained)
+			return
+		}
 		switch r.Method {
 		case "HEAD":
 			if f.data == nil {
@@ -72,6 +78,7 @@ func fixtureS3(t *testing.T) (*S3Objects, *ownedS3Fixture) {
 			w.Header().Set("Last-Modified", "Fri, 02 Oct 2026 00:00:00 GMT")
 		case "PUT":
 			f.conditional = r.Header.Get("If-None-Match")
+			f.retained = r.Header.Get("X-Amz-Object-Lock-Retain-Until-Date")
 			if f.data != nil {
 				failure("PreconditionFailed", 412)
 				return
@@ -191,6 +198,20 @@ func TestS3ObjectsOfficialSDKPinsVersionAndVerifiesActualBytes(t *testing.T) {
 	f.mu.Unlock()
 	if len(deletes) != 2 || deletes[0] != version {
 		t.Fatal("删除未绑定具体版本")
+	}
+}
+
+func TestAuditRetentionIsNeverEarlierThanRequested(t *testing.T) {
+	storage, f := fixtureS3(t)
+	data := []byte("audit archive")
+	digest := Digest(data)
+	// 数据库时间带微秒，存储服务按秒保存。
+	until := time.Date(2027, 6, 27, 3, 6, 20, 270216000, time.UTC)
+	if _, err := (&AuditObjects{ObjectStorage: storage}).PutArchive(context.Background(), AuditObjectKey("tenant_owned", "audit_owned", digest), bytes.NewReader(data), int64(len(data)), digest, until); err != nil {
+		t.Fatal(err)
+	}
+	if f.retained != "2027-06-27T03:06:21Z" {
+		t.Fatal("保留期早于要求", f.retained)
 	}
 }
 

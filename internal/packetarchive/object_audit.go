@@ -19,7 +19,8 @@ func (s *AuditObjects) PutArchive(ctx context.Context, key string, body io.Reade
 		return "", ErrIntegrity
 	}
 	if storage, ok := s.ObjectStorage.(*S3Objects); ok {
-		return storage.put(ctx, key, body, size, digest, until.UTC().Add(time.Millisecond-time.Nanosecond).Truncate(time.Millisecond))
+		// 保留期按秒传给存储服务，小数部分会被舍去，因此向上取整，不能早于要求的时间。
+		return storage.put(ctx, key, body, size, digest, until.UTC().Add(time.Second-time.Nanosecond).Truncate(time.Second))
 	}
 	return s.Put(ctx, key, body, size, digest)
 }
