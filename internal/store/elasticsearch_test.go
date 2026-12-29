@@ -121,7 +121,7 @@ func TestSearchPinsTenantAndSearchesTransport(t *testing.T) {
 		if protocol[1].(map[string]any)["term"].(map[string]any)["network.transport"] != "tcp" {
 			t.Error("TCP 无法按传输层协议筛选")
 		}
-		if r.URL.Query().Get("allow_partial_search_results") != "false" || r.URL.Query().Get("ignore_unavailable") == "true" || body["timeout"] != "5s" {
+		if r.URL.Query().Get("allow_partial_search_results") != "false" || r.URL.Query().Get("ignore_unavailable") == "true" || body["timeout"] != searchTimeout {
 			t.Error("检索未拒绝部分结果或没有查询期限")
 		}
 		_, _ = w.Write([]byte(`{"timed_out":false,"_shards":{"total":0,"successful":0,"failed":0},"hits":{"total":{"value":0,"relation":"eq"},"hits":[]}}`))
@@ -131,6 +131,25 @@ func TestSearchPinsTenantAndSearchesTransport(t *testing.T) {
 	_, e := es.Search(context.Background(), "tenant_a", model.SearchRequest{Start: time.Now().Add(-time.Hour), End: time.Now(), Protocol: "TCP"})
 	if e != nil {
 		t.Fatal(e)
+	}
+}
+
+// 数据没有在时限内读完时要能与服务故障区分，用户才知道该缩小范围。
+func TestSlowSearchIsDistinguishedFromFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Elastic-Product", "Elasticsearch")
+		_, _ = w.Write([]byte(`{"timed_out":true,"_shards":{"total":1,"successful":1,"failed":0},"hits":{"total":{"value":3,"relation":"gte"},"hits":[]}}`))
+	}))
+	es, _ := OpenES(server.URL, "")
+	for _, page := range []int{1, 2000} {
+		if _, err := es.Search(t.Context(), "tenant_a", model.SearchRequest{Start: time.Now().Add(-time.Hour), End: time.Now(), Page: page, PageSize: 20}); !errors.Is(err, ErrSearchSlow) {
+			t.Error("没有说明检索超时", page, err)
+		}
+	}
+	server.Close()
+	if _, err := es.Search(t.Context(), "tenant_a", model.SearchRequest{Start: time.Now().Add(-time.Hour), End: time.Now()}); err == nil || errors.Is(err, ErrSearchSlow) {
+		t.Error("服务故障被当成检索超时", err)
 	}
 }
 

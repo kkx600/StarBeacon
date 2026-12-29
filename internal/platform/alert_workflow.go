@@ -42,6 +42,8 @@ func alertSearchFailure(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.Fail(w, r, 400, "invalid_search", err.Error())
 	case errors.Is(err, store.ErrWorkflowChanged):
 		httpapi.Fail(w, r, 409, "workflow_changed", err.Error())
+	case errors.Is(err, store.ErrSearchSlow):
+		httpapi.Fail(w, r, 503, "search_timeout", err.Error())
 	default:
 		httpapi.Fail(w, r, 503, "search_unavailable", "检索服务异常，请稍后重试")
 	}

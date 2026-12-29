@@ -45,6 +45,10 @@ func (a *API) trafficSearch(w http.ResponseWriter, r *http.Request) {
 	if !a.auditRead(w, r, "search.query.traffic", httpapi.RequestID(r), err) {
 		return
 	}
+	if errors.Is(err, store.ErrSearchSlow) {
+		httpapi.Fail(w, r, 503, "search_timeout", err.Error())
+		return
+	}
 	if err != nil {
 		httpapi.Fail(w, r, 503, "search_unavailable", "流量检索未完成，请稍后重试；不完整结果不会作为正常记录展示")
 		return

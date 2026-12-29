@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"time"
@@ -53,7 +54,7 @@ func (s *Elasticsearch) locatePage(ctx context.Context, tenant, stream string, q
 		if level == 0 {
 			maps.Copy(aggs, aggregations)
 		}
-		body := map[string]any{"size": 0, "track_total_hits": level == 0, "timeout": "5s", "query": map[string]any{"bool": query}, "aggs": aggs}
+		body := map[string]any{"size": 0, "track_total_hits": level == 0, "timeout": searchTimeout, "query": map[string]any{"bool": query}, "aggs": aggs}
 		if runtime != nil {
 			body["runtime_mappings"] = runtime
 		}
@@ -125,7 +126,7 @@ func (s *Elasticsearch) skipWithin(ctx context.Context, tenant, stream string, q
 	}
 	for remaining := cut.skip; remaining > 0; {
 		size := min(remaining, resultWindow)
-		body := map[string]any{"size": size, "track_total_hits": false, "timeout": "5s", "_source": false, "query": map[string]any{"bool": query}, "sort": eventOrder}
+		body := map[string]any{"size": size, "track_total_hits": false, "timeout": searchTimeout, "_source": false, "query": map[string]any{"bool": query}, "sort": eventOrder}
 		if runtime != nil {
 			body["runtime_mappings"] = runtime
 		}
@@ -155,6 +156,22 @@ func (s *Elasticsearch) skipWithin(ctx context.Context, tenant, stream string, q
 
 var eventOrder = []any{map[string]string{"@timestamp": "desc"}, map[string]string{"event_id": "asc"}}
 
+// 列表检索的时限。数据很多且还没有缓存时，首次检索要从磁盘读取，需要十秒左右。
+const (
+	searchBudget  = 20 * time.Second
+	searchTimeout = "18s"
+)
+
+// ErrSearchSlow 表示检索服务正常，但范围内的数据没有在时限内读完。
+var ErrSearchSlow = errors.New("检索没有在时限内完成，请缩小时间范围或增加条件后重试")
+
+func slowSearch(err error, state *partialSearch) error {
+	if errors.Is(err, context.DeadlineExceeded) || err == nil && state.TimedOut != nil && *state.TimedOut {
+		return ErrSearchSlow
+	}
+	return err
+}
+
 // partialSearch 用于确认检索覆盖了全部分片。
 type partialSearch struct {
 	TimedOut *bool `json:"timed_out"`
@@ -176,7 +193,7 @@ func (s *Elasticsearch) searchPart(ctx context.Context, stream string, body map[
 		return err
 	}
 	res, err := s.API.Search(s.API.Search.WithIndex(contract.SearchIndex(stream)), s.API.Search.WithBody(bytes.NewReader(raw)), s.API.Search.WithAllowPartialSearchResults(false), s.API.Search.WithAllowNoIndices(true), s.API.Search.WithContext(ctx))
-	if err = response(res, err, out); err != nil {
+	if err = slowSearch(response(res, err, out), state); err != nil {
 		return err
 	}
 	if !state.complete() {

@@ -500,12 +500,16 @@ func compileComparison(path string, f Field, p *predicate) (any, error) {
 			if raw == "" {
 				return nil, fail(p.Pos, "包含匹配不能为空")
 			}
-			pattern := strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?").Replace(fmt.Sprint(value))
-			node = map[string]any{"wildcard": map[string]any{path: map[string]any{"value": "*" + pattern + "*"}}}
+			node = map[string]any{"wildcard": map[string]any{path: map[string]any{"value": Containing(fmt.Sprint(value))}}}
 		}
 		nodes = append(nodes, node)
 	}
 	return boolQuery("should", nodes), nil
+}
+
+// Containing 返回按原文包含匹配的通配表达式，文本中的通配符按普通字符处理。
+func Containing(text string) string {
+	return "*" + strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?").Replace(text) + "*"
 }
 func typedValue(raw string, f Field) (any, error) {
 	if len(raw) > 1024 || !utf8.ValidString(raw) || strings.ContainsAny(raw, "\x00\r\n") {

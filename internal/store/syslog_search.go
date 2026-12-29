@@ -35,10 +35,11 @@ func (s *Elasticsearch) SearchLogs(ctx context.Context, tenant string, q syslogd
 	if q.Severity != nil {
 		filters = append(filters, map[string]any{"term": map[string]any{"parsed.severity": *q.Severity}})
 	}
+	// 词尾可以省略，例如用 fail 找到 failed。
+	filters = append(filters, eachWord(q.Keyword, func(word string) any {
+		return map[string]any{"multi_match": map[string]any{"query": word, "fields": []string{"parsed.message", "parsed.message.standard"}, "type": "bool_prefix", "operator": "and"}}
+	})...)
 	boolean := map[string]any{"filter": filters}
-	if q.Keyword != "" {
-		boolean["must"] = []any{map[string]any{"multi_match": map[string]any{"query": q.Keyword, "fields": []string{"parsed.message", "parsed.message.standard"}, "type": "best_fields", "operator": "and"}}}
-	}
 	body := map[string]any{"size": q.Limit + 1, "track_total_hits": false, "_source": map[string]any{"excludes": []string{"record.raw_base64", "parsed.structured_data"}}, "query": map[string]any{"bool": boolean}, "sort": []any{map[string]any{"received_at": map[string]any{"order": "desc", "format": "strict_date_optional_time_nanos"}}, map[string]any{"event_id": "desc"}}}
 	if t, id, _ := q.Position(tenant); id != "" {
 		body["search_after"] = []any{t.Format(time.RFC3339Nano), id}

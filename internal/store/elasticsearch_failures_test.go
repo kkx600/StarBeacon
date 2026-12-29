@@ -96,7 +96,7 @@ func TestSearchAllFiltersAndDependencyFailure(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 		}
-		for _, value := range []string{`"tenant_id":"tenant_owned"`, `"source.ip":"192.0.2.1"`, `"destination.ip":"2001:db8::1"`, `"http.method":"POST"`, `"severity":"high"`, `"http.path":"/login"`, `"match_phrase"`, `"rule.name":"登录"`, `"source.port":443`} {
+		for _, value := range []string{`"tenant_id":"tenant_owned"`, `"source.ip":"192.0.2.1"`, `"destination.ip":"2001:db8::1"`, `"http.method":"POST"`, `"severity":"high"`, `"http.path":"/login"`, `"value":"*登录*"`, `"rule.name":"登录"`, `"source.port":443`} {
 			if !strings.Contains(string(body), value) {
 				t.Error("组合筛选遗漏条件", value)
 			}

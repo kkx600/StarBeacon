@@ -505,7 +505,7 @@ func (s *Elasticsearch) searchEvents(ctx context.Context, tenant string, q model
 	}
 	result.Page = q.Page
 	result.PageSize = q.PageSize
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, searchBudget)
 	defer cancel()
 	cut, deep, part := pageCut{skip: int64(q.Page-1) * int64(q.PageSize)}, false, q
 	if deep = cut.skip+int64(q.PageSize) > resultWindow; deep {
@@ -523,7 +523,7 @@ func (s *Elasticsearch) searchEvents(ctx context.Context, tenant string, q model
 	if e != nil {
 		return result, e
 	}
-	request := map[string]any{"size": q.PageSize, "track_total_hits": true, "timeout": "5s", "query": map[string]any{"bool": boolQuery}, "sort": eventOrder}
+	request := map[string]any{"size": q.PageSize, "track_total_hits": true, "timeout": searchTimeout, "query": map[string]any{"bool": boolQuery}, "sort": eventOrder}
 	if cut.after != nil {
 		request["search_after"] = cut.after
 	} else {
@@ -564,6 +564,28 @@ var protocolAliases = map[string]string{
 	"https": "tls", "ssl": "tls", "http/2": "http2", "http/3": "quic", "doh": "doh2", "postgresql": "pgsql", "vnc": "rfb", "kerberos": "krb5", "dce/rpc": "dcerpc", "ethernet/ip": "enip",
 }
 
+// eachWord 要求以空白分隔的每个词都命中，词的先后不限。词很多时按一整段匹配。
+func eachWord(text string, clause func(string) any) []any {
+	words := strings.Fields(text)
+	if len(words) > 16 {
+		words = []string{text}
+	}
+	clauses := make([]any, len(words))
+	for i, word := range words {
+		clauses[i] = clause(word)
+	}
+	return clauses
+}
+
+// ruleNameContains 按原文包含匹配。分词会把 WEB_SERVER 当成一个词，也不能用 inject 找到 Injection。
+// 告警名称的取值不多，只需扫描词典。过长的名称没有原文索引，用分词结果补充。
+func ruleNameContains(word string) any {
+	return map[string]any{"bool": map[string]any{"minimum_should_match": 1, "should": []any{
+		map[string]any{"wildcard": map[string]any{"rule.name.keyword": map[string]any{"value": searchfilter.Containing(word), "case_insensitive": true}}},
+		map[string]any{"match_phrase": map[string]string{"rule.name": word}},
+	}}}
+}
+
 // 列表与快照导出使用同一过滤条件，防止导出扩大查询范围。
 func eventQuery(tenant string, q model.SearchRequest, kinds []string, extra []any) (map[string]any, error) {
 	filter := []any{map[string]any{"term": map[string]string{"tenant_id": tenant}}, map[string]any{"range": map[string]any{"@timestamp": map[string]any{"gte": q.Start, "lt": q.End}}}}
@@ -598,7 +620,7 @@ func eventQuery(tenant string, q model.SearchRequest, kinds []string, extra []an
 		}
 	}
 	if q.Keyword != "" {
-		boolQuery["must"] = []any{map[string]any{"match_phrase": map[string]string{"rule.name": q.Keyword}}}
+		filter = append(filter, eachWord(q.Keyword, ruleNameContains)...)
 	}
 	if len(kinds) == 1 {
 		filter = append(filter, map[string]any{"term": map[string]string{"event.kind": kinds[0]}})
@@ -650,6 +672,9 @@ func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q mode
 	// 共享索引由查询中的 tenant_id 过滤隔离，命中记录再逐条核对租户与数据流。
 	res, e := s.API.Search(s.API.Search.WithIndex(contract.SearchIndex(stream)), s.API.Search.WithBody(bytes.NewReader(body)), s.API.Search.WithAllowPartialSearchResults(false), s.API.Search.WithAllowNoIndices(true), s.API.Search.WithContext(ctx))
 	if e = response(res, e, &decoded); e != nil {
+		return result, slowSearch(e, &decoded.partialSearch)
+	}
+	if e = slowSearch(nil, &decoded.partialSearch); e != nil {
 		return result, e
 	}
 	// HTTP 成功不代表检索完整；无匹配索引与不可用索引须分别处理。

@@ -39,7 +39,7 @@ func soakSetting(name string, fallback int) int {
 }
 
 // TestPipelineSoak 让大量探针长时间上报零散批次，观察积压、存储和内存是否持续增长，结束后逐条对账。
-// 只在带 soak 标签时编译。SB_SOAK_MINUTES、SB_SOAK_SENSORS、SB_SOAK_EPS 调整规模，每分钟输出一行 JSON。
+// 只在带 soak 标签时编译。SB_SOAK_MINUTES、SB_SOAK_SENSORS、SB_SOAK_EPS、SB_SOAK_REPLICAS 调整规模，每分钟输出一行 JSON。
 func TestPipelineSoak(t *testing.T) {
 	minutes, sensors, eps := soakSetting("MINUTES", 5), soakSetting("SENSORS", 200), soakSetting("EPS", 1000)
 	budget := int64(soakSetting("STREAM_MIB", 2048)) << 20
@@ -62,10 +62,10 @@ func TestPipelineSoak(t *testing.T) {
 			_ = queue.JS.DeleteStream(clean, queue.StreamName(name))
 		}
 	}()
-	require(t, queue.Ensure(ctx, 1, budget))
+	require(t, queue.Ensure(ctx, soakSetting("REPLICAS", 1), budget))
 	_, err = queue.NotificationConsumer(ctx)
 	require(t, err)
-	es, err := store.OpenES(os.Getenv("SB_ES_URL"), "")
+	es, err := store.OpenES(os.Getenv("SB_ES_URL"), os.Getenv("SB_ES_API_KEY"))
 	require(t, err)
 	defer deleteTenantEvents(t, es, tenant)
 	vault, err := secrets.New(store.Token())
