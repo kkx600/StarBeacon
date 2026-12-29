@@ -335,6 +335,9 @@ func (s *Services) databaseEnvironment() ([]string, error) {
 	return out, nil
 }
 
+// dumpArguments 不导出原包的会话索引数据。它的体量随流量增长，缺少时查看原包会自动从归档重建。
+var dumpArguments = []string{"--format=custom", "--exclude-table-data=packet_archive_flow_indexes"}
+
 // Backup 导出业务数据库。证据与索引体量大，由现场的快照策略负责，这里只保证结构和业务数据可以恢复。
 func (s *Services) Backup(ctx context.Context, directory, name string) (string, error) {
 	if !s.Config.Database || s.Config.Backups == "" {
@@ -357,14 +360,14 @@ func (s *Services) Backup(ctx context.Context, directory, name string) (string, 
 				name, _, _ := strings.Cut(item, "=")
 				arguments = append(arguments, "--env", name)
 			}
-			err = s.compose(ctx, file, environment, directory, append(arguments, DatabaseClient, "--format=custom")...)
+			err = s.compose(ctx, file, environment, directory, append(append(arguments, DatabaseClient), dumpArguments...)...)
 		}
 	} else if s.Config.DatabaseService != "" {
-		err = s.compose(ctx, file, nil, directory, "exec", "--no-TTY", s.Config.DatabaseService, "pg_dump", "--username=postgres", "--format=custom", "starbeacon")
+		err = s.compose(ctx, file, nil, directory, append(append([]string{"exec", "--no-TTY", s.Config.DatabaseService, "pg_dump", "--username=postgres"}, dumpArguments...), "starbeacon")...)
 	} else {
 		var environment []string
 		if environment, err = s.databaseEnvironment(); err == nil {
-			if err = s.command(ctx, file, environment, "pg_dump", "--format=custom"); errors.Is(err, exec.ErrNotFound) {
+			if err = s.command(ctx, file, environment, "pg_dump", dumpArguments...); errors.Is(err, exec.ErrNotFound) {
 				err = errors.New("没有找到 pg_dump，请安装 PostgreSQL 客户端，或确认已自行备份后跳过")
 			}
 		}

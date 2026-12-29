@@ -299,6 +299,32 @@ func TestPersistentControlTaskReceiptReplayAndRLS(t *testing.T) {
 	if len(audits.Items) != 1 || audits.NextCursor == "" {
 		t.Fatal("审计游标未返回")
 	}
+	// 同一时刻的多条记录跨页时不能重复或遗漏。
+	at := time.Now().Add(-30 * time.Minute)
+	require(t, owner.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
+		_, e := tx.Exec(ctx, "INSERT INTO operation_audits(tenant_id,user_id,action,object_id,request_id,created_at,expires_at) SELECT $1,$2,'audit.page','object_'||n,'req_page',$3,now()+interval '1 day' FROM generate_series(1,7) n", u.TenantID, u.ID, at)
+		return e
+	}))
+	seen := map[string]bool{}
+	for q := (store.AuditQuery{Start: at.Add(-time.Hour), End: time.Now(), Limit: 3, Action: "audit.page"}); ; {
+		page, e := db.Audits(ctx, u.TenantID, "operations", q)
+		require(t, e)
+		for _, item := range page.Items {
+			if seen[item.ID] || item.Action != "audit.page" {
+				t.Fatal("审计续页重复或没有按操作筛选", item)
+			}
+			seen[item.ID] = true
+		}
+		if q.Cursor = page.NextCursor; q.Cursor == "" {
+			break
+		}
+	}
+	if len(seen) != 7 {
+		t.Fatal("审计续页遗漏记录", len(seen))
+	}
+	if _, e := db.Audits(ctx, u.TenantID, "operations", store.AuditQuery{Start: at, End: time.Now(), Limit: 3, Cursor: "12"}); e == nil {
+		t.Fatal("接受了无效的审计游标")
+	}
 	other, e := db.Audits(ctx, tenants[1], "operations", store.AuditQuery{Start: time.Now().Add(-time.Hour), End: time.Now().Add(time.Minute), Limit: 100})
 	require(t, e)
 	if len(other.Items) != 0 {

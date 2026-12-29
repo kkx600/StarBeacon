@@ -47,7 +47,7 @@ func TestBackupConnectsToExternalDatabases(t *testing.T) {
 		if strings.Contains(line, "p/w@d") || strings.Contains(line, "p%2Fw") {
 			t.Error("密码出现在命令行", line)
 		}
-		if service == DatabaseClient && (command[0] != "docker" || !strings.Contains(line, "--env PGPASSWORD") || !strings.HasSuffix(line, DatabaseClient+" --format=custom")) {
+		if service == DatabaseClient && (command[0] != "docker" || !strings.Contains(line, "--env PGPASSWORD") || !strings.Contains(line, DatabaseClient+" --format=custom --exclude-table-data=")) {
 			t.Error("没有使用随附的客户端", line)
 		}
 		if service == "" && command[0] != "pg_dump" {

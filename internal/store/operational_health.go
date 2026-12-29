@@ -34,6 +34,7 @@ func (p *Postgres) BusinessHealth(ctx context.Context, actor model.Principal) (B
 		if err := configurationActor(ctx, tx, actor, true, model.ErrUnauthenticated); err != nil {
 			return err
 		}
+		// 正在发送的投递半分钟内就会有结果，必然在最近更新的范围内。
 		return tx.QueryRow(ctx, `WITH observed AS (SELECT now() AS ending,now()-interval '24 hours' AS starting),
 		 model_work AS (
 		  SELECT state,created_at,finished_at FROM analysis_jobs,observed WHERE tenant_id=$1 AND provider_id IS NOT NULL AND (created_at>=starting OR state IN('queued','running'))
@@ -53,7 +54,7 @@ func (p *Postgres) BusinessHealth(ctx context.Context, actor model.Principal) (B
 		    count(*) FILTER(WHERE state='failed' AND updated_at>=starting) failed,
 		    count(*) FILTER(WHERE state='uncertain' AND updated_at>=starting) uncertain,
 		    min(created_at) FILTER(WHERE state IN('queued','retry') AND expires_at>ending) oldest
-		    FROM notification_deliveries,observed WHERE tenant_id=$1 AND (updated_at>=starting OR state IN('queued','retry','running'))
+		    FROM notification_deliveries,observed WHERE tenant_id=$1 AND (updated_at>=starting OR state IN('queued','retry'))
 		 ), connector_counts AS (
 		   SELECT count(*) total,count(*) FILTER(WHERE s.active AND s.last_seen >=ending-interval '35 seconds'
 		    AND c.body->>'status'='ready' AND c.body->>'observed_at' IS NOT NULL
