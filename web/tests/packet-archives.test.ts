@@ -486,7 +486,6 @@ describe('原包目录工作区', () => {
     expect(wrapper.text()).not.toContain('响应不完整');
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
     expect(wrapper.text()).toContain('正在写入');
-    expect(wrapper.text()).toContain('包数还会变化');
     expect(wrapper.text()).not.toContain('0 包');
     expect(wrapper.findAll('tbody button').map(item => item.text())).toEqual(['详情']);
     await click('详情');

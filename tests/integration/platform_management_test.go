@@ -331,11 +331,11 @@ func TestNativePlatformManagementIsolationCASAuditSampleRecoveryAndLogout(t *tes
 		return err
 	}))
 	a.request("GET", "/audits/operations?limit=10", "", nil, &audit, 200)
-	if len(audit.Items) != 10 || audit.NextCursor != audit.Items[9].ID {
+	if len(audit.Items) != 10 || !strings.HasSuffix(audit.NextCursor, "."+audit.Items[9].ID) {
 		t.Fatal("操作日志没有返回有界游标")
 	}
-	boundary := audit.NextCursor
-	a.request("GET", "/audits/operations?limit=10&cursor="+boundary, "", nil, &audit, 200)
+	boundary := audit.Items[9].ID
+	a.request("GET", "/audits/operations?limit=10&cursor="+audit.NextCursor, "", nil, &audit, 200)
 	if len(audit.Items) == 0 || audit.Items[0].ID == boundary {
 		t.Fatal("日志游标重复返回同一对象")
 	}
