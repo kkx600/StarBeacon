@@ -119,7 +119,8 @@ func sandboxCommand(ctx context.Context, binary, job, input, output string, args
 	cmd := exec.CommandContext(ctx, "/bin/sh", argv...)
 	cmd.Dir = output
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C", "LC_ALL=C", "HOME=/nonexistent", "TMPDIR=" + output}
-	cmd.WaitDelay = 2 * time.Second
+	// 引擎退出后沙箱还要销毁进程空间并关闭输出，机器繁忙时需要几秒。等待太短会把已经完成的重放判为失败。
+	cmd.WaitDelay = 10 * time.Second
 	return cmd, nil
 }
 
