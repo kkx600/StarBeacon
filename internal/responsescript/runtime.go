@@ -33,8 +33,10 @@ const (
 	maxStateKeys  = 32
 	maxLogBytes   = 512
 	maxEvents     = 32
-	runTime       = 5 * time.Second
-	tokenTTL      = 30 * time.Minute
+	// 脚本从沙箱就绪后开始计时。磁盘繁忙时首次读入程序较慢，启动时间单独限制，不占用脚本的时间。
+	runTime   = 5 * time.Second
+	startTime = 15 * time.Second
+	tokenTTL  = 30 * time.Minute
 )
 
 type Code string
@@ -324,7 +326,7 @@ func (r *Runtime) Run(ctx context.Context, in Invocation) (result Result) {
 	default:
 		return Result{Code: Concurrency}
 	}
-	call, cancel := context.WithTimeout(ctx, runTime)
+	call, cancel := context.WithTimeout(ctx, startTime+runTime)
 	defer cancel()
 	now := r.now()
 	b := &broker{r: r, in: in, state: make(map[string]stateItem, len(r.state))}

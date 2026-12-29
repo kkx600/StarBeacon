@@ -99,6 +99,8 @@ type broker struct {
 	requests int
 	wrote    bool
 	readback *Readback
+	// ready 在沙箱启动完成后调用一次，脚本从此时开始计时。
+	ready func()
 }
 
 func (r *Runtime) containsSecret(value string) bool {

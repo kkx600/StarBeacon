@@ -124,8 +124,17 @@ func (r *Runtime) launch(ctx context.Context, start program, b *broker) (Code, j
 	if runtime.GOOS != "linux" || r.cfg.BwrapPath == "" {
 		return Isolation, nil
 	}
+	ctx, expire := context.WithCancel(ctx)
+	defer expire()
 	process, stop := context.WithCancel(ctx)
 	defer stop()
+	startup := time.AfterFunc(startTime, expire)
+	defer startup.Stop()
+	b.ready = func() {
+		if startup.Stop() {
+			startup.Reset(runTime)
+		}
+	}
 	// 固定 shell 仅下调硬上限。解释器进程只挂载采集器程序和自己的 proc。
 	cmd := exec.CommandContext(process, "/bin/sh", "-c",
 		`ulimit -c 0 && ulimit -t 3 && ulimit -f 0 && ulimit -n 32 && ulimit -v 1572864 && exec "$@"`,
@@ -172,6 +181,9 @@ func (b *broker) exchange(ctx context.Context, link channel, start program) (Cod
 	hello, err := link.receive()
 	if err != nil || hello.Kind != "ready" {
 		return Isolation, nil
+	}
+	if b.ready != nil {
+		b.ready()
 	}
 	if err := link.send(frame{Kind: "start", Program: &start}); err != nil {
 		if err == Size {
