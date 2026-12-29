@@ -192,6 +192,13 @@ func (p *Postgres) FinishDataSources(ctx context.Context, identity transport.Sen
 		return nil
 	}
 	return p.TenantTx(ctx, identity.TenantID, func(tx pgx.Tx) error {
+		// 事件已经由队列持久保存，这里只登记来源质量的计数和序号。提交时不等待刷盘，断电最多少计最后不到一秒的批次。
+		// 设备告警的时段清单用于核对告警是否送齐，仍然等待。
+		if !slices.ContainsFunc(accepted.entries, func(entry sourceBatchEntry) bool { return len(entry.periods)+len(entry.deviceIDs) > 0 }) {
+			if _, err := tx.Exec(ctx, `SET LOCAL synchronous_commit=off`); err != nil {
+				return err
+			}
+		}
 		var delivered *time.Time
 		if err := tx.QueryRow(ctx, `SELECT delivered_at FROM ingest_source_receipts WHERE tenant_id=$1 AND batch_id=$2 AND sensor_id=$3 AND registration_id=$4 FOR UPDATE`,
 			identity.TenantID, batch.BatchId, identity.SensorID, identity.RegistrationID).Scan(&delivered); err != nil {

@@ -193,10 +193,10 @@ func TestPipelineSoak(t *testing.T) {
 				row[name] = fmt.Sprintf("%d/%dKiB", state.Msgs, state.Bytes>>10)
 			}
 		}
-		var size, receipts int64
+		var size, receipts, wal int64
 		// 用统计值估算行数。对大表逐行计数会占满磁盘，反过来拖慢被测的写入。
-		_ = f.Owner.Pool.QueryRow(ctx, `SELECT pg_database_size(current_database())>>20,(SELECT n_live_tup FROM pg_stat_user_tables WHERE relname='ingest_source_receipts')`).Scan(&size, &receipts)
-		row["pg_mib"], row["receipts"] = size, receipts
+		_ = f.Owner.Pool.QueryRow(ctx, `SELECT pg_database_size(current_database())>>20,(SELECT n_live_tup FROM pg_stat_user_tables WHERE relname='ingest_source_receipts'),pg_wal_lsn_diff(pg_current_wal_lsn(),'0/0')::bigint>>20`).Scan(&size, &receipts, &wal)
+		row["pg_mib"], row["receipts"], row["wal_mib"] = size, receipts, wal
 		if count, err := soakCount(ctx, es, tenant); err == nil {
 			row["indexed"] = count
 		}
