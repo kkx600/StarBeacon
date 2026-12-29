@@ -208,7 +208,7 @@ func TestPostgresDisconnectRollsBackConfigurationTasksAndAudit(t *testing.T) {
 		{"notification_test", []string{audit}, func(db *store.Postgres) error {
 			return db.TestNotification(ctx, u, "channel_seed", "notice_fault", vault, "notice_test")
 		}},
-		{"notification_lease", []string{"UPDATE notification_deliveries SET state='uncertain'", "SELECT d.id,b.channel_id", "SELECT revision,enabled", "SELECT ciphertext", "UPDATE notification_channels", "UPDATE notification_deliveries SET state='running'"}, func(db *store.Postgres) error { _, e := db.LeaseNotification(ctx, tenant, vault); return e }},
+		{"notification_lease", []string{"UPDATE notification_deliveries SET state='uncertain'", "WITH ready AS MATERIALIZED", "SELECT revision,enabled", "SELECT ciphertext", "UPDATE notification_channels", "UPDATE notification_deliveries SET state='running'"}, func(db *store.Postgres) error { _, e := db.LeaseNotification(ctx, tenant, vault); return e }},
 		{"retention_preview", []string{lock, "SELECT days,revision", "DELETE FROM retention_previews", "INSERT INTO retention_previews"}, func(db *store.Postgres) error { _, e := db.PreviewRetention(ctx, u, candidate); return e }},
 		{"retention_commit", []string{lock, "SELECT category,days,revision", "SELECT candidate", "UPDATE retention_policies", "INSERT INTO retention_changes", "DELETE FROM retention_previews", audit}, func(db *store.Postgres) error {
 			_, _, e := db.SaveRetention(ctx, u, retention.Change{PreviewID: preview.ID, Candidate: candidate}, "retention_fault")

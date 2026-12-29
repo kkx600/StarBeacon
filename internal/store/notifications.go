@@ -293,7 +293,7 @@ func enqueueChannelMessage(ctx context.Context, tx pgx.Tx, target notificationTa
 	}
 	for _, recipient := range recipients {
 		jobID := "delivery_" + Hash(id + "/" + recipient)[:55]
-		if _, err := tx.Exec(ctx, `INSERT INTO notification_deliveries(tenant_id,id,batch_id,recipient,state,urgent,expires_at) SELECT tenant_id,$3,id,$4,$5,$6,expires_at FROM notification_batches WHERE tenant_id=$1 AND id=$2`, tenant, id, jobID, recipient, state, urgent(message)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO notification_deliveries(tenant_id,id,batch_id,channel_id,recipient,state,urgent,expires_at) SELECT tenant_id,$3,id,channel_id,$4,$5,$6,expires_at FROM notification_batches WHERE tenant_id=$1 AND id=$2`, tenant, id, jobID, recipient, state, urgent(message)); err != nil {
 			return err
 		}
 	}
@@ -453,7 +453,12 @@ func (p *Postgres) LeaseNotification(ctx context.Context, tenant string, vault *
 		var channel, recipient string
 		var revision int64
 		var message []byte
-		err := tx.QueryRow(ctx, `SELECT d.id,b.channel_id,b.channel_revision,d.recipient,b.message FROM notification_deliveries d JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id JOIN notification_channels c ON c.tenant_id=b.tenant_id AND c.id=b.channel_id WHERE c.next_delivery_at<=now() AND d.tenant_id=$1 AND d.state IN ('queued','retry') AND d.next_attempt_at<=now() AND d.expires_at>now() ORDER BY d.urgent DESC,d.next_attempt_at,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED`, tenant).Scan(&lease.ID, &channel, &revision, &recipient, &message)
+		// 先在可以发送的渠道中比较各自排在最前的投递，再锁定所选渠道的一条。限速中的渠道有再多积压也不读取。
+		err := tx.QueryRow(ctx, `WITH ready AS MATERIALIZED (SELECT c.id FROM notification_channels c CROSS JOIN LATERAL (SELECT urgent,next_attempt_at,id FROM notification_deliveries
+				WHERE tenant_id=c.tenant_id AND channel_id=c.id AND state IN ('queued','retry') AND next_attempt_at<=now() AND expires_at>now() ORDER BY urgent DESC,next_attempt_at,id LIMIT 1) first
+				WHERE c.tenant_id=$1 AND c.next_delivery_at<=now() ORDER BY first.urgent DESC,first.next_attempt_at,first.id LIMIT 1)
+			SELECT d.id,d.channel_id,b.channel_revision,d.recipient,b.message FROM ready JOIN notification_deliveries d ON d.tenant_id=$1 AND d.channel_id=ready.id JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id
+			WHERE d.state IN ('queued','retry') AND d.next_attempt_at<=now() AND d.expires_at>now() ORDER BY d.urgent DESC,d.next_attempt_at,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED`, tenant).Scan(&lease.ID, &channel, &revision, &recipient, &message)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				// 空队列也必须提交过期租约的处理结果。
@@ -525,7 +530,7 @@ func mergeQueuedAlerts(ctx context.Context, tx pgx.Tx, tenant, channel string, r
 		return nil
 	}
 	rows, err := tx.Query(ctx, `SELECT d.id,b.message->'alerts' FROM notification_deliveries d JOIN notification_batches b ON b.tenant_id=d.tenant_id AND b.id=d.batch_id
-		WHERE d.tenant_id=$1 AND b.channel_id=$2 AND b.channel_revision=$3 AND d.recipient=$4 AND d.id<>$5 AND d.state IN('queued','retry') AND d.next_attempt_at<=now() AND d.expires_at>now()
+		WHERE d.tenant_id=$1 AND d.channel_id=$2 AND b.channel_revision=$3 AND d.recipient=$4 AND d.id<>$5 AND d.state IN('queued','retry') AND d.next_attempt_at<=now() AND d.expires_at>now()
 		AND NOT b.message ? 'alert_phase' AND NOT (b.message->>'test')::boolean AND jsonb_typeof(b.message->'alerts')='array' AND b.message->'alerts'<>'[]'
 		ORDER BY d.urgent DESC,d.next_attempt_at,d.id LIMIT $6 FOR UPDATE OF d SKIP LOCKED`, tenant, channel, revision, recipient, lease.ID, contract.MaxBatchRecords)
 	if err != nil {

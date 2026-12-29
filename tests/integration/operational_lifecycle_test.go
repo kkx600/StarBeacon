@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -106,5 +107,61 @@ func TestNotificationEscalationAcknowledgementAndRecurrence(t *testing.T) {
 	}
 	if len(deliveries) != 4 || phases["escalation_timeout"] != 1 || phases["escalation_severity"] != 1 || phases["recurrence"] != 1 {
 		t.Fatalf("已处置告警的升级、风险上升或复发去重错误：%v", phases)
+	}
+}
+
+// 一个渠道限速时会积压大量投递，不能拖慢其他渠道，也不能改变优先级顺序。
+func TestNotificationLeaseIgnoresThrottledBacklog(t *testing.T) {
+	ctx, stop := context.WithTimeout(t.Context(), 60*time.Second)
+	defer stop()
+	f, actor, _, _ := accountFixture(t, ctx)
+	vault, err := secrets.New(store.Token())
+	require(t, err)
+	enabled := true
+	for _, channel := range []string{"channel_busy", "channel_idle"} {
+		_, err = f.Runtime.SaveNotificationChannel(ctx, actor, store.ChannelChange{ID: channel, Name: channel, Kind: "webhook", Enabled: &enabled, Severities: []string{"medium", "high"},
+			Streams: []string{"alerts"}, Connection: &notify.Config{Endpoint: "https://example.invalid/webhook"}}, vault, outbound.Policy{}, "req_"+channel)
+		require(t, err)
+	}
+	queue := func(batch, severity string) {
+		require(t, f.Runtime.EnqueueNotifications(ctx, actor.TenantID, batch, []notify.Summary{{ID: "alert_" + batch, SensorID: "probe_fixture", Timestamp: time.Now().UTC(), Severity: severity,
+			RuleID: "1000001", RuleName: "受控告警", Correlation: store.Hash(batch)}}, vault, ""))
+	}
+	queue("first_fixture", "medium")
+	execute := func(sql string) {
+		require(t, f.Owner.TenantTx(ctx, actor.TenantID, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, sql, actor.TenantID)
+			return err
+		}))
+	}
+	execute(`INSERT INTO notification_deliveries(tenant_id,id,batch_id,channel_id,recipient,state,urgent) SELECT tenant_id,'backlog_'||n,batch_id,channel_id,n::text,'queued',true
+		FROM notification_deliveries,generate_series(1,20000) n WHERE tenant_id=$1 AND channel_id='channel_busy'`)
+	execute(`UPDATE notification_channels SET next_delivery_at=now()+interval '1 hour' WHERE tenant_id=$1 AND id='channel_busy'`)
+	channelOf := func(lease store.NotificationLease) (channel string) {
+		require(t, f.Owner.TenantTx(ctx, actor.TenantID, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT channel_id FROM notification_deliveries WHERE tenant_id=$1 AND id=$2`, actor.TenantID, lease.ID).Scan(&channel)
+		}))
+		return channel
+	}
+	began := time.Now()
+	lease, err := f.Runtime.LeaseNotification(ctx, actor.TenantID, vault)
+	require(t, err)
+	if channelOf(lease) != "channel_idle" {
+		t.Fatal("限速渠道的积压挡住了其他渠道")
+	}
+	t.Logf("积压 2 万条时领取一次用时 %s", time.Since(began).Round(time.Microsecond))
+	if lease, err = f.Runtime.LeaseNotification(ctx, actor.TenantID, vault); !errors.Is(err, pgx.ErrNoRows) || lease.ID != "" {
+		t.Fatal("没有可以发送的投递时仍领取到内容", lease.ID, err)
+	}
+	// 两个渠道都可以发送时，先发高危告警。
+	queue("urgent_fixture", "high")
+	execute(`DELETE FROM notification_deliveries WHERE tenant_id=$1 AND id LIKE 'backlog_%'`)
+	execute(`UPDATE notification_channels SET next_delivery_at=now()-interval '1 second' WHERE tenant_id=$1`)
+	for range 2 {
+		lease, err = f.Runtime.LeaseNotification(ctx, actor.TenantID, vault)
+		require(t, err)
+		if lease.Message.Alerts[0].Severity != "high" {
+			t.Fatal("高危告警没有优先发送", lease.Message.Alerts)
+		}
 	}
 }
