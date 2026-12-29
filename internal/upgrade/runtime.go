@@ -55,7 +55,8 @@ type Config struct {
 	Services   []string `json:"services,omitempty"`
 	// Database 为真时由本机执行数据库迁移。多台平台主机只在其中一台开启。
 	Database bool `json:"database,omitempty"`
-	// DatabaseService 是随附数据库的容器服务名，备份时在容器内执行。为空时使用主机上的 pg_dump。
+	// DatabaseService 是随附数据库的容器服务名，备份时在容器内执行。DatabaseClient 表示数据库不在本机，用容器中的客户端连接。
+	// 为空时使用主机上的 pg_dump。
 	DatabaseService string `json:"database_service,omitempty"`
 	Credentials     string `json:"credentials,omitempty"`
 	Backups         string `json:"backups,omitempty"`
@@ -63,6 +64,12 @@ type Config struct {
 	DataDir string  `json:"data_dir,omitempty"`
 	Ready   []Ready `json:"ready"`
 }
+
+// DatabaseClient 是只提供数据库客户端的容器服务。系统软件源中的客户端版本往往低于数据库，不能导出。
+const DatabaseClient = "database-client"
+
+// BackupCredential 是备份账号连接信息的文件名。
+const BackupCredential = "backup-url"
 
 var (
 	unitPattern    = regexp.MustCompile(`^[a-z][a-z0-9@._-]{0,63}\.service$`)
@@ -304,6 +311,30 @@ func (s *Services) credentials(names map[string]string) ([]string, error) {
 	return out, nil
 }
 
+// databaseEnvironment 把备份账号的连接信息拆成客户端使用的环境变量。客户端不会展开环境变量中的完整地址，
+// 写在命令行上又会让其他用户看到密码。
+func (s *Services) databaseEnvironment() ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(s.Config.Credentials, BackupCredential))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("没有自有数据库的备份账号，不能导出。请自行备份数据库，升级时选择跳过备份；建立备份账号的方法见部署手册")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("读取数据库连接信息：%w", err)
+	}
+	u, err := url.Parse(strings.TrimSpace(string(raw)))
+	if err != nil || u.Hostname() == "" || u.User == nil {
+		return nil, errors.New("数据库连接信息无效")
+	}
+	password, _ := u.User.Password()
+	out := []string{"PGHOST=" + u.Hostname(), "PGPORT=" + cmp.Or(u.Port(), "5432"), "PGUSER=" + u.User.Username(), "PGPASSWORD=" + password, "PGDATABASE=" + strings.TrimPrefix(u.Path, "/")}
+	for name, variable := range map[string]string{"sslmode": "PGSSLMODE", "sslrootcert": "PGSSLROOTCERT"} {
+		if value := u.Query().Get(name); value != "" {
+			out = append(out, variable+"="+value)
+		}
+	}
+	return out, nil
+}
+
 // Backup 导出业务数据库。证据与索引体量大，由现场的快照策略负责，这里只保证结构和业务数据可以恢复。
 func (s *Services) Backup(ctx context.Context, directory, name string) (string, error) {
 	if !s.Config.Database || s.Config.Backups == "" {
@@ -318,11 +349,21 @@ func (s *Services) Backup(ctx context.Context, directory, name string) (string, 
 		return "", err
 	}
 	defer os.Remove(target + ".partial")
-	if s.Config.DatabaseService != "" {
+	if s.Config.DatabaseService == DatabaseClient {
+		var environment []string
+		if environment, err = s.databaseEnvironment(); err == nil {
+			arguments := []string{"run", "--rm", "--no-TTY"}
+			for _, item := range environment {
+				name, _, _ := strings.Cut(item, "=")
+				arguments = append(arguments, "--env", name)
+			}
+			err = s.compose(ctx, file, environment, directory, append(arguments, DatabaseClient, "--format=custom")...)
+		}
+	} else if s.Config.DatabaseService != "" {
 		err = s.compose(ctx, file, nil, directory, "exec", "--no-TTY", s.Config.DatabaseService, "pg_dump", "--username=postgres", "--format=custom", "starbeacon")
 	} else {
 		var environment []string
-		if environment, err = s.credentials(map[string]string{"PGDATABASE": "migration-url"}); err == nil {
+		if environment, err = s.databaseEnvironment(); err == nil {
 			if err = s.command(ctx, file, environment, "pg_dump", "--format=custom"); errors.Is(err, exec.ErrNotFound) {
 				err = errors.New("没有找到 pg_dump，请安装 PostgreSQL 客户端，或确认已自行备份后跳过")
 			}

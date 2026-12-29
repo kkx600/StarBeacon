@@ -7,18 +7,6 @@ RUN if [ -n "$SB_APT_MIRROR" ]; then sed -i "s|http://[a-z.]*ubuntu.com/ubuntu|$
     && apt-get install -y --no-install-recommends ca-certificates bubblewrap tzdata \
     && rm -rf /var/lib/apt/lists/*
 
-# MinIO 社区版不再提供新的官方镜像，从最后一个正式版本的源码构建。已有 S3 或 AIStor 时不需要这一层。
-FROM ${SB_REGISTRY}/library/golang:1.27.4-alpine AS minio-build
-ARG SB_GOPROXY=https://proxy.golang.org,direct
-RUN CGO_ENABLED=0 GOPROXY="$SB_GOPROXY" go install -trimpath -ldflags "-s -w \
-    -X github.com/minio/minio/cmd.Version=2025-10-15T17:29:55Z -X github.com/minio/minio/cmd.ReleaseTag=RELEASE.2025-10-15T17-29-55Z" \
-    github.com/minio/minio@RELEASE.2025-10-15T17-29-55Z
-FROM scratch AS minio
-COPY --from=minio-build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=minio-build /go/bin/minio /minio
-USER 65532:65532
-ENTRYPOINT ["/minio"]
-
 # 拉取不到官方镜像时使用，内容与官方镜像中的两个程序相同。
 FROM ${SB_REGISTRY}/library/golang:1.27.4-alpine AS step-build
 ARG SB_GOPROXY=https://proxy.golang.org,direct

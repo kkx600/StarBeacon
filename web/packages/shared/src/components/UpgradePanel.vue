@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onScopeDispose, shallowRef } from 'vue';
-import { Steps as ASteps } from 'ant-design-vue';
+import { computed, h, onMounted, onScopeDispose, shallowRef } from 'vue';
+import { Checkbox, Steps as ASteps } from 'ant-design-vue';
 import { ApiError, type ApiClient } from '../api';
 import { useConfirm } from '../composables/useFeedback';
 import { formatTime } from '../types';
@@ -27,6 +27,8 @@ const loading = shallowRef(true);
 const error = shallowRef('');
 const submitting = shallowRef(false);
 const problem = shallowRef('');
+// 数据库由其他团队维护时，平台可能没有权限导出，由管理员自行备份。
+const skipBackup = shallowRef(false);
 // 升级期间服务会重启，这段时间读取失败属于正常情况。
 type Action = 'apply' | 'rollback' | 'engine' | 'engine-rollback';
 const watching = shallowRef<{ action: Action; version: string }>();
@@ -100,12 +102,12 @@ function settle(value: UpgradeView) {
         }
       : { ok: false, text: last?.message || '没有完成，请查看下面的记录。' };
 }
-async function submit(action: Action, version: string) {
+async function submit(action: Action, version: string, options: { skip_backup?: true } = {}) {
   submitting.value = true;
   problem.value = '';
   finished.value = undefined;
   try {
-    await props.api.request(`${props.path}/${action}`, { method: 'POST', body: { version } });
+    await props.api.request(`${props.path}/${action}`, { method: 'POST', body: { version, ...options } });
     watching.value = { action, version };
     await load(true);
   } catch (cause) {
@@ -127,13 +129,21 @@ function confirmEngine(action: 'engine' | 'engine-rollback', version: string) {
   });
 }
 function confirm(action: 'apply' | 'rollback', version: string) {
-  const backup = props.product === '平台' ? '开始前自动备份业务数据库，' : '';
+  const platform = props.product === '平台';
+  const text = `服务会中断一到几分钟，期间页面不可用。${platform ? '开始前自动备份业务数据库，' : ''}失败时自动还原到当前版本。`;
+  const skip = () =>
+    h(
+      Checkbox,
+      { checked: skipBackup.value, 'onUpdate:checked': (value: boolean) => (skipBackup.value = value) },
+      () => '已自行备份数据库，不再自动备份',
+    );
+  skipBackup.value = false;
   dialogs.confirm({
     title: action === 'apply' ? `升级到 ${version}` : `回退到 ${version}`,
-    content: `服务会中断一到几分钟，期间页面不可用。${backup}失败时自动还原到当前版本。`,
+    content: platform ? () => h('div', [h('p', text), skip()]) : text,
     okText: action === 'apply' ? '开始升级' : '开始回退',
     cancelText: '取消',
-    onOk: () => submit(action, version),
+    onOk: () => submit(action, version, skipBackup.value ? { skip_backup: true } : {}),
   });
 }
 async function discard() {

@@ -92,6 +92,26 @@ describe('平台升级', () => {
     await flushPromises();
   };
 
+  it('数据库由其他团队备份时可以跳过自动备份，下次操作重新选择', async () => {
+    request.mockResolvedValue(view({ previous: release('v0.9.0') }));
+    await open();
+    await button('回退到 v0.9.0')!.trigger('click');
+    const dialog = mount({ render: confirm.mock.calls[0]![0].content });
+    await dialog.get('input[type="checkbox"]').setValue(true);
+    await accept();
+    expect(request).toHaveBeenCalledWith('/upgrade/platform/rollback', {
+      method: 'POST',
+      body: { version: 'v0.9.0', skip_backup: true },
+    });
+    dialog.unmount();
+    wrapper.unmount();
+    request.mockClear();
+    await open();
+    await button('回退到 v0.9.0')!.trigger('click');
+    await accept();
+    expect(request).toHaveBeenCalledWith('/upgrade/platform/rollback', { method: 'POST', body: { version: 'v0.9.0' } });
+  });
+
   it('上传后显示目标版本和数据库变化，服务重启期间继续等待，完成后提示刷新', async () => {
     let current: UpgradeView | Error = view();
     request.mockImplementation(async (path: string, options?: { method?: string }) => {
@@ -110,7 +130,9 @@ describe('平台升级', () => {
     expect(wrapper.text()).toContain('需要调整（119 → 120）');
 
     await button('升级到 v1.1.0')!.trigger('click');
-    expect(confirm.mock.calls[0]![0].content).toContain('自动备份业务数据库');
+    const dialog = mount({ render: confirm.mock.calls[0]![0].content });
+    expect(dialog.text()).toContain('自动备份业务数据库');
+    dialog.unmount();
     current = view({ active: operation('backup'), package: pack });
     await accept();
     expect(request).toHaveBeenCalledWith('/upgrade/platform/apply', { method: 'POST', body: { version: 'v1.1.0' } });

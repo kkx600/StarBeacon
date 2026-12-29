@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kkx600/StarBeacon/internal/admin"
 	"github.com/kkx600/StarBeacon/internal/store"
 )
 
@@ -119,4 +120,27 @@ func TestRuntimeRoleRejectsOwnershipPrivilegeChainsAndConcealedIdentity(t *testi
 		})
 		assertDenied(t, p)
 	})
+}
+
+// 重新安装时账号沿用上一次安装的密码，服务会因此连不上数据库。
+func TestRuntimeRolePasswordFollowsReinstall(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	fixture := newIsolatedDatabase(t, ctx)
+	config, err := pgx.ParseConfig(fixture.RuntimeDSN)
+	require(t, err)
+	restore := func(ctx context.Context) error {
+		return admin.CreateRuntimeRole(ctx, fixture.Owner, config.Password)
+	}
+	defer func() { require(t, restore(context.WithoutCancel(ctx))) }()
+	_, err = fixture.Owner.Pool.Exec(ctx, "ALTER ROLE starbeacon_app PASSWORD '"+store.Token()+"'")
+	require(t, err)
+	if db, err := pgx.ConnectConfig(ctx, config); err == nil {
+		_ = db.Close(ctx)
+		t.Fatal("更换密码后原密码仍能登录")
+	}
+	require(t, restore(ctx))
+	db, err := pgx.ConnectConfig(ctx, config)
+	require(t, err)
+	require(t, db.Close(ctx))
 }

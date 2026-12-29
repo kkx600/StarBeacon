@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -84,7 +85,7 @@ type Config struct {
 	PacketRotateInterval                                                      time.Duration
 	ReplayDir, ReplayBackend, ReplayS3Endpoint, ReplayS3Bucket                string
 	ReplayS3AccessKey, ReplayS3SecretKey                                      string
-	ReplayS3Secure                                                            bool
+	ReplayS3Secure, DependencyPlaintext                                       bool
 	ReplayBytes                                                               int64
 	ReplayRetentionDays                                                       int
 	TaskRetentionDays                                                         int
@@ -151,7 +152,7 @@ func Load(role string) (Config, error) {
 		CaptureManaged:    env("CAPTURE_MANAGED", "false") == "true",
 		ReplayDir:         env("REPLAY_DIR", ".local/replay-"+role), ReplayBackend: env("REPLAY_BACKEND", ""),
 		ReplayS3Endpoint: env("REPLAY_S3_ENDPOINT", ""), ReplayS3Bucket: env("REPLAY_S3_BUCKET", ""),
-		ReplayS3AccessKey: env("REPLAY_S3_ACCESS_KEY", ""), ReplayS3SecretKey: env("REPLAY_S3_SECRET_KEY", ""), ReplayS3Secure: env("REPLAY_S3_SECURE", "true") == "true",
+		ReplayS3AccessKey: env("REPLAY_S3_ACCESS_KEY", ""), ReplayS3SecretKey: env("REPLAY_S3_SECRET_KEY", ""), ReplayS3Secure: env("REPLAY_S3_SECURE", "true") == "true", DependencyPlaintext: env("DEPENDENCY_PLAINTEXT", "") == "true",
 		CredentialKey: env("CREDENTIAL_KEY", ""), OutboundNetworks: env("OUTBOUND_PRIVATE_NETWORKS", ""), OutboundCA: env("OUTBOUND_CA", ""),
 		MCPIssuer: env("MCP_ISSUER", ""), MCPIntrospectionURL: env("MCP_INTROSPECTION_URL", ""), MCPClientID: env("MCP_CLIENT_ID", ""), MCPClientSecret: env("MCP_CLIENT_SECRET", ""),
 		ReportPDFURL:           env("REPORT_PDF_URL", ""),
@@ -339,14 +340,14 @@ func Load(role string) (Config, error) {
 		if c.Mode == "production" && c.ReplayBackend == "filesystem" {
 			return c, fmt.Errorf("生产平台重放样本要求 S3 对象存储")
 		}
-		if c.ReplayBackend == "s3" && (c.ReplayS3Endpoint == "" || c.ReplayS3Bucket == "" || c.ReplayS3AccessKey == "" || c.ReplayS3SecretKey == "" || (c.Mode == "production" && !c.ReplayS3Secure)) {
+		if c.ReplayBackend == "s3" && (c.ReplayS3Endpoint == "" || c.ReplayS3Bucket == "" || c.ReplayS3AccessKey == "" || c.ReplayS3SecretKey == "" || c.Mode == "production" && !c.ReplayS3Secure && !c.DependencyPlaintext) {
 			return c, fmt.Errorf("S3 样本存储配置不完整或未启用 TLS")
 		}
 		c.PacketBackend = env("PACKET_BACKEND", c.ReplayBackend)
 		if c.PacketBackend != "" && c.PacketBackend != "filesystem" && c.PacketBackend != "s3" {
 			return c, fmt.Errorf("原包对象存储类型无效")
 		}
-		if c.PacketBackend == "s3" && (c.ReplayS3Endpoint == "" || c.ReplayS3Bucket == "" || c.ReplayS3AccessKey == "" || c.ReplayS3SecretKey == "" || c.Mode == "production" && !c.ReplayS3Secure) {
+		if c.PacketBackend == "s3" && (c.ReplayS3Endpoint == "" || c.ReplayS3Bucket == "" || c.ReplayS3AccessKey == "" || c.ReplayS3SecretKey == "" || c.Mode == "production" && !c.ReplayS3Secure && !c.DependencyPlaintext) {
 			return c, fmt.Errorf("原包对象存储配置不完整或未启用 TLS")
 		}
 		if role == "platform" {
@@ -462,17 +463,19 @@ func Load(role string) (Config, error) {
 		if role != "ctl" && (c.TLSCert == "" || c.TLSKey == "") {
 			return c, fmt.Errorf("生产 HTTP 服务要求证书和私钥")
 		}
-		for _, s := range []string{c.ESURL, c.RedisURL, c.NATSURL, c.AllowedOrigin} {
+		for _, s := range append(slices.Concat(strings.Split(c.ESURL, ","), strings.Split(c.NATSURL, ",")), c.RedisURL, c.AllowedOrigin) {
 			if s != "" {
-				u, e := url.Parse(s)
-				if e != nil || !(u.Scheme == "https" || u.Scheme == "rediss" || u.Scheme == "tls") {
+				u, e := url.Parse(strings.TrimSpace(s))
+				secure := e == nil && (u.Scheme == "https" || u.Scheme == "rediss" || u.Scheme == "tls")
+				// 部署方确认内网可信后，自有的依赖服务可以不使用 TLS，页面地址始终要求 TLS。
+				if !secure && (e != nil || !c.DependencyPlaintext || s == c.AllowedOrigin) {
 					return c, fmt.Errorf("生产依赖与前端地址要求 TLS")
 				}
 			}
 		}
 		if c.DatabaseURL != "" {
 			u, e := url.Parse(c.DatabaseURL)
-			if e != nil || u.Query().Get("sslmode") != "verify-full" {
+			if e != nil || u.Query().Get("sslmode") != "verify-full" && !c.DependencyPlaintext {
 				return c, fmt.Errorf("生产 PostgreSQL 要求 sslmode=verify-full")
 			}
 		}

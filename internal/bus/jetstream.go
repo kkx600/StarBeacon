@@ -74,6 +74,23 @@ func (b *Bus) Subject(subject string) string {
 	return b.Namespace + "." + strings.TrimPrefix(subject, "sb.")
 }
 func (b *Bus) Close() { b.NC.Close() }
+
+// streamBudget 是一条流在每个副本上预留的存储。
+func streamBudget(name string, maxBytes int64) int64 {
+	if name == RawArchive {
+		return min(maxBytes, 64*1024*1024)
+	}
+	return maxBytes
+}
+
+// RequiredStorage 返回全部流在每个节点上需要的存储额度。流在建立时就预留额度，不足时不能建立。
+func RequiredStorage(maxBytes int64) (total int64) {
+	for _, s := range streams {
+		total += streamBudget(s.name, maxBytes)
+	}
+	return total
+}
+
 func (b *Bus) Ensure(ctx context.Context, replicas int, maxBytes int64) error {
 	for _, s := range streams {
 		age := 72 * time.Hour
@@ -95,13 +112,13 @@ func (b *Bus) Ensure(ctx context.Context, replicas int, maxBytes int64) error {
 			retention = jetstream.WorkQueuePolicy
 			messageBytes = 256 * 1024
 		}
-		budget, discard := maxBytes, jetstream.DiscardNew
+		budget, discard := streamBudget(s.name, maxBytes), jetstream.DiscardNew
 		if s.name == Quarantine {
 			// 写满时淘汰最旧的隔离记录，持续发送坏数据的来源不能阻塞其他数据入库。
 			discard = jetstream.DiscardOld
 		}
 		if s.name == RawArchive {
-			budget, discard = min(maxBytes, 64*1024*1024), jetstream.DiscardOld
+			discard = jetstream.DiscardOld
 		}
 		config := jetstream.StreamConfig{Name: b.StreamName(s.name), Subjects: []string{b.Subject(s.subject)}, Storage: jetstream.FileStorage, Replicas: replicas, Retention: retention, Discard: discard, MaxAge: age, MaxBytes: budget, MaxMsgSize: messageBytes, Duplicates: 2 * time.Minute}
 		if e := settle(ctx, streamAttempt, func(attempt context.Context) error {

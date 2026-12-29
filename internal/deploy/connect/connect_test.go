@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,11 @@ type saved map[string]string
 func (s saved) HasKey(name string) bool { return s[name] != "" }
 func (s saved) SaveKey(name, value string) error {
 	s[name] = value
+	return nil
+}
+func (s saved) SaveBackup(address string) error { return s.SaveKey("backup-url", address) }
+func (s saved) SetReplicas(count int) error {
+	s["replicas"] = strconv.Itoa(count)
 	return nil
 }
 
@@ -42,6 +48,10 @@ func (d *dependencies) elastic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user, password, _ := r.BasicAuth()
+	if user == "elastic" && password == "secret" && r.URL.Path == "/_cluster/health" {
+		_, _ = io.WriteString(w, `{"number_of_data_nodes":3}`)
+		return
+	}
 	raw, _ := io.ReadAll(r.Body)
 	var body struct {
 		Name string `json:"name"`
@@ -78,7 +88,8 @@ func TestDependenciesArePreparedOnce(t *testing.T) {
 	defer storage.Close()
 	// 两个测试服务使用同一张内置证书。
 	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: elastic.Certificate().Raw}))
-	links := deploy.Links{CA: ca, ElasticURL: elastic.URL, ElasticPassword: "secret", StorageAddress: storage.Listener.Addr().String(), StorageUser: "user", StoragePassword: "password", Buckets: []string{"starbeacon-evidence", "starbeacon-audit"}}
+	links := deploy.Access{Links: map[string]string{"ES_URL": elastic.URL}, CA: ca, ElasticURLs: []string{elastic.URL}, ElasticUser: "elastic", ElasticPassword: "secret",
+		StorageAddress: storage.Listener.Addr().String(), StorageTLS: true, StorageUser: "user", Secret: "password", Buckets: []string{"starbeacon-evidence", "starbeacon-audit"}}
 	store := saved{}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -86,6 +97,9 @@ func TestDependenciesArePreparedOnce(t *testing.T) {
 		if err := provision(ctx, store, links); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if store["replicas"] != "1" {
+		t.Errorf("三个数据节点应使用一个副本：%v", store)
 	}
 	if len(d.issued) != 2 || store["platform-es-api-key"] != "key-of-starbeacon-platform" || store["worker-es-api-key"] != "key-of-starbeacon-worker" {
 		t.Errorf("重复执行不应再次签发：%v %v", d.issued, store)
@@ -103,7 +117,7 @@ func TestDependenciesArePreparedOnce(t *testing.T) {
 	if provision(ctx, saved{}, links) == nil {
 		t.Error("CA 无效时不应继续")
 	}
-	if Run(ctx, deploy.Host{Root: t.TempDir()}) == nil {
+	if Run(ctx, deploy.Host{Root: t.TempDir()}, nil) == nil {
 		t.Error("没有安装时不应继续")
 	}
 }

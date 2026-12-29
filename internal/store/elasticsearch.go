@@ -60,14 +60,19 @@ func (e *IndexCreateError) Error() string {
 }
 
 func OpenES(address, key string) (*Elasticsearch, error) {
-	u, e := url.Parse(address)
-	if e != nil || u.Host == "" {
-		return nil, fmt.Errorf("ES 地址不合法")
+	// 多个节点用逗号分隔，请求轮流发送，某个节点连不上时改用其他节点。
+	var nodes []*url.URL
+	for _, item := range strings.Split(address, ",") {
+		u, e := url.Parse(strings.TrimSpace(item))
+		if e != nil || u.Host == "" {
+			return nil, fmt.Errorf("ES 地址不合法")
+		}
+		nodes = append(nodes, u)
 	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = 64
 	t.ResponseHeaderTimeout = 15 * time.Second
-	c, e := elastictransport.New(elastictransport.Config{URLs: []*url.URL{u}, APIKey: key, Transport: t, MaxRetries: 2, RetryOnStatus: []int{429, 502, 503, 504}})
+	c, e := elastictransport.New(elastictransport.Config{URLs: nodes, APIKey: key, Transport: t, MaxRetries: 2, RetryOnStatus: []int{429, 502, 503, 504}})
 	if e != nil {
 		return nil, e
 	}

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -105,7 +106,7 @@ func selfSigned(t *testing.T, name string) string {
 }
 
 func platformPlan(mode string) Plan {
-	return Plan{SchemaVersion: 1, Product: upgrade.ProductPlatform, Mode: mode, Bundled: true, Names: []string{"192.0.2.10", "soc.example.test"}, WebPort: 8443, ControlPort: 29091, IngestPort: 29090, Data: "/srv/data", Networks: "198.51.100.0/24", UID: 901, GID: 902}
+	return Plan{SchemaVersion: 1, Product: upgrade.ProductPlatform, Mode: mode, Names: []string{"192.0.2.10", "soc.example.test"}, WebPort: 8443, ControlPort: 29091, IngestPort: 29090, Data: "/srv/data", Networks: "198.51.100.0/24", UID: 901, GID: 902}
 }
 
 // loads 用生成的配置按生产要求启动各角色，而不只是核对文件存在。secrets 的值是凭据文件名。
@@ -300,45 +301,177 @@ func TestCertificatesAreRenewedBeforeExpiry(t *testing.T) {
 	}
 }
 
-func TestExternalDependenciesMustBeComplete(t *testing.T) {
+// ownServices 是全部使用自有服务时的连接信息，只填写地址和管理账号。
+func ownServices(t *testing.T) map[string]string {
+	t.Helper()
+	files := t.TempDir()
+	place(t, files, "root.crt", []byte(selfSigned(t, "dependency root")))
+	return map[string]string{"POSTGRES_ADDRESS": "db.example.test", "POSTGRES_USER": "admin", "POSTGRES_PASSWORD": "a/b:c@d",
+		"ES_URL": "https://es-1.example.test:9200, https://es-2.example.test:9200", "ES_USER": "elastic", "ES_PASSWORD": "secret",
+		"REDIS_ADDRESS": "redis.example.test:6380", "REDIS_PASSWORD": "p@ss", "NATS_ADDRESS": "n1.example.test,n2.example.test,n3.example.test:4333", "NATS_USER": "sb", "NATS_PASSWORD": "x y",
+		"S3_ENDPOINT": "s3.example.test:9000", "S3_ACCESS_KEY": "c", "S3_SECRET_KEY": "d", "DEPENDENCY_CA": files + "/root.crt"}
+}
+
+func TestOwnServicesNeedOnlyAddressesAndAdministrators(t *testing.T) {
 	b := newBench(t)
 	b.nginx(t, "platform")
-	raw, err := os.ReadFile("../../deploy/production/platform/external.env")
+	b.authorityFiles(t)
+	p := platformPlan(upgrade.ModeDocker)
+	own := ownServices(t)
+	if err := b.Platform(p, b.release, own, 16<<30, now); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := b.Load(upgrade.ProductPlatform)
+	if err != nil || !slices.Equal(saved.Containers(), []string{"step-ca", "report-pdf"}) {
+		t.Fatal("自有服务仍要在本机启动容器", saved.Containers(), err)
+	}
+	password := strings.TrimSpace(b.text(t, credentials+"postgres-owner"))
+	if migration := strings.TrimSpace(b.text(t, credentials+"migration-url")); migration != "postgresql://starbeacon_owner:"+password+"@db.example.test:5432/starbeacon?sslmode=verify-full&sslrootcert=/etc/starbeacon/trust/dependencies.crt" {
+		t.Error("迁移账号的连接信息不正确", migration)
+	}
+	if got := strings.TrimSpace(b.text(t, credentials+"nats-url")); got != "tls://sb:x%20y@n1.example.test:4222,tls://sb:x%20y@n2.example.test:4222,tls://sb:x%20y@n3.example.test:4333" {
+		t.Error("NATS 连接信息不正确", got)
+	}
+	if got := strings.TrimSpace(b.text(t, credentials+"redis-url")); got != "rediss://:p%40ss@redis.example.test:6380/" {
+		t.Error("Redis 连接信息不正确", got)
+	}
+	// 管理账号只用于初始化，不能留在主机上。
+	_ = filepath.WalkDir(b.Root, func(name string, entry os.DirEntry, _ error) error {
+		if raw, err := os.ReadFile(name); err == nil && !entry.IsDir() && (strings.Contains(string(raw), "a/b:c@d") || strings.Contains(string(raw), "a%2Fb%3Ac%40d")) {
+			t.Error("管理密码写入了", name)
+		}
+		return nil
+	})
+	if b.exists(credentials+"elastic-password") || b.exists(dependencies+"postgres/init.sql") {
+		t.Error("没有使用的随附服务仍生成了配置")
+	}
+	access, err := b.Access(own)
+	if err != nil || access.PostgresAdmin == "" || len(access.ElasticURLs) != 2 || access.ElasticUser != "elastic" || !access.StorageTLS || !strings.Contains(access.CA, "CERTIFICATE") {
+		t.Fatal("初始化缺少管理信息", access.ElasticURLs, err)
+	}
+	if err := b.SetReplicas(1); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"platform-es-api-key", "worker-es-api-key"} {
+		if err := b.SaveKey(name, "key"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.loads(t, "worker", map[string]string{"DATABASE_URL": "database-url", "NATS_URL": "nats-url", "ES_API_KEY": "worker-es-api-key", "CREDENTIAL_KEY": "credential-key"})
+	application := b.text(t, credentials+"database-url")
+	if !strings.Contains(application, "//starbeacon_app:"+strings.TrimSpace(b.text(t, credentials+"db-app-password"))+"@") {
+		t.Error("运行账号与迁移账号没有分开")
+	}
+}
+
+func TestStreamBytesMatchTheShippedConfiguration(t *testing.T) {
+	for _, name := range []string{"ingest", "worker"} {
+		raw, err := os.ReadFile("../../deploy/production/platform/" + name + ".env")
+		if shipped := ParseLinks(string(raw)); err != nil || shipped["SB_STREAM_BYTES"] != strconv.Itoa(StreamBytes) || shipped["SB_NATS_NAMESPACE"] != QueueNamespace {
+			t.Error("核对使用的队列额度与发行包不一致", name, err)
+		}
+	}
+}
+
+func TestServicesCanBeMixed(t *testing.T) {
+	b := newBench(t)
+	b.nginx(t, "platform")
+	b.authorityFiles(t)
+	own := map[string]string{"ES_URL": "http://es.example.test:9200", "ES_USER": "elastic", "ES_PASSWORD": "secret", "REDIS_URL": "redis://redis.example.test:6379/3"}
+	if err := b.Platform(platformPlan(upgrade.ModeDocker), b.release, own, 16<<30, now); err == nil || !strings.Contains(err.Error(), "ALLOW_PLAINTEXT") {
+		t.Fatal("没有确认就接受了明文连接", err)
+	}
+	own["ALLOW_PLAINTEXT"] = "yes"
+	if err := b.Platform(platformPlan(upgrade.ModeDocker), b.release, own, 16<<30, now); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := b.Load(upgrade.ProductPlatform)
+	if want := []string{"postgres", "nats-1", "nats-2", "nats-3", "rustfs", "step-ca", "report-pdf"}; err != nil || !slices.Equal(saved.Containers(), want) {
+		t.Fatal("随附的服务不正确", saved.Containers(), err)
+	}
+	if !b.exists(credentials+"postgres-admin") || b.exists(credentials+"redis-password") || b.exists("/srv/data/elasticsearch") || !b.exists("/srv/data/nats-1") {
+		t.Error("随附服务的凭据或数据目录不正确")
+	}
+	for _, name := range []string{"platform-es-api-key", "worker-es-api-key"} {
+		if err := b.SaveKey(name, "key"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := b.loads(t, "worker", map[string]string{"DATABASE_URL": "database-url", "NATS_URL": "nats-url", "ES_API_KEY": "worker-es-api-key", "CREDENTIAL_KEY": "credential-key"})
+	if c.ESURL != "http://es.example.test:9200" || !strings.Contains(b.text(t, credentials+"redis-url"), "redis://redis.example.test") {
+		t.Error("自有服务的地址没有生效", c.ESURL)
+	}
+	access, err := b.Access(own)
+	if err != nil || access.PostgresAdmin != "" || access.StorageAddress != storageAddress || access.ElasticURLs[0] != "http://es.example.test:9200" {
+		t.Fatal("初始化信息没有区分随附与自有", access.StorageAddress, access.ElasticURLs, err)
+	}
+}
+
+// 备份账号能读取所有租户的数据，只留在主机上。更换数据库后不能再用原来的账号导出旧库。
+func TestBackupAccountFollowsTheDatabase(t *testing.T) {
+	b := newBench(t)
+	b.nginx(t, "platform")
+	b.authorityFiles(t)
+	address := func(role string) string {
+		return "postgresql://" + role + ":secret@db.example.test/starbeacon?sslmode=verify-full"
+	}
+	install := func(own map[string]string) {
+		t.Helper()
+		if err := b.Platform(platformPlan(upgrade.ModeDocker), b.release, own, 16<<30, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := map[string]string{"MIGRATION_URL": address(ownerRole), "BACKUP_URL": address(BackupRole)}
+	install(own)
+	if saved := strings.TrimSpace(b.text(t, credentials+upgrade.BackupCredential)); saved != own["BACKUP_URL"] {
+		t.Error("没有保存备份账号", saved)
+	}
+	delete(own, "BACKUP_URL")
+	install(own)
+	if b.exists(credentials + upgrade.BackupCredential) {
+		t.Error("更换数据库后仍使用原来的备份账号")
+	}
+	access, err := b.Access(map[string]string{"POSTGRES_ADDRESS": "db.example.test", "POSTGRES_USER": "dba", "POSTGRES_PASSWORD": "secret"})
+	if err != nil || !strings.Contains(access.Backup, BackupRole+":") || strings.Contains(access.Backup, "secret") || access.Backup == access.Links["MIGRATION_URL"] {
+		t.Error("备份账号没有独立的密码", err)
+	}
+}
+
+func TestOwnServicesRejectUnusableInput(t *testing.T) {
+	template, err := os.ReadFile("../../deploy/production/platform/external.env")
 	if err != nil {
 		t.Fatal(err)
 	}
-	links := ParseLinks(string(raw))
-	for _, name := range externalNames {
-		if _, found := links[name]; !found {
-			t.Errorf("模板缺少 %s", name)
+	known := ParseLinks(strings.ReplaceAll(string(template), "\n# ", "\n"))
+	complete := ownServices(t)
+	for name := range complete {
+		if _, found := known[name]; !found {
+			t.Errorf("模板没有说明 %s", name)
 		}
 	}
-	files := t.TempDir()
-	place(t, files, "root.crt", []byte(selfSigned(t, "probe root")))
-	place(t, files, "key.jwk", []byte("{}"))
-	maps.Copy(links, map[string]string{"MIGRATION_URL": "postgresql://starbeacon_owner:secret@db.example.test:5432/starbeacon?sslmode=verify-full", "NATS_URL": "tls://nats.example.test:4222", "REDIS_URL": "rediss://redis.example.test:6379/0", "ES_PLATFORM_API_KEY": "a", "ES_WORKER_API_KEY": "b", "S3_ACCESS_KEY": "c", "S3_SECRET_KEY": "d", "PROBE_CA_ROOT": files + "/root.crt", "PROBE_CA_JWK": files + "/key.jwk", "DEPENDENCY_CA": files + "/root.crt"})
-	p := platformPlan(upgrade.ModeSystemd)
-	p.Bundled = false
-	if err := b.Platform(p, b.release, nil, 8<<30, now); err == nil {
-		t.Error("没有连接信息时不应继续")
-	}
-	for _, change := range []struct{ key, value string }{{"REDIS_URL", ""}, {"MIGRATION_URL", "postgresql://owner:x@db/starbeacon?sslmode=require"}, {"MIGRATION_URL", "db.example.test"}, {"PROBE_CA_JWK", files + "/missing"}} {
-		broken := maps.Clone(links)
-		broken[change.key] = change.value
-		if err := b.Platform(p, b.release, broken, 8<<30, now); err == nil {
-			t.Errorf("%s 为 %q 时不应继续", change.key, change.value)
+	owner := func(string) (string, error) { return "generated", nil }
+	for _, change := range []map[string]string{
+		{"POSTGRES_USER": ""}, {"POSTGRES_ADDRESS": "https://db.example.test"}, {"POSTGRES_ADDRESS": "a:1,b:2"}, {"POSTGRES_TLS": "no"}, {"MIGRATION_URL": "db.example.test"},
+		{"MIGRATION_URL": "postgresql://owner:x@db/starbeacon?sslmode=require"}, {"ES_URL": "es.example.test:9200"}, {"ES_URL": "http://es.example.test:9200"}, {"ES_USER": ""},
+		{"REDIS_TLS": "no"}, {"NATS_TLS": "no"}, {"NATS_URL": "nats://n1:4222"}, {"S3_TLS": "no"}, {"S3_SECRET_KEY": ""}, {"S3_ENDPOINT": "https://s3.example.test"}, {"S3_BUCKET": "starbeacon-audit"},
+		{"PROBE_CA_URL": "https://ca.example.test"}, {"DEPENDENCY_CA": "/nonexistent"}, {"REDIS_PASSWORD": "a\nb"},
+	} {
+		broken := maps.Clone(complete)
+		maps.Copy(broken, change)
+		if _, err := Resolve(broken, owner); err == nil {
+			t.Error("无效的连接信息被接受", change)
 		}
 	}
-	if err := b.Platform(p, b.release, links, 8<<30, now); err != nil {
-		t.Fatal(err)
+	broken := maps.Clone(complete)
+	broken["REDIS_TLS"] = "no"
+	if access, err := Resolve(Only(Elasticsearch, broken), owner); err != nil || access.Links["ES_URL"] == "" || access.Links["REDIS_URL"] != "" {
+		t.Error("核对一项服务时受到其他服务影响", err)
 	}
-	b.loads(t, "worker", map[string]string{"DATABASE_URL": "database-url", "NATS_URL": "nats-url", "ES_API_KEY": "worker-es-api-key", "CREDENTIAL_KEY": "credential-key"})
-	application, migration := b.text(t, credentials+"database-url"), b.text(t, credentials+"migration-url")
-	if !strings.Contains(application, "//starbeacon_app:"+strings.TrimSpace(b.text(t, credentials+"db-app-password"))+"@") || !strings.Contains(migration, "//starbeacon_owner:") {
-		t.Error("运行账号与迁移账号没有分开")
-	}
-	if _, err := b.Links(); err == nil {
-		t.Error("外部依赖不应由部署程序签发凭据")
+	plain := maps.Clone(complete)
+	maps.Copy(plain, map[string]string{"ALLOW_PLAINTEXT": "yes", "POSTGRES_TLS": "no", "S3_TLS": "no", "NATS_TLS": "no", "REDIS_TLS": "no", "ES_URL": "http://es.example.test:9200", "DEPENDENCY_CA": ""})
+	access, err := Resolve(plain, owner)
+	if err != nil || access.StorageTLS || !strings.HasSuffix(access.PostgresAdmin, "sslmode=disable") || !strings.HasPrefix(access.Links["NATS_URL"], "nats://") || access.Links["S3_TLS"] != "no" {
+		t.Error("确认后没有使用明文连接", access.Links, err)
 	}
 }
 
@@ -350,7 +483,7 @@ func TestCollectorJoinsWithExportedKit(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(t.TempDir(), "kit.json")
-	if err := Main(context.Background(), []string{"kit", "--root", platform.Root, "--output", target}, io.Discard, nil); err != nil {
+	if err := Main(context.Background(), []string{"kit", "--root", platform.Root, "--output", target}, io.Discard, Services{}); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(target)
@@ -419,7 +552,7 @@ func TestPlanRejectsUnusableChoices(t *testing.T) {
 		t.Errorf("IPv6 地址：%s", six.origin())
 	}
 	for _, arguments := range [][]string{nil, {"unknown"}, {"init", "extra"}, {"connect"}, {"init", "--product", "collector", "--kit", "/missing"}, {"renew", "--root", t.TempDir(), "--product", "platform"}, {"enroll", "--token-file", "/missing"}} {
-		if err := Main(context.Background(), arguments, io.Discard, nil); err == nil {
+		if err := Main(context.Background(), arguments, io.Discard, Services{}); err == nil {
 			t.Errorf("接受了 %v", arguments)
 		}
 	}

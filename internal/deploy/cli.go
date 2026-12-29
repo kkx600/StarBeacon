@@ -20,14 +20,22 @@ import (
 const Command = "deploy"
 
 const usage = `用法：
-  deploy init    --product 产品 --mode docker|systemd --address 地址[,地址] --release 发行包目录 --uid 账号 --gid 组 [--bundled | --links 文件] [--kit 文件 --token-file 文件]
-  deploy connect                 为随附的依赖服务签发访问凭据、建立存储桶
+  deploy init    --product 产品 --mode docker|systemd --address 地址[,地址] --release 发行包目录 --uid 账号 --gid 组 [--links 文件] [--kit 文件 --token-file 文件]
+  deploy check   --links 文件 --service 服务  核对一项自有服务能否使用
+  deploy connect [--links 文件]   初始化依赖服务：数据库、检索凭据和存储桶
+  deploy containers [--links 文件] 列出需要在本机运行的依赖容器
   deploy kit     --output 文件     导出采集器接入文件
   deploy enroll  --token-file 文件 使用一次性令牌注册采集器
   deploy renew   --product 产品    更换即将到期的服务端证书`
 
-// Main 执行部署命令。connect 只在平台的管理程序中提供。
-func Main(ctx context.Context, arguments []string, output io.Writer, connect func(context.Context, Host) error) error {
+// Services 连接依赖服务，只在平台的管理程序中提供。
+type Services struct {
+	Check   func(ctx context.Context, service string, own map[string]string) (string, error)
+	Connect func(ctx context.Context, h Host, own map[string]string) error
+}
+
+// Main 执行部署命令。
+func Main(ctx context.Context, arguments []string, output io.Writer, services Services) error {
 	if len(arguments) == 0 {
 		return errors.New(usage)
 	}
@@ -44,7 +52,7 @@ func Main(ctx context.Context, arguments []string, output io.Writer, connect fun
 	kitFile := flags.String("kit", "", "")
 	tokenFile := flags.String("token-file", "", "")
 	target := flags.String("output", "", "")
-	bundled := flags.Bool("bundled", false, "")
+	service := flags.String("service", "", "")
 	web := flags.Int("web-port", 443, "")
 	control := flags.Int("control-port", 29091, "")
 	ingest := flags.Int("ingest-port", 29090, "")
@@ -54,9 +62,17 @@ func Main(ctx context.Context, arguments []string, output io.Writer, connect fun
 		return errors.New(usage)
 	}
 	h := Host{Root: *root}
+	var own map[string]string
+	if *links != "" {
+		raw, err := os.ReadFile(*links)
+		if err != nil {
+			return err
+		}
+		own = ParseLinks(string(raw))
+	}
 	switch arguments[0] {
 	case "init":
-		p := Plan{SchemaVersion: 1, Product: *product, Mode: *mode, Bundled: *bundled, Names: strings.Split(*address, ","), WebPort: *web, Data: filepath.Clean(*data), Networks: *networks, UID: *uid, GID: *gid}
+		p := Plan{SchemaVersion: 1, Product: *product, Mode: *mode, Names: strings.Split(*address, ","), WebPort: *web, Data: filepath.Clean(*data), Networks: *networks, UID: *uid, GID: *gid}
 		if p.Product == upgrade.ProductCollector {
 			raw, err := os.ReadFile(*kitFile)
 			if err != nil {
@@ -73,20 +89,33 @@ func Main(ctx context.Context, arguments []string, output io.Writer, connect fun
 			return h.Collector(p, *release, kit, token, time.Now())
 		}
 		p.ControlPort, p.IngestPort = *control, *ingest
-		var external map[string]string
-		if *links != "" {
-			raw, err := os.ReadFile(*links)
-			if err != nil {
-				return err
-			}
-			external = ParseLinks(string(raw))
-		}
-		return h.Platform(p, *release, external, systemMemory(), time.Now())
-	case "connect":
-		if connect == nil {
+		return h.Platform(p, *release, own, systemMemory(), time.Now())
+	case "check":
+		if services.Check == nil {
 			return errors.New(usage)
 		}
-		return connect(ctx, h)
+		result, err := services.Check(ctx, *service, own)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(output, result)
+		return err
+	case "connect":
+		if services.Connect == nil {
+			return errors.New(usage)
+		}
+		return services.Connect(ctx, h, own)
+	case "containers":
+		p := Plan{Hosted: hosted(own)}
+		p.Bundled = len(p.Hosted) > 0
+		if *links == "" {
+			// 安装前没有记录，此时全部使用随附的服务。
+			if saved, err := h.Load(upgrade.ProductPlatform); err == nil {
+				p = saved
+			}
+		}
+		_, err := fmt.Fprintln(output, strings.Join(p.Containers(), " "))
+		return err
 	case "kit":
 		kit, err := h.ExportKit()
 		if err != nil {

@@ -32,7 +32,7 @@ func command(arguments []string) (bool, error) {
 		// 停止后核对本机任务、规则事务和未解除的租约，有未决责任时不切换程序。
 		return true, upgrade.Main(ctx, arguments[1:], os.Stdout, upgrade.Collector{Inspect: agent.InspectStoppedForUpdate, Detecting: agent.DetectingVersion})
 	case deploy.Command:
-		return true, deploy.Main(context.Background(), arguments[1:], os.Stdout, nil)
+		return true, deploy.Main(context.Background(), arguments[1:], os.Stdout, deploy.Services{})
 	}
 	return false, nil
 }

@@ -176,8 +176,11 @@ func Main(ctx context.Context, arguments []string, output io.Writer, collector C
 			return errors.Join(err, errors.New("本机还没有安装"))
 		}
 		var name string
-		if name, err = services.Backup(ctx, m.Current(s), "manual-"+m.now().Format("20060102-150405")); err != nil || name == "" {
-			return errors.Join(err, errors.New("没有可以备份的数据库"))
+		if name, err = services.Backup(ctx, m.Current(s), "manual-"+m.now().Format("20060102-150405")); err != nil {
+			return err
+		}
+		if name == "" {
+			return errors.New("没有可以备份的数据库")
 		}
 		_, err = fmt.Fprintln(output, name)
 		return err

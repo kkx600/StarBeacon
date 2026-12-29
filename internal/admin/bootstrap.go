@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kkx600/StarBeacon/internal/contract"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/retention"
@@ -62,10 +63,24 @@ func CreateRuntimeRole(ctx context.Context, p *store.Postgres, password string) 
 	if e = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='starbeacon_app')").Scan(&exists); e != nil {
 		return e
 	}
-	if !exists {
+	statement := "CREATE ROLE starbeacon_app LOGIN NOSUPERUSER NOBYPASSRLS"
+	if exists {
+		// 重新安装时账号沿用原来的密码。密码一致时不改动，避免要求迁移账号能管理它。
+		statement = ""
+		config := p.Pool.Config().ConnConfig.Copy()
+		config.User, config.Password = "starbeacon_app", password
+		connection, e := pgx.ConnectConfig(ctx, config)
+		var refused *pgconn.PgError
+		if e == nil {
+			_ = connection.Close(ctx)
+		} else if errors.As(e, &refused) && refused.Code == "28P01" {
+			statement = "ALTER ROLE starbeacon_app"
+		}
+	}
+	if statement != "" {
 		// 由 PostgreSQL format 的 %L 转义密码，避免将输入拼入角色 DDL。
 		var ddl string
-		if e = tx.QueryRow(ctx, "SELECT format('CREATE ROLE starbeacon_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD %L', $1::text)", password).Scan(&ddl); e != nil {
+		if e = tx.QueryRow(ctx, "SELECT format($1::text || ' PASSWORD %L', $2::text)", statement, password).Scan(&ddl); e != nil {
 			return e
 		}
 		if _, e = tx.Exec(ctx, ddl); e != nil {

@@ -25,8 +25,9 @@ type Plan struct {
 	SchemaVersion int    `json:"schema_version"`
 	Product       string `json:"product"`
 	Mode          string `json:"mode"`
-	// Bundled 表示数据库等依赖由随附的容器在本机提供。
-	Bundled bool `json:"bundled,omitempty"`
+	// Bundled 表示有依赖由随附的容器在本机提供。Hosted 列出其中的服务，为空时表示全部。
+	Bundled bool     `json:"bundled,omitempty"`
+	Hosted  []string `json:"hosted,omitempty"`
 	// Names 是访问地址，第一个用于页面和探针连接，其余只写入证书。
 	Names       []string `json:"names"`
 	WebPort     int      `json:"web_port"`

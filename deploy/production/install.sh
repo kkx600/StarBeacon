@@ -17,7 +17,7 @@ MANAGER=/usr/local/sbin/starbeacon-$PRODUCT
 UNITS=/etc/systemd/system
 BACKUPS=/var/backups/starbeacon
 
-MODE='' ADDRESS='' WEB_PORT=443 CONTROL_PORT=29091 INGEST_PORT=29090 DATA='' NETWORKS='' DEPENDENCIES='' LINKS='' KIT='' TOKEN=''
+MODE='' ADDRESS='' WEB_PORT=443 CONTROL_PORT=29091 INGEST_PORT=29090 DATA='' NETWORKS='' LINKS='' LOCAL='' KIT='' TOKEN=''
 REGISTRY='' APT_MIRROR='' GO_PROXY='' ASSUME_YES='' PURGE='' SKIP_BACKUP='' ALLOW_UNSIGNED='' INTERACTIVE='' REFRESH=''
 
 if [ -t 1 ]; then BOLD=$'\e[1m' BLUE=$'\e[34m' GREEN=$'\e[32m' YELLOW=$'\e[33m' RED=$'\e[31m' PLAIN=$'\e[0m'; else BOLD='' BLUE='' GREEN='' YELLOW='' RED='' PLAIN=''; fi
@@ -69,8 +69,7 @@ EOF
   if [ "$PRODUCT" = platform ]; then cat <<'EOF'
   --control-port 端口    探针控制端口，默认 29091
   --ingest-port 端口     事件接入端口，默认 29090
-  --dependencies 方式    bundled 使用随附的数据库等依赖，external 使用已有的服务
-  --links 文件           外部依赖的连接信息，格式见 config/external.env
+  --links 文件           使用已有的数据库、检索等服务时的连接信息，格式见 config/external.env，没有填写的服务使用随附的容器
   --networks 网段        允许平台访问的内网网段，用于内网模型、通知和情报服务
   --goproxy 地址         构建镜像时使用的 Go 模块代理
 EOF
@@ -102,7 +101,8 @@ need_installed() { installed || die "本机还没有安装$TITLE"; }
 prepared() { [ -f "$CONFIG/$PRODUCT-deploy.json" ]; }
 need_prepared() { prepared || die "本机还没有安装$TITLE"; }
 mode_of() { sed -n 's/^ *"mode": *"\([a-z]*\)".*/\1/p' "$CONFIG/$PRODUCT-deploy.json"; }
-bundled() { grep -q '"bundled": *true' "$CONFIG/$PRODUCT-deploy.json" 2>/dev/null; }
+dependencies() { [ "$PRODUCT" = platform ] && tool deploy containers; } # 在本机运行的依赖容器
+bundled() { [ -n "$(dependencies)" ]; }
 tree_of() { sed -n 's/^ "tree": "\([a-f0-9]*\)".*/\1/p' "$1/release.json"; } # 全部文件的摘要，与升级方式无关
 release_dir() { if [ -L "$ROOT/current" ]; then readlink -f "$ROOT/current"; else echo "$HERE"; fi; }
 tool() { "$(release_dir)/bin/$PROGRAM" "$@"; }
@@ -122,9 +122,9 @@ compose() {
   [ -f "$CONFIG/docker/compose.override.yaml" ] && arguments+=(--file "$CONFIG/docker/compose.override.yaml")
   SB_RELEASE=$release docker compose "${arguments[@]}" "$@"
 }
-DEPENDENCY_SERVICES=(postgres redis nats-1 nats-2 nats-3 elasticsearch minio step-ca report-pdf)
 start_dependencies() { # 可选的 PDF 组件没有镜像时跳过
-  local names=("${DEPENDENCY_SERVICES[@]}")
+  local names
+  read -r -a names < <(dependencies)
   docker image inspect "$(compose config --images report-pdf | grep gotenberg)" >/dev/null 2>&1 || names=("${names[@]/report-pdf/}")
   # shellcheck disable=SC2046
   compose up --detach "$@" $(printf '%s ' "${names[@]}")
@@ -160,7 +160,7 @@ preflight() {
   "$HERE/bin/$PROGRAM" --version >/dev/null 2>&1 || die "发行包与本机架构（$(uname -m)）不匹配"
   local memory
   memory=$(awk '/MemTotal/ {print int($2/1024/1024+0.5)}' /proc/meminfo)
-  if [ "$PRODUCT" = platform ] && [ "$DEPENDENCIES" = bundled ] && [ "$memory" -lt 15 ]; then
+  if [ "$PRODUCT" = platform ] && [[ " $LOCAL " = *" elasticsearch "* ]] && [ "$memory" -lt 15 ]; then
     warn "内存 ${memory} GB。平台与依赖服务同机部署建议 16 GB 以上，流量较大时按容量规划配置"
   fi
 }
@@ -210,11 +210,18 @@ build_image() { # 镜像名 构建目标
   [ -n "$registry" ] && arguments+=(--build-arg "SB_REGISTRY=$registry")
   mirror=${APT_MIRROR:-$(get_env SB_APT_MIRROR)}
   [ -n "$mirror" ] && arguments+=(--build-arg "SB_APT_MIRROR=$mirror")
-  [ -n "$GO_PROXY" ] && [[ "${2:-}" = minio || "${2:-}" = step-ca ]] && arguments+=(--build-arg "SB_GOPROXY=$GO_PROXY")
+  [ -n "$GO_PROXY" ] && [ "${2:-}" = step-ca ] && arguments+=(--build-arg "SB_GOPROXY=$GO_PROXY")
   step "构建镜像 $1"
   local log; log=$(mktemp)
   DOCKER_BUILDKIT=1 docker build --progress plain "${arguments[@]}" "$(release_dir)/docker" >"$log" 2>&1 || { tail -15 "$log" >&2; rm -f "$log"; die "镜像 $1 构建失败，请检查网络，或在能联网的主机上用 images save 导出后导入"; }
   rm -f "$log"
+}
+pull_rustfs() { # 镜像名。指定的镜像站没有时依次尝试发布方的其他仓库，下载后改回原来的名称
+  local name=$1 registry
+  for registry in quay.io ghcr.io; do
+    timeout 1800 docker pull --quiet "$registry/rustfs/${name##*/}" >/dev/null 2>&1 && docker tag "$registry/rustfs/${name##*/}" "$name" && return 0
+  done
+  return 1
 }
 prepare_images() { # 需要的服务
   local name wanted
@@ -223,12 +230,12 @@ prepare_images() { # 需要的服务
     docker image inspect "$name" >/dev/null 2>&1 && continue
     case $name in
       starbeacon/runtime:*) build_image "$name" runtime ;;
-      starbeacon/minio:*) build_image "$name" minio ;;
       starbeacon/collector-runtime:*) build_image "$name" ;;
       *) step "下载镜像 $name"
          docker pull --quiet "$name" >/dev/null && continue
          case $name in
            *smallstep/step-ca*) step "没有下载到官方镜像，改为从源码构建"; build_image "$name" step-ca ;;
+           *rustfs/rustfs*) step "改从 Quay 和 GitHub 的镜像仓库下载对象存储，约 290 MB"; pull_rustfs "$name" || die "对象存储镜像下载失败，请导入离线镜像" ;;
            *gotenberg*) warn "PDF 组件没有下载成功，暂时不能导出 PDF 报告，之后可以重新执行 start 补装" ;;
            *) die "镜像 $name 下载失败。访问不到 Docker Hub 时用 --registry 指定镜像站，或导入离线镜像" ;;
          esac ;;
@@ -314,19 +321,107 @@ activate() { # 用升级程序完成首次安装，与以后的升级走同一�
   if [ "$MODE" = systemd ]; then nginx -t -q && systemctl restart nginx; fi
 }
 
+# ---------- 已有的依赖服务 ----------
+SERVICE_NAMES=(postgres elasticsearch redis nats storage)
+service_label() { case $1 in postgres) echo '数据库 PostgreSQL' ;; elasticsearch) echo '检索 Elasticsearch' ;; redis) echo '缓存 Redis' ;; nats) echo '消息队列 NATS' ;; storage) echo '对象存储（S3 兼容）' ;; esac; }
+service_keys() { case $1 in postgres) echo 'POSTGRES_|MIGRATION_URL' ;; elasticsearch) echo ES_ ;; redis) echo REDIS_ ;; nats) echo NATS_ ;; storage) echo S3_ ;; esac; }
+ask_secret() { # 提示 → REPLY，输入内容不显示
+  read -r -s -p "$1：" REPLY || true
+  printf '\n'
+}
+link() { [ -z "$2" ] || printf '%s=%s\n' "$1" "$2" >> "$LINKS"; } # 键 值
+ask_tls() { # 键。不使用 TLS 时需要明确确认
+  ask '连接使用 TLS 吗（y/n）' y
+  if [[ $REPLY =~ ^[Nn] ]]; then accept_plaintext; link "$1" no; else ask_ca; fi
+}
+accept_plaintext() {
+  grep -q '^ALLOW_PLAINTEXT=yes' "$LINKS" && return 0
+  warn "不使用 TLS 时，账号、密码和业务数据以明文经过网络"
+  confirm "确认平台与这项服务之间的网络可信吗？" || die "请为服务启用 TLS，或改用随附的容器"
+  link ALLOW_PLAINTEXT yes
+}
+ask_ca() {
+  local file
+  ask '签发服务证书的 CA 文件，使用公共证书时留空' ''; file=$REPLY
+  [ -n "$file" ] || return 0
+  [ -f "$file" ] || { warn "没有找到 $file"; ask_ca; return; }
+  local known; known=$(sed -n 's/^DEPENDENCY_CA=//p' "$LINKS")
+  [[ ",$known," = *",$file,"* ]] && return 0
+  sed -i '/^DEPENDENCY_CA=/d' "$LINKS"; link DEPENDENCY_CA "${known:+$known,}$file"
+}
+ask_service() { # 服务。填写后立即核对，不通过时可以重新填写
+  local name=$1 result
+  while true; do
+    sed -i -E "/^($(service_keys "$name"))/d" "$LINKS"
+    case $name in
+      postgres)
+        ask '地址（主机:端口）' ''; link POSTGRES_ADDRESS "$REPLY"
+        ask '管理账号，用来建立平台的账号和数据库' postgres; link POSTGRES_USER "$REPLY"
+        ask_secret 密码; link POSTGRES_PASSWORD "$REPLY"
+        ask 数据库名称 starbeacon; link POSTGRES_DATABASE "$REPLY"
+        ask_tls POSTGRES_TLS ;;
+      elasticsearch)
+        ask '地址，多个节点用逗号分隔，例如 https://es-1:9200,https://es-2:9200' ''; link ES_URL "$REPLY"
+        if [[ $REPLY = *http://* ]]; then accept_plaintext; else ask_ca; fi
+        ask '管理账号，用来签发平台的访问凭据' elastic; link ES_USER "$REPLY"
+        ask_secret 密码; link ES_PASSWORD "$REPLY" ;;
+      redis)
+        ask '地址（主机:端口）' ''; link REDIS_ADDRESS "$REPLY"
+        ask '账号，使用默认账号时留空' ''; link REDIS_USER "$REPLY"
+        ask_secret 密码; link REDIS_PASSWORD "$REPLY"
+        ask_tls REDIS_TLS ;;
+      nats)
+        ask '地址，多个节点用逗号分隔，例如 nats-1:4222,nats-2:4222,nats-3:4222' ''; link NATS_ADDRESS "$REPLY"
+        ask 账号 ''; link NATS_USER "$REPLY"
+        ask_secret 密码; link NATS_PASSWORD "$REPLY"
+        ask_tls NATS_TLS ;;
+      storage)
+        ask '地址（主机:端口）' ''; link S3_ENDPOINT "$REPLY"
+        ask 访问密钥 ''; link S3_ACCESS_KEY "$REPLY"
+        ask_secret 私有密钥; link S3_SECRET_KEY "$REPLY"
+        ask '原包和取证文件的存储桶，没有时自动建立' starbeacon-evidence; link S3_BUCKET "$REPLY"
+        ask '审计归档的存储桶，没有时自动建立' starbeacon-audit; link S3_AUDIT_BUCKET "$REPLY"
+        ask_tls S3_TLS ;;
+    esac
+    if result=$("$HERE/bin/$PROGRAM" deploy check --links "$LINKS" --service "$name" 2>&1); then ok "$result"; return 0; fi
+    warn "${result#*: }"
+    ask '重新填写吗（y/n），选 n 时使用随附的容器' y
+    if [[ $REPLY =~ ^[Nn] ]]; then sed -i -E "/^($(service_keys "$name"))/d" "$LINKS"; return 0; fi
+  done
+}
+choose_services() {
+  local name
+  printf '数据库、检索、缓存、消息队列和对象存储\n  1) 使用随附的容器，全部安装在本机（推荐）\n  2) 使用已有的服务，逐项填写\n'
+  ask 请选择 1
+  case $REPLY in 1) return 0 ;; 2) ;; *) die "请选择 1 或 2" ;; esac
+  # 填写的内容含有管理密码，放在内存文件系统中，安装结束后删除。
+  LINKS=$(mktemp -p /run starbeacon-links.XXXXXX); trap 'rm -f "$LINKS"' EXIT
+  for name in "${SERVICE_NAMES[@]}"; do
+    printf '\n%s%s%s\n  1) 使用随附的容器\n  2) 使用已有的服务\n' "$BOLD" "$(service_label "$name")" "$PLAIN"
+    ask 请选择 1
+    [ "$REPLY" = 2 ] && ask_service "$name"
+  done
+}
+check_services() { # 使用命令行提供的连接信息时，安装前逐项核对
+  local name result
+  for name in "${SERVICE_NAMES[@]}"; do
+    grep -qE "^($(service_keys "$name"))[A-Z_]*=." "$LINKS" || continue
+    result=$("$HERE/bin/$PROGRAM" deploy check --links "$LINKS" --service "$name" 2>&1) || die "$(service_label "$name")：${result#*: }"
+    ok "$result"
+  done
+}
+
 install_platform() {
-  if [ -z "$DEPENDENCIES" ]; then
-    [ -n "$LINKS" ] && DEPENDENCIES=external
-    if [ -z "$DEPENDENCIES" ]; then
-      [ -n "$INTERACTIVE" ] && printf '数据库、检索、消息队列和对象存储\n  1) 使用随附的容器，全部安装在本机（推荐）\n  2) 使用已有的服务\n'
-      ask 请选择 1
-      case $REPLY in 1 | bundled) DEPENDENCIES=bundled ;; 2 | external) DEPENDENCIES=external ;; *) die "请选择 1 或 2" ;; esac
-    fi
-  fi
-  if [ "$DEPENDENCIES" = external ] && [ -z "$LINKS" ]; then
-    ask "连接信息文件，格式见 $HERE/config/external.env" "$CONFIG/external.env"; LINKS=$REPLY
+  local own=()
+  if [ -n "$LINKS" ]; then
     [ -f "$LINKS" ] || die "没有找到 $LINKS，请复制 $HERE/config/external.env 填写后重试"
+    step "核对已有的服务"; check_services
+  elif [ -n "$INTERACTIVE" ]; then
+    if prepared; then warn "本机已经安装过，已有服务的连接信息需要重新填写"; fi
+    choose_services
   fi
+  [ -n "$LINKS" ] && own=(--links "$LINKS")
+  LOCAL=$("$HERE/bin/$PROGRAM" deploy containers --links "${LINKS:-/dev/null}")
   [ -n "$INTERACTIVE" ] && { ask 页面端口 "$WEB_PORT"; WEB_PORT=$REPLY; }
   if [ -z "$DATA" ]; then ask 数据目录 /var/lib/starbeacon-data; DATA=${REPLY:-/var/lib/starbeacon-data}; fi
   if [ -z "$NETWORKS" ]; then ask "允许平台访问的内网网段，用于内网模型和通知，没有可留空" ''; NETWORKS=$REPLY; fi
@@ -336,7 +431,7 @@ install_platform() {
   confirm "将以 $MODE 方式安装$TITLE，访问地址 $ADDRESS，端口 $WEB_PORT，数据目录 $DATA。继续吗？" || exit 0
 
   local use_docker='' uid gid
-  if [ "$MODE" = docker ] || [ "$DEPENDENCIES" = bundled ]; then use_docker=1; need_docker; fi
+  if [ "$MODE" = docker ] || [ -n "$LOCAL" ]; then use_docker=1; need_docker; fi
   packages python3 iproute2
   [ "$MODE" = systemd ] && packages nginx bubblewrap ca-certificates
   account starbeacon-platform
@@ -349,13 +444,15 @@ install_platform() {
     set_env "$COMPOSE_ENV" SB_APT_MIRROR "$APT_MIRROR"
     set_env "$COMPOSE_ENV" SB_UID "$uid"; set_env "$COMPOSE_ENV" SB_GID "$gid"; set_env "$COMPOSE_ENV" SB_DATA "$DATA"
   fi
-  if [ "$DEPENDENCIES" = bundled ]; then
+  if [ -n "$LOCAL" ]; then
     # 变量文件在这一步之后才会生成，先放空文件供镜像检查使用。
     local name
-    for name in elasticsearch/elasticsearch.env minio/minio.env; do [ -e "$CONFIG/dependencies/$name" ] || install -D -m 0400 /dev/null "$CONFIG/dependencies/$name"; done
+    for name in elasticsearch/elasticsearch.env rustfs/rustfs.env; do [ -e "$CONFIG/dependencies/$name" ] || install -D -m 0400 /dev/null "$CONFIG/dependencies/$name"; done
     for name in platform ingest worker; do [ -e "$CONFIG/$name.env" ] || install -m 0640 "$HERE/config/$name.env" "$CONFIG/$name.env"; done
-    prepare_images "${DEPENDENCY_SERVICES[@]}"
-    if [ ! -d "$CONFIG/probe-pki" ]; then
+    # 数据库不在本机时，备份使用同一镜像中的客户端。
+    # shellcheck disable=SC2086
+    prepare_images $LOCAL postgres
+    if [[ " $LOCAL " = *" step-ca "* ]] && [ ! -d "$CONFIG/probe-pki" ]; then
       step "建立探针证书 CA"
       local log; log=$(mktemp)
       python3 -I "$HERE/scripts/init_step_ca.py" --directory "$CONFIG/probe-pki" --dns localhost,127.0.0.1 --uid 1000 --gid 1000 \
@@ -364,7 +461,7 @@ install_platform() {
       # 运行目录要允许 CA 账号进入，根私钥仍只有 root 可读。
       chmod 0711 "$CONFIG/probe-pki"
     fi
-    if [ "$(sysctl -n vm.max_map_count)" -lt 1048576 ]; then
+    if [[ " $LOCAL " = *" elasticsearch "* ]] && [ "$(sysctl -n vm.max_map_count)" -lt 1048576 ]; then
       echo 'vm.max_map_count = 1048576' > /etc/sysctl.d/60-starbeacon.conf
       sysctl -q -p /etc/sysctl.d/60-starbeacon.conf
     fi
@@ -372,18 +469,18 @@ install_platform() {
   [ "$MODE" = docker ] && prepare_images platform web
   step "生成证书、凭据和配置"
   local arguments=(deploy init --product platform --mode "$MODE" --address "$ADDRESS" --web-port "$WEB_PORT" --control-port "$CONTROL_PORT" --ingest-port "$INGEST_PORT"
-    --release "$HERE" --data "$DATA" --networks "$NETWORKS" --uid "$uid" --gid "$gid")
-  if [ "$DEPENDENCIES" = bundled ]; then arguments+=(--bundled); else arguments+=(--links "$LINKS"); fi
+    --release "$HERE" --data "$DATA" --networks "$NETWORKS" --uid "$uid" --gid "$gid" "${own[@]}")
   "$HERE/bin/starbeaconctl" "${arguments[@]}"
   allow_sandbox
   # 从裸机改为容器方式时，后台处理的数据目录归原来的账号所有。
   [ "$MODE" = docker ] && chown -R "$uid:$gid" /var/lib/starbeacon-worker /var/lib/starbeacon-platform
-  if [ "$DEPENDENCIES" = bundled ]; then
+  if [ -n "$LOCAL" ]; then
     step "启动依赖服务，首次启动需要一两分钟"
-    compose up --detach --wait --wait-timeout 300 postgres >/dev/null 2>&1 || die "数据库没有启动，用 docker logs starbeacon-platform-postgres-1 查看原因"
+    if [[ " $LOCAL " = *" postgres "* ]]; then compose up --detach --wait --wait-timeout 300 postgres >/dev/null 2>&1 || die "数据库没有启动，用 docker logs starbeacon-platform-postgres-1 查看原因"; fi
     start_dependencies >/dev/null 2>&1 || die "依赖服务没有启动，用 docker ps -a 查看状态"
-    "$HERE/bin/starbeaconctl" deploy connect
   fi
+  step "初始化数据库、检索凭据和存储桶"
+  "$HERE/bin/starbeaconctl" deploy connect "${own[@]}"
   install_units
   activate
   SB_MIGRATION_DATABASE_URL=$(cat "$CONFIG/credentials/migration-url") SB_BOOTSTRAP_PASSWORD=$(cat "$CONFIG/credentials/bootstrap-password") \
@@ -618,7 +715,7 @@ control() {
   if [ "$(mode_of)" = docker ]; then
     # shellcheck disable=SC2046
     case $action in
-      start) if bundled; then prepare_images "${DEPENDENCY_SERVICES[@]}"; start_dependencies; fi; compose up --detach --no-deps $(containers) ;;
+      start) if bundled; then prepare_images $(dependencies); start_dependencies; fi; compose up --detach --no-deps $(containers) ;;
       stop) compose stop $(containers) ;;
       restart) compose up --detach --no-deps --force-recreate $(containers) ;;
     esac
@@ -633,12 +730,12 @@ control() {
 do_backup() {
   need_root; need_installed
   install -d -m 0700 "$BACKUPS"
-  if [ "$PRODUCT" = platform ]; then step "备份数据库"; tool upgrade backup --config "$UPGRADE_CONFIG"; fi
   step "备份配置和凭据"
   local target
   target=$BACKUPS/config-$PRODUCT-$(date +%Y%m%d-%H%M%S).tar.gz
   (umask 077; tar -C / -czf "$target" etc/starbeacon)
   ok "$target（含有密钥，请妥善保存）"
+  if [ "$PRODUCT" = platform ]; then step "备份数据库"; tool upgrade backup --config "$UPGRADE_CONFIG"; fi
   [ "$PRODUCT" = platform ] && echo "检索索引和对象存储体量较大，不在此备份中，方法见部署手册" || true
 }
 do_logs() {
@@ -724,7 +821,7 @@ uninstall() {
     local other=collector; [ "$PRODUCT" = collector ] && other=platform
     if [ "$PRODUCT" = platform ]; then
       data=${data%% *}
-      for unit in postgres redis nats-1 nats-2 nats-3 elasticsearch minio; do rm -rf "${data:?}/$unit"; done
+      for unit in postgres redis nats-1 nats-2 nats-3 elasticsearch rustfs; do rm -rf "${data:?}/$unit"; done
       rmdir "$data" 2>/dev/null || true
       rm -rf /var/lib/starbeacon-platform /var/lib/starbeacon-worker /opt/starbeacon/packet-analysis
     else
@@ -771,7 +868,7 @@ main() {
   while [ $# -gt 0 ]; do
     case $1 in
       --mode) MODE=$2; shift ;; --address) ADDRESS=$2; shift ;; --web-port) WEB_PORT=$2; shift ;; --control-port) CONTROL_PORT=$2; shift ;; --ingest-port) INGEST_PORT=$2; shift ;;
-      --data) DATA=$2; shift ;; --networks) NETWORKS=$2; shift ;; --dependencies) DEPENDENCIES=$2; shift ;; --links) LINKS=$2; shift ;; --kit) KIT=$2; shift ;; --token) TOKEN=$2; shift ;;
+      --data) DATA=$2; shift ;; --networks) NETWORKS=$2; shift ;; --dependencies) [ "$2" = bundled ] || [ "$2" = external ] || die "--dependencies 只支持 bundled 和 external"; shift ;; --links) LINKS=$2; shift ;; --kit) KIT=$2; shift ;; --token) TOKEN=$2; shift ;;
       --registry) REGISTRY=${2%/}; shift ;; --apt-mirror) APT_MIRROR=$2; shift ;; --goproxy) GO_PROXY=$2; shift ;;
       --yes | -y) ASSUME_YES=1 ;; --purge) PURGE=1 ;; --skip-backup) SKIP_BACKUP=1 ;; --allow-unsigned) ALLOW_UNSIGNED=1 ;;
       -h | --help | help) usage; exit 0 ;;

@@ -43,7 +43,7 @@ func run() error {
 		// 依赖服务首次启动较慢，五分钟内没有就绪时报错，修正后可以重新执行。
 		ctx, stop := context.WithTimeout(ctx, 5*time.Minute)
 		defer stop()
-		return deploy.Main(ctx, os.Args[2:], os.Stdout, connect.Run)
+		return deploy.Main(ctx, os.Args[2:], os.Stdout, deploy.Services{Check: connect.Check, Connect: connect.Run})
 	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	tenant := flags.String("tenant", "tenant_local", "租户标识")
