@@ -552,7 +552,8 @@ func (h Host) site(p Plan, release string) error {
 
 // sizing 按主机内存分配检索和数据库的缓存，给程序和其他服务留出余量。
 func sizing(memory int64) (heap, buffers string) {
-	gigabytes := memory >> 30
+	// 系统可见的内存比标称略少，16 GB 的主机约为 15.6 GB。
+	gigabytes := (memory + 1<<29) >> 30
 	return fmt.Sprintf("%dg", min(max(gigabytes/4, 1), 16)), fmt.Sprintf("%dMB", min(max(gigabytes*1024/16, 256), 8192))
 }
 

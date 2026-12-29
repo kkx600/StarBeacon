@@ -868,7 +868,7 @@ main() {
   while [ $# -gt 0 ]; do
     case $1 in
       --mode) MODE=$2; shift ;; --address) ADDRESS=$2; shift ;; --web-port) WEB_PORT=$2; shift ;; --control-port) CONTROL_PORT=$2; shift ;; --ingest-port) INGEST_PORT=$2; shift ;;
-      --data) DATA=$2; shift ;; --networks) NETWORKS=$2; shift ;; --dependencies) [ "$2" = bundled ] || [ "$2" = external ] || die "--dependencies 只支持 bundled 和 external"; shift ;; --links) LINKS=$2; shift ;; --kit) KIT=$2; shift ;; --token) TOKEN=$2; shift ;;
+      --data) DATA=$2; shift ;; --networks) NETWORKS=$2; shift ;; --links) LINKS=$2; shift ;; --kit) KIT=$2; shift ;; --token) TOKEN=$2; shift ;;
       --registry) REGISTRY=${2%/}; shift ;; --apt-mirror) APT_MIRROR=$2; shift ;; --goproxy) GO_PROXY=$2; shift ;;
       --yes | -y) ASSUME_YES=1 ;; --purge) PURGE=1 ;; --skip-backup) SKIP_BACKUP=1 ;; --allow-unsigned) ALLOW_UNSIGNED=1 ;;
       -h | --help | help) usage; exit 0 ;;
