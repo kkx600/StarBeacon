@@ -164,7 +164,7 @@
       "id": "capture-policy",
       "title": "流量采集",
       "group": "traffic",
-      "pages": ["capture-policy", "capture-scope", "inspection-depth", "capture-quality", "protocols"]
+      "pages": ["capture-policy", "capture-scope", "inspection-depth", "capture-quality"]
     },
     {
       "id": "pipeline-latency",
@@ -286,7 +286,7 @@
       "id": "sensors",
       "title": "探针管理",
       "group": "sensors",
-      "pages": ["sensors", "sensor-groups", "probe-identity"]
+      "pages": ["sensors", "sensor-groups", "protocols", "probe-identity"]
     },
     {
       "id": "settings",
@@ -723,7 +723,7 @@
       "view": "groups"
     },
     {
-      "id": "sensor-protocols",
+      "id": "protocols",
       "workspace": "sensors",
       "path": "/sensors/protocols",
       "title": "协议能力",

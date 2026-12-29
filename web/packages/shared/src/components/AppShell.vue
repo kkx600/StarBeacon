@@ -185,7 +185,7 @@ watch(
 .is-floating .shell-sidebar {
   position: fixed;
   left: 0;
-  box-shadow: 0 0 24px rgb(10 21 48 / 28%);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--side-surface) 28%, transparent);
 }
 .is-floating .shell-main {
   margin-left: 64px;

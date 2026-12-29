@@ -490,7 +490,7 @@ const definitions: Definition[] = [
   [
     'SB-NET-008',
     'protocols',
-    'traffic',
+    'sensors',
     '协议能力',
     'protocol',
     '逐项核对识别、事务、规则、文件、原生取证与外部信号。',
