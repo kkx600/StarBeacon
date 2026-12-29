@@ -138,6 +138,24 @@ func (e Evidence) AlertsComplete() bool {
 	return len(e.Segments) > 0
 }
 
+// dataThrough 用一句话说明统计期内的数据是否送齐。早期报告没有保存这项结论，返回空。
+func (e Evidence) dataThrough() string {
+	for _, segment := range e.Segments {
+		v := segment.DataThrough
+		switch {
+		case v == nil:
+			return ""
+		case v.At == nil:
+			return "没有启用的探针"
+		case v.Count > 0:
+			return fmt.Sprintf("有 %d 台探针的数据没有送齐，全部数据完整至 %s", v.Count, v.At.Format(time.RFC3339))
+		case v.Indexing:
+			return "平台仍在处理已经收到的数据，完整至 " + v.At.Format(time.RFC3339)
+		}
+	}
+	return "统计期内的数据已全部入库"
+}
+
 func Freeze(window analytics.Window, segments []analytics.Snapshot) (Evidence, error) {
 	if window.Start.IsZero() || !window.End.After(window.Start) || window.End.Sub(window.Start) > 32*24*time.Hour || len(segments) < 1 || len(segments) > 2 {
 		return Evidence{}, ErrInput
@@ -196,6 +214,9 @@ func (e Evidence) Facts() []Fact {
 		label = "告警完整总数"
 	}
 	values = append(values, Fact{"alerts.total", label, total.String()})
+	if text := e.dataThrough(); text != "" {
+		values = append(values, Fact{"data_through", "数据完整性", text})
+	}
 	if len(e.Segments) > 0 {
 		s := e.Segments[len(e.Segments)-1]
 		values = append(values, Fact{"inventory.assets", "统计生成时登记资产数，非历史资产数", s.Inventory.Assets}, Fact{"inventory.online", "统计生成时在线探针数，非周期覆盖率", s.Inventory.Online}, Fact{"inventory.offline", "统计生成时离线探针数，非历史离线时长", s.Inventory.Offline}, Fact{"observed_at", "末段统计观测时间", s.ObservedAt.Format(time.RFC3339)})

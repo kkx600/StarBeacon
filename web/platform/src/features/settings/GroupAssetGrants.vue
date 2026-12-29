@@ -23,6 +23,7 @@ const metrics = {
   assets: { label: '登记资产数', path: '/governance/group-asset-grants' },
   risk: { label: '风险汇总', path: '/governance/group-risk-grants' },
   impact: { label: '关键资产影响', path: '/governance/group-asset-impact-grants' },
+  alerts: { label: '告警汇总', path: '/governance/group-alert-grants' },
   operations: { label: '运营汇总', path: '/governance/group-operations-grants' },
 };
 const metric = ref<keyof typeof metrics>('assets');

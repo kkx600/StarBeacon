@@ -69,6 +69,12 @@ func (a *API) Overview(ctx context.Context, u model.Principal, window analytics.
 		// 受限读者沿用已有总览指标，租户来源名和交付位置只对整租户观测权限展示。
 		snapshot.AlertProgress = &analytics.AlertProgress{State: "unknown"}
 	}
+	if u.AssetScope() != "" && snapshot.DataThrough != nil {
+		// 资产组受限的读者只看到结论，不列出探针名称。
+		limited := *snapshot.DataThrough
+		limited.Behind = nil
+		snapshot.DataThrough = &limited
+	}
 	return snapshot, nil
 }
 
@@ -139,6 +145,11 @@ func (a *API) overviewSnapshot(ctx context.Context, u model.Principal, window an
 	group.Go(func() error {
 		var err error
 		result.Inventory, err = a.DB.OverviewInventory(work, u.TenantID)
+		return err
+	})
+	group.Go(func() error {
+		var err error
+		result.DataThrough, err = a.DB.OverviewDataThrough(work, u.TenantID, window.End)
 		return err
 	})
 	if err := group.Wait(); err != nil {

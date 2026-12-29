@@ -29,6 +29,8 @@ func (a *API) registerGovernance(m *http.ServeMux) {
 	m.HandleFunc("POST /api/v1/governance/group-asset-impact-grants", a.Auth.Require(true, a.changeGroupGrant(store.CriticalAssetImpactGrants)))
 	m.HandleFunc("GET /api/v1/governance/group-operations-grants", a.Auth.Require(true, a.groupGrants(store.GroupOperationsGrants)))
 	m.HandleFunc("POST /api/v1/governance/group-operations-grants", a.Auth.Require(true, a.changeGroupGrant(store.GroupOperationsGrants)))
+	m.HandleFunc("GET /api/v1/governance/group-alert-grants", a.Auth.Require(true, a.groupGrants(store.GroupAlertGrants)))
+	m.HandleFunc("POST /api/v1/governance/group-alert-grants", a.Auth.Require(true, a.changeGroupGrant(store.GroupAlertGrants)))
 	m.HandleFunc("GET /api/v1/governance/oidc", a.Auth.Require(true, a.oidcDirectory))
 	m.HandleFunc("POST /api/v1/governance/oidc/links", a.Auth.Require(true, a.saveOIDCLink))
 	m.HandleFunc("POST /api/v1/governance/oidc/groups", a.Auth.Require(true, a.saveOIDCGroup))

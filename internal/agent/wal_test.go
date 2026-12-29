@@ -62,6 +62,9 @@ func TestWrongAckDoesNotReleaseWALAndRestartKeepsIdentity(t *testing.T) {
 		t.Fatal(e)
 	}
 	first, _ := w.Next("alerts")
+	if oldest, e := w.oldestPending(); e != nil || oldest == nil || !oldest.Equal(first.Records[0].ObservedAt.AsTime()) {
+		t.Fatal("没有给出最早待传记录的时间", oldest, e)
+	}
 	a := &sensorv1.IngestAck{BatchId: first.BatchId, ProducerEpoch: first.ProducerEpoch, SensorRegistrationId: first.SensorRegistrationId, StreamId: first.StreamId, BatchSha256: first.BatchSha256, Status: sensorv1.AckStatus_ACK_STATUS_ACCEPTED, AcceptedRanges: []*sensorv1.SequenceRange{{First: 1, Last: 2}}}
 	if w.Confirm(first, a) == nil {
 		t.Fatal("越界确认释放数据")
@@ -88,6 +91,9 @@ func TestWrongAckDoesNotReleaseWALAndRestartKeepsIdentity(t *testing.T) {
 	count, _, _ = restored.Stats()
 	if count != 0 {
 		t.Fatal("合法确认未回收数据")
+	}
+	if oldest, e := restored.oldestPending(); e != nil || oldest != nil {
+		t.Fatal("没有积压时仍给出待传时间", oldest, e)
 	}
 }
 func TestWALFullPreservesSourceOffset(t *testing.T) {

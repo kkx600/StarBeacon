@@ -11228,9 +11228,298 @@
         ]
       }
     },
+    "/api/v1/governance/group-alert-grants": {
+      "get": {
+        "summary": "查看本公司授出的集团告警汇总授权",
+        "description": "子公司管理员查看共享起点、期限、状态和当前修订。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/GroupGrantWithStart"
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "签发、续期或撤销集团告警汇总授权",
+        "description": "一期委托同时共享期末逾期调查任务、采集异常及历史待核实数量。首签从生效时点起共享，连续续期延续起点，撤销或到期后重签重新起算。",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupGrantWithStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求无效、访问被拒绝或依赖不可用，具体原因见响应。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "recipient_id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                  },
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "action": {
+                    "enum": [
+                      "grant",
+                      "revoke"
+                    ]
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "recipient_id",
+                  "expected_revision",
+                  "action"
+                ],
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "action": {
+                          "const": "grant"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "expires_at"
+                      ]
+                    },
+                    "else": {
+                      "not": {
+                        "required": [
+                          "expires_at"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/overview/group-operations": {
       "post": {
         "summary": "列出在所选期末授权运营汇总的子公司",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupOperationsSources"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisWindow"
+              }
+            }
+          }
+        },
+        "description": "集团整租户观测人员按当前有效委托读取子公司编号和名称。"
+      }
+    },
+    "/api/v1/overview/group-alerts": {
+      "post": {
+        "summary": "列出在所选期末授权告警汇总的子公司",
         "responses": {
           "200": {
             "description": "请求成功",
@@ -11407,6 +11696,106 @@
           }
         },
         "description": "按期末任务修订核对逾期数。采集质量仅标记已观测，缺少可比采样或无法核实的数量为未知。独立核对当前委托后只返回数量、统计时间与完整性。"
+      }
+    },
+    "/api/v1/overview/group-alerts/{source}": {
+      "post": {
+        "summary": "核对一家子公司统计期内的告警数量",
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupAlertCounts"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "会话、权限、参数或依赖错误，具体含义见 code/message。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "该期末无可用的告警汇总委托。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "source",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "description": "取自登录或 auth/me 返回的 csrf_token。",
+            "schema": {
+              "type": "string",
+              "minLength": 64,
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisWindow"
+              }
+            }
+          }
+        },
+        "description": "只统计授权生效之后的数据。数据没有送齐或授权只覆盖部分期间时标为已观测。"
       }
     },
     "/api/v1/overview/group-asset-impact": {
@@ -36781,6 +37170,63 @@
           }
         ]
       },
+      "GroupAlertMetric": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "status",
+          "count"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "observed",
+              "unknown"
+            ]
+          },
+          "count": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^(0|[1-9][0-9]{0,18})$"
+          }
+        }
+      },
+      "GroupAlertCounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "window",
+          "total",
+          "critical",
+          "high",
+          "medium",
+          "low"
+        ],
+        "properties": {
+          "window": {
+            "$ref": "#/components/schemas/AnalysisWindow"
+          },
+          "total": {
+            "$ref": "#/components/schemas/GroupAlertMetric"
+          },
+          "critical": {
+            "$ref": "#/components/schemas/GroupAlertMetric"
+          },
+          "high": {
+            "$ref": "#/components/schemas/GroupAlertMetric"
+          },
+          "medium": {
+            "$ref": "#/components/schemas/GroupAlertMetric"
+          },
+          "low": {
+            "$ref": "#/components/schemas/GroupAlertMetric"
+          }
+        }
+      },
       "GroupOperationsCounts": {
         "type": "object",
         "additionalProperties": false,
@@ -41114,6 +41560,72 @@
           }
         }
       },
+      "DataThrough": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "统计期内的数据是否已全部入库，总览和报告的各项指标共用。",
+        "required": [
+          "at",
+          "complete",
+          "count"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "全部启用探针的数据都已入库的时刻，不晚于统计期末。没有启用的探针时为空。"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "indexing": {
+            "type": "boolean",
+            "description": "探针的数据已经到达，平台还没有处理完。"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "没有送齐数据的探针数量。"
+          },
+          "behind": {
+            "type": "array",
+            "maxItems": 10,
+            "description": "最落后的探针。资产组受限的账号不返回。",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "name",
+                "state",
+                "at"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "offline",
+                    "backlog"
+                  ]
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
       "AlertDeliveryProgress": {
         "type": "object",
         "additionalProperties": false,
@@ -41635,6 +42147,9 @@
           },
           "alert_progress": {
             "$ref": "#/components/schemas/AlertDeliveryProgress"
+          },
+          "data_through": {
+            "$ref": "#/components/schemas/DataThrough"
           },
           "observed_at": {
             "type": "string",

@@ -66,6 +66,9 @@ func (w *WAL) Health(ctx context.Context, path string) model.HostHealth {
 	if e == nil {
 		h.WALPending = n
 		h.WALBytes = int64(b)
+		if h.WALOldestAt, e = w.oldestPending(); e != nil {
+			h.Errors = append(h.Errors, "wal_unavailable")
+		}
 		telemetry.WALPending.Set(float64(n))
 		telemetry.WALBytes.Set(float64(b))
 	} else {

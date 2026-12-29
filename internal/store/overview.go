@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/analytics"
@@ -25,6 +26,36 @@ func (p *Postgres) OverviewInventory(ctx context.Context, tenant string) (analyt
 		return nil
 	})
 	return out, err
+}
+
+// OverviewDataThrough 核对全部启用探针的数据是否已经入库。在线且没有积压的探针，心跳之前的数据都已送达。
+func (p *Postgres) OverviewDataThrough(ctx context.Context, tenant string, end time.Time) (*analytics.DataThrough, error) {
+	var sensors []analytics.SensorDelivery
+	var indexed time.Time
+	err := p.TenantTx(ctx, tenant, func(tx pgx.Tx) error {
+		// 旧版采集器只上报积压条数，时刻按心跳前十分钟估计。
+		rows, err := tx.Query(ctx, `SELECT id,name,last_seen>=now()-interval '35 seconds',
+			CASE WHEN last_seen<now()-interval '35 seconds' OR COALESCE(health->>'wal_pending','0')='0' THEN last_seen
+			 WHEN pg_input_is_valid(health->>'wal_oldest_at','timestamptz') THEN LEAST(last_seen,(health->>'wal_oldest_at')::timestamptz)
+			 ELSE last_seen-interval '10 minutes' END AS through
+			FROM sensors WHERE tenant_id=$1 AND active AND last_seen IS NOT NULL ORDER BY through,id`, tenant)
+		if err != nil {
+			return err
+		}
+		if sensors, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (analytics.SensorDelivery, error) {
+			var v analytics.SensorDelivery
+			return v, r.Scan(&v.ID, &v.Name, &v.Online, &v.At)
+		}); err != nil {
+			return err
+		}
+		// 每分钟抽取一条告警核对从接收到可检索的过程，最早一条还不能检索的时间就是平台处理到的位置。
+		return tx.QueryRow(ctx, `SELECT COALESCE(min(ingress_at),now()) FROM alert_pipeline_samples
+			WHERE tenant_id=$1 AND searchable_at IS NULL AND NOT rejected AND ingress_at>now()-interval '1 day'`, tenant).Scan(&indexed)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return analytics.MergeDelivery(end, sensors, indexed), nil
 }
 
 func (s *Elasticsearch) OverviewEvents(ctx context.Context, tenant string, w analytics.Window) (analytics.Events, error) {

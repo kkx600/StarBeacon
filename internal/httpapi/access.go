@@ -43,7 +43,7 @@ func allowedPlatformRoute(user model.Principal, r *http.Request) bool {
 		hasRoutePrefix(path, "/playbook-runs"), hasRoutePrefix(path, "/alert-triage"), strings.HasSuffix(path, "/triage"):
 		return user.HasAccess(model.DecisionAccess)
 	case path == "/overview", hasRoutePrefix(path, "/overview/group-risk"), hasRoutePrefix(path, "/overview/group-asset-impact"),
-		hasRoutePrefix(path, "/overview/group-operations"), path == "/overview/collection-anomalies", hasRoutePrefix(path, "/sensors"), hasRoutePrefix(path, "/sensor-groups"),
+		hasRoutePrefix(path, "/overview/group-operations"), hasRoutePrefix(path, "/overview/group-alerts"), path == "/overview/collection-anomalies", hasRoutePrefix(path, "/sensors"), hasRoutePrefix(path, "/sensor-groups"),
 		hasRoutePrefix(path, "/saved-searches"), hasRoutePrefix(path, "/traffic"), hasRoutePrefix(path, "/inventory"),
 		hasRoutePrefix(path, "/rule-packages"), hasRoutePrefix(path, "/application-rules"),
 		hasRoutePrefix(path, "/correlation-rules"), path == "/alerts/{id}/explanation", path == "/alerts/{id}/watchlist-hits":

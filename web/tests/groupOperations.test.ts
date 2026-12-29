@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
+import GroupAlerts from '../platform/src/features/overview/GroupAlerts.vue';
 import GroupOperations from '../platform/src/features/overview/GroupOperations.vue';
 import { registerAnt } from '../packages/shared/src/ant';
 
@@ -62,7 +63,7 @@ describe('集团运营汇总', () => {
       };
     });
     await open();
-    const totals = () => view.get('[aria-label="集团运营合计"]').text();
+    const totals = () => view.get('[aria-label="子公司运营统计合计"]').text();
     expect(totals()).toMatch(/逾期调查任务\s*已观测 2.*期末采集异常\s*已观测 0.*历史状态待核实\s*未知/);
     expect(view.text()).toContain('暂不可用');
     ready = true;
@@ -93,12 +94,35 @@ describe('集团运营汇总', () => {
         : { ...eastCounts, open: { status: 'complete', count: '0' } };
     });
     await open();
-    expect(view.get('[aria-label="集团运营合计"]').text()).not.toContain('已观测 0');
+    expect(view.get('[aria-label="子公司运营统计合计"]').text()).not.toContain('已观测 0');
     for (const company of [east, west]) {
       expect(view.get('tr[data-row-key="' + company.tenant_id + '"]').text()).toContain('暂不可用');
     }
     await view.setProps({ window: another });
     await flushPromises();
     expect(view.text()).toContain('该时点没有已授权运营汇总的子公司');
+  });
+  it('告警汇总区分完整与已观测，按级别合计', async () => {
+    const metric = (status: string, ...counts: string[]) =>
+      Object.fromEntries(
+        ['total', 'critical', 'high', 'medium', 'low'].map((key, i) => [key, { status, count: counts[i] }]),
+      );
+    request.mockImplementation(async (path: string) => {
+      if (path === '/overview/group-alerts') return { window, items: [east, west] };
+      return {
+        window,
+        ...(path.endsWith('/east')
+          ? metric('complete', '30', '1', '4', '10', '15')
+          : metric('observed', '1200', '0', '200', '400', '600')),
+      };
+    });
+    view = mount(GroupAlerts, { props: { window }, global: { plugins: [registerAnt] } });
+    const el = view.get('details');
+    (el.element as HTMLDetailsElement).open = true;
+    await el.trigger('toggle');
+    await flushPromises();
+    expect(view.get('[aria-label="子公司告警统计合计"]').text()).toMatch(/告警总数\s*已观测 1,230.*高危\s*已观测 204/);
+    expect(view.get('tr[data-row-key="east"]').text()).toContain('30');
+    expect(view.get('tr[data-row-key="west"]').text()).toContain('已观测 1,200');
   });
 });

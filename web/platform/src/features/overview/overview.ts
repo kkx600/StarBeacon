@@ -22,8 +22,16 @@ export interface AlertProgress {
     confirmed_through?: string;
   }[];
 }
+export interface DataThrough {
+  at: string | null;
+  complete: boolean;
+  indexing?: boolean;
+  behind?: readonly { id: string; name: string; state: 'offline' | 'backlog'; at: string }[];
+  count: number;
+}
 export interface Overview {
   alert_progress?: AlertProgress;
+  data_through?: DataThrough;
   group_assets?: GroupAssets;
   window: { start: string; end: string };
   observed_at: string;
@@ -52,6 +60,24 @@ export interface GroupAssets {
   observed_at: string;
   total: string;
   items: readonly { tenant_id: string; name: string; assets: string }[];
+}
+function validDataThrough(v: unknown): v is DataThrough {
+  return (
+    isRecord(v) &&
+    (v.at === null || isDateText(v.at)) &&
+    typeof v.complete === 'boolean' &&
+    typeof v.count === 'number' &&
+    (v.behind === undefined ||
+      (Array.isArray(v.behind) &&
+        v.behind.every(
+          item =>
+            isRecord(item) &&
+            typeof item.id === 'string' &&
+            typeof item.name === 'string' &&
+            ['offline', 'backlog'].includes(String(item.state)) &&
+            isDateText(item.at),
+        )))
+  );
 }
 export function validAlertProgress(p: unknown): p is AlertProgress {
   return !(
@@ -110,6 +136,7 @@ export function validOverview(value: unknown): value is Overview {
   )
     return false;
   if (value.alert_progress !== undefined && !validAlertProgress(value.alert_progress)) return false;
+  if (value.data_through !== undefined && !validDataThrough(value.data_through)) return false;
   if (value.group_assets !== undefined) {
     const group = value.group_assets;
     if (

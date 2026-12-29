@@ -387,6 +387,32 @@ func (w *WAL) Stats() (uint64, uint64, error) {
 	})
 	return count, n, e
 }
+
+// oldestPending 返回各数据流中最早一条待传记录的时间。每条流按写入顺序保存，只需读取第一条。
+func (w *WAL) oldestPending() (*time.Time, error) {
+	var oldest *time.Time
+	err := w.DB.View(func(tx *bolt.Tx) error {
+		for _, stream := range []string{"alerts", "context", "logs"} {
+			_, raw := tx.Bucket([]byte(stream)).Cursor().First()
+			if raw == nil {
+				continue
+			}
+			pending, err := decodePending(raw)
+			if err != nil {
+				return err
+			}
+			var record sensorv1.EventRecord
+			if err := proto.Unmarshal(pending.Record, &record); err != nil {
+				return err
+			}
+			if at := record.GetObservedAt().AsTime(); oldest == nil || at.Before(*oldest) {
+				oldest = &at
+			}
+		}
+		return nil
+	})
+	return oldest, err
+}
 func (w *WAL) LocalConfig() (json.RawMessage, error) {
 	var v json.RawMessage
 	e := w.DB.View(func(tx *bolt.Tx) error {

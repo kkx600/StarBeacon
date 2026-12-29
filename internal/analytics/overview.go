@@ -65,10 +65,11 @@ type Snapshot struct {
 	Inventory     Inventory      `json:"inventory"`
 	Limitations   []string       `json:"limitations"`
 	AlertProgress *AlertProgress `json:"alert_progress,omitempty"`
+	DataThrough   *DataThrough   `json:"data_through,omitempty"`
 }
 
 func (s Snapshot) Validate() error {
-	if s.Window.Validate() != nil || !s.AlertProgress.Valid() || s.ObservedAt.IsZero() || (s.Events.Interval != "hour" && s.Events.Interval != "day") || s.Events.Trend == nil || s.Limitations == nil {
+	if s.Window.Validate() != nil || !s.AlertProgress.Valid() || !s.DataThrough.Valid(s.Window.End) || s.ObservedAt.IsZero() || (s.Events.Interval != "hour" && s.Events.Interval != "day") || s.Events.Trend == nil || s.Limitations == nil {
 		return ErrIncomplete
 	}
 	count := func(value string) bool {

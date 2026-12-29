@@ -90,6 +90,36 @@ func TestReportCalendarAndRequestBoundaries(t *testing.T) {
 	}
 }
 
+// 报告写明统计期内的数据是否送齐。早期报告没有这项结论，不补写。
+func TestReportFactsStateWhetherDataIsComplete(t *testing.T) {
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	window := analytics.Window{Start: start, End: start.Add(24 * time.Hour)}
+	at := window.End.Add(-3 * time.Hour)
+	for want, value := range map[string]*analytics.DataThrough{
+		"":             nil,
+		"统计期内的数据已全部入库": {At: &window.End, Complete: true},
+		"有 2 台探针的数据没有送齐，全部数据完整至 2026-12-01T21:00:00Z": {At: &at, Count: 2},
+		"平台仍在处理已经收到的数据，完整至 2026-12-01T21:00:00Z":      {At: &at, Indexing: true},
+		"没有启用的探针": {},
+	} {
+		segment := sample(window)
+		segment.DataThrough = value
+		e, err := Freeze(window, []analytics.Snapshot{segment})
+		if err != nil {
+			t.Fatal(want, err)
+		}
+		got := ""
+		for _, fact := range e.Facts() {
+			if fact.ID == "data_through" {
+				got = fact.Value
+			}
+		}
+		if got != want {
+			t.Errorf("报告说明为 %q，应为 %q", got, want)
+		}
+	}
+}
+
 func TestEvidenceFreezesContiguousIntervalsAndLargeCounts(t *testing.T) {
 	start := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	window := analytics.Window{Start: start, End: start.Add(745 * time.Hour)}

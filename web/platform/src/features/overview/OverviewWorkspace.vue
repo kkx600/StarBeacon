@@ -23,11 +23,13 @@ import { useOverview } from './useOverview';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import OverviewPriorities from './OverviewPriorities.vue';
 import AlertSourceProgress from './AlertSourceProgress.vue';
+import DataThroughNote from './DataThroughNote.vue';
 import AlertOrigins from './AlertOrigins.vue';
 import AttackSituation from './AttackSituation.vue';
 import RankList from './RankList.vue';
 import CaptureOutage from './CaptureOutage.vue';
 const GroupAssetImpact = defineAsyncComponent(() => import('./GroupAssetImpact.vue'));
+const GroupAlerts = defineAsyncComponent(() => import('./GroupAlerts.vue'));
 const GroupOperations = defineAsyncComponent(() => import('./GroupOperations.vue'));
 const GroupRiskSummary = defineAsyncComponent(() => import('./GroupRiskSummary.vue'));
 const GroupAssetSummary = defineAsyncComponent(() => import('./GroupAssetSummary.vue'));
@@ -173,6 +175,7 @@ function alerts() {
     <StatePanel :loading="pending && !data" :error="!data ? error : ''" :empty="false" @retry="state.refresh">
       <template v-if="data">
         <CaptureOutage :observed="data.observed_at" />
+        <DataThroughNote v-if="data.data_through" :value="data.data_through" />
         <OverviewPriorities :window="data.window" />
         <AttackSituation :hours="hours" />
         <a-alert
@@ -253,6 +256,7 @@ function alerts() {
           />
           <GroupRiskSummary v-if="!error && (!pending || refreshing)" :as-of="data.window.end" />
           <GroupAssetImpact v-if="!error && (!pending || refreshing)" :window="data.window" />
+          <GroupAlerts v-if="!error && (!pending || refreshing)" :window="data.window" />
           <GroupOperations v-if="!error && (!pending || refreshing)" :window="data.window" />
           <details class="panel overview-limits">
             <summary>统计口径与观测限制</summary>
