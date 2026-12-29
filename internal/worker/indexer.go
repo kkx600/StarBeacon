@@ -3,7 +3,6 @@ package worker
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -73,8 +72,8 @@ func recordWatchlistHits(ctx context.Context, record func(context.Context, strin
 func (w *Indexer) Process(ctx context.Context, data []byte) error {
 	started := time.Now()
 	defer func() { telemetry.IndexDuration.Observe(time.Since(started).Seconds()) }()
-	var envelope bus.Envelope
-	if e := json.Unmarshal(data, &envelope); e != nil {
+	envelope, e := bus.ReadEnvelope(data)
+	if e != nil {
 		return fmt.Errorf("信封编码无效: %w", e)
 	}
 	var batch sensorv1.EventBatch

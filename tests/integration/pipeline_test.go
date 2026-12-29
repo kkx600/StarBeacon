@@ -136,8 +136,8 @@ func TestMTLSDurableIngestIndexReplayAndTenantIsolation(t *testing.T) {
 	require(t, e)
 	message, e := alertStream.GetLastMsgForSubject(ctx, queue.Subject("sb.events.alerts"))
 	require(t, e)
-	var envelope bus.Envelope
-	require(t, json.Unmarshal(message.Data, &envelope))
+	envelope, e := bus.ReadEnvelope(message.Data)
+	require(t, e)
 	if envelope.TenantID != tenants[0] {
 		t.Fatal("持久流中的租户来源错误")
 	}

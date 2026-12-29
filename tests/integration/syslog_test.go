@@ -225,8 +225,8 @@ func TestSyslogTLSWALMTLSIndexSearchAndRawAudit(t *testing.T) {
 	require(t, err)
 	restartedIndexer := worker.Indexer{DB: f.Runtime, Bus: queue, ES: restartedES}
 	require(t, restartedIndexer.Process(ctx, stored.Data))
-	var retryEnvelope bus.Envelope
-	require(t, json.Unmarshal(stored.Data, &retryEnvelope))
+	retryEnvelope, err := bus.ReadEnvelope(stored.Data)
+	require(t, err)
 	retryEnvelope.ReceivedAt = retryEnvelope.ReceivedAt.Add(time.Second)
 	retryRaw, _ := json.Marshal(retryEnvelope)
 	require(t, restartedIndexer.Process(ctx, retryRaw))

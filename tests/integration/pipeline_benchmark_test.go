@@ -80,6 +80,7 @@ func newPipelineBench(b *testing.B) *pipelineBench {
 	require(b, p.queue.Ensure(ctx, 1, 2<<30))
 	p.es, err = store.OpenES(os.Getenv("SB_ES_URL"), "")
 	require(b, err)
+	p.es.Layout.Context.Shards = benchSetting("SHARDS", 1)
 	require(b, p.es.EnsurePolicy(ctx))
 	b.Cleanup(func() { deleteTenantEvents(b, p.es, p.tenant) })
 	require(b, admin.DevPKI(filepath.Join(p.directory, "pki"), nil))
@@ -202,7 +203,7 @@ func BenchmarkIndexerThroughput(b *testing.B) {
 
 // BenchmarkIngestThroughput 测量单个接入进程在多探针同时上报时的持久确认速度。
 func BenchmarkIngestThroughput(b *testing.B) {
-	for _, load := range []struct{ sensors, records int }{{1, 500}, {16, 500}, {64, 20}} {
+	for _, load := range []struct{ sensors, records int }{{1, 500}, {16, 500}, {64, 20}, {256, 2}} {
 		b.Run(fmt.Sprintf("sensors-%d-records-%d", load.sensors, load.records), func(b *testing.B) {
 			p := newPipelineBench(b)
 			address := p.serve(b, &ingest.Server{DB: p.db, Bus: p.queue})

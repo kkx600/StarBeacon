@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"time"
 
 	sensorv1 "github.com/kkx600/StarBeacon/api/sensor/v1"
@@ -20,15 +19,29 @@ const MaxBatchBytes = 2 * 1024 * 1024
 const MaxBatchRecords = 500
 const MaxApplicationBytes = 32 * 1024
 
-var safeID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-
-func ValidID(id string) bool { return safeID.MatchString(id) }
+// ValidID 接受 1 至 64 个小写字母、数字、下划线和短横线，首字符不能是符号。每条记录都要核对多次，因此不用正则。
+func ValidID(id string) bool {
+	if id == "" || len(id) > 64 || id[0] == '_' || id[0] == '-' {
+		return false
+	}
+	for _, c := range []byte(id) {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
 func field(b *bytes.Buffer, s []byte) {
-	_ = binary.Write(b, binary.BigEndian, uint32(len(s)))
+	b.Write(binary.BigEndian.AppendUint32(b.AvailableBuffer(), uint32(len(s))))
 	b.Write(s)
 }
-func text(b *bytes.Buffer, s string)   { field(b, []byte(s)) }
-func number(b *bytes.Buffer, n uint64) { _ = binary.Write(b, binary.BigEndian, n) }
+func text(b *bytes.Buffer, s string) {
+	b.Write(binary.BigEndian.AppendUint32(b.AvailableBuffer(), uint32(len(s))))
+	b.WriteString(s)
+}
+func number(b *bytes.Buffer, n uint64) {
+	b.Write(binary.BigEndian.AppendUint64(b.AvailableBuffer(), n))
+}
 func EventID(tenant, registration, generation string, offset uint64, ordinal uint32) string {
 	var b bytes.Buffer
 	text(&b, "starbeacon.event.v1")

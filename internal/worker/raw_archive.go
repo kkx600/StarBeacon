@@ -2,7 +2,6 @@ package worker
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"math"
@@ -49,8 +48,8 @@ func (n *Notifier) processRawArchive(ctx context.Context, lease store.RawArchive
 			result.State, result.Code = "failed", "invalid_raw_record"
 			return result
 		}
-		var envelope bus.Envelope
-		if json.Unmarshal(item.Data, &envelope) != nil || envelope.TenantID != lease.TenantID || envelope.ReceivedAt.IsZero() {
+		envelope, err := bus.ReadEnvelope(item.Data)
+		if err != nil || envelope.TenantID != lease.TenantID || envelope.ReceivedAt.IsZero() {
 			result.State, result.Code = "failed", "invalid_raw_record"
 			return result
 		}

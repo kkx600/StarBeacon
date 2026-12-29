@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kkx600/StarBeacon/internal/bus"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"golang.org/x/sync/errgroup"
@@ -75,7 +76,7 @@ func consume(ctx context.Context, name string, consumer jetstream.Consumer, limi
 			return e
 		}
 		for m := range batch.Messages() {
-			weight := min(int64(len(m.Data())), consumeBytes)
+			weight := min(bus.MessageSize(m.Data()), consumeBytes)
 			if memory.Acquire(ctx, weight) != nil {
 				return nil
 			}

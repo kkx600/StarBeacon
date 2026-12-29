@@ -3,6 +3,8 @@ package bus
 
 import (
 	"context"
+	"encoding"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
+	"github.com/klauspost/compress/s2"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -46,6 +49,74 @@ type Envelope struct {
 	ReceivedAt time.Time `json:"received_at"`
 	Batch      []byte    `json:"batch"`
 }
+
+// envelopeFormat 是压缩信封的首字节。JSON 信封以左花括号开头，两种格式不会混淆。
+const envelopeFormat = 1
+
+// maxEnvelopeBatch 限制解压后的批次，避免损坏的长度占用大量内存。
+const maxEnvelopeBatch = 8 << 20
+
+// MarshalBinary 把路由信息和批次分开保存：首字节、路由信息长度、路由信息 JSON，其余为 S2 压缩后的批次。
+// 批次多是重复的 JSON 文本，压缩后约为原来 JSON 信封的五分之一，队列的磁盘写入和副本同步随之减少。
+func (e Envelope) MarshalBinary() ([]byte, error) {
+	batch := e.Batch
+	e.Batch = nil
+	head, err := json.Marshal(e)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 0, 1+binary.MaxVarintLen32+len(head)+s2.MaxEncodedLen(len(batch)))
+	out = binary.AppendUvarint(append(out, envelopeFormat), uint64(len(head)))
+	out = append(out, head...)
+	return out[:len(out)+len(s2.Encode(out[len(out):cap(out)], batch))], nil
+}
+
+// splitEnvelope 拆出压缩信封的路由信息和批次，packed 为假时是 JSON 信封。
+func splitEnvelope(data []byte) (head, body []byte, packed bool, err error) {
+	if len(data) == 0 || data[0] != envelopeFormat {
+		return nil, nil, false, nil
+	}
+	size, n := binary.Uvarint(data[1:])
+	if n <= 0 || size > uint64(len(data)-1-n) {
+		return nil, nil, true, errEnvelope
+	}
+	head, body = data[1+n:1+n+int(size)], data[1+n+int(size):]
+	if plain, err := s2.DecodedLen(body); err != nil || plain > maxEnvelopeBatch {
+		return nil, nil, true, errEnvelope
+	}
+	return head, body, true, nil
+}
+
+// MessageSize 返回处理一条队列消息所需的内存，压缩信封按解压后的批次计算。
+func MessageSize(data []byte) int64 {
+	_, body, packed, err := splitEnvelope(data)
+	if !packed || err != nil {
+		return int64(len(data))
+	}
+	plain, _ := s2.DecodedLen(body)
+	return int64(max(plain, len(data)))
+}
+
+// ReadEnvelope 读取队列中的信封，也接受升级前写入的 JSON 信封。
+func ReadEnvelope(data []byte) (Envelope, error) {
+	var out Envelope
+	head, body, packed, err := splitEnvelope(data)
+	if err != nil {
+		return out, err
+	}
+	if !packed {
+		return out, json.Unmarshal(data, &out)
+	}
+	if err := json.Unmarshal(head, &out); err != nil {
+		return out, err
+	}
+	batch, err := s2.Decode(nil, body)
+	out.Batch = batch
+	return out, err
+}
+
+var errEnvelope = errors.New("队列信封长度无效")
+
 type Bus struct {
 	Namespace string
 	NC        *nats.Conn
@@ -150,7 +221,11 @@ func (b *Bus) Publish(ctx context.Context, subject, id string, v any) error {
 	if !strings.HasPrefix(subject, "sb.") {
 		return fmt.Errorf("队列主题不合法")
 	}
-	data, e := json.Marshal(v)
+	encode := func() ([]byte, error) { return json.Marshal(v) }
+	if packed, ok := v.(encoding.BinaryMarshaler); ok {
+		encode = packed.MarshalBinary
+	}
+	data, e := encode()
 	if e != nil {
 		return e
 	}

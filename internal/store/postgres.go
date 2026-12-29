@@ -36,6 +36,8 @@ type Postgres struct {
 	packetColdMu      sync.Mutex
 	packetColdAfter   string
 	collection        collectionCache
+	routesMu          sync.Mutex
+	routes            map[routeKey]Route
 }
 
 var ErrSensorInactive = errors.New("探针身份已停用或未注册")
@@ -328,11 +330,34 @@ func (p *Postgres) Route(ctx context.Context, id transport.SensorIdentity, strea
 	})
 	return r, e
 }
+
+// routeCacheLimit 限制缓存的路由数量，超过后整体清空，由后续批次重新读取。
+const routeCacheLimit = 1 << 16
+
+type routeKey struct{ tenant, sensor, registration, token, stream string }
+
+// ResolveRoute 核对批次携带的路由。路由建立后不再修改，读到后缓存至到期，接入时每批少一次数据库往返。
+// 采集器是否停用由证书核对负责，不受这里的缓存影响。
 func (p *Postgres) ResolveRoute(ctx context.Context, id transport.SensorIdentity, token, stream string) (Route, error) {
-	var r Route
-	e := p.tenantRow(ctx, id.TenantID, "SELECT token,tenant_id,sensor_id,registration_id,stream_id,partition_day::text,expires_at,index_name FROM routes WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND token=$4 AND stream_id=$5 AND expires_at>now()",
-		[]any{id.TenantID, id.SensorID, id.RegistrationID, token, stream}, &r.Token, &r.TenantID, &r.SensorID, &r.RegistrationID, &r.StreamID, &r.Partition, &r.ExpiresAt, &r.Index)
-	return r, e
+	key := routeKey{id.TenantID, id.SensorID, id.RegistrationID, token, stream}
+	p.routesMu.Lock()
+	r, known := p.routes[key]
+	p.routesMu.Unlock()
+	if known && time.Now().Before(r.ExpiresAt) {
+		return r, nil
+	}
+	r = Route{}
+	if err := p.tenantRow(ctx, id.TenantID, "SELECT token,tenant_id,sensor_id,registration_id,stream_id,partition_day::text,expires_at,index_name FROM routes WHERE tenant_id=$1 AND sensor_id=$2 AND registration_id=$3 AND token=$4 AND stream_id=$5 AND expires_at>now()",
+		[]any{id.TenantID, id.SensorID, id.RegistrationID, token, stream}, &r.Token, &r.TenantID, &r.SensorID, &r.RegistrationID, &r.StreamID, &r.Partition, &r.ExpiresAt, &r.Index); err != nil {
+		return r, err
+	}
+	p.routesMu.Lock()
+	defer p.routesMu.Unlock()
+	if p.routes == nil || len(p.routes) >= routeCacheLimit {
+		p.routes = map[routeKey]Route{}
+	}
+	p.routes[key] = r
+	return r, nil
 }
 func (p *Postgres) SetSensorActive(ctx context.Context, u model.Principal, id string, active bool, request string) error {
 	return p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
