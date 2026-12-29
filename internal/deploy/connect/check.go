@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/nats-io/nats.go"
@@ -69,6 +70,9 @@ func Check(ctx context.Context, service string, own map[string]string) (string, 
 	if probe == nil {
 		return "", fmt.Errorf("没有 %q 这项服务", service)
 	}
+	if !deploy.Provided(service, own) {
+		return "", errors.New("没有填写这项服务的地址")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*timeout)
 	defer cancel()
 	result, err := probe(ctx)
@@ -81,9 +85,15 @@ func explain(err error) error {
 	var hostname x509.HostnameError
 	var plain tls.RecordHeaderError
 	var dial *net.OpError
+	var refused *pgconn.PgError
 	switch {
 	case err == nil:
 		return nil
+	case errors.As(err, &refused) && (refused.Code == "28P01" || refused.Code == "28000"),
+		strings.HasPrefix(err.Error(), "WRONGPASS"), strings.HasPrefix(err.Error(), "NOAUTH"), errors.Is(err, nats.ErrAuthorization):
+		return errors.New("账号或密码不正确，或者服务不允许这个账号从本机登录")
+	case minio.ToErrorResponse(err).StatusCode == http.StatusForbidden:
+		return errors.New("访问密钥不正确，或者没有访问存储桶的权限")
 	case errors.As(err, &authority):
 		return errors.New("服务证书不是受信任的 CA 签发的，请填写签发该证书的 CA 文件")
 	case errors.As(err, &hostname):
@@ -92,6 +102,8 @@ func explain(err error) error {
 		return errors.New("服务没有启用 TLS，而连接信息要求使用 TLS")
 	case errors.As(err, &dial) && dial.Op == "dial":
 		return fmt.Errorf("连接不上：%w", dial)
+	case errors.Is(err, context.DeadlineExceeded):
+		return errors.New("连接超时，请检查地址和防火墙")
 	}
 	return err
 }

@@ -40,6 +40,9 @@ var externalKeys = map[string][]string{
 	reportPDF:     {"REPORT_PDF_URL"},
 }
 
+// Provided 判断连接信息中是否填写了这项自有服务。
+func Provided(service string, links map[string]string) bool { return external(service, links) }
+
 func external(service string, links map[string]string) bool {
 	return slices.ContainsFunc(externalKeys[service], func(key string) bool { return links[key] != "" })
 }

@@ -26,7 +26,8 @@ ok() { printf '%s 完成%s %s\n' "$GREEN" "$PLAIN" "$*"; }
 warn() { printf '%s 注意%s %s\n' "$YELLOW" "$PLAIN" "$*" >&2; }
 die() { printf '%s 失败%s %s\n' "$RED" "$PLAIN" "$*" >&2; exit 1; }
 # 输出被 head 等命令提前关闭时不算失败。
-trap 'code=$?; [ "$code" = 141 ] || printf "%s 失败%s 第 %s 行的命令没有成功：%s\n" "$RED" "$PLAIN" "$LINENO" "$BASH_COMMAND" >&2' ERR
+report_errors() { trap 'code=$?; [ "$code" = 141 ] || printf "%s 失败%s 第 %s 行的命令没有成功：%s\n" "$RED" "$PLAIN" "$LINENO" "$BASH_COMMAND" >&2' ERR; }
+report_errors
 
 usage() {
   cat <<EOF
@@ -325,6 +326,10 @@ activate() { # 用升级程序完成首次安装，与以后的升级走同一�
 SERVICE_NAMES=(postgres elasticsearch redis nats storage)
 service_label() { case $1 in postgres) echo '数据库 PostgreSQL' ;; elasticsearch) echo '检索 Elasticsearch' ;; redis) echo '缓存 Redis' ;; nats) echo '消息队列 NATS' ;; storage) echo '对象存储（S3 兼容）' ;; esac; }
 service_keys() { case $1 in postgres) echo 'POSTGRES_|MIGRATION_URL' ;; elasticsearch) echo ES_ ;; redis) echo REDIS_ ;; nats) echo NATS_ ;; storage) echo S3_ ;; esac; }
+ask_required() { # 提示 默认值。没有填写时重新询问
+  [ -t 0 ] || die "请在终端中填写，或用 --links 提供连接信息"
+  while ask "$1" "${2:-}"; [ -z "$REPLY" ]; do warn "这一项必须填写"; done
+}
 ask_secret() { # 提示 → REPLY，输入内容不显示
   read -r -s -p "$1：" REPLY || true
   printf '\n'
@@ -332,12 +337,12 @@ ask_secret() { # 提示 → REPLY，输入内容不显示
 link() { [ -z "$2" ] || printf '%s=%s\n' "$1" "$2" >> "$LINKS"; } # 键 值
 ask_tls() { # 键。不使用 TLS 时需要明确确认
   ask '连接使用 TLS 吗（y/n）' y
-  if [[ $REPLY =~ ^[Nn] ]]; then accept_plaintext; link "$1" no; else ask_ca; fi
+  if [[ ! $REPLY =~ ^[Nn] ]]; then ask_ca; elif accept_plaintext; then link "$1" no; else ask_tls "$1"; fi
 }
 accept_plaintext() {
   grep -q '^ALLOW_PLAINTEXT=yes' "$LINKS" && return 0
   warn "不使用 TLS 时，账号、密码和业务数据以明文经过网络"
-  confirm "确认平台与这项服务之间的网络可信吗？" || die "请为服务启用 TLS，或改用随附的容器"
+  confirm "确认平台与这项服务之间的网络可信吗？" || { warn "请先为服务启用 TLS，或改用随附的容器"; return 1; }
   link ALLOW_PLAINTEXT yes
 }
 ask_ca() {
@@ -355,29 +360,30 @@ ask_service() { # 服务。填写后立即核对，不通过时可以重新填�
     sed -i -E "/^($(service_keys "$name"))/d" "$LINKS"
     case $name in
       postgres)
-        ask '地址（主机:端口）' ''; link POSTGRES_ADDRESS "$REPLY"
+        ask_required '地址（主机:端口）'; link POSTGRES_ADDRESS "$REPLY"
         ask '管理账号，用来建立平台的账号和数据库' postgres; link POSTGRES_USER "$REPLY"
         ask_secret 密码; link POSTGRES_PASSWORD "$REPLY"
         ask 数据库名称 starbeacon; link POSTGRES_DATABASE "$REPLY"
         ask_tls POSTGRES_TLS ;;
       elasticsearch)
-        ask '地址，多个节点用逗号分隔，例如 https://es-1:9200,https://es-2:9200' ''; link ES_URL "$REPLY"
-        if [[ $REPLY = *http://* ]]; then accept_plaintext; else ask_ca; fi
+        while ask_required '地址，多个节点用逗号分隔，例如 https://es-1:9200,https://es-2:9200'; [[ $REPLY = *http://* ]] && ! accept_plaintext; do :; done
+        link ES_URL "$REPLY"
+        [[ $REPLY = *http://* ]] || ask_ca
         ask '管理账号，用来签发平台的访问凭据' elastic; link ES_USER "$REPLY"
         ask_secret 密码; link ES_PASSWORD "$REPLY" ;;
       redis)
-        ask '地址（主机:端口）' ''; link REDIS_ADDRESS "$REPLY"
+        ask_required '地址（主机:端口）'; link REDIS_ADDRESS "$REPLY"
         ask '账号，使用默认账号时留空' ''; link REDIS_USER "$REPLY"
         ask_secret 密码; link REDIS_PASSWORD "$REPLY"
         ask_tls REDIS_TLS ;;
       nats)
-        ask '地址，多个节点用逗号分隔，例如 nats-1:4222,nats-2:4222,nats-3:4222' ''; link NATS_ADDRESS "$REPLY"
+        ask_required '地址，多个节点用逗号分隔，例如 nats-1:4222,nats-2:4222,nats-3:4222'; link NATS_ADDRESS "$REPLY"
         ask 账号 ''; link NATS_USER "$REPLY"
         ask_secret 密码; link NATS_PASSWORD "$REPLY"
         ask_tls NATS_TLS ;;
       storage)
-        ask '地址（主机:端口）' ''; link S3_ENDPOINT "$REPLY"
-        ask 访问密钥 ''; link S3_ACCESS_KEY "$REPLY"
+        ask_required '地址（主机:端口）'; link S3_ENDPOINT "$REPLY"
+        ask_required 访问密钥; link S3_ACCESS_KEY "$REPLY"
         ask_secret 私有密钥; link S3_SECRET_KEY "$REPLY"
         ask '原包和取证文件的存储桶，没有时自动建立' starbeacon-evidence; link S3_BUCKET "$REPLY"
         ask '审计归档的存储桶，没有时自动建立' starbeacon-audit; link S3_AUDIT_BUCKET "$REPLY"
@@ -399,7 +405,7 @@ choose_services() {
   for name in "${SERVICE_NAMES[@]}"; do
     printf '\n%s%s%s\n  1) 使用随附的容器\n  2) 使用已有的服务\n' "$BOLD" "$(service_label "$name")" "$PLAIN"
     ask 请选择 1
-    [ "$REPLY" = 2 ] && ask_service "$name"
+    if [ "$REPLY" = 2 ]; then ask_service "$name"; fi
   done
 }
 check_services() { # 使用命令行提供的连接信息时，安装前逐项核对
@@ -835,6 +841,16 @@ uninstall() {
   ok "$TITLE已卸载$([ -n "$PURGE" ] || echo "，配置在 $CONFIG，数据在 $data")"
 }
 
+# 菜单中的一项在子进程中执行，出错后回到菜单。写成 (…) || true 会使 set -e 失效，出错的步骤之后仍会继续执行。
+item() {
+  trap - ERR; set +e
+  (report_errors; set -e; "$@")
+  set -e; report_errors
+}
+export_kit() { ask 保存到 ./starbeacon-probe.json; tool deploy kit --output "$REPLY"; ok "$REPLY"; }
+load_images() { ask 镜像文件 ''; images load "$REPLY"; }
+save_images() { ask 保存到 "./starbeacon-$PRODUCT-images.tar.gz"; images save "$REPLY"; }
+load_parser() { ask 解析组件文件 ''; parser "$REPLY"; }
 menu() {
   INTERACTIVE=1
   while true; do
@@ -844,21 +860,20 @@ menu() {
       if [ "$PRODUCT" = platform ]; then printf '         12) 导出采集器接入文件\n 13) 安装数据包解析组件'; else printf '         12) 升级检测引擎\n 13) 回到升级前的检测引擎'; fi
       printf '\n  0) 退出\n'
       read -r -p "请选择：" REPLY || exit 0
-      # 每一项在子进程中执行，出错后回到菜单。
       case $REPLY in
-        1) (status) ;; 2) (do_upgrade) ;; 3) (do_rollback) ;; 4) (control start) ;; 5) (control stop) ;; 6) (control restart) ;; 7) (do_backup) ;; 8) (do_logs) ;; 9) (diagnose) ;;
-        10) (do_certs) ;; 11) (uninstall) ;;
-        12) if [ "$PRODUCT" = collector ]; then (do_engine); else ask 保存到 ./starbeacon-probe.json; (tool deploy kit --output "$REPLY" && ok "$REPLY"); fi ;;
-        13) if [ "$PRODUCT" = collector ]; then (do_engine rollback); else ask 解析组件文件 ''; (parser "$REPLY"); fi ;;
+        1) item status ;; 2) item do_upgrade ;; 3) item do_rollback ;; 4) item control start ;; 5) item control stop ;; 6) item control restart ;; 7) item do_backup ;; 8) item do_logs ;; 9) item diagnose ;;
+        10) item do_certs ;; 11) item uninstall ;;
+        12) if [ "$PRODUCT" = collector ]; then item do_engine; else item export_kit; fi ;;
+        13) if [ "$PRODUCT" = collector ]; then item do_engine rollback; else item load_parser; fi ;;
         0) exit 0 ;; *) warn "没有这个选项" ;;
-      esac || true
+      esac
     else
       printf '  1) 安装\n  2) 导入离线镜像\n  3) 导出离线镜像\n  0) 退出\n'
       read -r -p "请选择：" REPLY || exit 0
       case $REPLY in
-        1) (do_install) ;; 2) ask 镜像文件 ''; (images load "$REPLY") ;; 3) ask 保存到 "./starbeacon-$PRODUCT-images.tar.gz"; (images save "$REPLY") ;;
+        1) item do_install ;; 2) item load_images ;; 3) item save_images ;;
         0) exit 0 ;; *) warn "没有这个选项" ;;
-      esac || true
+      esac
     fi
   done
 }

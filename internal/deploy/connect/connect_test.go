@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -12,6 +15,10 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/minio/minio-go/v7"
+	"github.com/nats-io/nats.go"
 
 	"github.com/kkx600/StarBeacon/internal/deploy"
 )
@@ -119,5 +126,42 @@ func TestDependenciesArePreparedOnce(t *testing.T) {
 	}
 	if Run(ctx, deploy.Host{Root: t.TempDir()}, nil) == nil {
 		t.Error("没有安装时不应继续")
+	}
+}
+
+// 地址留空时直接说明，不去连接本机的默认位置。
+func TestCheckRequiresAnAddress(t *testing.T) {
+	for _, service := range deploy.ServiceNames {
+		if _, err := Check(t.Context(), service, map[string]string{"POSTGRES_USER": "postgres"}); err == nil || !strings.Contains(err.Error(), "没有填写") {
+			t.Error(service, "没有说明缺少地址", err)
+		}
+	}
+	if _, err := Check(t.Context(), "mysql", nil); err == nil {
+		t.Error("接受了不支持的服务")
+	}
+}
+
+// 安装时最常见的填写错误要给出能直接处理的说明，不显示各服务的英文原文。
+func TestExplainNamesTheMistake(t *testing.T) {
+	for _, item := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("failed to connect: %w", &pgconn.PgError{Code: "28P01"}), "账号或密码不正确"},
+		{fmt.Errorf("failed to connect: %w", &pgconn.PgError{Code: "28000"}), "账号或密码不正确"},
+		{errors.New("WRONGPASS invalid username-password pair or user is disabled."), "账号或密码不正确"},
+		{errors.New("NOAUTH Authentication required."), "账号或密码不正确"},
+		{nats.ErrAuthorization, "账号或密码不正确"},
+		{minio.ErrorResponse{Code: "AccessDenied", StatusCode: http.StatusForbidden}, "访问密钥不正确"},
+		{fmt.Errorf("query: %w", context.DeadlineExceeded), "连接超时"},
+		{&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}, "连接不上"},
+		{&pgconn.PgError{Code: "53300", Message: "too many clients"}, "too many clients"},
+	} {
+		if got := explain(item.err); !strings.Contains(got.Error(), item.want) {
+			t.Errorf("%v 的说明是 %v", item.err, got)
+		}
+	}
+	if explain(nil) != nil {
+		t.Error("没有错误时不应返回说明")
 	}
 }
