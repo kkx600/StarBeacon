@@ -108,15 +108,17 @@ func TestQualityListLimitAndSearchWindow(t *testing.T) {
 		{"&limit=10&page=1000", 10, 1000},
 		{"&limit=50&page=200", 50, 200},
 		{"&limit=100&page=100", 100, 100},
+		{"&limit=10&page=1001", 10, 1001},
+		{"&limit=100&page=10000000", 100, 10000000},
 	} {
 		result, _, _, _, err := qualityQuery(httptest.NewRequest(http.MethodGet, base+tc.query, nil))
 		if err != nil || result.PageSize != tc.limit || result.Page != tc.page {
 			t.Fatal("质量事件页长或页码未保留", tc, result, err)
 		}
 	}
-	for _, query := range []string{"&limit=10&page=1001", "&limit=50&page=201", "&limit=100&page=101"} {
+	for _, query := range []string{"&limit=100&page=10000001", "&page=9223372036854775807", "&page=9223372036854775808"} {
 		if _, _, _, _, err := qualityQuery(httptest.NewRequest(http.MethodGet, base+query, nil)); err == nil {
-			t.Fatal("超出一万条的页码被接受", query)
+			t.Fatal("会溢出的页码被接受", query)
 		}
 	}
 }

@@ -614,7 +614,7 @@ describe('告警检索', () => {
     expect(request.mock.lastCall?.[1].body.page).toBe(1);
     request.mockResolvedValueOnce({ items: [alert], total: 11000, page: 1, page_size: 20 });
     await click('刷新');
-    expect(wrapper.text()).toContain('10,000');
+    expect(wrapper.text()).toContain('共 11,000 条');
     const { length: requestsBeforeResize } = request.mock.calls;
     wrapper.getComponent(AlertTable).getComponent(ListPager).vm.$emit('change', 1, 50);
     await flushPromises();

@@ -303,7 +303,7 @@ describe('全流量工程页面', () => {
       await flushPromises();
       expect(wrapper.find('[data-row-key="flow_1"]').exists()).toBe(true);
       const pager = wrapper.getComponent(ListPager);
-      pager.vm.$emit('change', 1001, 20);
+      pager.vm.$emit('change', 0, 20);
       await flushPromises();
       expect(request).toHaveBeenLastCalledWith(
         '/traffic/search',

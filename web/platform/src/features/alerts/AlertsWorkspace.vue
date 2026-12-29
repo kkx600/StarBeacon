@@ -128,10 +128,7 @@ watch(
         <span v-if="(!pending || refreshing) && !error"
           >匹配告警 <b>{{ formatNumber(result.total) }}</b> 条</span
         >
-        <span class="muted"
-          >{{ formatTime(range.start) }} — {{ formatTime(range.end)
-          }}{{ result.total > 10000 ? ' · 最多浏览前 10,000 条，可缩小时间范围或增加检索条件' : '' }}</span
-        >
+        <span class="muted">{{ formatTime(range.start) }} — {{ formatTime(range.end) }}</span>
       </div>
       <div class="filter-actions">
         <a-button v-if="workflow" :disabled="!checked.length || pending || !!error" @click="openBatch">

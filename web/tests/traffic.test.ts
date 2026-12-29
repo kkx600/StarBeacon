@@ -342,7 +342,8 @@ describe('流量检索页面', () => {
     });
     const wrapper = mount(TrafficWorkspace, { global, attachTo: document.body });
     await flushPromises();
-    expect(wrapper.text()).toContain('最多浏览前 10,000 条');
+    expect(wrapper.text()).toContain('共 11,000 条');
+    expect(wrapper.find('.ant-pagination-options-quick-jumper').exists()).toBe(true);
     const first = request.mock.calls[0]![1].body;
     await wrapper.get('.ant-pagination-next').trigger('click');
     await flushPromises();
@@ -528,7 +529,6 @@ describe('流量请求生命周期', () => {
     for (const [page, size] of [
       [0, 20],
       [1, 25],
-      [501, 20],
       [1.5, 20],
       [1, NaN],
     ])

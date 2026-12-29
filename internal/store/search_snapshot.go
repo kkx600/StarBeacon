@@ -19,7 +19,11 @@ import (
 	"github.com/kkx600/StarBeacon/internal/searchsnapshot"
 )
 
-const snapshotPageSize = 500
+const (
+	snapshotPageSize = 2000
+	// snapshotBytes 限制回测等在内存中处理的事件总量。
+	snapshotBytes = 8 << 20
+)
 const intelligenceSnapshotPageSize = 16
 
 type snapshotShards struct {
@@ -74,7 +78,7 @@ func (s *Elasticsearch) SnapshotEvents(ctx context.Context, tenant, dataset stri
 		if err != nil {
 			return err
 		}
-		if len(encoded) > searchsnapshot.MaxBytes-encodedBytes {
+		if len(encoded) > snapshotBytes-encodedBytes {
 			return searchsnapshot.ErrLimit
 		}
 		encodedBytes += len(encoded)

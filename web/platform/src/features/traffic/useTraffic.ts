@@ -74,8 +74,7 @@ export function useTraffic(protocol = '') {
       !Number.isSafeInteger(value) ||
       !Number.isSafeInteger(size) ||
       value < 1 ||
-      !pageSizeOptions.some(option => option === size) ||
-      value * size > 10000
+      !pageSizeOptions.some(option => option === size)
     )
       return;
     query.value = { ...query.value, page: value, page_size: size };

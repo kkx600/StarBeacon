@@ -126,7 +126,7 @@ describe('质量事件范围与历史回执', () => {
       { kind: 'safe' },
     ])
       expect(() => qualityQuery({ ...form, ...change })).toThrow();
-    expect(() => qualityQuery(form, 501)).toThrow();
+    expect(() => qualityQuery(form, 0)).toThrow();
   });
   it('按选择的每页条数校验回执与一万条检索上限', () => {
     const form = {
@@ -142,7 +142,7 @@ describe('质量事件范围与历史回执', () => {
     expect(readQualityPage(last, q, 'tenant_owned').items).toHaveLength(1);
     expect(() => readQualityPage({ ...last, page_size: 20 }, q, 'tenant_owned')).toThrow();
     expect(() => readQualityPage({ ...last, total: '9992' }, q, 'tenant_owned')).toThrow();
-    expect(() => qualityQuery(form, 1001, 10)).toThrow();
+    expect(qualityQuery(form, 200_000, 10).page).toBe('200000');
   });
   it.each([
     [

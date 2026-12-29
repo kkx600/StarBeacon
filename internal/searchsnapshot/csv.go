@@ -14,10 +14,10 @@ import (
 	"github.com/kkx600/StarBeacon/internal/model"
 )
 
-const MaxRows = 10000
-const MaxBytes = 8 * 1024 * 1024
+const MaxRows = 100_000
+const MaxBytes = 64 << 20
 
-var ErrLimit = errors.New("导出超过 10,000 条或 8 MiB，请缩小时间范围或增加条件")
+var ErrLimit = errors.New("导出超过 100,000 条或 64 MiB，请缩小时间范围或增加条件")
 
 type CSV struct {
 	buffer bytes.Buffer

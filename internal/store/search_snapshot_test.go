@@ -58,7 +58,7 @@ func TestSnapshotUsesStableCursorNewestPITAndMetadataProjection(t *testing.T) {
 					}
 					_, _ = w.Write([]byte(`{"id":"pit_first","_shards":{"total":1,"successful":1,"skipped":0,"failed":0}}`))
 				default:
-					if r.URL.Path != "/_search" || r.URL.Query().Get("allow_partial_search_results") != "false" || body["from"] != nil || body["size"] != float64(500) || body["track_total_hits"] != true {
+					if r.URL.Path != "/_search" || r.URL.Query().Get("allow_partial_search_results") != "false" || body["from"] != nil || body["size"] != float64(snapshotPageSize) || body["track_total_hits"] != true {
 						t.Error("快照分页请求不符合契约")
 					}
 					fields := fmt.Sprint(body["_source"])
@@ -68,7 +68,7 @@ func TestSnapshotUsesStableCursorNewestPITAndMetadataProjection(t *testing.T) {
 					expectedPIT := "pit_first"
 					if searches > 0 {
 						expectedPIT = "pit_latest"
-						if fmt.Sprint(body["search_after"]) != "[499]" {
+						if fmt.Sprint(body["search_after"]) != fmt.Sprintf("[%d]", snapshotPageSize-1) {
 							t.Error("没有使用前页完整排序值")
 						}
 					}
@@ -76,7 +76,7 @@ func TestSnapshotUsesStableCursorNewestPITAndMetadataProjection(t *testing.T) {
 						t.Error("未使用最新快照身份")
 					}
 					hits := []any{}
-					for id := searches * 500; id < min(searches*500+500, 501); id++ {
+					for id := searches * snapshotPageSize; id < min((searches+1)*snapshotPageSize, snapshotPageSize+1); id++ {
 						hit := snapshotHit(id)
 						if dataset == "context" {
 							hit["_index"] = "sb-v2-context-r180-d2026.10.09"
@@ -85,13 +85,13 @@ func TestSnapshotUsesStableCursorNewestPITAndMetadataProjection(t *testing.T) {
 						hits = append(hits, hit)
 					}
 					searches++
-					_ = json.NewEncoder(w).Encode(snapshotBody(501, hits...))
+					_ = json.NewEncoder(w).Encode(snapshotBody(snapshotPageSize+1, hits...))
 				}
 			}))
 			defer server.Close()
 			es, _ := OpenES(server.URL, "")
 			raw, rows, err := es.ExportEvents(context.Background(), "tenant_owned", dataset, snapshotQuery(), func(context.Context) error { checked++; return nil })
-			if err != nil || rows != 501 || len(raw) == 0 || searches != 2 || !closed || checked != 5 {
+			if err != nil || rows != snapshotPageSize+1 || len(raw) == 0 || searches != 2 || !closed || checked != 5 {
 				t.Fatal("快照读取、授权回读或释放未完成", rows, err, searches, closed, checked)
 			}
 		})
@@ -182,7 +182,7 @@ func TestSnapshotRejectsIncompleteOrUntrustedResultsWithoutFile(t *testing.T) {
 		"count_missing":     func(v map[string]any) { delete(v["hits"].(map[string]any)["total"].(map[string]any), "value") },
 		"rows_missing":      func(v map[string]any) { delete(v["hits"].(map[string]any), "hits") },
 		"rows_partial":      func(v map[string]any) { v["hits"].(map[string]any)["hits"] = []any{} },
-		"too_many":          func(v map[string]any) { v["hits"].(map[string]any)["total"].(map[string]any)["value"] = 10001 },
+		"too_many":          func(v map[string]any) { v["hits"].(map[string]any)["total"].(map[string]any)["value"] = 100_001 },
 	}
 	for name, alter := range map[string]func(map[string]any){
 		"foreign_index":   func(h map[string]any) { h["_index"] = "sb-v2-context-r180-d2026.10.09" },

@@ -78,7 +78,6 @@ export function qualityQuery(form: QualityFilters, page = 1, limit = defaultPage
     !Number.isInteger(page) ||
     page < 1 ||
     !pageSizeOptions.some(size => size === limit) ||
-    page > 10000 / limit ||
     (sensor && !isID(sensor)) ||
     (registration && (!isID(registration) || !sensor)) ||
     (form.kind && !(form.kind in qualityEventNames))
@@ -113,7 +112,6 @@ export function readQualityPage(value: unknown, q: QualityQuery, tenant: string)
     !Number.isInteger(page) ||
     page < 1 ||
     !pageSizeOptions.some(size => size === limit) ||
-    page > 10000 / limit ||
     !isRecord(value) ||
     !Array.isArray(value.items) ||
     value.items.length > limit ||

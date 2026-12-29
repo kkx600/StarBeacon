@@ -371,7 +371,7 @@ func ValidateSearch(q *model.SearchRequest) error {
 	if q.PageSize == 0 {
 		q.PageSize = 20
 	}
-	if q.Page < 1 || q.PageSize < 1 || q.PageSize > 100 || q.Page > 10000/q.PageSize {
+	if q.Page < 1 || q.PageSize < 1 || q.PageSize > 100 || q.Page > maxOffset/q.PageSize {
 		return fmt.Errorf("分页超出支持范围")
 	}
 	for _, ip := range []*string{&q.SourceIP, &q.DestinationIP} {
@@ -502,11 +502,28 @@ func (s *Elasticsearch) searchEvents(ctx context.Context, tenant string, q model
 	result.PageSize = q.PageSize
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	boolQuery, e := eventQuery(tenant, q, kinds, extra)
+	cut, deep, part := pageCut{skip: int64(q.Page-1) * int64(q.PageSize)}, false, q
+	if deep = cut.skip+int64(q.PageSize) > resultWindow; deep {
+		var err error
+		if cut, err = s.locatePage(ctx, tenant, stream, q, kinds, extra, runtime, aggregations); err != nil {
+			return result, err
+		}
+		if cut.skip >= cut.total {
+			result.Total, result.Protocols = cut.total, protocolCounts(cut.protocols)
+			return result, nil
+		}
+		part.End, aggregations = cut.end, nil
+	}
+	boolQuery, e := eventQuery(tenant, part, kinds, extra)
 	if e != nil {
 		return result, e
 	}
-	request := map[string]any{"from": (q.Page - 1) * q.PageSize, "size": q.PageSize, "track_total_hits": true, "timeout": "5s", "query": map[string]any{"bool": boolQuery}, "sort": []any{map[string]string{"@timestamp": "desc"}, map[string]string{"event_id": "asc"}}}
+	request := map[string]any{"size": q.PageSize, "track_total_hits": true, "timeout": "5s", "query": map[string]any{"bool": boolQuery}, "sort": eventOrder}
+	if cut.after != nil {
+		request["search_after"] = cut.after
+	} else {
+		request["from"] = cut.skip
+	}
 	if runtime != nil {
 		request["runtime_mappings"] = runtime
 	}
@@ -514,7 +531,27 @@ func (s *Elasticsearch) searchEvents(ctx context.Context, tenant string, q model
 		request["aggs"] = aggregations
 	}
 	body, _ := json.Marshal(request)
-	return s.readEventPage(ctx, tenant, q, stream, kinds, body)
+	result, e = s.readEventPage(ctx, tenant, part, stream, kinds, body, cut.skip)
+	if e == nil && deep {
+		result.Total, result.Protocols = cut.total, protocolCounts(cut.protocols)
+	}
+	return result, e
+}
+
+func protocolCounts(buckets []protocolBucket) []model.ProtocolCount {
+	var out []model.ProtocolCount
+	unrecognized := int64(0)
+	for _, bucket := range buckets {
+		if bucket.Key == "failed" || bucket.Key == "unknown" {
+			unrecognized += bucket.Count
+			continue
+		}
+		out = append(out, model.ProtocolCount{Protocol: bucket.Key, Count: bucket.Count})
+	}
+	if unrecognized > 0 {
+		out = append(out, model.ProtocolCount{Count: unrecognized})
+	}
+	return out
 }
 
 // protocolAliases 把页面显示和习惯叫法换成检测引擎的协议标识。
@@ -584,15 +621,10 @@ func eventQuery(tenant string, q model.SearchRequest, kinds []string, extra []an
 	return boolQuery, nil
 }
 
-func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q model.SearchRequest, stream string, kinds []string, body []byte) (model.SearchResult, error) {
+func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q model.SearchRequest, stream string, kinds []string, body []byte, skip int64) (model.SearchResult, error) {
 	result := model.SearchResult{Items: []model.Alert{}, Page: q.Page, PageSize: q.PageSize}
 	var decoded struct {
-		TimedOut *bool `json:"timed_out"`
-		Shards   struct {
-			Total      *int `json:"total"`
-			Successful *int `json:"successful"`
-			Failed     *int `json:"failed"`
-		} `json:"_shards"`
+		partialSearch
 		Hits struct {
 			Total struct {
 				Value    *int64 `json:"value"`
@@ -606,10 +638,7 @@ func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q mode
 		} `json:"hits"`
 		Aggregations struct {
 			Protocols struct {
-				Buckets []struct {
-					Key   string `json:"key"`
-					Count int64  `json:"doc_count"`
-				} `json:"buckets"`
+				Buckets []protocolBucket `json:"buckets"`
 			} `json:"protocols"`
 		} `json:"aggregations"`
 	}
@@ -619,11 +648,11 @@ func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q mode
 		return result, e
 	}
 	// HTTP 成功不代表检索完整；无匹配索引与不可用索引须分别处理。
-	if decoded.TimedOut == nil || *decoded.TimedOut || decoded.Shards.Total == nil || *decoded.Shards.Total < 0 || decoded.Shards.Successful == nil || *decoded.Shards.Successful != *decoded.Shards.Total || decoded.Shards.Failed == nil || *decoded.Shards.Failed != 0 || decoded.Hits.Total.Value == nil || *decoded.Hits.Total.Value < 0 || decoded.Hits.Total.Relation != "eq" || decoded.Hits.Hits == nil {
+	if !decoded.complete() || decoded.Hits.Total.Value == nil || *decoded.Hits.Total.Value < 0 || decoded.Hits.Total.Relation != "eq" || decoded.Hits.Hits == nil {
 		return result, fmt.Errorf("事件检索结果不完整，不能确认命中数量")
 	}
 	total := *decoded.Hits.Total.Value
-	expected := min(int64(q.PageSize), max(total-int64((q.Page-1)*q.PageSize), 0))
+	expected := min(int64(q.PageSize), max(total-skip, 0))
 	if int64(len(decoded.Hits.Hits)) != expected {
 		return result, fmt.Errorf("事件检索分页结果与精确计数不一致")
 	}
@@ -643,16 +672,6 @@ func (s *Elasticsearch) readEventPage(ctx context.Context, tenant string, q mode
 		result.Items = append(result.Items, h.Source)
 	}
 	result.Total = total
-	unrecognized := int64(0)
-	for _, bucket := range decoded.Aggregations.Protocols.Buckets {
-		if bucket.Key == "failed" || bucket.Key == "unknown" {
-			unrecognized += bucket.Count
-			continue
-		}
-		result.Protocols = append(result.Protocols, model.ProtocolCount{Protocol: bucket.Key, Count: bucket.Count})
-	}
-	if unrecognized > 0 {
-		result.Protocols = append(result.Protocols, model.ProtocolCount{Count: unrecognized})
-	}
+	result.Protocols = protocolCounts(decoded.Aggregations.Protocols.Buckets)
 	return result, nil
 }

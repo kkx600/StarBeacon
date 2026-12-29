@@ -148,7 +148,7 @@ onScopeDispose(cancel);
       <a-alert
         type="info"
         show-icon
-        message="导出当前条件下的全部结果，最多 10,000 条或 8 MiB，超出时请缩小范围。不含原始载荷和原包。"
+        message="导出当前条件下的全部结果，最多 100,000 条或 64 MiB，超出时请缩小范围。不含原始载荷和原包。"
       />
       <p class="export-notice">
         CSV 使用 UTF-8；公式前缀和超过 15

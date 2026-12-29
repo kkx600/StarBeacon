@@ -299,7 +299,7 @@ func TestSearchExportRealFailuresRevocationAndDistributedQuota(t *testing.T) {
 		if mode.Load() == 1 {
 			body["timed_out"] = true
 		} else {
-			body["hits"].(map[string]any)["total"].(map[string]any)["value"] = 10001
+			body["hits"].(map[string]any)["total"].(map[string]any)["value"] = 100_001
 		}
 		raw, err := json.Marshal(body)
 		if err != nil {

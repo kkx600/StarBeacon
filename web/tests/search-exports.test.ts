@@ -283,7 +283,7 @@ describe('检索导出弹窗交互', () => {
     expect(document.body.textContent).not.toContain('导出检索结果');
     await wrapper.setProps({ disabled: false });
     await click('导出');
-    expect(document.body.textContent).toContain('10,000 条');
+    expect(document.body.textContent).toContain('100,000 条');
     expect(document.body.textContent).toContain('不含原始载荷');
     download.mockResolvedValueOnce({ blob: new NativeBlob([csv]), rows: 501 });
     await click('导出CSV');

@@ -78,7 +78,7 @@ const reason = (key: string) =>
             同一次持续限制合并记录：首次出现、出现新原因时各一条，持续存在时每小时提醒一条，连续 5
             分钟没有增量后记录结束。
           </p>
-          <p>事件异步入库，最多检索前 10,000 条。</p>
+          <p>事件异步入库，刚发生的事件可能稍后才能查到。</p>
           <p>采样缺失、计数器复位和外部 EVE 的检测覆盖需要独立核对。</p></PageHelp
         >
       </div>
@@ -116,7 +116,7 @@ const reason = (key: string) =>
         v-if="result"
         :page="result.page"
         :page-size="result.page_size"
-        :total="Math.min(Number(result.total), 10000)"
+        :total="Number(result.total)"
         @change="(page, size) => emit('page', page, size)"
       />
     </StatePanel>

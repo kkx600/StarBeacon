@@ -93,7 +93,7 @@ const selection = computed<TableProps<Alert>['rowSelection']>(() =>
   <ListPager
     :page="result.page"
     :page-size="result.page_size"
-    :total="Math.min(result.total, 10000)"
+    :total="result.total"
     @change="(page, size) => emit('page', page, size)"
   />
 </template>

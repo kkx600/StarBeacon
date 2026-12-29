@@ -62,7 +62,7 @@ func qualityQuery(r *http.Request) (model.SearchRequest, string, string, string,
 func (a *API) qualityEvents(w http.ResponseWriter, r *http.Request) {
 	q, sensor, registration, kind, err := qualityQuery(r)
 	if err != nil {
-		httpapi.Fail(w, r, 400, "invalid_quality_query", "请核对时间窗口、探针、注册代次、事件类型和分页。时间须在 2000—2100 年内，窗口最多 31 天，最多检索前 10000 条。"+errListLimit.Error())
+		httpapi.Fail(w, r, 400, "invalid_quality_query", "请核对时间窗口、探针、注册代次、事件类型和分页。时间须在 2000—2100 年内，窗口最多 31 天。"+errListLimit.Error())
 		return
 	}
 	if a.ES == nil {

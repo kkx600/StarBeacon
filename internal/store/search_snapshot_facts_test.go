@@ -40,7 +40,7 @@ func TestSnapshotFactsProjectionBoundsAndCleanup(t *testing.T) {
 				source["destination"] = map[string]any{"ip": "198.51.100.2", "port": 443}
 				source["rule"] = map[string]any{"id": "1000001"}
 				if mode == "byte_limit" {
-					source["http"] = map[string]any{"path": strings.Repeat("x", searchsnapshot.MaxBytes)}
+					source["http"] = map[string]any{"path": strings.Repeat("x", snapshotBytes)}
 				}
 				total := 1
 				if mode == "row_limit" {

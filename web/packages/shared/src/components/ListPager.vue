@@ -84,6 +84,7 @@ function changeSize(value: unknown) {
       :page-size-options="pageSizeOptions.map(String)"
       :show-total="totalText"
       :disabled="disabled"
+      :show-quick-jumper="(total ?? 0) > pageSize * 10"
       show-size-changer
       size="small"
       @change="changePage"

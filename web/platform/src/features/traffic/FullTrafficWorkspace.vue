@@ -150,12 +150,7 @@ function reset() {
   applied.value = flowQuery(fields, Date.now(), defaultPageSize);
 }
 function changePage(page: number, size: number) {
-  if (
-    page >= 1 &&
-    Number.isSafeInteger(page) &&
-    pageSizeOptions.some(option => option === size) &&
-    page * size <= 10000
-  )
+  if (page >= 1 && Number.isSafeInteger(page) && pageSizeOptions.some(option => option === size))
     applied.value = { ...applied.value, page, page_size: size };
 }
 function revokeFile() {
@@ -344,7 +339,7 @@ onScopeDispose(stopDownload);
     <ListPager
       :page="result.page"
       :page-size="result.page_size"
-      :total="Math.min(result.total, 10000)"
+      :total="result.total"
       :disabled="pending || !!error"
       @change="changePage"
     />

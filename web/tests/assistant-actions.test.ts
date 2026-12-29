@@ -95,9 +95,7 @@ describe('助手操作建议', () => {
     request.mockResolvedValue(devices(300));
     const wrapper = await card(block);
     button('核对并执行').click();
-    await vi.waitFor(() =>
-      expect(document.body.textContent).toContain('没有就绪、并且允许这个时长的联动设备'),
-    );
+    await vi.waitFor(() => expect(document.body.textContent).toContain('没有就绪、并且允许这个时长的联动设备'));
     expect(button('确认执行').disabled).toBe(true);
     wrapper.unmount();
     document.body.innerHTML = '';

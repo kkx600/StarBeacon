@@ -87,10 +87,7 @@ watch(
         <span
           >匹配 <b>{{ formatNumber(result.total) }}</b> 条</span
         >
-        <span class="muted"
-          >{{ formatTime(range.start) }} — {{ formatTime(range.end)
-          }}{{ result.total > 10000 ? ' · 最多浏览前 10,000 条' : '' }}</span
-        >
+        <span class="muted">{{ formatTime(range.start) }} — {{ formatTime(range.end) }}</span>
       </div>
     </div>
     <StatePanel
@@ -104,7 +101,7 @@ watch(
     <ListPager
       :page="result.page"
       :page-size="result.page_size"
-      :total="error ? 0 : Math.min(result.total, 10000)"
+      :total="error ? 0 : result.total"
       :disabled="pending || !!error"
       @change="page"
     />
