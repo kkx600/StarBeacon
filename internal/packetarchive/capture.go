@@ -57,9 +57,12 @@ func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.D
 	var countersAt time.Time
 	var durablePackets, durableTruncated uint64
 	var socketDrops *uint64
+	// 按规则不写盘的报文已经处理完，计入已处理数，不算采集缺口。
+	var skipped uint64
+	skip := s.skipPolicy()
 	recordCounters := func(current *uint64) {
 		countersAt, socketDrops = now().UTC(), current
-		durablePackets = sealedPackets + pending.Recorder.Capture.Packets
+		durablePackets = sealedPackets + pending.Recorder.Capture.Packets + skipped
 		durableTruncated = sealedTruncated + pending.Recorder.Capture.TruncatedPackets
 	}
 	progress := func(state, code string) {
@@ -89,7 +92,7 @@ func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.D
 			return e
 		}
 		recordCounters(current)
-		sealedPackets, sealedTruncated = durablePackets, durableTruncated
+		sealedPackets, sealedTruncated, skipped = durablePackets, durableTruncated, 0
 		progress("sealed", "")
 		baseline, baseErr = current, counterErr
 		// 当前读取失败不能被 Seal 的成功状态覆盖为已观测计数。
@@ -144,6 +147,7 @@ func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.D
 			}
 			recordCounters(current)
 			progress("capturing", "")
+			skip = s.skipPolicy()
 		}
 		if readErr != nil {
 			continue
@@ -151,6 +155,12 @@ func CapturePackets(ctx context.Context, s *Spool, header Capture, rotate time.D
 		if ci.CaptureLength != len(data) || len(data) < 1 {
 			_ = pending.Abort("capture_record_invalid")
 			return ErrIntegrity
+		}
+		if skip != nil {
+			if frame := retentionFlow(data, vlan); frame.key.A.IsValid() && skip.Skips(frame.key.A, frame.key.B) {
+				skipped++
+				continue
+			}
 		}
 		if ci.CaptureLength > SnapLength {
 			data = data[:SnapLength]

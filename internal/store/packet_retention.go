@@ -90,5 +90,8 @@ func qualifyPacketRetention(ctx context.Context, tx pgx.Tx, tenant, sensor, regi
 		health.CommandSignerSHA256 != control.Digest(signer.Public().(ed25519.PublicKey)) || !status.Configuration.Matches(change) {
 		return packetarchive.ErrRetentionConflict
 	}
+	if len(change.Policy.Rules) > 0 && !status.RulesSupported {
+		return packetarchive.ErrRetentionRules
+	}
 	return nil
 }

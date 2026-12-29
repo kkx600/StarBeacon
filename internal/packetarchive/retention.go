@@ -16,6 +16,7 @@ import (
 
 	"github.com/gopacket/gopacket"
 	"github.com/gopacket/gopacket/pcapgo"
+	"github.com/kkx600/StarBeacon/internal/packetpolicy"
 )
 
 type retentionFlowState struct {
@@ -26,9 +27,12 @@ type retentionFlowState struct {
 	synSeen    bool
 	synAt      time.Time
 	protected  bool
-	alert      bool
-	plain      plainRetentionFlow
-	ftpData    bool
+	// rule 是匹配的自定义规则，kept 是按规则已经保留的字节数。
+	rule    *packetpolicy.Rule
+	kept    [2]uint64
+	alert   bool
+	plain   plainRetentionFlow
+	ftpData bool
 }
 
 func (f *retentionFlowState) protocol() string {
@@ -132,7 +136,7 @@ func walkRetention(ctx context.Context, source *os.File, c Capture, policy Reten
 				active[frame.key] = index
 				flows = append(flows, retentionFlowState{
 					RetentionSession: RetentionSession{flowKey: frame.key, FirstPacket: order, StartedAt: stamp, EndedAt: stamp, PolicyRevision: policy.Revision},
-					protected:        classify && retentionProtects(policy, frame.key),
+					protected:        classify && policy.Listed(frame.key.A.Addr(), frame.key.B.Addr()),
 				})
 			}
 			flow := &flows[index]
@@ -199,6 +203,25 @@ func bindRetentionAlerts(flows []retentionFlowState, alerts []retentionAlert) {
 			}
 		}
 	}
+}
+
+// retains 先看自定义规则，没有匹配时按留存策略处理。
+func retains(mark retentionMark, flow *retentionFlowState, policy RetentionPolicy) bool {
+	if flow.rule == nil {
+		return policy.Mode == RetentionFull || policy.Mode == RetentionSmart && retainSmart(mark, flow, policy)
+	}
+	switch flow.rule.Keep {
+	case packetpolicy.KeepAll:
+		return true
+	case packetpolicy.KeepPrefix:
+		// 按报文字节计数，不依赖序号，捕获前就已建立的长连接同样有上限。
+		if flow.kept[mark.direction] >= uint64(flow.rule.Bytes) {
+			return false
+		}
+		flow.kept[mark.direction] += mark.size
+		return true
+	}
+	return false
 }
 
 func retainSmart(mark retentionMark, flow *retentionFlowState, policy RetentionPolicy) bool {
@@ -397,15 +420,11 @@ func rewriteRetained(ctx context.Context, in, out *os.File, c Capture, flows []r
 			summary.UnclassifiedRetainedBytes += mark.size
 		} else {
 			flow := &flows[mark.flow]
-			if policy.Mode == RetentionAlertOnly {
-				if !flow.alert {
-					return nil
-				}
-			} else {
-				preserve := flow.alert || flow.protected
-				if !preserve && !retainSmart(mark, flow, policy) {
-					return nil
-				}
+			preserve := flow.alert || flow.protected && policy.Mode != RetentionAlertOnly
+			if !preserve && !retains(mark, flow, policy) {
+				return nil
+			}
+			if policy.Mode == RetentionSmart {
 				if dedupWindow > 0 && !mark.uncertain && info.Length == info.CaptureLength &&
 					mirrors.duplicate(hasher.sum(frame), mark.stamp, dedupWindow, preserve) {
 					summary.DuplicateBytes += mark.size
@@ -447,7 +466,7 @@ func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.
 	summary := plan.summary(capture)
 	capture.Retention = &summary
 	fallback := func(reason string) (Capture, []RetentionSession, *os.File, error) {
-		summary.Mode, summary.Degradation = RetentionFull, reason
+		summary.Mode, summary.Degradation, summary.Rules = RetentionFull, reason, 0
 		summary.UnclassifiedBytes, summary.UnclassifiedRetainedBytes = capture.PacketBytes, capture.PacketBytes
 		_, err := raw.Seek(0, io.SeekStart)
 		return capture, nil, raw, err
@@ -459,7 +478,8 @@ func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.
 		return capture, nil, nil, ErrIntegrity
 	}
 	var alerts []retentionAlert
-	if plan.Policy.Mode != RetentionFull {
+	untouched := plan.Policy.Mode == RetentionFull && len(plan.Policy.Rules) == 0
+	if !untouched {
 		var err error
 		alerts, err = s.retentionAlerts(capture, plan.AlertCutoff)
 		if errors.Is(err, errAlertGap) {
@@ -486,8 +506,9 @@ func (s *Spool) finalizeRetention(ctx context.Context, row LocalRecord, raw *os.
 	bindFTPData(flows)
 	for i := range flows {
 		flows[i].Protocol = flows[i].protocol()
+		flows[i].rule = plan.Policy.Match(flows[i].A, flows[i].B, flows[i].Transport, flows[i].Protocol)
 	}
-	if plan.Policy.Mode == RetentionFull {
+	if untouched {
 		summary.UnclassifiedRetainedBytes = summary.UnclassifiedBytes
 		for i := range flows {
 			flows[i].RetainedBytes = flows[i].OriginalBytes

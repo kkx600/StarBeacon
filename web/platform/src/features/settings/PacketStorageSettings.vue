@@ -236,6 +236,7 @@ onScopeDispose(() => {
         :observation="sensor.status.configuration"
         :disabled="!sensor.can_apply || !!tracked || !!error"
         :saving="saving"
+        :rules-supported="sensor.status.rules_supported"
         remote
         @save="apply"
       />

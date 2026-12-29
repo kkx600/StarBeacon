@@ -41,6 +41,7 @@ export interface PacketRetention {
   unclassified_retained_bytes: number;
   duplicate_bytes: number;
   omitted_sessions?: number;
+  rules?: number;
   degradation?: string;
 }
 export const retentionPolicyLabels = { smart: '智能留存', full: '完整保存', alert_only: '只存告警相关' } as const;
@@ -252,7 +253,8 @@ function validRetention(retention: PacketRetention) {
     size(retention.unclassified_bytes, retention.original_bytes) &&
     size(retention.unclassified_retained_bytes, Math.min(retention.unclassified_bytes, retention.retained_bytes)) &&
     size(retention.duplicate_bytes, retention.original_bytes - retention.retained_bytes) &&
-    (retention.mode !== 'full' || retention.retained_bytes === retention.original_bytes) &&
+    (retention.rules === undefined || size(retention.rules, 32)) &&
+    (retention.mode !== 'full' || !!retention.rules || retention.retained_bytes === retention.original_bytes) &&
     (retention.omitted_sessions === undefined || size(retention.omitted_sessions, retention.unclassified_bytes)) &&
     (retention.degradation === undefined || Object.hasOwn(retentionDegradations, retention.degradation))
   );

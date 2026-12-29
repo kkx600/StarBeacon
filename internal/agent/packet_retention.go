@@ -25,7 +25,7 @@ func (p *PacketArchiveController) retentionStatus() packetpolicy.Status {
 	if !p.retentionManaged() {
 		return status
 	}
-	status.State = "unavailable"
+	status.State, status.RulesSupported = "unavailable", true
 	status.QuotaBytes = strconv.FormatInt(p.Spool.Quota, 10)
 	status.SegmentBytes = strconv.FormatInt(p.Spool.SegmentBytes, 10)
 	status.RotateSeconds = int(p.Config.PacketRotateInterval / time.Second)

@@ -20,7 +20,7 @@ const (
 	Full        = "full"
 	AlertOnly   = "alert_only"
 	MaxRevision = 1<<53 - 1
-	MaxBytes    = 16 * 1024
+	MaxBytes    = 32 * 1024
 )
 
 const (
@@ -58,6 +58,8 @@ type Policy struct {
 	DedupMillis    *int           `json:"dedup_millis,omitempty"`
 	Protect        []netip.Prefix `json:"protect,omitempty"`
 	Observe        []netip.Prefix `json:"observe,omitempty"`
+	// Rules 按顺序匹配，没有匹配时使用 Mode。
+	Rules []Rule `json:"rules,omitempty"`
 }
 
 func ValidMode(mode string) bool {
@@ -70,26 +72,15 @@ func (p Policy) Valid() bool {
 		p.DedupMillis == nil || *p.DedupMillis != 0 && (*p.DedupMillis < 10 || *p.DedupMillis > 500) {
 		return false
 	}
-	for _, list := range [][]netip.Prefix{p.Protect, p.Observe} {
-		if len(list) > 128 {
-			return false
-		}
-		seen := make(map[netip.Prefix]bool, len(list))
-		for _, prefix := range list {
-			if !prefix.IsValid() || prefix.Addr().Is4In6() || prefix.Masked() != prefix || seen[prefix] {
-				return false
-			}
-			seen[prefix] = true
-		}
-	}
-	return true
+	return validPrefixes(p.Protect, 128) && validPrefixes(p.Observe, 128) &&
+		validRules(p.Rules)
 }
 
 func (a Policy) Equal(b Policy) bool {
 	return a.EncryptedBytes != nil && b.EncryptedBytes != nil && a.DedupMillis != nil && b.DedupMillis != nil &&
 		a.NetworkDomain == b.NetworkDomain && a.Mode == b.Mode && a.Revision == b.Revision &&
 		*a.EncryptedBytes == *b.EncryptedBytes && a.PlainBytes == b.PlainBytes && *a.DedupMillis == *b.DedupMillis &&
-		slices.Equal(a.Protect, b.Protect) && slices.Equal(a.Observe, b.Observe)
+		slices.Equal(a.Protect, b.Protect) && slices.Equal(a.Observe, b.Observe) && slices.EqualFunc(a.Rules, b.Rules, Rule.equal)
 }
 
 // Change 绑定已观察的修订和内容，避免同一修订的不同内容被覆盖。
@@ -100,7 +91,7 @@ type Change struct {
 }
 
 func (p *Change) UnmarshalJSON(raw []byte) error {
-	fields := []string{"expected_revision", "expected_sha256", "policy", "network_domain", "revision", "mode", "encrypted_bytes", "plain_bytes", "dedup_millis", "protect", "observe"}
+	fields := []string{"expected_revision", "expected_sha256", "policy", "network_domain", "revision", "mode", "encrypted_bytes", "plain_bytes", "dedup_millis", "protect", "observe", "rules", "networks", "ports", "protocols", "keep", "bytes"}
 	if contract.JSONFields(string(raw), fields, MaxBytes) != nil {
 		return ErrInput
 	}
@@ -172,6 +163,8 @@ type Status struct {
 	QuotaBytes    string       `json:"quota_bytes"`
 	SegmentBytes  string       `json:"segment_bytes"`
 	RotateSeconds int          `json:"rotate_seconds"`
+	// RulesSupported 由支持自定义规则的采集器上报，旧版本收到规则会拒绝整份策略。
+	RulesSupported bool `json:"rules_supported,omitempty"`
 }
 
 func (s Status) Valid() bool {

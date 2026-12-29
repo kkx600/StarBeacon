@@ -98,6 +98,8 @@ func packetRetentionError(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.Fail(w, r, 403, "forbidden", err.Error())
 	case errors.Is(err, packetarchive.ErrRetentionConflict):
 		httpapi.Fail(w, r, 409, "packet_retention_changed", "采集器配置已变化、离线或签名能力未就绪，请刷新后核对")
+	case errors.Is(err, packetarchive.ErrRetentionRules):
+		httpapi.Fail(w, r, 409, "packet_retention_rules_unsupported", err.Error())
 	default:
 		operationError(w, r, err)
 	}

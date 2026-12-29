@@ -84,7 +84,8 @@ const unsealed = computed(() => (props.record ? packetUnsealed(props.record) : f
           >
           <template v-if="capture.retention">
             <a-descriptions-item label="留存方式" :span="2">
-              {{ retentionPolicyLabels[capture.retention.mode] }} ·
+              {{ retentionPolicyLabels[capture.retention.mode]
+              }}{{ capture.retention.rules ? `，${capture.retention.rules} 条自定义规则` : '' }} ·
               {{ formatBytes(capture.retention.original_bytes) }} → {{ formatBytes(capture.retention.retained_bytes) }}
               <template v-if="capture.retention.retained_bytes < capture.retention.original_bytes">
                 · 按策略截断</template

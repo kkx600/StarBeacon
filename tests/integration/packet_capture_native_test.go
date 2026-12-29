@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -222,15 +223,19 @@ func verifyNativeRetention(t *testing.T, ctx context.Context, collectorHTTP, pla
 		}
 		return <-ports
 	}
-	for index, mode := range []string{packetarchive.RetentionSmart, packetarchive.RetentionFull, packetarchive.RetentionAlertOnly} {
+	// 最后一轮在完整保存上叠加自定义规则，只留每个方向的开头部分。
+	for index, mode := range []string{packetarchive.RetentionSmart, packetarchive.RetentionFull, packetarchive.RetentionAlertOnly, packetarchive.RetentionFull} {
 		revision := uint64(index + 2)
 		var status packetpolicy.Status
 		collectorHTTP.request("GET", "/packet-retention", "", nil, &status, 200)
-		if status.Configuration == nil || status.Configuration.Policy.Revision != revision-1 || !status.Valid() {
+		if status.Configuration == nil || status.Configuration.Policy.Revision != revision-1 || !status.Valid() || !status.RulesSupported {
 			t.Fatalf("采集器当前留存观测无效 %+v", status)
 		}
 		next := status.Configuration.Policy
 		next.Revision, next.Mode = revision, mode
+		if index == 3 {
+			next.Rules = []packetpolicy.Rule{{Protocols: []string{"http"}, Keep: packetpolicy.KeepPrefix, Bytes: 8 << 10}}
+		}
 		change := packetpolicy.Change{ExpectedRevision: revision - 1, ExpectedSHA256: status.Configuration.SHA256, Policy: next}
 		var taskID string
 		origin := "file"
@@ -246,11 +251,11 @@ func verifyNativeRetention(t *testing.T, ctx context.Context, collectorHTTP, pla
 			}
 			collectorHTTP.request("PUT", "/packet-retention", "", change, nil, 409)
 			origin = "local"
-		case 1:
+		case 1, 3:
 			var submitted struct {
 				TaskID string `json:"task_id"`
 			}
-			platformHTTP.request("POST", "/sensors/"+sensor+"/packet-retention", "native-packet-retention-v3", change, &submitted, 202)
+			platformHTTP.request("POST", "/sensors/"+sensor+"/packet-retention", fmt.Sprintf("native-packet-retention-v%d", revision), change, &submitted, 202)
 			taskID, origin = submitted.TaskID, "platform"
 			if taskID == "" {
 				t.Fatal("平台没有创建签名任务")
@@ -265,7 +270,7 @@ func verifyNativeRetention(t *testing.T, ctx context.Context, collectorHTTP, pla
 			})
 			// 同一个提交在已经生效后重试仍得到原任务。
 			var retry map[string]string
-			platformHTTP.request("POST", "/sensors/"+sensor+"/packet-retention", "native-packet-retention-v3", change, &retry, 202)
+			platformHTTP.request("POST", "/sensors/"+sensor+"/packet-retention", fmt.Sprintf("native-packet-retention-v%d", revision), change, &retry, 202)
 			if retry["task_id"] != taskID {
 				t.Fatal("留存下发重试产生了新任务")
 			}
@@ -285,7 +290,7 @@ func verifyNativeRetention(t *testing.T, ctx context.Context, collectorHTTP, pla
 						row.Status.Configuration.Policy.Mode != mode || row.Status.ReservedBytes == nil || storage.Warm == nil {
 						t.Fatalf("配置来源或热温用量失真 %+v", row.Status)
 					}
-					if index < 2 && !row.Status.Configuration.Policy.Equal(change.Policy) {
+					if origin != "file" && !row.Status.Configuration.Policy.Equal(change.Policy) {
 						t.Fatal("平台显示的实际配置不同于已提交参数")
 					}
 					t.Logf("留存策略同步实测 修订 %d，来源 %s，模式 %s", revision, origin, mode)
@@ -328,7 +333,7 @@ func verifyNativeRetention(t *testing.T, ctx context.Context, collectorHTTP, pla
 		})
 		capture := archive.Manifest.Capture
 		summary := capture.Retention
-		if archive.Manifest.Encoding.Schema != packetarchive.PackedSchema || summary == nil || summary.PolicyRevision != revision || summary.Mode != mode || summary.NetworkDomain != "docker_capture_pilot" ||
+		if archive.Manifest.Encoding.Schema != packetarchive.PackedSchema || summary == nil || summary.PolicyRevision != revision || summary.Mode != mode || summary.Rules != len(next.Rules) || summary.NetworkDomain != "docker_capture_pilot" ||
 			summary.Degradation != "" || capture.KernelDrops == nil || *capture.KernelDrops != 0 {
 			t.Fatalf("实际归档的模式、修订或捕获计数有误 %+v／%+v", summary, capture)
 		}
@@ -351,6 +356,13 @@ func verifyNativeRetention(t *testing.T, ctx context.Context, collectorHTTP, pla
 				t.Fatalf("实际明文大传输未按策略裁剪 %+v", normal)
 			}
 		case packetarchive.RetentionFull:
+			if len(next.Rules) > 0 {
+				// 报文整帧保留，网卡合并后的单帧可达 64 KiB。
+				if normal.State != "policy_truncated" || normal.RetainedBytes < 8<<10 || normal.RetainedBytes > 2*(8<<10+64<<10) {
+					t.Fatalf("自定义规则没有按每个方向的上限保留 %+v", normal)
+				}
+				break
+			}
 			if normal.State != "retained" || normal.RetainedBytes != normal.OriginalBytes {
 				t.Fatalf("完整保存遗漏了实际报文 %+v", normal)
 			}

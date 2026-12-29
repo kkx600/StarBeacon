@@ -3,7 +3,6 @@ package packetarchive
 import (
 	"encoding/json"
 	"io"
-	"net/netip"
 	"time"
 
 	"github.com/kkx600/StarBeacon/internal/contract"
@@ -50,22 +49,11 @@ func readRetentionPolicy(path string) (RetentionPolicy, error) {
 	if err != nil {
 		return policy, err
 	}
-	fields := []string{"network_domain", "revision", "mode", "encrypted_bytes", "plain_bytes", "dedup_millis", "protect", "observe"}
+	fields := []string{"network_domain", "revision", "mode", "encrypted_bytes", "plain_bytes", "dedup_millis", "protect", "observe", "rules", "networks", "ports", "protocols", "keep", "bytes"}
 	if contract.JSONFields(string(raw), fields, maxPolicyBytes) != nil || json.Unmarshal(raw, &policy) != nil || !policy.Valid() {
 		return policy, ErrIntegrity
 	}
 	return policy, nil
-}
-
-func retentionProtects(p RetentionPolicy, key flowKey) bool {
-	for _, list := range [][]netip.Prefix{p.Protect, p.Observe} {
-		for _, prefix := range list {
-			if prefix.Contains(key.A.Addr()) || prefix.Contains(key.B.Addr()) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // 保留摘要只描述成功写入热段的字节。网卡截断和丢包仍由原捕获字段说明。
@@ -81,6 +69,8 @@ type RetentionSummary struct {
 	DuplicateBytes            uint64 `json:"duplicate_bytes"`
 	OmittedSessions           uint64 `json:"omitted_sessions,omitempty"`
 	Degradation               string `json:"degradation,omitempty"`
+	// Rules 是参与裁剪的自定义规则数。
+	Rules int `json:"rules,omitempty"`
 }
 
 type RetentionSession struct {
@@ -128,7 +118,7 @@ func (r RetentionSummary) valid(c Capture) bool {
 		r.RetainedBytes == c.PacketBytes && r.DuplicateBytes <= r.OriginalBytes-r.RetainedBytes &&
 		r.UnclassifiedBytes <= r.OriginalBytes && r.UnclassifiedRetainedBytes <= r.UnclassifiedBytes &&
 		r.UnclassifiedRetainedBytes <= r.RetainedBytes && r.OmittedSessions <= r.UnclassifiedBytes &&
-		(r.Mode != RetentionFull || r.OriginalPackets == c.Packets && r.OriginalBytes == r.RetainedBytes)
+		r.Rules >= 0 && (r.Mode != RetentionFull || r.Rules > 0 || r.OriginalPackets == c.Packets && r.OriginalBytes == r.RetainedBytes)
 }
 
 func (m Manifest) validRetention() bool {
@@ -223,10 +213,10 @@ func (p sealPlan) rawFallback() bool {
 }
 
 func (p sealPlan) summary(c Capture) RetentionSummary {
-	mode := p.Policy.Mode
+	mode, rules := p.Policy.Mode, len(p.Policy.Rules)
 	if p.rawFallback() {
-		mode = RetentionFull
+		mode, rules = RetentionFull, 0
 	}
 	return RetentionSummary{NetworkDomain: p.Policy.NetworkDomain, PolicyRevision: p.Policy.Revision, Mode: mode,
-		OriginalPackets: c.Packets, OriginalBytes: c.PacketBytes, RetainedBytes: c.PacketBytes, Degradation: p.Degradation}
+		OriginalPackets: c.Packets, OriginalBytes: c.PacketBytes, RetainedBytes: c.PacketBytes, Degradation: p.Degradation, Rules: rules}
 }

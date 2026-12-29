@@ -9,6 +9,9 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
+// ErrRetentionRules 表示采集器版本过旧，不能处理自定义规则。
+var ErrRetentionRules = errors.New("所选采集器的版本不支持自定义存储规则，请先升级采集器")
+
 var ErrRetentionConflict = errors.New("留存策略修订或网络域已变化，请刷新后核对")
 var ErrRetentionUnavailable = errors.New("采集器尚无可核对的留存策略")
 var retentionSettings = []byte("packet_retention_settings")
@@ -63,6 +66,18 @@ func (s *Spool) retentionObservation(tx *bolt.Tx) (packetpolicy.Observation, err
 		}
 	}
 	return fromFile, nil
+}
+
+// skipPolicy 返回含有“不写盘”规则的当前策略，没有这类规则或策略不可用时返回空，全部写入。
+func (s *Spool) skipPolicy() *RetentionPolicy {
+	if s.RetentionFile == "" {
+		return nil
+	}
+	current, err := s.RetentionObservation()
+	if err != nil || !current.Valid() || !current.Policy.SkipsAny() {
+		return nil
+	}
+	return &current.Policy
 }
 
 func (s *Spool) RetentionObservation() (result packetpolicy.Observation, err error) {

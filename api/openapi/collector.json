@@ -6383,6 +6383,12 @@
             "maximum": 4294967296,
             "description": "清单未逐个列出的会话数。这些会话同样按策略处理，字节计入未归类部分。"
           },
+          "rules": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 32,
+            "description": "封段时参与裁剪的自定义规则数。"
+          },
           "degradation": {
             "type": "string",
             "enum": [
@@ -6792,6 +6798,70 @@
         ],
         "additionalProperties": false
       },
+      "PacketRetentionRule": {
+        "type": "object",
+        "description": "各条件须同时满足，留空表示不限，至少填写一项。",
+        "properties": {
+          "networks": {
+            "type": "array",
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "maxLength": 48,
+              "description": "匹配会话任意一端的规范化 CIDR 网段。"
+            }
+          },
+          "ports": {
+            "type": "array",
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,4}(-[1-9][0-9]{0,4})?$",
+              "description": "匹配会话任意一端的端口或端口区间，例如 443、8000-8100。"
+            }
+          },
+          "protocols": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "tcp",
+                "udp",
+                "http",
+                "tls",
+                "quic",
+                "ssh",
+                "smb",
+                "ftp-data",
+                "nfs"
+              ]
+            }
+          },
+          "keep": {
+            "type": "string",
+            "enum": [
+              "all",
+              "prefix",
+              "metadata",
+              "none"
+            ],
+            "description": "all 完整保留；prefix 每个方向保留开头部分；metadata 只留会话记录；none 抓包时不写入磁盘，不能与 protocols 同用。"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1024,
+            "maximum": 67108864,
+            "description": "每个方向保留的报文字节数，仅用于 prefix。"
+          }
+        },
+        "required": [
+          "keep"
+        ],
+        "additionalProperties": false
+      },
       "PacketRetentionPolicy": {
         "type": "object",
         "properties": {
@@ -6852,6 +6922,14 @@
               "type": "string",
               "maxLength": 48,
               "description": "规范化的 IPv4/IPv6 CIDR 网段，地址需对齐掩码。"
+            }
+          },
+          "rules": {
+            "type": "array",
+            "maxItems": 32,
+            "description": "按顺序使用第一条匹配的规则，没有匹配时按 mode 处理。告警命中的会话以及保护、观察网段不受规则影响。所有规则合计最多 128 个网段和 128 个端口。",
+            "items": {
+              "$ref": "#/components/schemas/PacketRetentionRule"
             }
           }
         },
@@ -6963,6 +7041,10 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 3600
+          },
+          "rules_supported": {
+            "type": "boolean",
+            "description": "采集器是否支持自定义存储规则。旧版本不返回此字段。"
           }
         },
         "required": [

@@ -1,15 +1,21 @@
 <script setup lang="ts">
+import PacketRetentionRules from './PacketRetentionRules.vue';
 import UnitNumber from './UnitNumber.vue';
 import { computed, reactive, shallowRef, watch } from 'vue';
 import { Descriptions as ADescriptions, InputNumber as AInputNumber, Select as ASelect } from 'ant-design-vue';
 const ADescriptionsItem = ADescriptions.Item;
 import {
+  normalizePrefix,
   retentionModes,
   retentionOrigins,
+  retentionRulesProblem,
+  sameRetentionRules,
   validRetentionPolicy,
   type PacketRetentionChange,
   type PacketRetentionObservation,
   type RetentionMode,
+  type RetentionRule,
+  type RetentionRuleDraft,
 } from '../packetRetention';
 
 const props = defineProps<{
@@ -17,6 +23,7 @@ const props = defineProps<{
   saving?: boolean;
   disabled?: boolean;
   remote?: boolean;
+  rulesSupported?: boolean;
 }>();
 const emit = defineEmits<{ save: [change: PacketRetentionChange] }>();
 const base = shallowRef(props.observation);
@@ -27,10 +34,37 @@ const draft = reactive<{
   dedup: number | undefined;
   protect: string;
   observe: string;
-}>({ mode: 'smart', encrypted: undefined, plain: undefined, dedup: undefined, protect: '', observe: '' });
+  rules: RetentionRuleDraft[];
+}>({
+  mode: 'smart',
+  encrypted: undefined,
+  plain: undefined,
+  dedup: undefined,
+  protect: '',
+  observe: '',
+  rules: [],
+});
 const error = shallowRef('');
 const options = Object.entries(retentionModes).map(([value, label]) => ({ value, label }));
-const asList = (input: string) => input.trim().split(/\s+/).filter(Boolean);
+const modeNotes: Record<RetentionMode, string> = {
+  smart: '告警命中和名单内的会话完整保留，加密会话和大文件只留开头部分。',
+  full: '保存捕获范围内的全部报文，占用空间最多。',
+  alert_only: '只保存命中告警的会话，其余只留会话记录。',
+};
+const asList = (input: string) =>
+  input
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(item => normalizePrefix(item) ?? item);
+const asRules = (rows: RetentionRuleDraft[]) =>
+  rows.map<RetentionRule>(({ networks, ports, protocols, keep, bytes }) => ({
+    ...(networks.length ? { networks } : {}),
+    ...(ports.length ? { ports } : {}),
+    ...(protocols.length ? { protocols } : {}),
+    keep,
+    ...(bytes === undefined ? {} : { bytes }),
+  }));
 const current = computed(() => props.observation.policy);
 const changed = (source: PacketRetentionObservation) => {
   const policy = source.policy;
@@ -40,9 +74,12 @@ const changed = (source: PacketRetentionObservation) => {
     draft.plain !== policy.plain_bytes ||
     draft.dedup !== policy.dedup_millis ||
     asList(draft.protect).join(' ') !== (policy.protect ?? []).join(' ') ||
-    asList(draft.observe).join(' ') !== (policy.observe ?? []).join(' ')
+    asList(draft.observe).join(' ') !== (policy.observe ?? []).join(' ') ||
+    !sameRetentionRules(asRules(draft.rules), policy.rules)
   );
 };
+// 完整保存时名单只用来避开自定义规则。
+const listed = computed(() => draft.mode === 'smart' || (draft.mode === 'full' && draft.rules.length > 0));
 const stale = computed(() => base.value.sha256 !== props.observation.sha256);
 const dirty = computed(() => changed(base.value));
 const blocked = computed(
@@ -59,6 +96,14 @@ function reset() {
     dedup: policy.dedup_millis,
     protect: (policy.protect ?? []).join('\n'),
     observe: (policy.observe ?? []).join('\n'),
+    rules: (policy.rules ?? []).map((rule, index) => ({
+      key: `${base.value.sha256}-${index}`,
+      networks: rule.networks ?? [],
+      ports: rule.ports ?? [],
+      protocols: rule.protocols ?? [],
+      keep: rule.keep,
+      bytes: rule.bytes,
+    })),
   });
   error.value = '';
 }
@@ -82,7 +127,10 @@ function save() {
     dedup_millis: draft.dedup,
     protect: asList(draft.protect),
     observe: asList(draft.observe),
+    ...(draft.rules.length ? { rules: asRules(draft.rules) } : {}),
   };
+  error.value = retentionRulesProblem(policy.rules ?? []);
+  if (error.value) return;
   if (!validRetentionPolicy(policy)) {
     error.value = '请核对字节预算、去重窗口和 CIDR 网段。每个名单最多 128 项，且不能重复。';
     return;
@@ -116,10 +164,15 @@ const sizes = [
   </a-alert>
   <a-form layout="vertical" :model="draft" @finish="save">
     <div class="retention-fields">
-      <a-form-item label="原包留存策略" html-for="retention-mode">
+      <a-form-item label="原包留存策略" html-for="retention-mode" :extra="modeNotes[draft.mode]">
         <ASelect id="retention-mode" v-model:value="draft.mode" :options="options" :disabled="blocked" />
       </a-form-item>
-      <a-form-item label="镜像去重窗口（毫秒）" html-for="retention-dedup" extra="0 为关闭，启用时填写 10–500。">
+      <a-form-item
+        v-if="draft.mode === 'smart'"
+        label="镜像去重窗口（毫秒）"
+        html-for="retention-dedup"
+        extra="0 为关闭，启用时填写 10–500。"
+      >
         <AInputNumber
           id="retention-dedup"
           :value="draft.dedup"
@@ -127,10 +180,11 @@ const sizes = [
           :min="0"
           :max="500"
           :precision="0"
-          :disabled="blocked || draft.mode !== 'smart'"
+          :disabled="blocked"
         />
       </a-form-item>
       <a-form-item
+        v-if="draft.mode === 'smart'"
         label="加密会话每个方向保留"
         html-for="retention-encrypted"
         extra="握手之后的部分，0 表示只留握手，最多 1 MiB。"
@@ -141,10 +195,11 @@ const sizes = [
           :units="sizes"
           :min="0"
           :max="1048576"
-          :disabled="blocked || draft.mode !== 'smart'"
+          :disabled="blocked"
         />
       </a-form-item>
       <a-form-item
+        v-if="draft.mode === 'smart'"
         label="明文大文件每个方向保留"
         html-for="retention-plain"
         extra="64 KiB 至 64 MiB，超出部分不再留存。"
@@ -155,30 +210,32 @@ const sizes = [
           :units="sizes"
           :min="65536"
           :max="67108864"
-          :disabled="blocked || draft.mode !== 'smart'"
+          :disabled="blocked"
         />
       </a-form-item>
-      <a-form-item label="保护网段" html-for="retention-protect">
+      <a-form-item v-if="listed" label="保护网段" html-for="retention-protect" extra="重点资产，会话完整保留。">
         <a-textarea
           id="retention-protect"
           v-model:value="draft.protect"
           :rows="2"
           :maxlength="6144"
           placeholder="每行一个 CIDR 网段"
-          :disabled="blocked || draft.mode !== 'smart'"
+          :disabled="blocked"
         />
       </a-form-item>
-      <a-form-item label="观察网段" html-for="retention-observe">
+      <a-form-item v-if="listed" label="观察网段" html-for="retention-observe" extra="重点关注的来源，会话完整保留。">
         <a-textarea
           id="retention-observe"
           v-model:value="draft.observe"
           :rows="2"
           :maxlength="6144"
           placeholder="每行一个 CIDR 网段"
-          :disabled="blocked || draft.mode !== 'smart'"
+          :disabled="blocked"
         />
       </a-form-item>
     </div>
+    <PacketRetentionRules v-if="rulesSupported" v-model="draft.rules" :disabled="blocked" />
+    <p v-else class="muted">自定义存储规则需要升级采集器后使用。</p>
     <a-alert v-if="error" type="error" show-icon class="section-gap" :message="error" />
     <div class="filter-actions">
       <a-button type="primary" html-type="submit" :loading="saving" :disabled="blocked || !dirty">
@@ -197,5 +254,10 @@ const sizes = [
 }
 .retention-fields :deep(.ant-input-number) {
   width: 100%;
+}
+@media (max-width: 720px) {
+  .retention-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

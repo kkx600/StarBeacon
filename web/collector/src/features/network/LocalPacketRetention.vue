@@ -85,6 +85,7 @@ onScopeDispose(() => controller?.abort());
         :observation="status.configuration"
         :saving="saving"
         :disabled="pending || !!error"
+        :rules-supported="status.rules_supported"
         @save="save"
       />
       <p v-else-if="status.state === 'unavailable'" class="muted">
