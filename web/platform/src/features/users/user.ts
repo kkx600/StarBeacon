@@ -53,14 +53,14 @@ export function userInputError(input: UserInput) {
       input.expected_revision < 1000000
       ? ''
       : '当前用户修订不可修改，请刷新后核对。';
-  if (!validUsername(input.username)) return '账号名称须为 3～64 个 UTF-8 字节，不能有首尾空格或不可见控制字符。';
+  if (!validUsername(input.username)) return '账号名称须为 3 至 64 个字符（一个汉字按 3 个计算），首尾不能有空格。';
   if (
     typeof input.password !== 'string' ||
     /\p{Cc}/u.test(input.password) ||
     new TextEncoder().encode(input.password).length < 12 ||
     new TextEncoder().encode(input.password).length > 72
   )
-    return '密码须为 12～72 个 UTF-8 字节，不能包含控制字符。';
+    return '密码须为 12 至 72 个字符（一个汉字按 3 个计算）。';
   return '';
 }
 export function validUserRecord(v: unknown): v is UserRecord {

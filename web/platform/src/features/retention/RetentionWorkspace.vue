@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
-import { statusTerms } from '@starbeacon/shared/terms.ts';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, ref, watch } from 'vue';
 import { Checkbox, InputNumber, Modal, Radio } from 'ant-design-vue';
 import StatePanel from '@starbeacon/shared/components/StatePanel.vue';
 import PageHeader from '@starbeacon/shared/components/PageHeader.vue';
 import ListTable from '@starbeacon/shared/components/ListTable.vue';
-import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { formatTime } from '@starbeacon/shared/types.ts';
 import { formatNumber } from '@starbeacon/shared/utils/format.ts';
-import { scopeName, type RetentionApplyMode, type RetentionPolicy } from './retention';
+import type { RetentionApplyMode, RetentionPolicy } from './retention';
 import { useRetention } from './useRetention';
 const message = useFeedback();
 const state = useRetention(),
@@ -30,13 +28,10 @@ const rows = computed(
 const validDays = computed(() => Number.isInteger(days.value) && Number(days.value) >= 1 && Number(days.value) <= 3650);
 const label = computed(() => data.value?.catalog.find(c => c.id === selected.value?.category)?.name ?? '留存策略');
 const columns = [
-  { title: '类别编号', dataIndex: 'category', width: 156, className: 'technical', ellipsis: true },
-  { title: '数据类别', dataIndex: 'name', width: 160 },
-  { title: '保留期', key: 'days', width: 110 },
-  { title: '生效范围', key: 'scope', width: 150 },
-  { title: '已有数据', key: 'recompute', width: 200 },
-  { title: '策略修订', dataIndex: 'revision', width: 100 },
-  { title: '业务边界', dataIndex: 'boundary', width: 280, ellipsis: true },
+  { title: '数据类别', dataIndex: 'name', width: 140 },
+  { title: '包含内容', dataIndex: 'boundary' },
+  { title: '保留期', key: 'days', width: 100 },
+  { title: '已有数据', key: 'recompute', width: 180 },
   { title: '操作', key: 'action', width: 100, fixed: 'right' as const },
 ];
 function choose(category: string) {
@@ -119,17 +114,11 @@ function progressDetail(policy: Pick<RetentionPolicy, 'recompute'>) {
       :empty="!!data && !rows.length"
       description="暂无分类留存策略。"
       @retry="state.refresh"
-      ><ListTable :data-source="rows" :columns="columns" row-key="category" :scroll="{ x: 1256 }"
+      ><ListTable :data-source="rows" :columns="columns" row-key="category" :scroll="{ x: 760 }"
         ><template #bodyCell="{ column, record }"
           ><template v-if="column.key === 'days'">{{ record.days }} 天</template
-          ><StatusTag
-            v-else-if="column.key === 'scope'"
-            :value="scopeName(record.scope)"
-            :tone="
-              record.scope === 'pending_pipeline' || scopeName(record.scope) === '未提供' ? statusTerms.未提供 : 'info'
-            "
-          />
-          <span v-else-if="column.key === 'recompute'" :title="progressDetail(record)">{{ progress(record) }}</span>
+          ><span v-else-if="column.dataIndex === 'boundary'" class="retention-content">{{ record.boundary }}</span
+          ><span v-else-if="column.key === 'recompute'" :title="progressDetail(record)">{{ progress(record) }}</span>
           <a-button
             v-else-if="column.key === 'action'"
             type="link"
@@ -178,7 +167,6 @@ function progressDetail(policy: Pick<RetentionPolicy, 'recompute'>) {
       <section v-if="preview" class="retention-preview section-gap">
         <h3>影响预览</h3>
         <p>{{ preview.current_days }} 天 → {{ preview.candidate.days }} 天</p>
-        <p>生效范围：{{ scopeName(preview.scope) }}</p>
         <p>{{ preview.boundary }}</p>
         <p v-if="!preview.impact">已有数据保持原来的到期时间，存储空间不会立即变化。</p>
         <template v-else>
@@ -210,6 +198,9 @@ function progressDetail(policy: Pick<RetentionPolicy, 'recompute'>) {
   >
 </template>
 <style scoped>
+.retention-content {
+  white-space: normal;
+}
 .retention-days {
   width: 100%;
 }

@@ -60,7 +60,7 @@ async function save(change: ChannelChange) {
 }
 async function test(record: Channel) {
   if (await state.test(record)) {
-    message.success('测试投递已受理，请查看推送日志');
+    message.success('测试消息已提交，请在推送日志中查看结果');
     change('deliveries');
   }
 }

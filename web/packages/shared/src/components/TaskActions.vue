@@ -39,7 +39,7 @@ const emit = defineEmits<{
         :title="
           task.response_action.host
             ? `解除终端 ${task.response_action.host.host_id} 的原隔离租约？`
-            : `解除原封禁任务的独立租约？目标 ${task.response_action.target_ip}；其他租约保持有效。`
+            : `解除这次封禁？目标 ${task.response_action.target_ip}；其他租约保持有效。`
         "
         ok-text="提交解除"
         cancel-text="取消"

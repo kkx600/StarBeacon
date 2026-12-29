@@ -104,7 +104,7 @@ const columns = [
   { title: '规则名称', dataIndex: 'signature', width: 200, ellipsis: true },
   { title: '源 → 目的', key: 'address', width: 280, ellipsis: true },
   { title: '数据包序号', dataIndex: 'pcap_cnt', width: 124, className: 'technical' },
-  { title: '捕获时间', key: 'time', width: 195, className: 'technical' },
+  { title: '捕获时间', key: 'time', width: 195 },
 ];
 </script>
 <template>
@@ -132,8 +132,7 @@ const columns = [
   />
   <MetricBar :items="metrics" />
   <p class="page-description section-gap">
-    未命中不能证明流量安全；TLS
-    密文、截断、缺少握手、校验和与重组深度均可能影响检测结果。重放结果不自动授予规则发布资格。
+    没有命中不代表流量安全。TLS 加密、抓包截断、缺少握手或重组不完整都可能影响结果。重放通过后，发布规则仍需单独确认。
   </p>
   <a-alert
     v-if="completed && result.match_status !== 'matched' && result.any_network === false"

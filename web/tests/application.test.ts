@@ -178,6 +178,44 @@ describe('导航壳层', () => {
     expect(wrapper.emitted('navigate')).toEqual([['/network']]);
   });
 
+  it('窗口变窄时收起侧栏，手动展开后选择页面或点击空白处即收回', async () => {
+    let resized = (_event: { matches: boolean }) => {};
+    const original = window.matchMedia;
+    window.matchMedia = query =>
+      ({
+        ...original(query),
+        addEventListener: (_name: string, listener: typeof resized) => (resized = listener),
+      }) as unknown as MediaQueryList;
+    const wrapper = mount(AppShell, {
+      props: {
+        title: '态势感知系统',
+        username: 'admin',
+        current: '/child',
+        items: [{ key: 'group', label: '分组', children: [{ key: '/child', label: '页面' }] }],
+      },
+      global: { plugins: [registerAnt] },
+      attachTo: document.body,
+    });
+    expect(wrapper.find('[aria-label=收起导航]').exists()).toBe(true);
+    resized({ matches: true });
+    await flushPromises();
+    expect(wrapper.find('.shell-scrim').exists()).toBe(false);
+    await wrapper.get('[aria-label=展开导航]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('.main-menu').text()).toContain('页面');
+    await wrapper.get('.shell-scrim').trigger('click');
+    expect(wrapper.find('[aria-label=展开导航]').exists()).toBe(true);
+    await wrapper.get('[aria-label=展开导航]').trigger('click');
+    wrapper.getComponent(Menu).vm.$emit('click', { key: '/child' });
+    await flushPromises();
+    expect(wrapper.emitted('navigate')).toEqual([['/child']]);
+    expect(wrapper.find('[aria-label=展开导航]').exists()).toBe(true);
+    resized({ matches: false });
+    await flushPromises();
+    expect(wrapper.find('[aria-label=收起导航]').exists()).toBe(true);
+    window.matchMedia = original;
+  });
+
   it('保留五个工作区及各自最后访问的页面，并显示入口专用插槽', async () => {
     const workspace = (id: number, subpage = '/list') => ({
       key: String(id),

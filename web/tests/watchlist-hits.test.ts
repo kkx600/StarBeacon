@@ -426,7 +426,7 @@ describe('命中列表交互', () => {
     await help.trigger('click');
     await vi.waitFor(() => {
       const content = document.getElementById(help.attributes('aria-controls') ?? '')?.textContent;
-      expect(content).toContain('按当时修订固化');
+      expect(content).toContain('已有的命中记录不变');
       expect(content).toContain('攻击成立须结合独立证据');
     });
   });

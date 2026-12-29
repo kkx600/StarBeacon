@@ -136,7 +136,7 @@ function discuss() {
             type="primary"
             :disabled="locked"
             @click="investigate"
-            >{{ alert.workflow?.incident_id ? '查看关联事件' : '建立事件调查' }}</a-button
+            >{{ alert.workflow?.incident_id ? '查看关联事件' : '创建事件调查' }}</a-button
           >
           <a-button v-if="viewer && !deviceAlert" @click="openPackets">查看原包</a-button>
           <a-button

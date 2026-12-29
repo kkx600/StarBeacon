@@ -84,7 +84,7 @@ const note = computed(() =>
 );
 const descriptions: Record<IntelView, string> = {
   sources: '登记情报的使用授权与同步地址。可在写入前查看 JSON 文档的试导入结果。',
-  indicators: '查看来源中的指标规范值、当前状态和有效期。',
+  indicators: '查看各情报源提供的指标、当前状态和有效期。',
   hits: '按已索引事件和具体字段查看 IOC 命中，关联的资产与案件以可核对的记录为依据。',
   history: '对指定时间范围使用固定的情报版本回溯，结果记录字段覆盖与可检索数据的缺口。',
   syncs: '查看各次同步的来源、结果、版本及指标统计。',

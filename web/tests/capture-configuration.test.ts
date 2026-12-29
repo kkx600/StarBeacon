@@ -99,7 +99,7 @@ describe('平台采集配置', () => {
     pending.resolve({ id: 'task_configuration' });
     await flushPromises();
     expect(wrapper.emitted('submitted')).toHaveLength(1);
-    expect(message.success).toHaveBeenCalledWith('采集配置已受理，请在任务记录中核对设备回执');
+    expect(message.success).toHaveBeenCalledWith('采集配置已下发，请在任务记录中查看执行结果');
   });
   it('草稿发生变化后使用独立幂等键，停止采集必须明确确认', async () => {
     const wrapper = await modal(),

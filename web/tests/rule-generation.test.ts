@@ -573,7 +573,7 @@ describe('规则生成页面操作', () => {
     expect(button('生成规则').disabled).toBe(true);
     expect(wrapper.text()).toContain('模型执行服务异常');
     request.mockRejectedValueOnce(new Error('队列信息不可读'));
-    await click('刷新记录');
+    await click('刷新');
     expect(wrapper.text()).toContain('队列信息不可读');
     request.mockResolvedValueOnce(page);
     await click('重试');

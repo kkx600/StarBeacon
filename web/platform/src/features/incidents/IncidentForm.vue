@@ -62,7 +62,7 @@ if (frozenRefs?.[0]) {
 }
 const locked = computed(() => props.busy || props.unconfirmed),
   editing = computed(() => props.record !== null || !!change);
-const title = computed(() => (editing.value ? '记录调查' : '建立事件'));
+const title = computed(() => (editing.value ? '记录调查' : '创建事件'));
 const assets = ref(spec.asset_ids ?? []);
 function localTime(value: string) {
   const date = new Date(value);
@@ -203,7 +203,7 @@ function submit() {
             :options="Object.entries(incidentCategories).map(([value, label]) => ({ value, label }))"
             @keydown.esc.stop
         /></a-form-item>
-        <a-form-item label="严重度" html-for="incident-severity" required
+        <a-form-item label="严重级别" html-for="incident-severity" required
           ><a-select
             id="incident-severity"
             v-model:value="spec.severity"
@@ -333,7 +333,7 @@ function submit() {
           html-type="submit"
           :loading="busy"
           :disabled="busy || assigneePending || !!assigneeError"
-          >{{ editing ? '提交调查' : '建立事件' }}</a-button
+          >{{ editing ? '提交调查' : '创建事件' }}</a-button
         >
       </div>
     </a-form>

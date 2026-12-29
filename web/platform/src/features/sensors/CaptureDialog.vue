@@ -109,7 +109,7 @@ async function submit(settings: CaptureSettings) {
     if (current.signal.aborted) return;
     key = '';
     stamp = '';
-    message.success('采集配置已受理，请在任务记录中核对设备回执');
+    message.success('采集配置已下发，请在任务记录中查看执行结果');
     emit('submitted');
   } catch (e) {
     if (!current.signal.aborted) saveError.value = e instanceof Error ? e.message : '采集配置任务提交失败';

@@ -78,7 +78,7 @@ const columns = [
   { title: '状态', key: 'state', width: 100 },
   { title: '优先级', key: 'priority', width: 75 },
   { title: '负责人', key: 'owner', width: 135, ellipsis: true },
-  { title: '截止时间', key: 'due', width: 185, className: 'technical' },
+  { title: '截止时间', key: 'due', width: 185 },
   { title: '操作', key: 'actions', width: 68, fixed: 'right' as const },
 ];
 function restore() {

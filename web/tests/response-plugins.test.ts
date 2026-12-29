@@ -298,7 +298,7 @@ describe('联动插件工程页面', () => {
     expect(editing.props('version')).toEqual(plugin);
     editing.vm.$emit('close');
     await flushPromises();
-    await click('新建插件');
+    await click('创建插件');
     const create = view.getComponent(PluginEditor);
     expect(create.props('version')).toBeUndefined();
     const calls = request.mock.calls.length;

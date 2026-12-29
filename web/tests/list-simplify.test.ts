@@ -116,7 +116,7 @@ describe('带单位的数值', () => {
 describe('状态面板与告警链接', () => {
   it('空状态给出下一步操作，读取失败始终提供重试', async () => {
     const wrapper = mount(StatePanel, {
-      props: { empty: true, title: '还没有编排', action: '新建编排' },
+      props: { empty: true, title: '还没有编排', action: '创建编排' },
       global: { plugins },
     });
     await wrapper.get('button').trigger('click');

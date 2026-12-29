@@ -5,7 +5,6 @@ import { Checkbox, InputNumber, Modal, Radio, message } from 'ant-design-vue';
 import { ApiError } from '../packages/shared/src/api';
 import { registerAnt } from '../packages/shared/src/ant';
 import {
-  scopeName,
   validPage,
   validPolicy,
   validPreview,
@@ -84,9 +83,6 @@ describe('分类留存策略与交互', () => {
       extra: true,
     };
     expect(validPage(added)).toBe(true);
-    expect(scopeName('new_mailboxes')).toBe('未提供');
-    expect(scopeName('toString')).toBe('未提供');
-    expect(scopeName('new_records')).toBe('新建业务记录');
     expect(validPage({ ...page, items: [...withoutLogs.items, page.items[0]] })).toBe(false);
     expect(validPage({ ...page, catalog: [...withoutLogs.catalog, page.catalog[0]] })).toBe(false);
     expect(validPage({ ...page, catalog: [...page.catalog].reverse() })).toBe(true);
@@ -219,8 +215,7 @@ describe('分类留存策略与交互', () => {
     expect(document.body.querySelectorAll('.ant-table')).toHaveLength(1);
     expect(wrapper.findAll('tbody tr[data-row-key]')).toHaveLength(12);
     expect(wrapper.text()).toContain('安全日志');
-    expect(wrapper.text()).toContain('新建索引');
-    expect(wrapper.text()).toContain('相应存储流程未提供');
+    expect(wrapper.text()).toContain('首次创建时固化保留期');
     await click('配置');
     expect(button('发布策略').disabled).toBe(true);
     wrapper.getComponent(InputNumber).vm.$emit('update:value', 210);

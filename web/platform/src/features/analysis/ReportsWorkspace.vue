@@ -298,7 +298,7 @@ async function changePublication(row: AnalysisSummary, action: ReportPublication
         ><a-input v-model:value="timezone" aria-label="报告时区" :maxlength="128" placeholder="Asia/Shanghai"
       /></a-form-item>
       <p v-if="!topic" class="muted section-gap">
-        日报使用所选自然日；周报使用该日期所在的完整周（周一至周日）；月报使用该日期所在自然月。仅生成已经结束的周期，夏令时按报告时区计算。
+        日报统计所选日期，周报统计该日期所在的一周（周一至周日），月报统计所在月份。只能选择已经结束的周期。
       </p>
       <a-form-item label="智能总结" html-for="report-model"
         ><Select
@@ -311,7 +311,7 @@ async function changePublication(row: AnalysisSummary, action: ReportPublication
           ]" /></a-form-item
       ><Checkbox v-if="provider" v-model:checked="allowed">允许本次模型调用使用周期统计</Checkbox>
       <p class="muted section-gap">
-        模型调用可能计费。未启用智能总结或模型失败时，统计来源仍可复核；生成报告不会自动发布或通知他人。
+        使用模型可能产生费用，模型失败时仍会生成统计报告。报告不会自动发布或通知他人。
       </p></a-form
     >
     <div class="filter-actions report-actions">

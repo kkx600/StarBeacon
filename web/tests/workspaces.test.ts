@@ -217,7 +217,7 @@ describe('探针列表和诊断', () => {
     request.mockResolvedValue({ items: [], next_cursor: '' });
     const { wrapper } = await workspace(SensorsWorkspace, '/sensors/tasks');
     expect(wrapper.text()).toContain('当前条件下没有探针');
-    expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).toEqual(['探针列表', '探针分组']);
+    expect(wrapper.findAll('[role=tab]').map(tab => tab.text())).toEqual(['探针列表', '探针分组', '协议能力']);
     request.mockResolvedValueOnce({
       items: [{ ...sensor, status: 'disabled', active: false, last_seen: null, health: {} }],
       next_cursor: '',

@@ -129,7 +129,7 @@ function policySaved() {
           <AButton type="primary" html-type="submit" :disabled="!dirty" :loading="saving">保存设置</AButton>
           <AButton :disabled="saving" @click="loadSettings">刷新设置</AButton>
         </div>
-        <p>规则即时触发与研判后触发共用此限额。后续联动同时受响应动作的配额和设备租约约束。</p>
+        <p>规则触发和研判后触发共用这个限额。联动设备时还受响应动作的额度限制。</p>
       </form>
     </StatePanel>
   </section>

@@ -43,7 +43,7 @@ const columns = [
   { title: '协议范围', key: 'protocols', width: 135 },
   { title: '修订', dataIndex: 'revision', width: 75, className: 'technical' },
   { title: '状态', key: 'active', width: 80 },
-  { title: '保存时间', key: 'created', width: 175, className: 'technical' },
+  { title: '保存时间', key: 'created', width: 175 },
   { title: '操作', key: 'actions', width: 155, fixed: 'right' as const },
 ];
 function closeDetail() {

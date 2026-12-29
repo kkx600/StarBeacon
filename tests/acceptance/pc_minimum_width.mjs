@@ -18,7 +18,7 @@ const browser = await chromium.launch({
   ...(executablePath ? { executablePath } : { channel: 'chrome' }),
 });
 try {
-  const page = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+  const page = await browser.newPage({ viewport: { width: 768, height: 768 } });
   await page.setContent(`<!doctype html><style>${globalStyle}\n${controls}\n${shellStyle}</style>
     <div class="app-shell"><main style="min-height: 1200px">长列表工作区</main></div>`);
 
@@ -29,10 +29,10 @@ try {
     });
   const minimum = await measure();
   assert.ok(minimum.client < minimum.viewport, '需启用占位式纵向滚动条');
-  assert.equal(minimum.scroll, minimum.client, '1024 像素视口不得出现页面横向滚动');
+  assert.equal(minimum.scroll, minimum.client, '最小宽度下不得出现页面横向滚动');
 
-  await page.setViewportSize({ width: 1023, height: 768 });
-  assert.equal((await measure()).scroll, 1024, '低于 PC 下限时仍保留 1024 像素布局');
+  await page.setViewportSize({ width: 767, height: 768 });
+  assert.equal((await measure()).scroll, 768, '低于最小宽度时仍保留 768 像素布局');
   console.log('PC 最小视口、纵向滚动条与宽度下限通过');
 } finally {
   await browser.close();

@@ -271,8 +271,8 @@ async function submit() {
       channel.value
         ? '处置请求已受理'
         : isolation.value
-          ? '隔离任务已受理，请核对设备回执'
-          : '处置任务已受理，请核对设备配置回执与实际流量效果',
+          ? '隔离任务已提交，请核对设备的执行结果'
+          : '处置任务已提交，请核对设备配置和流量变化',
     );
     emit('saved');
   } catch (cause) {
@@ -349,7 +349,7 @@ onScopeDispose(() => {
       show-icon
       :message="
         channel
-          ? '请核对冻结告警与策略修订。授权回执记录受理时间，实际结果由通道后续回报。'
+          ? '请核对告警内容和使用的策略。提交后，设备的执行结果稍后返回。'
           : plan
             ? '核对原方案的执行通道、期限与材料。提交后请查看实际设备回读。'
             : '具备决策策略权限的用户确认后，平台会按策略提交限时任务。'
@@ -412,7 +412,7 @@ onScopeDispose(() => {
           show-icon
           :message="
             existing.channel
-              ? '本评估的处置请求已受理，请按记录标识核对实际结果。'
+              ? '处置请求已提交，请在响应动作中查看结果。'
               : '本评估已确认处置，请按任务记录核对设备回读和执行效果。'
           "
           class="section-gap"
@@ -460,7 +460,7 @@ onScopeDispose(() => {
           v-if="unconfirmed"
           type="warning"
           show-icon
-          message="提交结果未确认，请用已保留的输入和请求键核对原提交。"
+          message="没有收到提交结果。填写的内容已保留，核对原提交时不会重复执行。"
           class="section-gap"
         />
         <a-alert

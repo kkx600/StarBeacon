@@ -22,7 +22,7 @@ describe('应用协议名称', () => {
 
   it('没有应用协议时说明原因，并把端口推测标为“可能是”', () => {
     const idle = mount(ApplicationProtocol, { props: { state: { state: 'no_data', service: 'HTTP' } } });
-    expect(idle.text()).toBe('无应用数据可能是 HTTP');
+    expect(idle.text()).toBe('可能是 HTTP');
     expect(idle.attributes('title')).toContain('端口探活');
     expect(mount(ApplicationProtocol, { props: { protocol: 'ssh' } }).text()).toBe('SSH');
     expect(mount(ApplicationProtocol).text()).toBe('—');

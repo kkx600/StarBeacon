@@ -86,7 +86,7 @@ describe('待核实规则任务', () => {
       expected_rules_sha256: 'b'.repeat(64),
     });
     expect(first[0]).toBe('/sensors/probe_1/tasks');
-    expect(message.success).toHaveBeenCalledWith('规则核实任务已受理，请查看设备执行回执');
+    expect(message.success).toHaveBeenCalledWith('规则核实任务已下发，请查看执行结果');
     expect(wrapper.text()).toContain('结果未知');
   });
   it('核实完成显示执行时的规则摘要与独立任务，原中断回执仍可查看', async () => {

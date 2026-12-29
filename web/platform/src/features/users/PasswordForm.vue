@@ -86,7 +86,7 @@ onScopeDispose(() => {
         v-model:value="form.newPassword"
         autocomplete="new-password"
         :maxlength="72"
-        placeholder="12～72 个 UTF-8 字节"
+        placeholder="12 至 72 个字符"
     /></a-form-item>
     <a-form-item name="confirmation" label="确认新密码" required
       ><a-input-password

@@ -296,7 +296,7 @@ onScopeDispose(() => {
       description="编排把研判、确认、处置和通知按顺序串起来。可以由符合条件的告警自动启动，也可以在告警详情中手动运行。"
     >
       <RefreshControl :loading="loading" :paused="busy" @refresh="load" />
-      <Button type="primary" :disabled="busy" @click="creating = true">新建编排</Button>
+      <Button type="primary" :disabled="busy" @click="creating = true">创建编排</Button>
     </PageHeader>
     <Alert
       v-if="routeAlert"
@@ -312,7 +312,7 @@ onScopeDispose(() => {
         :empty="!catalog.length"
         title="还没有编排"
         description="新建一条编排，规定告警出现后依次做什么。"
-        action="新建编排"
+        action="创建编排"
         @retry="load"
         @action="creating = true"
       >
@@ -424,7 +424,7 @@ onScopeDispose(() => {
       :disabled="busy || !mine"
     />
   </template>
-  <Modal v-model:open="creating" title="新建编排" :footer="null" :width="560">
+  <Modal v-model:open="creating" title="创建编排" :footer="null" :width="560">
     <div class="create-options">
       <button type="button" @click="create('automatic')">
         <strong>告警自动触发</strong>

@@ -211,7 +211,7 @@ watch([query, report], () => (page.value = 1));
         <span class="protocol-digest technical">{{ offline.catalog_sha256 }}</span>
       </p>
       <p class="page-description section-gap">
-        摘要绑定核对时的文件字节，不是运行进程、协议效果或发布资格的证明。请结合探针在线状态和当前采集配置核查。
+        摘要对应核对时的引擎文件，不代表引擎正在使用这个文件。请同时查看探针在线状态和当前采集配置。
       </p></a-modal
     >
   </template>

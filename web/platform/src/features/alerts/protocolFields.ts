@@ -1,3 +1,4 @@
+import { formatTime } from '@starbeacon/shared/types.ts';
 import { formatBytes } from '@starbeacon/shared/utils/format.ts';
 
 export interface ProtocolField {
@@ -17,6 +18,8 @@ const escaped = /\\x[0-9a-f]{2}/gi;
 function plain(value: unknown): string {
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (typeof value !== 'string') return '';
+  // 证书有效期是不带时区的 UTC 时间，换算后与页面其他时间一致。
+  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(value)) return formatTime(value + 'Z');
   if ((value.match(escaped)?.length ?? 0) < 8) return value;
   const bytes = value.replace(escaped, '.').length;
   return `${value.replace(escaped, '·').slice(0, 24).trim()}…（二进制内容，${bytes} 字节）`;

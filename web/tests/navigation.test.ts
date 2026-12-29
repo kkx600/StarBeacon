@@ -50,6 +50,26 @@ async function routerFor(path: string) {
 }
 
 describe('业务导航与路由契约', () => {
+  // 页签只显示导航清单登记过的视图。组件里写了页签却没有登记时，用户无法进入该功能。
+  it('各工作区声明的页签都登记在导航清单中', () => {
+    const files = import.meta.glob<string>('../platform/src/features/**/*Workspace.vue', {
+      query: '?raw',
+      import: 'default',
+      eager: true,
+    });
+    const known = new Set(platformScreens.map(screen => screen.view));
+    let checked = 0;
+    for (const [file, source] of Object.entries(files)) {
+      if (!/<WorkspaceTabs(?![^>]*\bnested\b)[^>]*:items="views"/.test(source)) continue;
+      const declared = /const views = computed\(\(\) => \[([\s\S]*?)\n\]\);/.exec(source)?.[1] ?? '';
+      for (const [, key] of declared.matchAll(/key: '([^']+)'/g)) {
+        checked++;
+        expect(known.has(key!), `${file} 的页签 ${key} 没有登记`).toBe(true);
+      }
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+
   beforeAll(async () => {
     // 先加载真实路由组件，避免模块冷编译耗时占用交互用例的期限。
     await Promise.all([

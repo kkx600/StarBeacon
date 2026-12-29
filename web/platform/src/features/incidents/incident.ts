@@ -16,7 +16,7 @@ export const incidentCategories = {
   abnormal: '异常行为',
   other: '其他事件',
 } as const;
-export const incidentSeverities = { low: '低', medium: '中', high: '高', critical: '严重' } as const;
+export const incidentSeverities = { low: '低危', medium: '中危', high: '高危', critical: '严重' } as const;
 export interface IncidentRef {
   event_id: string;
   raw_sha256: string;
@@ -105,7 +105,7 @@ export function incidentSpecError(spec: IncidentSpec) {
     !Object.hasOwn(incidentStatuses, spec.status) ||
     (spec.owner_id !== '' && !incidentID(spec.owner_id))
   )
-    return '请选择有效的事件分类、严重度、状态和责任人。';
+    return '请选择有效的事件分类、严重级别、状态和责任人。';
   if (
     spec.asset_ids &&
     (spec.asset_ids.length > 16 ||

@@ -225,7 +225,7 @@ function submit() {
       </div>
       <p class="field-hint">
         <template v-if="form.quality.enabled">逐台质量观察采用上方批次观察时间，通过后再核对整批的原生观测。</template
-        >批次观察从该批发布后的新心跳与有效原生观测开始。窗口结束后再次核对心跳、原生进程、登记规则文件摘要与装载计数。失败、结果未知或达到期限会停止后续提交。
+        >观察期从探针装载新规则并恢复上报后开始计时，结束时再次核对探针心跳、检测引擎和已装载的规则。出现失败、结果未知或超时会停止后面的批次。
       </p>
       <p class="field-hint">草稿仅在当前页面保留，重新打开或变更范围后需再次确认。</p>
       <a-checkbox v-model:checked="approved"

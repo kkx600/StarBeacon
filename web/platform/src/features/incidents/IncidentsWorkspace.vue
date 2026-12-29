@@ -114,9 +114,9 @@ const columns = [
   { title: '事件标题', key: 'title', width: 190, ellipsis: true },
   { title: '状态', key: 'state', width: 90 },
   { title: '分类', key: 'category', width: 110 },
-  { title: '严重度', key: 'severity', width: 80 },
+  { title: '严重级别', key: 'severity', width: 88 },
   { title: '责任人', key: 'owner', width: 115, ellipsis: true },
-  { title: '建立时间', key: 'created', width: 175, className: 'technical' },
+  { title: '建立时间', key: 'created', width: 175 },
   { title: '操作', key: 'actions', width: 68, fixed: 'right' as const },
 ];
 function openNotes() {
@@ -221,7 +221,7 @@ watch(
         seed = undefined;
         openEditor(null);
       "
-      >建立事件</a-button
+      >创建事件</a-button
     >
   </PageHeader>
   <IncidentKnowledge v-if="knowledgeOpen" @close="knowledgeOpen = false" />
@@ -240,12 +240,12 @@ watch(
             { value: '', label: '全部状态' },
             ...Object.entries(incidentStatuses).map(([value, label]) => ({ value, label })),
           ]" /></a-form-item
-      ><a-form-item label="严重度" html-for="incident-list-severity"
+      ><a-form-item label="严重级别" html-for="incident-list-severity"
         ><a-select
           id="incident-list-severity"
           v-model:value="severity"
           :options="[
-            { value: '', label: '全部严重度' },
+            { value: '', label: '全部级别' },
             ...Object.entries(incidentSeverities).map(([value, label]) => ({ value, label })),
           ]"
       /></a-form-item>
@@ -268,7 +268,7 @@ watch(
       :loading="pending"
       :error="error"
       :empty="!page.items.length"
-      description="没有找到事件。可以从告警详情建立事件，也可以直接新建。"
+      description="没有找到事件。可以从告警详情创建事件，也可以在这里直接创建。"
       @retry="state.refresh"
     >
       <ListTable :data-source="page.items" :columns="columns" :scroll="{ x: 960 }">

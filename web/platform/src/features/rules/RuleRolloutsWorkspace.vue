@@ -23,7 +23,7 @@ const columns = [
   { title: '目标与批次', key: 'scope', width: 210 },
   { title: '执行状态', key: 'state', width: 168 },
   { title: '执行说明', key: 'note', width: 178, ellipsis: true },
-  { title: '创建时间', key: 'time', width: 175, className: 'technical' },
+  { title: '创建时间', key: 'time', width: 175 },
   { title: '操作', key: 'action', width: 70, fixed: 'right' as const },
 ];
 function stop() {

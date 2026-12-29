@@ -124,9 +124,7 @@ function save() {
       <a-form-item label="报告时区" required
         ><a-input v-model:value="draft.timezone" aria-label="计划报告时区" :maxlength="128" placeholder="Asia/Shanghai"
       /></a-form-item>
-      <p class="muted section-gap">
-        日报每天执行，周报在周一执行，月报在每月第一天执行，生成前一完整自然周期。夏令时重复时刻取首次，跳过时刻顺延至当日首个有效分钟。
-      </p>
+      <p class="muted section-gap">日报每天生成，周报每周一生成，月报每月 1 日生成，内容为上一个完整周期。</p>
       <a-form-item label="智能总结"
         ><Select
           v-model:value="draft.provider_id"
@@ -162,7 +160,7 @@ function save() {
           un-checked-children="停用"
       /></a-form-item>
       <p class="muted section-gap">
-        停机恢复时只生成最近完整周期，错过的槽位范围可在运行记录中核对。停用计划不会取消已提交的报告；报告不会自动发布或通知他人。
+        停机期间错过的报告，恢复后只补生成最近一期。停用计划不影响已经开始的报告。报告不会自动发布或通知他人。
       </p>
     </a-form>
     <div class="dialog-actions">

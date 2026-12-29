@@ -61,7 +61,7 @@ const enrollment = computed(() => (props.record && !('fingerprint_sha256' in pro
       >
     </a-descriptions>
     <p class="field-hint section-gap">
-      注册令牌原文和探针私钥不在目录中提供。签发记录不代表探针当前在线；证书是否允许通信还取决于注册代次、探针启用状态和平台吊销状态。
+      令牌原文和探针私钥不在这里提供。证书已签发不代表探针在线，能否通信还取决于探针是否启用、证书是否被吊销。
     </p>
   </a-modal>
 </template>

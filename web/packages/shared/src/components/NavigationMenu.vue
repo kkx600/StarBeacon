@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch, type VNode } from 'vue';
+import { computed, nextTick, shallowRef, watch, type VNode } from 'vue';
 export interface NavigationItem {
   key: string;
   label: string;
@@ -26,6 +26,14 @@ watch(
     opened.value = props.collapsed ? [] : ancestors.value;
   },
   { immediate: true },
+);
+// 重新展开时菜单组件会恢复收起前的状态，在它之后再打开当前页面所在的分组。
+watch(
+  () => props.collapsed,
+  async collapsed => {
+    await nextTick();
+    if (!collapsed) opened.value = ancestors.value;
+  },
 );
 </script>
 <template>

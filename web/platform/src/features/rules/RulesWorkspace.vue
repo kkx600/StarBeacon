@@ -57,7 +57,7 @@ const views = [
   { key: 'sync', label: '规则自动同步' },
 ];
 const notices: Partial<Record<string, string>> = {
-  packages: '旁路规则包支持 alert 检测规则。发布前须完成原生装载检查、样本回放和完整包验收。',
+  packages: '规则包只支持告警（alert）规则。发布前需要通过装载检查和样本重放。',
   samples: '支持 PCAP / PCAPNG（100 MiB）和 HTTP Raw（2 MiB）。样本默认保留 180 天，重放仅在隔离环境离线执行。',
   tasks: '查看探针的离线重放执行回执。',
   generation: '根据自然语言与离线样本生成 alert 检测规则候选。原生语法、误报率和检测结论需独立验证。',
@@ -370,7 +370,7 @@ onScopeDispose(() => {
   />
   <PageHeader
     :title="pageTitle"
-    description="管理不可变规则包修订，核对原生装载检查、样本回放和发布条件。"
+    description="管理规则包的各个版本，查看装载检查、样本重放和发布条件。"
     :notice="syncMode === 'rollouts' && view === 'sync' ? notices.rollouts : notices[view]"
   >
     <a-space v-if="view === 'packages'"

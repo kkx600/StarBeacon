@@ -83,7 +83,7 @@ describe('密码操作身份与结果核对', () => {
     for (const value of ['', '中'.repeat(25), 'old\npassword'])
       expect(passwordInputError({ ...input, current_password: value })).toContain('当前登录');
     for (const value of ['short', '中'.repeat(25), 'new\npassword123'])
-      expect(passwordInputError({ ...input, new_password: value })).toContain('12～72');
+      expect(passwordInputError({ ...input, new_password: value })).toContain('12 至 72');
     expect(passwordInputError({ ...input, new_password: input.current_password })).toContain('相同');
   });
   it('自身账号从专属入口读取，成员重置采用固定目标和修订', async () => {
@@ -167,7 +167,7 @@ describe('密码操作身份与结果核对', () => {
     const { state } = host();
     expect(await state.save({ ...input, new_password: 'short' })).toBeUndefined();
     expect(request).not.toHaveBeenCalled();
-    expect(state.actionError.value).toContain('12～72');
+    expect(state.actionError.value).toContain('12 至 72');
     const read = deferred<unknown>();
     request.mockReturnValueOnce(read.promise);
     const pending = state.reload();
@@ -253,7 +253,7 @@ describe('密码表单与真实 Ant 交互', () => {
     await fill('newPassword', '中'.repeat(25));
     await fill('confirmation', '中'.repeat(25));
     await click('重置密码');
-    expect(document.body.textContent).toContain('12～72');
+    expect(document.body.textContent).toContain('12 至 72');
     await fill('newPassword', input.new_password);
     await fill('confirmation', 'different');
     await click('重置密码');

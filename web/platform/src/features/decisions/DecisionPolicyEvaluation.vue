@@ -174,7 +174,7 @@ onScopeDispose(() => {
       v-if="unconfirmed"
       type="warning"
       show-icon
-      message="原评估提交结果尚未确认。核对会复用同一请求键和冻结材料；也可在评估记录中检查是否已保存。"
+      message="上次评估没有收到结果。核对时不会重复评估，也可以在评估记录中查看是否已保存。"
       class="section-gap"
     />
     <a-alert v-if="error" type="error" show-icon :message="error" class="section-gap" />

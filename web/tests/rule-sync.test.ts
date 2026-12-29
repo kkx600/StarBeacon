@@ -351,7 +351,7 @@ describe('规则同步页面操作', () => {
       global: { plugins: [registerAnt] },
       attachTo: document.body,
     });
-    expect(document.body.textContent).toContain('注册代次已变化');
+    expect(document.body.textContent).toContain('探针已经重新注册');
     await click('使用当前代次');
     await click('保存计划');
     expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({

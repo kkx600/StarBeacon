@@ -111,7 +111,7 @@ onScopeDispose(() => {
           >查看任务记录</a-button
         >
         <p v-if="item.task_id" class="page-description">
-          签名任务受理、设备配置回读和实际流量效果需分别核对。该档案不把模型分数认定为已校准概率。
+          任务已下发不代表封禁已生效，请同时核对设备配置和流量变化。模型给出的分数仅供参考。
         </p>
       </template>
       <p v-else class="page-description">

@@ -528,7 +528,7 @@ onScopeDispose(() => {
             :extra="
               form.action === 'isolate_host'
                 ? '由资产绑定的探针执行隔离。探针重新注册后需核对绑定。'
-                : '仅授权该探针、该注册代次观测的告警；重新注册后需重新配置。'
+                : '只对该探针上报的告警有效。探针重新注册后需要重新配置。'
             "
             ><a-select
               :value="continuous.sensor_id || undefined"
@@ -558,7 +558,7 @@ onScopeDispose(() => {
             ><a-form-item
               label="同一目标冷却时间（秒）"
               required
-              :extra="channel ? '同一告警在冷却期内只受理一次。' : '不短于封禁期限，跨策略共享目标冷却。'"
+              :extra="channel ? '同一告警在冷却期内只处理一次。' : '不短于封禁期限，跨策略共享目标冷却。'"
               ><a-input-number
                 v-model:value="continuous.cooldown_seconds"
                 aria-label="自动封禁冷却时间"

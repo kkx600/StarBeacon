@@ -177,6 +177,7 @@ const displayPermissions = (row: Role) =>
       </a-form-item>
       <a-form-item label="权限" required>
         <ACheckboxGroup
+          class="role-permissions"
           :value="editor.permissions"
           :options="options"
           @update:value="value => patch({ permissions: value.map(String) })"
@@ -211,3 +212,10 @@ const displayPermissions = (row: Role) =>
     </a-form>
   </AModal>
 </template>
+<style scoped>
+.role-permissions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--related-gap);
+}
+</style>

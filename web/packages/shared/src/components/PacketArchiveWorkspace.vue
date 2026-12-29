@@ -233,7 +233,7 @@ function inspect(row: PacketRecord) {
             {{ packetCapture(record).interface }}
           </span>
           <template v-else-if="column.key === 'packets'"
-            ><span v-if="packetUnsealed(record)" title="包数与完整性尚未冻结">待封存 · 包数与完整性尚未冻结</span>
+            ><span v-if="packetUnsealed(record)" title="包数与完整性尚未冻结">正在写入 · 包数还会变化</span>
             <template v-else>{{ formatNumber(packetCapture(record).packets) }} 包</template>
           </template>
           <template v-else-if="column.key === 'truncated'">{{

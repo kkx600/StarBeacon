@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PageActions from '@starbeacon/shared/components/PageActions.vue';
+import RefreshControl from '@starbeacon/shared/components/RefreshControl.vue';
 import { useFeedback } from '@starbeacon/shared/composables/useFeedback.ts';
 import { computed, onScopeDispose, reactive, shallowRef, watch } from 'vue';
 import {
@@ -280,13 +281,13 @@ onScopeDispose(() => {
     type="warning"
     show-icon
     message="上次提交结果尚未确认"
-    description="原请求内容和请求键已保留。确认原请求可读取同一作业，避免重复提交模型调用。"
+    description="填写的内容已保留。确认原请求时不会重复调用模型。"
     class="section-gap"
     ><template #action><a-button :loading="busy" @click="confirm">确认原请求</a-button></template></a-alert
   >
   <section class="panel table-panel">
     <PageActions>
-      <a-button :loading="pending" @click="generation.refresh">刷新记录</a-button>
+      <RefreshControl :loading="pending" @refresh="generation.refresh" />
       <a-button type="primary" :disabled="!available || frozen" @click="openCreate">生成规则</a-button>
     </PageActions>
     <div v-if="!pending && !error && !available" class="panel-body">
@@ -371,7 +372,7 @@ onScopeDispose(() => {
         type="warning"
         show-icon
         message="提交结果尚未确认，输入已锁定"
-        description="请确认原请求；相同请求键不会生成第二个作业。"
+        description="请先确认原请求，不会重复生成。"
         class="section-gap"
       />
       <StatePanel :loading="optionsPending" :error="optionsError" @retry="readOptions">
@@ -447,11 +448,9 @@ onScopeDispose(() => {
           /></a-form-item>
           <a-form-item
             ><a-checkbox v-model:checked="form.allow_context" :disabled="frozen"
-              >允许将本次检测说明与所选样本的有界摘要发送至所选模型</a-checkbox
+              >同意把检测说明和样本摘要发送给所选模型</a-checkbox
             >
-            <p class="page-description">
-              共享模型的每日调用额度。未知结果不会自动重试，实际用量以提供方返回为准。
-            </p></a-form-item
+            <p class="page-description">会占用模型的每日调用额度，用量以服务商返回为准。</p></a-form-item
           >
         </a-form>
         <div class="dialog-actions">

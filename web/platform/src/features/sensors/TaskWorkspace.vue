@@ -234,7 +234,7 @@ async function reconcile(task: SensorTask) {
       signal: current.signal,
     });
     if (current.signal.aborted) return;
-    message.success('规则核实任务已受理，请查看设备执行回执');
+    message.success('规则核实任务已下发，请查看执行结果');
     await refresh();
     void refreshDetail();
   } catch (cause) {
@@ -311,7 +311,7 @@ async function respond(task: SensorTask, kind: LeaseFollowUp) {
     if (!result || !/^task_[a-f0-9]{32}$/.test(result.id))
       throw new Error('提交回执不完整，请使用相同操作核对原提交。');
     responseAttempts.delete(identity);
-    message.success('联动任务已受理，请核对独立设备回执');
+    message.success('联动任务已下发，请查看设备的执行结果');
     await refresh();
     if (props.responseOnly) viewTask({ id: result.id });
     else void refreshDetail();
@@ -387,7 +387,7 @@ defineExpose({
         type="warning"
         show-icon
         message="联动提交结果尚未确认"
-        description="原请求键与输入保留在当前页面会话中。请核对原提交，避免重复操作；配置变化或设备离线不妨碍确认原受理回执。"
+        description="填写的内容已保留在本页。请先核对原提交，不会重复执行。"
         ><template #action
           ><a-button :loading="saving" @click="respond(unconfirmedResponse.task, unconfirmedResponse.kind)"
             >核对原联动提交</a-button

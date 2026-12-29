@@ -90,7 +90,7 @@ async function diagnostics() {
     });
     if (current.signal.aborted) return;
     key = undefined;
-    message.success('运行诊断已受理，请在任务记录中查看执行回执');
+    message.success('运行诊断已下发，请在任务记录中查看结果');
     emit('submitted');
   } catch (e) {
     if (!current.signal.aborted) message.error(e instanceof Error ? e.message : '任务提交失败');

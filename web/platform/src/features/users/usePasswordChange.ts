@@ -21,13 +21,13 @@ export function passwordInputError(input: PasswordInput) {
     bytes.encode(input.current_password).length > 72 ||
     /\p{Cc}/u.test(input.current_password)
   )
-    return '请输入当前登录账号的密码，最多 72 个 UTF-8 字节。';
+    return '请输入当前登录账号的密码，最多 72 个字符。';
   if (
     bytes.encode(input.new_password).length < 12 ||
     bytes.encode(input.new_password).length > 72 ||
     /\p{Cc}/u.test(input.new_password)
   )
-    return '新密码须为 12～72 个 UTF-8 字节，不能包含控制字符。';
+    return '新密码须为 12 至 72 个字符（一个汉字按 3 个计算）。';
   if (input.new_password === input.current_password) return '新密码不能与当前登录账号的密码相同。';
   return '';
 }

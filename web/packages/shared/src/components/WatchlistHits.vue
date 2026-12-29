@@ -39,8 +39,8 @@ const form = reactive({
 });
 const columns = [
   { title: '命中编号', dataIndex: 'id', width: 140, className: 'technical', ellipsis: true },
-  { title: '告警观测时间', key: 'observed', width: 174, className: 'technical' },
-  { title: '告警接收时间', key: 'received', width: 174, className: 'technical' },
+  { title: '告警观测时间', key: 'observed', width: 174 },
+  { title: '告警接收时间', key: 'received', width: 174 },
   { title: '命中字段 / 值', key: 'matches', width: 260 },
   { title: '规则编号', dataIndex: 'rule_id', width: 100, className: 'technical', ellipsis: true },
   { title: '告警规则', key: 'rule', width: 172, ellipsis: true },
@@ -61,9 +61,7 @@ watch(() => props.listId, query, { immediate: true });
     <div class="heading-with-help section-gap">
       <h2>观察名单命中</h2>
       <PageHelp title="观察名单命中"
-        ><p>
-          新接收的告警按当前修订登记，已有命中按当时修订固化。列表按告警观测时间倒序，记录留存期独立于名单业务有效期。
-        </p>
+        ><p>修改名单后，新告警按新内容匹配，已有的命中记录不变。命中记录的保留时间与名单的有效期无关。</p>
         <p>
           命中供调查复核。攻击成立须结合独立证据，设备动作须另行确认授权。历史数据可通过「历史影响」核对。
         </p></PageHelp

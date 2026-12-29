@@ -222,7 +222,7 @@ onScopeDispose(() => controller.abort());
         <template v-if="order">{{ order }}。</template>第一台为首选。它离线或连不上设备超过 1
         分钟，并且手里的任务已经全部过期后，由下一台可用的接管。恢复后不会自动换回。
       </p>
-      <div class="device-actions">
+      <div class="dialog-actions">
         <Button :disabled="busy" @click="emit('close')">取消</Button>
         <Button type="primary" html-type="submit" :loading="busy">保存</Button>
       </div>
@@ -270,10 +270,5 @@ onScopeDispose(() => controller.abort());
 .device-form details summary {
   margin-bottom: 8px;
   cursor: pointer;
-}
-.device-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--field-gap);
 }
 </style>

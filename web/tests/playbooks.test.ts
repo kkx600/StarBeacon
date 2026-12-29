@@ -139,7 +139,7 @@ async function choose(title: string) {
   const option = [...document.querySelectorAll<HTMLButtonElement>('.create-options button')].find(item =>
     item.textContent?.includes(title),
   );
-  expect(option, `新建编排应提供 ${title}`).toBeDefined();
+  expect(option, `创建编排应提供 ${title}`).toBeDefined();
   option!.click();
   await flushPromises();
 }
@@ -199,11 +199,11 @@ describe('受控编排工作台', () => {
     const w = mount(PlaybooksView, { attachTo: document.body, global: { plugins: [registerAnt, router] } });
     roots.push(w);
     await flushPromises();
-    await clicked('新建编排', w);
+    await clicked('创建编排', w);
     await choose('告警自动触发');
     expect(w.text()).toContain('每小时启动上限');
     await clicked('返回列表', w);
-    await clicked('新建编排', w);
+    await clicked('创建编排', w);
     await choose('导入模板');
     const dialog = new DOMWrapper(document.body);
     await dialog.get('#playbook-template').setValue('错误的模板');
@@ -373,7 +373,7 @@ describe('受控编排工作台', () => {
     roots.push(w);
     await flushPromises();
     expect(w.text()).toContain('选择一条已发布的人工编排');
-    await clicked('新建编排', w);
+    await clicked('创建编排', w);
     await choose('在告警中手动运行');
     await w.get('#playbook-name').setValue('配置审查');
     await clicked('保存草稿', w);
@@ -444,7 +444,7 @@ describe('受控编排工作台', () => {
     await clicked('重试', w);
     expect(w.get('.record-link').text()).toBe('待校验编排');
     expect(w.text()).toContain('在告警中手动运行');
-    await clicked('新建编排', w);
+    await clicked('创建编排', w);
     await choose('在告警中手动运行');
     expect(w.findAll('.flow-step')).toHaveLength(1);
     await clicked('返回列表', w);
@@ -491,7 +491,7 @@ describe('受控编排工作台', () => {
     const w = mount(PlaybooksView, { attachTo: document.body, global: { plugins: [registerAnt, router] } });
     roots.push(w);
     await flushPromises();
-    await clicked('新建编排', w);
+    await clicked('创建编排', w);
     await choose('在告警中手动运行');
     await clicked('AI生成编排', w);
     const composer = w.getComponent(CopilotAnalysis);
@@ -676,7 +676,7 @@ describe('编排运行使用原业务接口', () => {
     expect(w.get('a').attributes('href')).toBe('/response/actions?task=' + taskID);
     expect(w.text()).toContain('设备已回读租约');
     expect(w.text()).toContain('租约期限');
-    expect(w.text()).toContain('实际解除状态可在原任务核对');
+    expect(w.text()).toContain('是否已解除请查看原任务');
     for (const [path, options] of api.mock.calls) {
       expect(path).toBe('/playbook-runs/' + id + '/steps');
       expect(options.body).toEqual({ step: 5, confirmed: true });

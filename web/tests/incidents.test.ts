@@ -475,15 +475,15 @@ describe('事件调查表单与材料交互', () => {
   });
   it('空值、残缺来源和未填调查说明保留表单，合法手工线索可以提交', async () => {
     const w = await form();
-    await click('建立事件');
+    await click('创建事件');
     expect(w.emitted('save')).toBeUndefined();
     await input('incident-title', '人工线索');
     await input('incident-summary', '核对人工调查材料。');
     await input('incident-event', incidentRef.event_id);
-    await click('建立事件');
+    await click('创建事件');
     expect(document.body.textContent).toContain('同时提供');
     await input('incident-event', '');
-    await click('建立事件');
+    await click('创建事件');
     expect(w.emitted('save')?.[0]?.[0]).toEqual({
       spec: { ...newIncidentSpec(), title: '人工线索', summary: '核对人工调查材料。' },
       alerts: [],
@@ -546,7 +546,7 @@ describe('事件调查表单与材料交互', () => {
       assigneeError: '责任人服务不可用',
       linkedId: incidentRecord.id,
     });
-    expect(button('建立事件').disabled).toBe(true);
+    expect(button('创建事件').disabled).toBe(true);
     await click('重试责任人');
     expect(w.emitted('reloadOwners')).toHaveLength(1);
     await click('查看既有调查');
@@ -586,14 +586,14 @@ describe('事件调查表单与材料交互', () => {
     const w = mount(IncidentsWorkspace, { global, attachTo: document.body });
     await flushPromises();
     expect(w.findAll('.ant-table')).toHaveLength(1);
-    await click('建立事件');
+    await click('创建事件');
     await input('incident-title', incidentInput.spec.title);
     await input('incident-summary', incidentInput.spec.summary);
     await w
       .findAllComponents(Select)
       .find(select => select.props('id') === 'incident-owner')!
       .setValue(principal.id, 'value');
-    await click('建立事件', document.querySelector('.ant-modal-content')!);
+    await click('创建事件', document.querySelector('.ant-modal-content')!);
     expect(message.success).toHaveBeenCalledWith('事件已建立');
     expect(document.body.textContent).toContain('调查概览');
     await click('记录调查');
@@ -618,7 +618,7 @@ describe('事件调查表单与材料交互', () => {
       .find(select => select.props('id') === 'incident-owner')!
       .setValue(principal.id, 'value');
     request.mockRejectedValueOnce(new Error('响应连接中断'));
-    await click('建立事件', document.querySelector('.ant-modal-content')!);
+    await click('创建事件', document.querySelector('.ant-modal-content')!);
     await click('关闭');
     await click('核对原提交');
     expect((document.getElementById('incident-title') as HTMLInputElement).disabled).toBe(true);

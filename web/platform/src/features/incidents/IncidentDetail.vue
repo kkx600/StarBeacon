@@ -59,7 +59,7 @@ function changeTab(value: unknown) {
           ><a-tab-pane key="overview" tab="调查概览">
             <p class="incident-text">{{ record.spec.summary }}</p>
             <a-descriptions bordered :column="2" size="small"
-              ><a-descriptions-item label="分类 / 严重度"
+              ><a-descriptions-item label="分类 / 严重级别"
                 >{{ incidentCategories[record.spec.category] }} /
                 {{ incidentSeverities[record.spec.severity] }}</a-descriptions-item
               ><a-descriptions-item label="责任人">{{ record.owner_name || '待分派' }}</a-descriptions-item
@@ -73,7 +73,7 @@ function changeTab(value: unknown) {
                 formatTime(record.recorded_at)
               }}</a-descriptions-item></a-descriptions
             >
-            <h3>关联告警</h3>
+            <h3 class="incident-sources">关联告警</h3>
             <a-empty v-if="!record.alerts.length" description="当前事件来自人工线索，未关联检测告警。" />
             <div v-for="source in record.alerts" :key="source.event_id" class="incident-source">
               <RouterLink :to="alertLink(source.event_id, source.event_time)">查看告警</RouterLink>
@@ -196,6 +196,9 @@ function changeTab(value: unknown) {
   </a-modal>
 </template>
 <style scoped>
+.incident-sources {
+  margin: var(--panel-inset) 0 var(--related-gap);
+}
 .incident-detail-actions {
   display: flex;
   justify-content: space-between;

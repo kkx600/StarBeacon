@@ -155,7 +155,7 @@ async function submit() {
       void router.push(requestLocation);
       return;
     }
-    message.success('联动任务已受理，请在任务记录中核对设备配置状态');
+    message.success('联动任务已下发，请在任务记录中查看执行结果');
     emit('submitted', result.id);
   } catch (cause) {
     if (!request.signal.aborted) {
@@ -218,7 +218,7 @@ onScopeDispose(() => {
         v-if="unconfirmed"
         type="warning"
         show-icon
-        message="提交结果未确认，输入与请求键已保留。核对原提交不会重新计时或创建第二个任务。"
+        message="没有收到提交结果，填写的内容已保留。核对原提交时不会重复创建任务。"
         class="section-gap"
       />
       <ResponseBlockForm

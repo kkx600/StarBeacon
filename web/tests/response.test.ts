@@ -132,7 +132,7 @@ describe('采集器 HTTP 联动', () => {
     pending.resolve({ id: taskID });
     await flushPromises();
     expect(wrapper.emitted('submitted')).toEqual([[taskID]]);
-    expect(message.success).toHaveBeenCalledWith('联动任务已受理，请在任务记录中核对设备配置状态');
+    expect(message.success).toHaveBeenCalledWith('联动任务已下发，请在任务记录中查看执行结果');
   });
   it('未知提交锁定输入与原键，完整回执确认后才能结束', async () => {
     const wrapper = await modal();

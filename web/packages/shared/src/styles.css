@@ -15,10 +15,10 @@
 body {
   margin: 0;
 }
-/* 在低于 PC 视口下限时固定布局宽度。支持的视口应为纵向滚动条留出空间。 */
-@media (width < 1024px) {
+/* 在低于支持的最小宽度时固定布局，整页横向滚动。 */
+@media (width < 768px) {
   body {
-    min-width: 1024px;
+    min-width: 768px;
   }
 }
 button,

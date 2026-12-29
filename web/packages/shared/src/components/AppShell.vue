@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { shallowRef, watch } from 'vue';
+import { onScopeDispose, shallowRef, watch } from 'vue';
 import {
   LogoutOutlined,
   MenuFoldOutlined,
@@ -37,7 +37,20 @@ const props = withDefaults(
   { navigationLabel: '主导航', exitLabel: '退出登录', initialWorkspaces: () => [] },
 );
 const emit = defineEmits<{ navigate: [path: string]; logout: []; password: []; assistant: [] }>();
-const collapsed = shallowRef(false);
+// 半屏窗口放不下展开的侧栏，自动收起；手动展开时浮在内容上方，选择页面后收回。
+const compact = window.matchMedia?.('(width < 1024px)');
+const narrow = shallowRef(!!compact?.matches);
+const collapsed = shallowRef(narrow.value);
+const fit = (event: { matches: boolean }) => {
+  narrow.value = event.matches;
+  collapsed.value = event.matches;
+};
+compact?.addEventListener('change', fit);
+onScopeDispose(() => compact?.removeEventListener('change', fit));
+function navigate(path: string) {
+  if (narrow.value) collapsed.value = true;
+  emit('navigate', path);
+}
 const accountOpen = shallowRef(false);
 const workspaceLimit = 5;
 const visited = shallowRef(props.initialWorkspaces.slice(-workspaceLimit));
@@ -56,7 +69,7 @@ watch(
 </script>
 
 <template>
-  <a-layout class="app-shell" :class="{ 'is-collapsed': collapsed }">
+  <a-layout class="app-shell" :class="{ 'is-collapsed': collapsed, 'is-floating': narrow && !collapsed }">
     <a-layout-sider
       class="shell-sidebar"
       :collapsed="collapsed"
@@ -73,7 +86,7 @@ watch(
         class="brand"
         :type="brandTarget ? 'button' : undefined"
         :aria-label="brandTarget ? `星烽 StarBeacon · ${title}` : undefined"
-        @click="brandTarget && emit('navigate', brandTarget)"
+        @click="brandTarget && navigate(brandTarget)"
       >
         <span class="brand-symbol" aria-hidden="true"><SafetyCertificateOutlined /></span>
         <span v-if="!collapsed" class="brand-copy"
@@ -82,17 +95,12 @@ watch(
         >
       </component>
       <slot name="sidebar-top" :collapsed="collapsed" />
-      <NavigationMenu
-        class="main-menu"
-        :current="current"
-        :collapsed="collapsed"
-        :items="items"
-        @navigate="emit('navigate', $event)"
-      />
+      <NavigationMenu class="main-menu" :current="current" :collapsed="collapsed" :items="items" @navigate="navigate" />
       <div v-if="$slots['sidebar-footer']" class="sidebar-footer">
         <slot name="sidebar-footer" :collapsed="collapsed" />
       </div>
     </a-layout-sider>
+    <div v-if="narrow && !collapsed" class="shell-scrim" @click="collapsed = true" />
     <a-layout class="shell-main">
       <a-layout-header class="app-header">
         <div class="topbar-left">
@@ -174,6 +182,19 @@ watch(
 .shell-sidebar .brand-copy small {
   color: var(--side-text);
 }
+.is-floating .shell-sidebar {
+  position: fixed;
+  left: 0;
+  box-shadow: 0 0 24px rgb(10 21 48 / 28%);
+}
+.is-floating .shell-main {
+  margin-left: 64px;
+}
+.shell-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+}
 .shell-main {
   min-width: 0;
   background: var(--workspace);
@@ -208,6 +229,7 @@ watch(
   font-size: 13px;
   line-height: 34px;
 }
+.main-menu :deep(.ant-menu-submenu-active > .ant-menu-submenu-title),
 .main-menu :deep(.ant-menu-submenu-title:hover),
 .main-menu :deep(.ant-menu-item:not(.ant-menu-item-selected):hover) {
   color: var(--side-strong);
@@ -231,6 +253,20 @@ watch(
   display: grid;
   place-items: center;
   padding-inline: 0;
+}
+/* 收起后只显示图标。名称保留给读屏软件，不占位置，图标才能居中。 */
+.is-collapsed .main-menu :deep(.ant-menu-title-content) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.is-collapsed .main-menu :deep(.ant-menu-submenu-arrow) {
+  display: none;
+}
+.is-collapsed .main-menu :deep(.ant-menu-submenu-selected > .ant-menu-submenu-title) {
+  background: var(--action);
 }
 .is-collapsed .brand {
   padding: 15px;

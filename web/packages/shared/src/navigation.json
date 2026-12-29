@@ -723,6 +723,14 @@
       "view": "groups"
     },
     {
+      "id": "sensor-protocols",
+      "workspace": "sensors",
+      "path": "/sensors/protocols",
+      "title": "协议能力",
+      "module": "sensors",
+      "view": "protocols"
+    },
+    {
       "id": "probe-identity",
       "workspace": "sensors",
       "path": "/sensors/identity",

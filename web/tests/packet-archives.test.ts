@@ -485,8 +485,8 @@ describe('原包目录工作区', () => {
     await flushPromises();
     expect(wrapper.text()).not.toContain('响应不完整');
     expect(wrapper.findAll('.ant-table')).toHaveLength(1);
-    expect(wrapper.text()).toContain('待封存');
-    expect(wrapper.text()).toContain('包数与完整性尚未冻结');
+    expect(wrapper.text()).toContain('正在写入');
+    expect(wrapper.text()).toContain('包数还会变化');
     expect(wrapper.text()).not.toContain('0 包');
     expect(wrapper.findAll('tbody button').map(item => item.text())).toEqual(['详情']);
     await click('详情');
@@ -694,7 +694,7 @@ describe('原包目录工作区', () => {
     await flushPromises();
     expect(document.body.textContent).toContain('无可靠计数');
     expect(document.body.textContent).toContain('主平台尚未确认');
-    expect(document.body.textContent).toContain('无法按平台留存时间回收');
+    expect(document.body.textContent).toContain('不按平台的保留期删除');
     await wrapper.setProps({ record: { ...record, state: 'capturing' } });
     expect(document.body.textContent).toContain('正在捕获');
     await wrapper.setProps({ record: { ...detail, code: 'packet_validation_failed' } });

@@ -54,7 +54,7 @@ const target = computed(() => props.targets.find(row => row.id === props.selecte
       v-if="taskId"
       type="success"
       show-icon
-      message="应用规则部署已受理，实际生效状态以采集器任务回执为准。"
+      message="应用规则已下发，是否生效请查看任务记录。"
       class="section-gap"
     />
     <StatePanel :loading="pending" :error="error" @retry="unconfirmed ? emit('confirm') : emit('refresh')">

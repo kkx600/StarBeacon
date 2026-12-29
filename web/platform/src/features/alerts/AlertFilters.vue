@@ -123,14 +123,14 @@ function reset() {
 <template>
   <form name="alert-filters" @submit.prevent="submit">
     <ListFilters :columns="4">
+      <AdvancedFilter v-if="mode === 'advanced'" v-model="form.filter" :disabled="busy" class="filter-detail" />
       <TimeRangeField
         id-prefix="alert-filters-hours"
         v-model:preset="hours"
         :preset-options="timeOptions"
         :disabled="busy"
       />
-      <AdvancedFilter v-if="mode === 'advanced'" v-model="form.filter" :disabled="busy" />
-      <template v-else>
+      <template v-if="mode !== 'advanced'">
         <div class="filter-field">
           <label for="alert-filters_severity">严重级别</label>
           <a-select
@@ -227,6 +227,7 @@ function reset() {
   </form>
 </template>
 <style scoped>
+.filter-detail,
 .filter-error {
   grid-column: 1/-1;
   min-width: 0;

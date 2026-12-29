@@ -76,7 +76,7 @@ const columns = [
   { title: '笔记标题', key: 'title', width: 270, ellipsis: true },
   { title: '状态', key: 'status', width: 105 },
   { title: '作者', dataIndex: 'author_name', width: 155, ellipsis: true },
-  { title: '记录时间', key: 'recorded', width: 185, className: 'technical' },
+  { title: '记录时间', key: 'recorded', width: 185 },
   { title: '操作', key: 'actions', width: 68, fixed: 'right' as const },
 ];
 function restore() {

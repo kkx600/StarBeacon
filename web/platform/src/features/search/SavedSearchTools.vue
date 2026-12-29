@@ -76,7 +76,7 @@ const columns = [
   { title: '查询状态', key: 'status', width: 176 },
   { title: '时间范围', key: 'window', width: 160, ellipsis: true },
   { title: '修订', dataIndex: 'revision', width: 60, className: 'technical' },
-  { title: '更新时间', key: 'updated', width: 170, className: 'technical' },
+  { title: '更新时间', key: 'updated', width: 170 },
   { title: '操作', key: 'actions', width: 174, fixed: 'right' as const },
 ];
 const locked = computed(() => busy.value || resolving.value),

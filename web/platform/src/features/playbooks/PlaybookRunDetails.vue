@@ -146,7 +146,7 @@ onScopeDispose(() => active?.abort());
           网关策略 {{ currentAction.gateway.id }} · 修订 {{ currentAction.gateway.revision }}
         </p>
         <p v-if="step.kind === 'verify'" class="muted">以原任务回执为准，等待期间可以再次核对。</p>
-        <p v-if="step.kind === 'compensate'" class="muted">记录原授权租约的到期时间。实际解除状态可在原任务核对。</p>
+        <p v-if="step.kind === 'compensate'" class="muted">显示授权的到期时间，是否已解除请查看原任务。</p>
         <Button
           v-if="step.kind === 'gateway' && session.current.value?.role === 'admin'"
           :disabled="busy"

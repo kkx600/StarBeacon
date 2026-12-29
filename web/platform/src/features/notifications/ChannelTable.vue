@@ -25,9 +25,9 @@ function subscribed(record: Channel) {
   return streams.map(value => streamNames[value] ?? value).join('、');
 }
 function severities(record: Channel) {
-  return (record.streams ?? ['alerts']).includes('alerts')
-    ? record.severities.map(value => severityOptions.find(item => item.value === value)?.label ?? value).join('、')
-    : '不订阅告警';
+  if (!(record.streams ?? ['alerts']).includes('alerts')) return '不订阅告警';
+  if (severityOptions.every(item => record.severities.includes(item.value))) return '全部级别';
+  return record.severities.map(value => severityOptions.find(item => item.value === value)?.label ?? value).join('、');
 }
 </script>
 
@@ -42,7 +42,9 @@ function severities(record: Channel) {
       />
       <span v-else-if="column.key === 'streams'" :title="subscribed(record)">{{ subscribed(record) }}</span>
       <span v-else-if="column.key === 'severities'" :title="severities(record)">{{ severities(record) }}</span>
-      <template v-else-if="column.key === 'muted'">{{ formatTime(record.muted_until) }}</template>
+      <template v-else-if="column.key === 'muted'">{{
+        record.muted_until ? formatTime(record.muted_until) : '未静默'
+      }}</template>
       <div v-else-if="column.key === 'actions'" class="table-row-actions">
         <a-button type="link" size="small" :disabled="busy || !available" @click="emit('edit', record)">配置</a-button>
         <Popconfirm

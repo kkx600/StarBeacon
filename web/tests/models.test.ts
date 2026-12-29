@@ -500,7 +500,7 @@ describe('模型验证详情与工作区', () => {
     const wrapper = mount(ModelsWorkspace, { global, attachTo: document.body });
     await flushPromises();
     const card = wrapper.get('.model-card').text();
-    for (const text of ['已验证', '上下文 200K', '图片识别', '默认联网', '智能对话', '连接正常，用时 0.1 秒'])
+    for (const text of ['已验证', '上下文 200K', '图片识别', '默认联网', '智能对话', '连接正常，用时 130 毫秒'])
       expect(card).toContain(text);
     await click('编辑');
     await click('保存');

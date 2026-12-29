@@ -230,7 +230,7 @@ watch(
         label="探针范围"
         html-for="watchlist-sensors"
         required
-        extra="最多 32 个探针，固定当前注册代次；探针重新注册后须重新核对。"
+        extra="最多选择 32 台探针。探针重新注册后需要重新选择。"
         ><a-select
           @keydown.esc.stop
           id="watchlist-sensors"

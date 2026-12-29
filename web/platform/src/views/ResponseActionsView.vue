@@ -7,6 +7,6 @@ const title = usePageTitle('响应动作');
 </script>
 <template>
   <ScreenTabs workspace="actions" label="响应动作功能" />
-  <PageHeader :title="title" description="核对限时封禁、主机隔离及原租约的回读和解除，追溯执行目标与独立设备回执。" />
+  <PageHeader :title="title" description="查看限时封禁、主机隔离及其解除的执行情况，以及设备返回的结果。" />
   <TaskWorkspace response-only />
 </template>

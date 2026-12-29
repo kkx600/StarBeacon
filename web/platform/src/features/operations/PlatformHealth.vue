@@ -186,7 +186,7 @@ onScopeDispose(() => controller?.abort());
           <h2 id="packet-storage-title">原包存储</h2>
           <PageHelp title="原包存储">
             <p>原包存储由全部租户共享。可回溯范围由部署存储容量和实际流量决定。</p>
-            <p>空间不足时先回收最早归档的原包，跳过正在下载或导出的原包。每个原包最多保留到其期限。</p>
+            <p>空间不足时先删除最早归档的原包，正在下载或导出的除外。原包到期后自动删除。</p>
           </PageHelp>
           <span class="page-description">{{ backendNames[storage.backend] ?? storage.backend }}，全部租户共享</span>
         </div>
@@ -196,7 +196,7 @@ onScopeDispose(() => controller?.abort());
             type="warning"
             show-icon
             class="section-gap"
-            message="共享存储剩余空间低于回收阈值，平台正在按全部租户最早归档的顺序回收原包；需要更长回溯时请扩容存储。"
+            message="存储剩余空间不足，平台正在从最早的原包开始删除。需要保留更长时间时请扩容。"
           />
         </div>
       </section>

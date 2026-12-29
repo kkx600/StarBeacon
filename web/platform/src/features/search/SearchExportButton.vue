@@ -29,7 +29,13 @@ const conditionFields = [
   ['flow_id', '会话标识'],
   ['filter', '高级表达式'],
 ] as const;
-const severityLabels: Record<string, string> = { high: '高', medium: '中', low: '低', unknown: '未知' };
+const severityLabels: Record<string, string> = {
+  critical: '严重',
+  high: '高危',
+  medium: '中危',
+  low: '低危',
+  unknown: '未定级',
+};
 const workflowLabels: Record<string, string> = { ...assessmentStatuses, ...assessmentVerdicts, expired: '已过期' };
 const conditions = computed(() => {
   const q = frozen.value as (AlertSearchRequest & Partial<TrafficQuery>) | null;

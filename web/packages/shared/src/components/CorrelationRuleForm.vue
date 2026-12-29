@@ -183,8 +183,7 @@ async function submit() {
           placeholder="说明使用场景、字段依据与阈值选择"
       /></a-form-item>
       <p class="page-description">
-        分组始终隔离探针和注册代次。窗口按 UTC 固定边界划分，单次最多回测一小时、5000 条告警和 512
-        个分组；字段缺失及边界窗口单独标记。
+        每台探针的告警分开统计。每次最多回测 1 小时、5,000 条告警和 512 个分组，首尾不完整的时间窗口会单独标出。
       </p>
     </a-form>
     <template #footer

@@ -59,7 +59,7 @@ const verdictTones = {
 } as const satisfies Record<AssessmentSpec['verdict'], StatusTone>;
 const columns = [
   { title: '修订', dataIndex: 'revision', width: 64, className: 'technical' },
-  { title: '记录时间', key: 'updated', width: 176, className: 'technical' },
+  { title: '记录时间', key: 'updated', width: 176 },
   { title: '处理状态', key: 'status', width: 96 },
   { title: '研判结论', key: 'verdict', width: 96 },
   { title: '攻击结果', key: 'outcome', width: 144 },

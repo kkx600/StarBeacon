@@ -61,7 +61,7 @@ function verdict(record: ModelProvider) {
   const check = current(record);
   if (!check) return record.check ? '配置已修改，需要重新测试' : '还没有测试连接';
   if (check.state === 'succeeded')
-    return `连接正常${check.result.duration_ms == null ? '' : `，用时 ${(check.result.duration_ms / 1000).toFixed(1)} 秒`} · ${formatTime(check.created_at)}`;
+    return `连接正常${check.result.duration_ms == null ? '' : `，用时 ${check.result.duration_ms < 1000 ? `${check.result.duration_ms} 毫秒` : `${(check.result.duration_ms / 1000).toFixed(1)} 秒`}`} · ${formatTime(check.created_at)}`;
   return resultNames[check.result.code] ?? checkNames[check.state] ?? '其他处理状态';
 }
 function edit(record: ModelProvider | null) {

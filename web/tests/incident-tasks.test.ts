@@ -632,7 +632,7 @@ describe('协作任务表单与单层弹窗', () => {
     expect(w.findComponent(IncidentTasksModal).exists()).toBe(true);
     expect(document.querySelectorAll('.ant-modal-content')).toHaveLength(1);
     await click('关闭');
-    await click('建立事件');
+    await click('创建事件');
     expect(document.querySelectorAll('.ant-modal-content')).toHaveLength(1);
   });
 });

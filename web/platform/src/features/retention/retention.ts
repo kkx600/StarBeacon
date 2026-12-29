@@ -49,14 +49,7 @@ export interface RetentionPreview {
   impact?: RetentionImpact;
   expires_at: string;
 }
-export const scopeNames: Record<RetentionCategory['scope'], string> = {
-  new_indices: '新建索引',
-  new_samples: '新建 PCAP 对象',
-  new_records: '新建业务记录',
-  pending_pipeline: '相应存储流程未提供',
-};
-export const scopeName = (scope?: string) =>
-  scope && Object.hasOwn(scopeNames, scope) ? scopeNames[scope as RetentionCategory['scope']] : '未提供';
+const scopes: readonly string[] = ['new_indices', 'new_samples', 'new_records', 'pending_pipeline'];
 const validDays = (v: unknown): v is number => isInteger(v, 1, 3650);
 export function validPolicy(value: unknown): value is RetentionPolicy {
   return (
@@ -120,7 +113,7 @@ export function validPreview(value: unknown, candidate: RetentionCandidate): val
     Number.isInteger(p.current_days) &&
     p.current_days >= 1 &&
     p.current_days <= 3650 &&
-    Object.hasOwn(scopeNames, p.scope) &&
+    scopes.includes(p.scope) &&
     typeof p.boundary === 'string' &&
     p.existing_unmodified === (candidate.apply_mode === 'future') &&
     (candidate.apply_mode === 'future' ||

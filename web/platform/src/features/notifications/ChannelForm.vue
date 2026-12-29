@@ -219,15 +219,14 @@ function save() {
       </div>
       <Checkbox v-if="record" v-model:checked="updateConnection" :disabled="pending">更新连接信息</Checkbox>
       <p class="page-description section-gap">
-        {{ record && !updateConnection ? '保留已保存的连接信息和凭据。' : '连接信息与凭据加密保存，保存后不回显。' }}
+        {{ record && !updateConnection ? '保留已保存的连接信息和凭据。' : '地址和密钥加密保存，保存后不再显示。' }}
         {{
           model.streams.includes('raw_archive')
-            ? '原始日志归档将把本租户新接入的日志原文发送至配置的 Syslog 目标。目标需按事件编号重组原文分片。'
+            ? '原始日志归档会把新接入的日志原文发送到这个 Syslog 地址。较长的日志会拆成多条，接收端按事件编号拼接。'
             : model.kind.startsWith('syslog_')
-              ? '按订阅发送脱敏摘要；审计日志不包含操作原因或请求正文。'
-              : '按订阅发送安全告警、检测质量事件和处置摘要。'
+              ? '按订阅内容发送摘要，不包含操作原因和请求正文。'
+              : '通知只包含所订阅内容的摘要，不包含报文。'
         }}
-        检测质量事件与处置可分别订阅，原生计数、配置摘要与报文载荷不外发。
       </p>
       <template v-if="updateConnection">
         <template v-if="model.kind === 'email'">

@@ -322,7 +322,7 @@ describe('评估档案读取与交互', () => {
     });
     request.mockResolvedValueOnce(j).mockRejectedValueOnce(new Error('网络中断'));
     await click('执行影子评估');
-    await vi.waitFor(() => expect(body().text()).toContain('原评估提交结果尚未确认'));
+    await vi.waitFor(() => expect(body().text()).toContain('上次评估没有收到结果'));
     const first = request.mock.lastCall?.[1];
     expect(body().get('#policy-triage-id').attributes('disabled')).toBeDefined();
     request.mockRejectedValueOnce(new ApiError(409, 'conflict', '策略修订已改变'));

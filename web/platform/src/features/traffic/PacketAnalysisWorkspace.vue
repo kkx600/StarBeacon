@@ -19,6 +19,7 @@ import StatusTag from '@starbeacon/shared/components/StatusTag.vue';
 import { useCursorPageSize } from '@starbeacon/shared/composables/useCursorPageSize.ts';
 import { statusTerms, type StatusTerm } from '@starbeacon/shared/terms.ts';
 import { formatTime } from '@starbeacon/shared/types.ts';
+import { formatNumber } from '@starbeacon/shared/utils/format.ts';
 import EvidencePicker from './EvidencePicker.vue';
 import PacketDecryptionDialog from './PacketDecryptionDialog.vue';
 import PacketMirrorDialog from './PacketMirrorDialog.vue';
@@ -545,7 +546,8 @@ onScopeDispose(() => {
             :tone="statusTerms[states[record.state]]"
           />
           <span v-else-if="column.key === 'hits'"
-            >{{ record.hits }}{{ record.limit && record.limit.reason !== 'export' ? '（部分）' : '' }}</span
+            >{{ formatNumber(record.hits)
+            }}{{ record.limit && record.limit.reason !== 'export' ? '（部分）' : '' }}</span
           >
           <span v-else-if="column.key === 'created'">{{ formatTime(record.created_at) }}</span>
           <a-button

@@ -78,7 +78,7 @@ watch(scope, () => {
   <PageHeader title="联动插件" description="插件通过模拟、真实设备只读和能力验收后，可签名下发到指定采集器。">
     <RefreshControl :loading="loading" @refresh="refresh" />
     <a-button @click="generationOpen = true"><RobotOutlined /> AI 生成插件</a-button>
-    <a-button type="primary" @click="editor = {}"><PlusOutlined /> 新建插件</a-button>
+    <a-button type="primary" @click="editor = {}"><PlusOutlined /> 创建插件</a-button>
   </PageHeader>
   <section class="panel table-panel">
     <StatePanel v-if="error" :error="error" title="联动插件读取失败" @retry="refresh" />
@@ -114,7 +114,7 @@ watch(scope, () => {
           <a-button type="link" size="small" @click="operations = record"><PlayCircleOutlined /> 试运行</a-button>
         </a-space>
       </template>
-      <template #emptyText><StatePanel empty title="暂无联动插件" action="新建插件" @action="editor = {}" /></template>
+      <template #emptyText><StatePanel empty title="暂无联动插件" action="创建插件" @action="editor = {}" /></template>
     </ListTable>
     <ListPager
       mode="cursor"

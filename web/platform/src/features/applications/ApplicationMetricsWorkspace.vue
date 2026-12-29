@@ -175,7 +175,7 @@ watch(session.current, (current, previous) => {
         <Input v-model:value="end" type="datetime-local" aria-label="结束时间" />
       </template>
       <Input v-model:value="domain" aria-label="计量域" placeholder="全部计量域" allow-clear />
-      <Checkbox v-if="range === 'live'" v-model:checked="automatic">自动刷新</Checkbox>
+      <Checkbox v-if="range === 'live'" v-model:checked="automatic">每 5 秒更新</Checkbox>
       <a-button html-type="submit" :loading="pending">查询</a-button>
     </form>
   </PageHeader>

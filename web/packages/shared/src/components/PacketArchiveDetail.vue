@@ -56,7 +56,7 @@ const unsealed = computed(() => (props.record ? packetUnsealed(props.record) : f
           <a-descriptions-item label="到期时间"
             >{{ formatTime(record.expires_at ?? record.acknowledgement?.expires_at)
             }}<template v-if="local && !record.acknowledgement">
-              · 未确认原件受本机额度约束，无法按平台留存时间回收</template
+              · 尚未上传成功的原包只受本机空间限制，不按平台的保留期删除</template
             ></a-descriptions-item
           >
           <a-descriptions-item label="网卡"

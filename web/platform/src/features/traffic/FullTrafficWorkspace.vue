@@ -77,8 +77,8 @@ const metrics = computed<MetricSpec[]>(() => {
   const retained = items.reduce((sum, item) => sum + BigInt(item.details.segment.retained_bytes), 0n);
   return [
     { label: '匹配会话分段', value: total },
-    { label: '本页观测字节', value: formatBytes(original, true) },
-    { label: '本页留存字节', value: formatBytes(retained, true) },
+    { label: '本页观测字节', value: formatBytes(original) },
+    { label: '本页留存字节', value: formatBytes(retained) },
     {
       label: '本页留存比例',
       value: original === 0n ? null : `${(Number((retained * 1000n) / original) / 10).toFixed(1)}%`,
@@ -308,10 +308,10 @@ onScopeDispose(stopDownload);
             names.get(record.sensor_id) ?? record.sensor_id
           }}</span>
           <template v-else-if="column.key === 'original'">{{
-            formatBytes(record.details.segment.original_bytes, true)
+            formatBytes(record.details.segment.original_bytes)
           }}</template>
           <template v-else-if="column.key === 'retained'">{{
-            formatBytes(record.details.segment.retained_bytes, true)
+            formatBytes(record.details.segment.retained_bytes)
           }}</template>
           <StatusTag
             v-else-if="column.key === 'retention'"

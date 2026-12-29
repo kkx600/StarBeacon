@@ -348,7 +348,7 @@ describe('用户管理页面与表单交互', () => {
     await fill('user-name', input.username);
     await fill('user-password', '中'.repeat(25));
     await click('创建用户');
-    expect(document.body.textContent).toContain('12～72');
+    expect(document.body.textContent).toContain('12 至 72');
     await fill('user-password', input.password);
     await click('创建用户');
     expect(w.emitted('save')?.[0]?.[0]).toEqual(input);

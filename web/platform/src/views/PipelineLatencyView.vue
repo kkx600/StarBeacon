@@ -101,7 +101,9 @@ const columns = [
 ];
 const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 });
 function seconds(value: number | null) {
-  return value === null ? '—' : `${decimal.format(value)} 秒`;
+  if (value === null) return '—';
+  if (value >= 3600) return `${decimal.format(value / 3600)} 小时`;
+  return value >= 60 ? `${decimal.format(value / 60)} 分钟` : `${decimal.format(value)} 秒`;
 }
 </script>
 

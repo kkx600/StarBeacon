@@ -122,7 +122,7 @@ function submit() {
           :maxlength="72"
           :visibility-toggle="false"
         />
-        <p class="user-hint">12～72 个 UTF-8 字节，中文字符通常占 3 字节。</p></a-form-item
+        <p class="user-hint">12 至 72 个字符，一个汉字按 3 个计算。</p></a-form-item
       >
       <div class="user-form-grid">
         <a-form-item label="用户角色" html-for="user-role" required

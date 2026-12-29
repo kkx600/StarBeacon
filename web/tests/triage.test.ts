@@ -408,7 +408,7 @@ describe('告警模型研判交互', () => {
     };
     const wrapper = mount(AlertDetail, { props: { alert }, global, attachTo: document.body });
     await flushPromises();
-    await click('建立事件调查');
+    await click('创建事件调查');
     expect(navigate).toHaveBeenCalledWith({
       path: '/incidents',
       query: { alert_id: triageEvent, sha256: triageDigest },
@@ -422,7 +422,7 @@ describe('告警模型研判交互', () => {
     expect(wrapper.emitted('close')).toHaveLength(2);
     (session.current as ShallowRef<Principal | null>).value = { ...principal, role: 'viewer' };
     await flushPromises();
-    expect(document.body.textContent).not.toContain('建立事件调查');
+    expect(document.body.textContent).not.toContain('创建事件调查');
     expect(document.body.textContent).not.toContain('运行编排');
   });
   it('保持无业务表格布局，明确本次数据许可、模型自评分和真实引用', async () => {

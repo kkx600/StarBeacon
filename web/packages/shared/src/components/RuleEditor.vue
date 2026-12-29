@@ -108,7 +108,7 @@ onScopeDispose(() => view?.destroy());
         >{{ empty ? '尚未输入规则' : diagnostics.length ? `${diagnostics.length} 处基础检查问题` : '基础检查通过' }} ·
         {{ modelValue.split('\n').length }} 行</span
       >
-      <small>关键词、变量与引擎兼容性以目标探针的原生装载检查为准。</small>
+      <small>能否在探针上使用，以装载检查的结果为准。</small>
     </div>
     <ul v-if="!readonly && diagnostics.length" class="rule-editor-problems">
       <li v-for="(problem, index) in diagnostics.slice(0, 5)" :key="index">

@@ -104,7 +104,7 @@ function closeRuns() {
     :title="pageTitle"
     :description="
       selected
-        ? selected.spec.name + '的运行记录。错过槽位范围不含结束时刻，只生成最近完整周期。'
+        ? selected.spec.name + '的运行记录。停机期间错过的周期只补生成最近一期。'
         : '按时区定时生成安全日报、周报与月报，管理持续模型授权和运行记录。每租户最多 32 个计划。'
     "
   >

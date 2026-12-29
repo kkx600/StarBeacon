@@ -14,9 +14,9 @@ const title = computed(() => {
 
 <template>
   <span v-if="name" class="application-protocol" :title="title">{{ name }}</span>
-  <span v-else class="application-missing" :title="title"
-    >{{ reason?.label ?? '—' }}<small v-if="state?.service">可能是 {{ state.service }}</small></span
-  >
+  <span v-else class="application-missing" :title="title">{{
+    state?.service ? `可能是 ${state.service}` : (reason?.label ?? '—')
+  }}</span>
 </template>
 
 <style scoped>
@@ -25,9 +25,5 @@ const title = computed(() => {
 }
 .application-missing {
   color: var(--muted);
-}
-.application-missing small {
-  margin-inline-start: 6px;
-  font-size: 12px;
 }
 </style>

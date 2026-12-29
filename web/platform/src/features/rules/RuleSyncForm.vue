@@ -122,7 +122,7 @@ function submit() {
             >
           </div>
           <p v-if="currentSensor && currentSensor.registration_id !== form.spec.registration_id" class="field-hint">
-            探针注册代次已变化，请核对设备身份后重新批准。旧任务与数据归属不会随本计划迁移。
+            探针已经重新注册，请核对设备后重新批准。原来的任务和数据不会转到新的注册。
           </p></a-form-item
         >
         <a-form-item label="规则包" required
