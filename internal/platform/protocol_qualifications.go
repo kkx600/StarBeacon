@@ -12,6 +12,7 @@ import (
 	"github.com/kkx600/StarBeacon/internal/httpapi"
 	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/protocolcap"
+	"github.com/kkx600/StarBeacon/internal/store"
 )
 
 func (a *API) protocolQualifications(w http.ResponseWriter, r *http.Request) {
@@ -36,6 +37,27 @@ func (a *API) protocolQualifications(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
 	page, err := a.DB.ProtocolQualifications(ctx, httpapi.Principal(r), id, selected)
+	if err != nil {
+		protocolQualificationError(w, r, err)
+		return
+	}
+	httpapi.JSON(w, http.StatusOK, page)
+}
+
+// protocolCoverage 按分组、站点和引擎版本汇总协议能力。指定协议时附带每台探针的状态。
+func (a *API) protocolCoverage(w http.ResponseWriter, r *http.Request) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || !incidentQuery(r, "group_id", "site", "engine_version", "protocol") {
+		protocolQualificationError(w, r, protocolcap.ErrQualification)
+		return
+	}
+	if a.DB == nil {
+		operationError(w, r, errors.New("协议资格存储未配置"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	page, err := a.DB.ProtocolCoverage(ctx, httpapi.Principal(r), store.ProtocolCoverageQuery{Group: query.Get("group_id"), Site: query.Get("site"), EngineVersion: query.Get("engine_version"), Protocol: query.Get("protocol")})
 	if err != nil {
 		protocolQualificationError(w, r, err)
 		return

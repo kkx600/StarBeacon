@@ -19237,6 +19237,59 @@
         }
       }
     },
+    "/api/v1/protocol-coverage": {
+      "get": {
+        "summary": "汇总各探针的协议能力",
+        "description": "按启用探针最近一次上报统计每个协议的识别、事务日志和在线规则状态。各状态数量与 missing 之和等于 observed。已启用只说明引擎会处理该协议，不代表检测效果。",
+        "x-required-role": "viewer",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "query",
+            "description": "探针分组标识，ungrouped 表示未分组",
+            "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "schema": {"type": "string", "maxLength": 128}
+          },
+          {
+            "name": "engine_version",
+            "in": "query",
+            "schema": {"type": "string", "maxLength": 32}
+          },
+          {
+            "name": "protocol",
+            "in": "query",
+            "description": "指定后在 members 中返回该协议在每台探针上的状态，最多 500 台",
+            "schema": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "请求成功",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProtocolCoverage"}}}
+          },
+          "400": {
+            "description": "参数无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {
+            "description": "会话无效",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "403": {
+            "description": "当前账号无权操作",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "服务暂不可用",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/sensors/{id}/protocol-qualifications": {
       "get": {
         "summary": "读取探针的协议样本资格",
@@ -56823,6 +56876,65 @@
           "original_bytes",
           "retained_bytes"
         ],
+        "additionalProperties": false
+      },
+      "ProtocolCoverageSensor": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "site": {"type": "string"},
+          "engine_version": {"type": "string"},
+          "code": {"type": "string", "description": "能力没有核实的原因，not_reported 表示还没有上报"},
+          "recognition": {"type": "string"},
+          "transactions": {"type": "string"},
+          "online_rules": {"type": "string"},
+          "verified": {"type": "boolean", "description": "当前引擎和配置下是否登记过重放证据"}
+        },
+        "required": ["id", "name"],
+        "additionalProperties": false
+      },
+      "ProtocolCoverageCounts": {
+        "type": "object",
+        "description": "键是协议能力状态，值是处于该状态的探针数",
+        "additionalProperties": {"type": "integer", "minimum": 0}
+      },
+      "ProtocolCoverage": {
+        "type": "object",
+        "properties": {
+          "observed_at": {"type": "string", "format": "date-time"},
+          "sensors": {"type": "integer", "minimum": 0},
+          "observed": {"type": "integer", "minimum": 0},
+          "unobserved": {"type": "array", "items": {"$ref": "#/components/schemas/ProtocolCoverageSensor"}},
+          "versions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {"version": {"type": "string"}, "sensors": {"type": "integer", "minimum": 1}},
+              "required": ["version", "sensors"],
+              "additionalProperties": false
+            }
+          },
+          "protocols": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "protocol": {"type": "string"},
+                "name": {"type": "string"},
+                "recognition": {"$ref": "#/components/schemas/ProtocolCoverageCounts"},
+                "transactions": {"$ref": "#/components/schemas/ProtocolCoverageCounts"},
+                "online_rules": {"$ref": "#/components/schemas/ProtocolCoverageCounts"},
+                "verified": {"type": "integer", "minimum": 0},
+                "missing": {"type": "integer", "minimum": 0}
+              },
+              "required": ["protocol", "name", "recognition", "transactions", "online_rules", "verified", "missing"],
+              "additionalProperties": false
+            }
+          },
+          "members": {"type": "array", "items": {"$ref": "#/components/schemas/ProtocolCoverageSensor"}}
+        },
+        "required": ["observed_at", "sensors", "observed", "unobserved", "versions", "protocols"],
         "additionalProperties": false
       },
       "PacketRetentionRule": {

@@ -103,6 +103,9 @@ func (observations ReplayObservations) Add(event map[string]any) {
 	observations[protocol] = o
 }
 
+// ValidName 只核对格式。引擎目录中可能有本表没有登记的协议。
+func ValidName(protocol string) bool { return protocolName.MatchString(protocol) }
+
 func known(protocol string) bool {
 	return slices.ContainsFunc(definitions, func(d definition) bool { return d.id == protocol })
 }

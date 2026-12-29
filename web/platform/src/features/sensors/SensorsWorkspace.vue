@@ -21,6 +21,7 @@ import TaskWorkspace from './TaskWorkspace.vue';
 import ProbePKIWorkspace from './ProbePKIWorkspace.vue';
 import QualityEventsWorkspace from './QualityEventsWorkspace.vue';
 import GroupTable from './GroupTable.vue';
+import ProtocolCoverage from './ProtocolCoverage.vue';
 import ManagementForm from './ManagementForm.vue';
 import { useSensors } from './useSensors';
 import { useSensorGroups } from './useSensorGroups';
@@ -32,12 +33,15 @@ import { session } from '../../session';
 const message = useFeedback();
 const admin = computed(() => session.current.value?.role === 'admin');
 const { view, change: changeView } = useWorkspaceView(
-  admin.value ? ['devices', 'groups', 'quality', 'tasks', 'identity'] : ['devices', 'groups', 'quality'],
+  admin.value
+    ? ['devices', 'groups', 'quality', 'protocols', 'tasks', 'identity']
+    : ['devices', 'groups', 'quality', 'protocols'],
 );
 const views = computed(() => [
   { key: 'devices', label: '探针列表' },
   { key: 'groups', label: '探针分组' },
   { key: 'quality', label: '采集状态' },
+  { key: 'protocols', label: '协议能力' },
   ...(admin.value
     ? [
         { key: 'identity', label: '注册与证书' },
@@ -49,7 +53,8 @@ const sensors = useSensors(),
   groups = useSensorGroups(),
   mutation = useSensorMutation();
 const tasksWorkspace = ref<InstanceType<typeof TaskWorkspace> | null>(null),
-  qualityWorkspace = ref<InstanceType<typeof QualityEventsWorkspace> | null>(null);
+  qualityWorkspace = ref<InstanceType<typeof QualityEventsWorkspace> | null>(null),
+  coverageWorkspace = ref<InstanceType<typeof ProtocolCoverage> | null>(null);
 const { items, pending, error, saving, cursors, nextCursor, pageSize } = sensors;
 const {
   page: groupPage,
@@ -135,6 +140,10 @@ async function confirm() {
   await saved(await mutation.confirm());
 }
 function refresh() {
+  if (view.value === 'protocols') {
+    void coverageWorkspace.value?.refresh();
+    return;
+  }
   if (view.value === 'tasks') {
     tasksWorkspace.value?.refresh();
     return;
@@ -180,7 +189,9 @@ watch(admin, value => {
     :description="
       view === 'quality'
         ? '查看各探针的镜像流量、丢包和检测覆盖，核对持续存在的限制。'
-        : '查看连接与健康状态，维护当前租户的探针分组与部署信息。'
+        : view === 'protocols'
+          ? '对照各探针能识别和记录哪些协议，找出配置不一致的站点。'
+          : '查看连接与健康状态，维护当前租户的探针分组与部署信息。'
     "
   >
     <RouterLink
@@ -376,6 +387,7 @@ watch(admin, value => {
     </section>
     <QualityEventsWorkspace ref="qualityWorkspace" />
   </template>
+  <ProtocolCoverage v-else-if="view === 'protocols'" ref="coverageWorkspace" :groups="filterGroups" />
   <TaskWorkspace v-else ref="tasksWorkspace" />
   <SensorDetail
     :sensor="selected"

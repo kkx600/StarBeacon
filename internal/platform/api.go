@@ -88,6 +88,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/addresses/resolve", a.Auth.Require(false, a.resolveAddresses))
 	m.HandleFunc("PATCH /api/v1/sensors/{id}", a.Auth.Require(true, a.setSensor))
 	m.HandleFunc("GET /api/v1/sensors/{id}/metrics", a.Auth.Require(false, a.sensorMetrics))
+	m.HandleFunc("GET /api/v1/protocol-coverage", a.Auth.Require(false, a.protocolCoverage))
 	m.HandleFunc("GET /api/v1/sensors/{id}/protocol-qualifications", a.Auth.Require(false, a.protocolQualifications))
 	m.HandleFunc("POST /api/v1/sensors/{id}/protocol-qualifications", a.Auth.Require(true, a.recordProtocolQualification))
 	m.HandleFunc("GET /api/v1/response-connectors", a.Auth.Require(true, a.responseConnectors))
