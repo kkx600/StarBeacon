@@ -5,6 +5,7 @@ export const scopeNames = {
   'assets:read': '资产详情',
   'sensors:read': '探针状态',
   'traffic:read': '协议流量检索',
+  'tasks:create': '提交收费任务',
 } as const;
 export type Scope = keyof typeof scopeNames;
 export interface Binding {
@@ -17,6 +18,8 @@ export interface Binding {
   enabled: boolean;
   expires_at: string;
   requests_per_minute: number;
+  provider_id: string;
+  daily_tasks: number;
   owner_id: string;
   revision: number;
   created_at: string;
@@ -32,6 +35,8 @@ export interface BindingChange {
   enabled: boolean;
   expires_at: string;
   requests_per_minute: number;
+  provider_id: string;
+  daily_tasks: number;
 }
 export interface ToolInfo {
   name: string;

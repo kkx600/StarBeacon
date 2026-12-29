@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { reactive, shallowRef } from 'vue';
+import { computed, reactive, shallowRef } from 'vue';
 import { Modal, Select, Switch, InputNumber } from 'ant-design-vue';
+import { generativeProvider } from '../models/models';
+import { useModels } from '../models/useModels';
 import { scopeNames, type Scope, type Binding, type BindingChange } from './mcp';
 const props = defineProps<{ record: Binding | null; issuer: string; pending: boolean; error: string }>();
 const emit = defineEmits<{ save: [change: BindingChange]; close: [] }>();
@@ -15,7 +17,12 @@ const model = reactive({
   enabled: props.record?.enabled ?? true,
   expires: props.record?.expires_at ?? new Date(Date.now() + 180 * 86400000).toISOString(),
   budget: props.record?.requests_per_minute ?? 60,
+  provider: props.record?.provider_id || undefined,
+  tasks: props.record?.daily_tasks || 20,
 });
+const paid = computed(() => model.scopes.includes('tasks:create'));
+const models = useModels();
+const providers = computed(() => models.items.value.filter(item => generativeProvider(item) && item.has_key));
 function save() {
   if (props.pending) return;
   validation.value = '';
@@ -41,6 +48,10 @@ function save() {
     validation.value = '每分钟调用上限应为 1–120 次。';
     return;
   }
+  if (paid.value && (!model.provider || !Number.isSafeInteger(model.tasks) || model.tasks < 1 || model.tasks > 500)) {
+    validation.value = '提交收费任务需要选择模型，并把每天的次数设为 1–500 次。';
+    return;
+  }
   emit('save', {
     id,
     expected_revision: props.record?.revision ?? 0,
@@ -51,6 +62,8 @@ function save() {
     enabled: model.enabled,
     expires_at: expires.toISOString(),
     requests_per_minute: model.budget,
+    provider_id: paid.value ? model.provider! : '',
+    daily_tasks: paid.value ? model.tasks : 0,
   });
 }
 </script>
@@ -94,6 +107,29 @@ function save() {
           mode="multiple"
           :options="Object.entries(scopeNames).map(([value, label]) => ({ value, label }))"
       /></a-form-item>
+      <div v-if="paid" class="binding-fields">
+        <a-form-item label="任务使用的模型" html-for="mcp-provider"
+          ><Select
+            id="mcp-provider"
+            aria-label="任务使用的模型"
+            v-model:value="model.provider"
+            :loading="models.pending.value"
+            :options="providers.map(item => ({ value: item.id, label: item.name }))"
+            placeholder="选择已启用的模型" /></a-form-item
+        ><a-form-item label="每天的任务次数" html-for="mcp-tasks"
+          ><InputNumber
+            id="mcp-tasks"
+            aria-label="每天的任务次数"
+            v-model:value="model.tasks"
+            :min="1"
+            :max="500"
+            :precision="0"
+            style="width: 100%"
+        /></a-form-item>
+      </div>
+      <p v-if="paid" class="page-description section-gap">
+        调用方可以提交告警研判、规则生成和报告，由所选模型执行并产生费用，任务归登记人所有。告警字段和统计会发送给该模型。研判不会触发处置，规则和报告须在平台复核。
+      </p>
       <a-form-item
         label="授权到期时间"
         name="expires"

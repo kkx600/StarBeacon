@@ -103,7 +103,7 @@ func (w *AnalysisWorker) chat(ctx context.Context, tenant string, lease store.An
 		}})
 	var answer *assistant.Answer
 	if result.Text != "" {
-		value, err := assistant.DecodeChat(result.Text, result.Links, lease.Job.Evidence)
+		value, err := assistant.DecodeChat(result.Text, result.Links, lease.Job.Evidence, assistant.Material(frozen))
 		if err == nil {
 			answer = &value
 		} else if result.State == "succeeded" {

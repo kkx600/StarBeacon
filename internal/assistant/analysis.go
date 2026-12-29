@@ -216,6 +216,9 @@ type Answer struct {
 	Text       string     `json:"text,omitempty"`
 	Links      []llm.Link `json:"links,omitempty"`
 	Unverified int        `json:"unverified,omitempty"`
+	// Actions 是等待用户确认的操作建议，Rejected 是没有通过校验、已经去掉的建议数。
+	Actions  []Action `json:"actions,omitempty"`
+	Rejected int      `json:"rejected_actions,omitempty"`
 }
 type Turn struct {
 	Question    string       `json:"question"`
@@ -261,7 +264,7 @@ func DecodeAnswer(text string, e Evidence) (Answer, error) {
 	}
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&a) != nil || decoder.Decode(new(any)) != io.EOF || !cleanText(a.Summary, 1200, true) || a.Summary == "" || a.Observations == nil || a.Recommendations == nil || a.Steps != nil || a.Text != "" || a.Links != nil || a.Unverified != 0 || len(a.Observations) > 10 || len(a.Recommendations) > 10 {
+	if decoder.Decode(&a) != nil || decoder.Decode(new(any)) != io.EOF || !cleanText(a.Summary, 1200, true) || a.Summary == "" || a.Observations == nil || a.Recommendations == nil || a.Steps != nil || a.Text != "" || a.Links != nil || a.Unverified != 0 || a.Actions != nil || a.Rejected != 0 || len(a.Observations) > 10 || len(a.Recommendations) > 10 {
 		return Answer{}, ErrAnswer
 	}
 	allowed := map[string]bool{}
@@ -327,4 +330,6 @@ type Job struct {
 	StartedAt            *time.Time                       `json:"started_at"`
 	FinishedAt           *time.Time                       `json:"finished_at"`
 	ExpiresAt            time.Time                        `json:"expires_at"`
+	// Executed 是已经执行的操作建议。
+	Executed []ActionResult `json:"executed,omitempty"`
 }

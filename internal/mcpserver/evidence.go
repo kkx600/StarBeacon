@@ -37,26 +37,7 @@ func (s *Server) addEvidence(server *mcp.Server) {
 			Title: map[string]string{"incidents": "安全事件证据", "packet-analysis": "报文取证制品"}[kind], MIMEType: "application/json"}, s.readBusinessEvidence)
 	}
 	s.Info.Tools = append(s.Info.Tools, evidenceGrantTool)
-	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			result, err := next(ctx, method, req)
-			page, ok := result.(*mcp.ListToolsResult)
-			if method != "tools/list" || err != nil || !ok {
-				return result, err
-			}
-			if info := requestResourceToken(req); info != nil && slices.Contains(info.Scopes, evidenceGrantTool.Scope) {
-				return result, nil
-			}
-			filtered := *page
-			filtered.Tools = []*mcp.Tool{}
-			for _, candidate := range page.Tools {
-				if candidate.Name != evidenceGrantTool.Name {
-					filtered.Tools = append(filtered.Tools, candidate)
-				}
-			}
-			return &filtered, nil
-		}
-	})
+	s.restricted = append(s.restricted, evidenceGrantTool)
 	definition := tool(evidenceGrantTool)
 	definition.Annotations.ReadOnlyHint = false
 	definition.Annotations.IdempotentHint = false

@@ -36,6 +36,7 @@ func (a *API) registerIncidents(m *http.ServeMux) {
 func incidentFailure(w http.ResponseWriter, r *http.Request, err error) {
 	var linked *store.IncidentLinked
 	switch {
+	case writeProblem(w, r, err):
 	case errors.Is(err, model.ErrUnauthenticated):
 		httpapi.Fail(w, r, 401, "session_expired", "会话已变化，请重新登录")
 	case errors.Is(err, store.ErrPostmortemReviewer):
@@ -212,25 +213,24 @@ func (a *API) createIncident(w http.ResponseWriter, r *http.Request) {
 		incidentFailure(w, r, errors.New("事件存储未配置"))
 		return
 	}
-	u := httpapi.Principal(r)
-	if existing, err := a.DB.IncidentReceipt(r.Context(), u, r.Header.Get("Idempotency-Key"), "create", store.IncidentCreateHash(input)); err == nil {
-		httpapi.JSON(w, 200, existing)
-		return
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		incidentFailure(w, r, err)
-		return
-	}
-	frozen, err := a.freezeIncidentAlerts(r.Context(), u.TenantID, input.Alerts)
-	if err != nil {
-		incidentFailure(w, r, err)
-		return
-	}
-	record, err := a.DB.CreateIncident(r.Context(), u, r.Header.Get("Idempotency-Key"), input, frozen, httpapi.RequestID(r))
+	record, err := a.openIncident(r.Context(), httpapi.Principal(r), r.Header.Get("Idempotency-Key"), input, httpapi.RequestID(r))
 	if err != nil {
 		incidentFailure(w, r, err)
 		return
 	}
 	httpapi.JSON(w, 200, record)
+}
+
+func (a *API) openIncident(ctx context.Context, u model.Principal, key string, input incident.Create, requestID string) (incident.Record, error) {
+	existing, err := a.DB.IncidentReceipt(ctx, u, key, "create", store.IncidentCreateHash(input))
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return existing, err
+	}
+	frozen, err := a.freezeIncidentAlerts(ctx, u.TenantID, input.Alerts)
+	if err != nil {
+		return incident.Record{}, err
+	}
+	return a.DB.CreateIncident(ctx, u, key, input, frozen, requestID)
 }
 func (a *API) changeIncident(w http.ResponseWriter, r *http.Request) {
 	var input incident.Change

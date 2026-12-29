@@ -368,7 +368,10 @@ func (p *Postgres) AnalysisJob(ctx context.Context, user model.Principal, id str
 		}
 		var err error
 		job, err = scanAnalysis(tx.QueryRow(ctx, `SELECT `+analysisJSON+` FROM analysis_jobs WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now()`, user.TenantID, id, user.ID))
-		return err
+		if err != nil {
+			return err
+		}
+		return executedActions(ctx, tx, user.TenantID, []*assistant.Job{&job})
 	})
 	return job, err
 }
@@ -767,7 +770,15 @@ func (p *Postgres) AnalysisConversation(ctx context.Context, user model.Principa
 			result.Next = result.Jobs[limit-1].ID
 		}
 		slices.Reverse(result.Jobs)
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+		jobs := make([]*assistant.Job, len(result.Jobs))
+		for i := range result.Jobs {
+			jobs[i] = &result.Jobs[i]
+		}
+		return executedActions(ctx, tx, user.TenantID, jobs)
 	})
 	return result, err
 }

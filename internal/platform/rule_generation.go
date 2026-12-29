@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/replay"
 	"github.com/kkx600/StarBeacon/internal/rulegen"
 	"github.com/kkx600/StarBeacon/internal/store"
@@ -32,6 +33,7 @@ func (a *API) registerRuleGeneration(m *http.ServeMux) {
 
 func generationFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case writeProblem(w, r, err):
 	case errors.Is(err, rulegen.ErrInput):
 		httpapi.Fail(w, r, 400, "invalid_generation", "请核对规则说明、材料来源、样本摘要、模型修订、候选数量与本次数据使用许可")
 	case errors.Is(err, rulegen.ErrOutput):
@@ -66,58 +68,54 @@ func (a *API) createRuleGeneration(w http.ResponseWriter, r *http.Request) {
 	if !a.generationData(w, r) {
 		return
 	}
-	u := httpapi.Principal(r)
-	key := r.Header.Get("Idempotency-Key")
-	prior, err := a.DB.ExistingRuleGeneration(r.Context(), u, key, rulegen.InputHash(input))
-	if err == nil {
-		httpapi.JSON(w, 200, prior)
-		return
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	job, existing, err := a.submitRuleGeneration(r.Context(), httpapi.Principal(r), input, r.Header.Get("Idempotency-Key"), httpapi.RequestID(r))
+	if err != nil {
 		generationFailure(w, r, err)
 		return
 	}
-	if a.Jobs == nil || a.Vault == nil || (a.JobsReady != nil && !a.JobsReady()) {
-		httpapi.Fail(w, r, 503, "generation_unavailable", "模型执行服务或凭据密钥异常，规则生成未提交。请稍后重试")
-		return
+	status := 202
+	if existing {
+		status = 200
 	}
-	ctx, stop := context.WithTimeout(r.Context(), 12*time.Second)
+	httpapi.JSON(w, status, job)
+}
+
+func (a *API) submitRuleGeneration(ctx context.Context, u model.Principal, input rulegen.Request, key, requestID string) (rulegen.Job, bool, error) {
+	var job rulegen.Job
+	prior, err := a.DB.ExistingRuleGeneration(ctx, u, key, rulegen.InputHash(input))
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return prior, err == nil, err
+	}
+	if !a.modelsReady() {
+		return job, false, problem{status: 503, code: "generation_unavailable", message: "模型执行服务或凭据密钥异常，规则生成未提交。请稍后重试"}
+	}
+	ctx, stop := context.WithTimeout(ctx, 12*time.Second)
 	defer stop()
 	evidence, err := rulegen.Seal(rulegen.Evidence{Packets: []replay.PacketSnippet{}})
 	if input.Source != "natural_language" {
 		if a.Samples == nil {
-			httpapi.Fail(w, r, 503, "sample_storage_unavailable", "平台样本存储未配置，规则生成尚未提交")
-			return
+			return job, false, problem{status: 503, code: "sample_storage_unavailable", message: "平台样本存储未配置，规则生成尚未提交"}
 		}
 		sample, readErr := a.DB.Sample(ctx, u.TenantID, input.SampleID)
 		if readErr != nil {
-			generationFailure(w, r, readErr)
-			return
+			return job, false, readErr
 		}
 		if sample.SHA256 != input.SampleSHA256 {
-			generationFailure(w, r, store.ErrConflict)
-			return
+			return job, false, store.ErrConflict
 		}
 		if (input.Source == "http_raw") != (sample.Origin != nil && sample.Origin.Synthetic) {
-			generationFailure(w, r, rulegen.ErrInput)
-			return
+			return job, false, rulegen.ErrInput
 		}
 		evidence, err = rulegen.Material(ctx, a.Samples, u.TenantID, sample)
 		if err != nil {
-			httpapi.Fail(w, r, 422, "generation_material_invalid", "样本对象读取、摘要核验或有界解析失败，模型尚未调用")
-			return
+			return job, false, problem{status: 422, code: "generation_material_invalid", message: "样本对象读取、摘要核验或有界解析失败，模型尚未调用"}
 		}
 	}
 	if err != nil {
-		generationFailure(w, r, err)
-		return
+		return job, false, err
 	}
-	job, err := a.DB.CreateRuleGeneration(ctx, u, input, key, evidence, a.Jobs, a.Vault, httpapi.RequestID(r))
-	if err != nil {
-		generationFailure(w, r, err)
-		return
-	}
-	httpapi.JSON(w, 202, job)
+	job, err = a.DB.CreateRuleGeneration(ctx, u, input, key, evidence, a.Jobs, a.Vault, requestID)
+	return job, false, err
 }
 
 func (a *API) ruleGeneration(w http.ResponseWriter, r *http.Request) {

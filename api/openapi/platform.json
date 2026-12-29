@@ -12472,6 +12472,26 @@
         "description": "job 事件传输作业编号、状态与取消信息，text 事件传输对话已生成的全部文本。终态详情通过同一作业读取接口获取。"
       }
     },
+    "/api/v1/analysis/jobs/{id}/actions/{ordinal}": {
+      "post": {
+        "summary": "确认并执行助手的操作建议",
+        "description": "以当前账号的身份执行回答中的一条建议，权限、保护名单、审批和额度与手动操作相同。每条建议只能执行一次，重复提交返回首次的结果。封禁须选择设备，报告可以指定时区。",
+        "operationId": "executeAnalysisAction",
+        "x-required-role": "admin",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"}}, {"name": "ordinal", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 0, "maximum": 2}}, {"name": "X-CSRF-Token", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"sensor_id": {"type": "string"}, "connector_id": {"type": "string"}, "config_sha256": {"type": "string"}, "timezone": {"type": "string", "maxLength": 128}}}}}},
+        "responses": {
+          "200": {"description": "执行结果", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AnalysisActionResult"}}}},
+          "400": {"description": "操作参数无效", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "未登录", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "需要管理员角色和有效的 CSRF 令牌", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "对话、建议或引用的记录不存在", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "建议已超过 24 小时，或告警、设备和人员状态已变化", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "429": {"description": "操作额度已用尽", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "依赖服务暂时不可用", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/analysis/jobs/{id}/cancel": {
       "post": {
         "summary": "申请取消分析作业",
@@ -41855,6 +41875,33 @@
             "minimum": 0,
             "description": "去掉的无效统计编号数。"
           },
+          "actions": {
+            "type": "array",
+            "maxItems": 3,
+            "description": "等待用户确认的操作建议。引用的记录和地址都出现在用户提供的材料中。",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "reason"],
+              "properties": {
+                "kind": {"enum": ["assess_alert", "create_incident", "block_ip", "create_report"]},
+                "record": {"type": "string", "description": "引用告警的附件编号。"},
+                "verdict": {"enum": ["confirmed", "false_positive", "suspicious"]},
+                "title": {"type": "string", "maxLength": 120},
+                "severity": {"enum": ["critical", "high", "medium", "low"]},
+                "target_ip": {"type": "string"},
+                "minutes": {"type": "integer", "minimum": 1, "maximum": 60},
+                "period": {"enum": ["daily", "weekly", "monthly"]},
+                "date": {"type": "string", "format": "date"},
+                "reason": {"type": "string", "maxLength": 500}
+              }
+            }
+          },
+          "rejected_actions": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "没有通过校验、已经去掉的建议数。"
+          },
           "summary": {
             "type": "string",
             "maxLength": 1200
@@ -41896,10 +41943,27 @@
         ],
         "description": "只保存通过结构、非数字叙述和当前统计来源引用校验的内容。文本是待复核的模型建议，不授予攻击判断或设备执行权限；格式合法不代表领域效果通过。"
       },
+      "AnalysisActionResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ordinal", "kind", "object", "at"],
+        "properties": {
+          "ordinal": {"type": "integer", "minimum": 0, "maximum": 2},
+          "kind": {"enum": ["assessment", "incident", "task", "request", "report"]},
+          "object": {"type": "string", "description": "告警、事件、任务、处置申请或报告编号。"},
+          "at": {"type": "string", "format": "date-time"}
+        }
+      },
       "AnalysisJob": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "executed": {
+            "type": "array",
+            "maxItems": 3,
+            "description": "已经执行的操作建议。",
+            "items": {"$ref": "#/components/schemas/AnalysisActionResult"}
+          },
           "id": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
@@ -42497,7 +42561,8 @@
                 "sensors:read",
                 "traffic:read",
                 "evidence:read",
-                "evidence:download"
+                "evidence:download",
+                "tasks:create"
               ]
             }
           },
@@ -42512,6 +42577,17 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 120
+          },
+          "provider_id": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "提交收费任务时使用的模型。没有 tasks:create 权限时为空。"
+          },
+          "daily_tasks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 500,
+            "description": "每天可以提交的收费任务数，按 UTC 计算。没有 tasks:create 权限时为 0。"
           },
           "issuer": {
             "type": "string",
@@ -42543,6 +42619,8 @@
           "enabled",
           "expires_at",
           "requests_per_minute",
+          "provider_id",
+          "daily_tasks",
           "issuer",
           "owner_id",
           "revision",
@@ -42583,7 +42661,8 @@
                 "sensors:read",
                 "traffic:read",
                 "evidence:read",
-                "evidence:download"
+                "evidence:download",
+                "tasks:create"
               ]
             }
           },
@@ -42598,6 +42677,17 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 120
+          },
+          "provider_id": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "提交收费任务时使用的模型。没有 tasks:create 权限时为空。"
+          },
+          "daily_tasks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 500,
+            "description": "每天可以提交的收费任务数，按 UTC 计算。没有 tasks:create 权限时为 0。"
           },
           "expected_revision": {
             "type": "integer",

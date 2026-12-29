@@ -1,12 +1,14 @@
 package platform
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kkx600/StarBeacon/internal/decision"
 	"github.com/kkx600/StarBeacon/internal/httpapi"
+	"github.com/kkx600/StarBeacon/internal/model"
 	"github.com/kkx600/StarBeacon/internal/store"
 	"github.com/kkx600/StarBeacon/internal/triage"
 )
@@ -29,6 +31,7 @@ func (a *API) registerAlertTriage(m *http.ServeMux) {
 
 func triageFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case writeProblem(w, r, err):
 	case errors.Is(err, triage.ErrInput):
 		httpapi.Fail(w, r, 400, "invalid_triage", "请核对告警标识、原始摘要、模型修订、说明与本次数据使用许可")
 	case errors.Is(err, decision.ErrPermission):
@@ -61,37 +64,36 @@ func (a *API) createAlertTriage(w http.ResponseWriter, r *http.Request) {
 	if !a.triageData(w, r) {
 		return
 	}
-	u := httpapi.Principal(r)
-	key := r.Header.Get("Idempotency-Key")
-	prior, err := a.DB.ExistingAlertTriage(r.Context(), u, key, triage.InputHash(input))
-	if err == nil {
-		httpapi.JSON(w, 200, prior)
-		return
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		triageFailure(w, r, err)
-		return
-	}
-	if a.Jobs == nil || a.Vault == nil || a.ES == nil || (a.JobsReady != nil && !a.JobsReady()) {
-		httpapi.Fail(w, r, 503, "triage_unavailable", "模型执行、告警检索或凭据服务异常，研判未提交。请稍后重试")
-		return
-	}
-	alert, err := a.ES.ReadAlertEvidence(r.Context(), u.TenantID, input.EventID, input.RawSHA256)
+	job, existing, err := a.submitTriage(r.Context(), httpapi.Principal(r), input, r.Header.Get("Idempotency-Key"), httpapi.RequestID(r))
 	if err != nil {
 		triageFailure(w, r, err)
 		return
+	}
+	status := 202
+	if existing {
+		status = 200
+	}
+	httpapi.JSON(w, status, job)
+}
+
+func (a *API) submitTriage(ctx context.Context, u model.Principal, input triage.Request, key, requestID string) (triage.Job, bool, error) {
+	prior, err := a.DB.ExistingAlertTriage(ctx, u, key, triage.InputHash(input))
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return prior, err == nil, err
+	}
+	if !a.modelsReady() || a.ES == nil {
+		return triage.Job{}, false, problem{status: 503, code: "triage_unavailable", message: "模型执行、告警检索或凭据服务异常，研判未提交。请稍后重试"}
+	}
+	alert, err := a.ES.ReadAlertEvidence(ctx, u.TenantID, input.EventID, input.RawSHA256)
+	if err != nil {
+		return triage.Job{}, false, err
 	}
 	evidence, err := triage.Freeze(alert)
 	if err != nil {
-		triageFailure(w, r, err)
-		return
+		return triage.Job{}, false, err
 	}
-	job, err := a.DB.CreateAlertTriage(r.Context(), u, input, key, evidence, a.Jobs, a.Vault, httpapi.RequestID(r))
-	if err != nil {
-		triageFailure(w, r, err)
-		return
-	}
-	httpapi.JSON(w, 202, job)
+	job, err := a.DB.CreateAlertTriage(ctx, u, input, key, evidence, a.Jobs, a.Vault, requestID)
+	return job, false, err
 }
 
 func (a *API) alertTriages(w http.ResponseWriter, r *http.Request) {

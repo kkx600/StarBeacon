@@ -26,6 +26,7 @@ func (a *API) registerAnalysis(m *http.ServeMux) {
 	m.HandleFunc("GET /api/v1/analysis/jobs/{id}", a.Auth.RequireCapability(model.ReportReadAccess, a.analysisJob))
 	m.HandleFunc("GET /api/v1/analysis/jobs/{id}/events", a.Auth.Require(true, a.analysisJobEvents))
 	m.HandleFunc("POST /api/v1/analysis/jobs/{id}/cancel", a.Auth.Require(true, a.cancelAnalysis))
+	m.HandleFunc("POST /api/v1/analysis/jobs/{id}/actions/{ordinal}", a.Auth.Require(true, a.executeAnalysisAction))
 	m.HandleFunc("GET /api/v1/analysis/jobs/{id}/report", a.Auth.RequireCapability(model.ReportReadAccess, a.exportAnalysisReport))
 	m.HandleFunc("POST /api/v1/analysis/jobs/{id}/publication", a.Auth.Require(true, a.changeReportPublication))
 	m.HandleFunc("GET /api/v1/analysis/threads", a.Auth.Require(true, a.analysisThreads))
@@ -33,6 +34,7 @@ func (a *API) registerAnalysis(m *http.ServeMux) {
 }
 func analysisFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case writeProblem(w, r, err):
 	case errors.Is(err, assistant.ErrInput):
 		httpapi.Fail(w, r, 400, "invalid_analysis", "分析输入无效，请核对模型、范围、周期、时区与本次数据使用许可")
 	case errors.Is(err, assistant.ErrContext):
@@ -60,30 +62,35 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 		analysisFailure(w, r, err)
 		return
 	}
-	user := httpapi.Principal(r)
-	if a.DB == nil {
-		httpapi.Fail(w, r, 503, "analysis_unavailable", "分析数据服务异常，请稍后重试")
-		return
-	}
-	key := r.Header.Get("Idempotency-Key")
-	prior, err := a.DB.ExistingAnalysis(r.Context(), user, key, store.AnalysisInputHash(input))
-	if err == nil {
-		httpapi.JSON(w, 200, prior)
-		return
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
+	job, existing, err := a.submitAnalysis(r.Context(), httpapi.Principal(r), input, r.Header.Get("Idempotency-Key"), httpapi.RequestID(r))
+	if err != nil {
 		analysisFailure(w, r, err)
 		return
 	}
+	status := 202
+	if existing {
+		status = 200
+	}
+	httpapi.JSON(w, status, job)
+}
+
+// submitAnalysis 冻结统计并提交对话或报告。input 须已核对，第二个返回值表示同一请求键已经提交过。
+func (a *API) submitAnalysis(ctx context.Context, user model.Principal, input assistant.Request, key, requestID string) (assistant.Job, bool, error) {
+	var job assistant.Job
+	if a.DB == nil {
+		return job, false, problem{status: 503, code: "analysis_unavailable", message: "分析数据服务异常，请稍后重试"}
+	}
+	prior, err := a.DB.ExistingAnalysis(ctx, user, key, store.AnalysisInputHash(input))
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return prior, err == nil, err
+	}
 	if input.ProviderID != "" && (a.Jobs == nil || (a.JobsReady != nil && !a.JobsReady())) {
-		httpapi.Fail(w, r, 503, "analysis_unavailable", "模型分析执行服务异常，请稍后重试。仍可生成统计报告")
-		return
+		return job, false, problem{status: 503, code: "analysis_unavailable", message: "模型分析执行服务异常，请稍后重试。仍可生成统计报告"}
 	}
 	if a.ES == nil && input.Purpose != assistant.PlaybookDraft {
-		httpapi.Fail(w, r, 503, "analysis_unavailable", "统计服务异常，模型调用未提交。请稍后重试")
-		return
+		return job, false, problem{status: 503, code: "analysis_unavailable", message: "统计服务异常，模型调用未提交。请稍后重试"}
 	}
-	ctx, stop := context.WithTimeout(r.Context(), 12*time.Second)
+	ctx, stop := context.WithTimeout(ctx, 12*time.Second)
 	defer stop()
 	var evidence assistant.Evidence
 	if input.Purpose == assistant.PlaybookDraft {
@@ -93,19 +100,15 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 	} else {
 		evidence, err = a.ReportEvidence(ctx, user, input.Window)
 	}
+	if errors.Is(err, errOverviewQuota) {
+		return job, false, problem{status: 429, code: "overview_quota_exceeded", message: "统计请求过于频繁，分析尚未提交，请稍后重试", retryAfter: "60"}
+	}
 	if err != nil {
-		if errors.Is(err, errOverviewQuota) {
-			w.Header().Set("Retry-After", "60")
-			httpapi.Fail(w, r, 429, "overview_quota_exceeded", "统计请求过于频繁，分析尚未提交，请稍后重试")
-		} else {
-			httpapi.Fail(w, r, 503, "analysis_unavailable", "统计未能完整返回，分析尚未提交")
-		}
-		return
+		return job, false, problem{status: 503, code: "analysis_unavailable", message: "统计未能完整返回，分析尚未提交"}
 	}
 	history, err := a.DB.AnalysisHistory(ctx, user, input.ThreadID)
 	if err != nil {
-		analysisFailure(w, r, err)
-		return
+		return job, false, err
 	}
 	prompt := ""
 	if input.ProviderID != "" {
@@ -115,16 +118,11 @@ func (a *API) createAnalysis(w http.ResponseWriter, r *http.Request) {
 			prompt, err = assistant.Prompt(evidence, input, history)
 		}
 		if err != nil {
-			analysisFailure(w, r, err)
-			return
+			return job, false, err
 		}
 	}
-	job, err := a.DB.CreateAnalysis(ctx, user, input, key, evidence, prompt, a.Jobs, a.Vault, httpapi.RequestID(r))
-	if err != nil {
-		analysisFailure(w, r, err)
-		return
-	}
-	httpapi.JSON(w, 202, job)
+	job, err = a.DB.CreateAnalysis(ctx, user, input, key, evidence, prompt, a.Jobs, a.Vault, requestID)
+	return job, false, err
 }
 
 // ReportEvidence 供手动和定时报告共用。月报跨分段时仍按整期去重资产、按期末冻结评分。

@@ -88,6 +88,7 @@ var historyCategories = []historyCategory{
 	{"raw_archive_resends", "expires_at", "state IN('completed','cancelled')"},
 	{"upgrade_rollouts", "expires_at", "finished_at IS NOT NULL"},
 	{"response_requests", "expires_at", "true"},
+	{"mcp_tasks", "expires_at", "true"},
 }
 
 const historyTableLimit = 256

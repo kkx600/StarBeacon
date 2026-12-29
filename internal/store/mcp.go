@@ -11,11 +11,11 @@ import (
 	"github.com/kkx600/StarBeacon/internal/model"
 )
 
-const bindingColumns = `id,name,issuer,subject,oauth_client_id,scopes,enabled,expires_at,requests_per_minute,owner_id,revision,created_at,updated_at`
+const bindingColumns = `id,name,issuer,subject,oauth_client_id,scopes,enabled,expires_at,requests_per_minute,provider_id,daily_tasks,owner_id,revision,created_at,updated_at`
 
 func scanBinding(row pgx.Row) (mcpaccess.Binding, error) {
 	var b mcpaccess.Binding
-	err := row.Scan(&b.ID, &b.Name, &b.Issuer, &b.Subject, &b.OAuthClientID, &b.Scopes, &b.Enabled, &b.ExpiresAt, &b.RequestsPerMinute, &b.OwnerID, &b.Revision, &b.CreatedAt, &b.UpdatedAt)
+	err := row.Scan(&b.ID, &b.Name, &b.Issuer, &b.Subject, &b.OAuthClientID, &b.Scopes, &b.Enabled, &b.ExpiresAt, &b.RequestsPerMinute, &b.ProviderID, &b.DailyTasks, &b.OwnerID, &b.Revision, &b.CreatedAt, &b.UpdatedAt)
 	return b, err
 }
 
@@ -60,13 +60,13 @@ func (p *Postgres) SaveMCPBinding(ctx context.Context, u model.Principal, issuer
 			if count >= 100 {
 				return mcpaccess.ErrQuota
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO mcp_bindings(tenant_id,id,name,issuer,subject,oauth_client_id,scopes,enabled,expires_at,requests_per_minute,owner_id,revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,1)`, u.TenantID, c.ID, c.Name, issuer, c.Subject, c.OAuthClientID, c.Scopes, c.Enabled, c.ExpiresAt, c.RequestsPerMinute, u.ID)
+			_, err := tx.Exec(ctx, `INSERT INTO mcp_bindings(tenant_id,id,name,issuer,subject,oauth_client_id,scopes,enabled,expires_at,requests_per_minute,owner_id,provider_id,daily_tasks,revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,1)`, u.TenantID, c.ID, c.Name, issuer, c.Subject, c.OAuthClientID, c.Scopes, c.Enabled, c.ExpiresAt, c.RequestsPerMinute, u.ID, c.ProviderID, c.DailyTasks)
 			if err != nil {
 				return err
 			}
 		} else {
 			// 已登记的授权方、主体和 OAuth 客户端不可改绑；停用后另建身份。
-			tag, err := tx.Exec(ctx, `UPDATE mcp_bindings SET name=$3,scopes=$4,enabled=$5,expires_at=$6,requests_per_minute=$7,revision=revision+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND revision=$8 AND issuer=$9 AND subject=$10 AND oauth_client_id=$11`, u.TenantID, c.ID, c.Name, c.Scopes, c.Enabled, c.ExpiresAt, c.RequestsPerMinute, c.ExpectedRevision, issuer, c.Subject, c.OAuthClientID)
+			tag, err := tx.Exec(ctx, `UPDATE mcp_bindings SET name=$3,scopes=$4,enabled=$5,expires_at=$6,requests_per_minute=$7,provider_id=$12,daily_tasks=$13,revision=revision+1,updated_at=now() WHERE tenant_id=$1 AND id=$2 AND revision=$8 AND issuer=$9 AND subject=$10 AND oauth_client_id=$11`, u.TenantID, c.ID, c.Name, c.Scopes, c.Enabled, c.ExpiresAt, c.RequestsPerMinute, c.ExpectedRevision, issuer, c.Subject, c.OAuthClientID, c.ProviderID, c.DailyTasks)
 			if err != nil {
 				return err
 			}
@@ -109,12 +109,12 @@ func (p *Postgres) MCPIdentity(ctx context.Context, issuer, subject, clientID st
 		if err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=$1 AND u.tenant_id=$2 AND u.active AND t.active`, out.Binding.OwnerID, tenant).Scan(&out.Principal.ID, &out.Principal.TenantID, &out.Principal.Username)
+		return tx.QueryRow(ctx, `SELECT u.id,u.tenant_id,u.username,u.role,u.decision_policy_access,u.revision FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.id=$1 AND u.tenant_id=$2 AND u.active AND t.active`, out.Binding.OwnerID, tenant).Scan(&out.Owner.ID, &out.Owner.TenantID, &out.Owner.Username, &out.Owner.Role, &out.Owner.DecisionPolicyAccess, &out.Owner.CredentialRevision)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = mcpaccess.ErrDenied
 	}
-	out.Principal.Role = "viewer"
+	out.Principal = model.Principal{ID: out.Owner.ID, TenantID: out.Owner.TenantID, Username: out.Owner.Username, Role: "viewer"}
 	return out, err
 }
 

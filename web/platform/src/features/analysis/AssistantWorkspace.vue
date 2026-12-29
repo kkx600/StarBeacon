@@ -31,6 +31,7 @@ import {
   type AnalysisJob,
   type AnalysisThread,
 } from './analysis';
+import ActionCard from './ActionCard.vue';
 import AnalysisDetail from './AnalysisDetail.vue';
 import AnswerText from './AnswerText.vue';
 import AttachmentPreview from './AttachmentPreview.vue';
@@ -53,7 +54,7 @@ const examples = [
   { title: '梳理告警', text: '哪些规则触发最多，应该先核对哪几条？' },
   { title: '判断是否误报', text: '分析我引用的告警，说明攻击意图、是否像误报，以及下一步怎么核查。' },
   { title: '解读日志', text: '分析上传的日志，按时间列出可疑行为和涉及的地址。' },
-  { title: '排查探针', text: '各探针的告警分布如何，有没有需要检查的探针？' },
+  { title: '处理告警', text: '分析我引用的告警，如果是真实攻击，登记结论并给出处置建议。' },
 ];
 const question = ref(''),
   provider = ref<string>(),
@@ -90,7 +91,10 @@ const placeholder = computed(() =>
     : '输入问题，可以粘贴截图或拖入文件。Enter 发送，Shift + Enter 换行',
 );
 const streaming = (job: AnalysisJob) =>
-  working(job.state) && state.partial.value?.id === job.id ? state.partial.value.text : '';
+  working(job.state) && state.partial.value?.id === job.id
+    ? // 操作建议在回答完成后以卡片显示。
+      state.partial.value.text.split('```starbeacon-action')[0]!
+    : '';
 
 const agreement = () =>
   `${session.current.value?.id}/${current.value?.id}/${current.value?.revision}/${web.value ? 'web' : ''}`;
@@ -221,6 +225,9 @@ function notes(job: AnalysisJob) {
       .filter(item => item.sent_tokens < item.tokens)
       .map(item => `${item.name} 过长，只发送了前 ${Math.max(1, Math.floor((item.sent_tokens / item.tokens) * 100))}%`),
     ...(sent.dropped_turns ? [`较早的 ${sent.dropped_turns} 轮对话超出上下文，没有发送`] : []),
+    ...(job.answer?.rejected_actions
+      ? [`去掉了 ${job.answer.rejected_actions} 条不完整、或引用了材料以外对象的操作建议`]
+      : []),
     ...(job.answer?.unverified ? [`去掉了 ${job.answer.unverified} 处无法对应平台数据的引用`] : []),
   ];
 }
@@ -339,6 +346,13 @@ const host = (url: string) => {
                     </template>
                   </template>
                 </template>
+                <ActionCard
+                  v-for="(action, index) in job.answer.actions"
+                  :key="index"
+                  :job="job"
+                  :action="action"
+                  :ordinal="index"
+                />
                 <ul v-if="job.answer.links?.length" class="answer-links" aria-label="网页来源">
                   <li v-for="link in job.answer.links" :key="link.url">
                     <a :href="link.url" target="_blank" rel="noopener noreferrer nofollow" :title="link.url"

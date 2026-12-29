@@ -211,7 +211,8 @@ func (a *API) attachReference(w http.ResponseWriter, r *http.Request) {
 	if runes := []rune(name); len(runes) > 120 {
 		name = string(runes[:120])
 	}
-	a.saveAttachment(w, r, store.NewAttachment{Attachment: assistant.Attachment{Kind: assistant.AttachmentPlatform, Name: name, Size: int64(len(text)), Truncated: truncated, Text: text}, MediaType: "text/plain"})
+	a.saveAttachment(w, r, store.NewAttachment{Attachment: assistant.Attachment{Kind: assistant.AttachmentPlatform, Name: name, Size: int64(len(text)), Truncated: truncated, Text: text}, MediaType: "text/plain",
+		Reference: &store.Reference{Kind: input.Kind, ID: input.ID, SHA256: input.SHA256}})
 }
 
 type referenceText struct{ strings.Builder }

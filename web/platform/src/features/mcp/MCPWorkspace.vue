@@ -42,7 +42,7 @@ const columns = [
   { title: '权限范围', key: 'scopes', width: 160, ellipsis: true },
   { title: '状态', key: 'state', width: 90 },
   { title: '到期时间', key: 'expiry', width: 172 },
-  { title: '调用上限', key: 'budget', width: 110, optional: 3 },
+  { title: '调用上限', key: 'budget', width: 128, optional: 3 },
   { title: '操作', key: 'actions', fixed: 'right' as const, width: 115 },
 ];
 function scopes(record: Binding) {
@@ -113,12 +113,16 @@ function openDirectory() {
       description="还没有服务身份。启用 MCP 后，为每个调用方登记一个身份并限定可用范围。"
       @retry="state.refresh"
     >
-      <ListTable :columns="columns" :data-source="[...items]" :pagination="tablePagination()" :scroll="{ x: 1306 }">
+      <ListTable :columns="columns" :data-source="[...items]" :pagination="tablePagination()" :scroll="{ x: 1324 }">
         <template #bodyCell="{ column, record }">
           <span v-if="column.key === 'scopes'" :title="scopes(record)">{{ scopes(record) }}</span>
           <StatusTag v-else-if="column.key === 'state'" v-bind="bindingBadge(record)" />
           <template v-else-if="column.key === 'expiry'">{{ formatTime(record.expires_at) }}</template>
-          <template v-else-if="column.key === 'budget'">{{ record.requests_per_minute }} 次 / 分钟</template>
+          <template v-else-if="column.key === 'budget'"
+            >{{ record.requests_per_minute }} 次 / 分钟<template v-if="record.daily_tasks"
+              ><br />任务 {{ record.daily_tasks }} 次 / 天</template
+            ></template
+          >
           <div v-else-if="column.key === 'actions'" class="table-row-actions">
             <a-button type="link" size="small" :disabled="busy || !info?.enabled" @click="edit(record)">配置</a-button>
             <Popconfirm

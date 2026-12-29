@@ -1,6 +1,7 @@
 import { modelJobStates } from '@starbeacon/shared/types.ts';
 import type { Overview } from '../overview/overview';
 import type { ModelResult } from '../models/models';
+import type { ActionResult, AssistantAction } from './actions';
 import { validAttachment, type AttachmentRecord } from './attachments';
 import { isDateText, isRecord } from '@starbeacon/shared/utils/validate.ts';
 export type AnalysisKind = 'chat' | 'daily' | 'weekly' | 'monthly' | 'topic';
@@ -54,6 +55,9 @@ export interface AnalysisAnswer {
   text?: string;
   links?: { title: string; url: string }[];
   unverified?: number;
+  /** 等待用户确认的操作建议，以及没有通过校验、已经去掉的数量。 */
+  actions?: AssistantAction[];
+  rejected_actions?: number;
 }
 export interface AnalysisJob {
   id: string;
@@ -69,6 +73,7 @@ export interface AnalysisJob {
   started_at: string | null;
   finished_at: string | null;
   expires_at: string;
+  executed?: ActionResult[];
 }
 export interface AnalysisSummary {
   id: string;

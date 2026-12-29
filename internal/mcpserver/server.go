@@ -1,4 +1,4 @@
-// Package mcpserver 使用官方 SDK 提供有界只读工具；工具身份和业务接口共享租户授权。
+// Package mcpserver 使用官方 SDK 提供有界查询和经授权的收费任务；工具身份和业务接口共享租户授权。
 package mcpserver
 
 import (
@@ -73,6 +73,8 @@ type Server struct {
 	Handler  http.Handler
 	Metadata http.Handler
 	Info     Info
+	// restricted 中的工具只对有相应授权的令牌可见。
+	restricted []ToolInfo
 }
 
 var errUnavailable = errors.New("MCP 认证或查询服务暂不可用")
@@ -110,6 +112,8 @@ func New(c Config, backend Backend, policy outbound.Policy) (*Server, error) {
 	s.addTools(server)
 	s.addResources(server)
 	s.addEvidence(server)
+	s.addTasks(server)
+	s.hideRestricted(server)
 	transport := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 65536, PropagateRequestCancellation: true})
 	secured := auth.RequireBearerToken(s.verify, &auth.RequireBearerTokenOptions{ResourceMetadataURL: s.Info.MetadataURL})(transport)
 	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -47,6 +47,7 @@ func (a *API) createResponseTask(w http.ResponseWriter, r *http.Request) {
 
 func responseFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case writeProblem(w, r, err):
 	case errors.Is(err, response.ErrEmergencyStopped):
 		httpapi.Fail(w, r, 409, "emergency_stopped", err.Error())
 	case errors.Is(err, watchlist.ErrProtected):

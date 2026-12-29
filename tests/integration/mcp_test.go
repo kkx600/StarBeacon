@@ -254,7 +254,7 @@ func TestMCPRealDataTLSAuthorizationBudgetsRevocationAndIsolation(t *testing.T) 
 	viewer.request("GET", "/mcp/bindings", "", nil, nil, 403)
 	var info mcpserver.Info
 	a.request("GET", "/mcp", "", nil, &info, 200)
-	if !info.Enabled || len(info.Tools) != 10 || info.Tools[9].Scope != "evidence:download" {
+	if !info.Enabled || len(info.Tools) != 15 || info.Tools[9].Scope != "evidence:download" || info.Tools[14].Scope != "tasks:create" {
 		t.Fatal("公开接入信息不正确", info)
 	}
 	change := mcpaccess.Change{ID: "mcp_owned", Name: "调查助手", Subject: "owned-subject", OAuthClientID: "owned-agent", Scopes: []string{"alerts:read", "assets:read", "sensors:read", "traffic:read"}, Enabled: true, ExpiresAt: time.Now().Add(180 * 24 * time.Hour).UTC(), RequestsPerMinute: 2}

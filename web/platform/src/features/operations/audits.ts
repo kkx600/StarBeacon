@@ -134,6 +134,7 @@ export const actionNames: Record<string, string> = {
   'response.device.remove': '删除联动设备',
   'response.device.switch': '切换执行采集器',
   'response.device.takeover': '备用采集器接管联动设备',
+  'analysis.action.execute': '执行助手的操作建议',
   'response.request.submit': '提交处置申请',
   'response.request.approve': '同意处置申请',
   'response.request.reject': '驳回处置申请',

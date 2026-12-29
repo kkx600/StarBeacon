@@ -25,6 +25,7 @@ func (a *API) registerAlertAssessments(m *http.ServeMux) {
 
 func assessmentFailure(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case writeProblem(w, r, err):
 	case errors.Is(err, model.ErrUnauthenticated):
 		httpapi.Fail(w, r, 401, "session_expired", "会话已变化，请重新登录")
 	case errors.Is(err, assessment.ErrInput):

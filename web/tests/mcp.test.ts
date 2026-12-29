@@ -11,6 +11,8 @@ import { useMCP } from '../platform/src/features/mcp/useMCP';
 import { bindingBadge, type Binding, type MCPInfo } from '../platform/src/features/mcp/mcp';
 import { click, closedMessage, deferred } from './fixtures';
 import { platformScreenRoutes } from './routeFixtures';
+import { analysisProvider } from './analysisFixtures';
+
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../platform/src/session', async () => {
   const { shallowRef } = await import('vue');
@@ -38,6 +40,8 @@ const binding: Binding = {
   enabled: true,
   expires_at: '2090-01-01T00:00:00Z',
   requests_per_minute: 60,
+  provider_id: '',
+  daily_tasks: 0,
   owner_id: 'user_1',
   revision: 1,
   created_at: '2026-10-03T00:00:00Z',
@@ -106,6 +110,8 @@ describe('MCP 服务接入界面', () => {
       enabled: false,
       expires_at: binding.expires_at,
       requests_per_minute: 60,
+      provider_id: '',
+      daily_tasks: 0,
     });
     await flushPromises();
     expect(document.body.textContent).toContain('修订已发生变化');
@@ -120,6 +126,8 @@ describe('MCP 服务接入界面', () => {
       enabled: false,
       expires_at: binding.expires_at,
       requests_per_minute: 60,
+      provider_id: '',
+      daily_tasks: 0,
     });
     await flushPromises();
     expect(wrapper.findComponent(BindingForm).exists()).toBe(false);
@@ -257,6 +265,32 @@ describe('MCP 身份表单', () => {
     expect(
       [...document.querySelectorAll('button')].find(b => b.textContent?.replaceAll(' ', '') === '取消')?.disabled,
     ).toBe(true);
+  });
+  it('收费任务须指定模型和每天的次数，取消权限后一并清空', async () => {
+    const provider = { ...analysisProvider, id: 'provider_tasks', name: '任务模型' };
+    request.mockResolvedValue({ items: [provider], available: true });
+    const paid: Binding = {
+      ...binding,
+      scopes: ['alerts:read', 'tasks:create'],
+      provider_id: provider.id,
+      daily_tasks: 5,
+      expires_at: new Date(Date.now() + 86400000).toISOString(),
+    };
+    const wrapper = mount(BindingForm, {
+      props: { record: paid, issuer: info.issuer, pending: false, error: '' },
+      global,
+      attachTo: document.body,
+    });
+    await flushPromises();
+    expect(document.body.textContent).toContain('会发送给该模型');
+    expect(document.body.textContent).toContain('任务模型');
+    await submit(wrapper);
+    expect(wrapper.emitted('save')?.[0]?.[0]).toMatchObject({ provider_id: provider.id, daily_tasks: 5 });
+    await wrapper.findComponent(Select).setValue(['alerts:read'], 'value');
+    expect(document.body.textContent).not.toContain('会发送给该模型');
+    await submit(wrapper);
+    expect(wrapper.emitted('save')?.[1]?.[0]).toMatchObject({ provider_id: '', daily_tasks: 0 });
+    wrapper.unmount();
   });
   it('没有权限范围或缺失调用预算时不能提交', async () => {
     const wrapper = mount(BindingForm, {

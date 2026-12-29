@@ -21,6 +21,14 @@ type NewAttachment struct {
 	assistant.Attachment
 	MediaType string
 	Image     []byte
+	Reference *Reference
+}
+
+// Reference 指向附件引用的平台记录。
+type Reference struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // AttachmentRecord 是附件的公开信息，不含正文。
@@ -47,9 +55,9 @@ func (p *Postgres) SaveAttachment(ctx context.Context, u model.Principal, item N
 		if pending >= pendingAttachments {
 			return ErrAttachmentQuota
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO analysis_attachments(tenant_id,id,created_by,kind,name,media_type,size,tokens,truncated,body,content,expires_at)
-		 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()+interval '1 day')`,
-			u.TenantID, out.ID, u.ID, out.Kind, out.Name, out.MediaType, out.Size, out.Tokens, out.Truncated, item.Text, item.Image)
+		_, err := tx.Exec(ctx, `INSERT INTO analysis_attachments(tenant_id,id,created_by,kind,name,media_type,size,tokens,truncated,body,content,reference,expires_at)
+		 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now()+interval '1 day')`,
+			u.TenantID, out.ID, u.ID, out.Kind, out.Name, out.MediaType, out.Size, out.Tokens, out.Truncated, item.Text, item.Image, item.Reference)
 		return err
 	})
 	return out, err
@@ -62,9 +70,9 @@ func (p *Postgres) Attachment(ctx context.Context, u model.Principal, id string)
 		return out, pgx.ErrNoRows
 	}
 	err := p.TenantTx(ctx, u.TenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT id,kind,name,media_type,size,truncated,body,content FROM analysis_attachments
+		return tx.QueryRow(ctx, `SELECT id,kind,name,media_type,size,truncated,body,content,reference FROM analysis_attachments
 		 WHERE tenant_id=$1 AND id=$2 AND created_by=$3 AND expires_at>now()`, u.TenantID, id, u.ID).
-			Scan(&out.ID, &out.Kind, &out.Name, &out.MediaType, &out.Size, &out.Truncated, &out.Text, &out.Image)
+			Scan(&out.ID, &out.Kind, &out.Name, &out.MediaType, &out.Size, &out.Truncated, &out.Text, &out.Image, &out.Reference)
 	})
 	return out, err
 }

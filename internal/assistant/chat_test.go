@@ -106,12 +106,12 @@ func TestComposeChatKeepsQuestionAndReportsWhatWasSent(t *testing.T) {
 func TestDecodeChatKeepsKnownCitationsOnly(t *testing.T) {
 	e := chatEvidence(t)
 	links := []llm.Link{{Title: "公告", URL: "https://example.com/"}}
-	answer, err := DecodeChat("共 3 条 [[alerts.total]]。\x1b[31m未知 [[foreign.id]]。\n```\nHTTP/1.1 200\n```", links, e)
+	answer, err := DecodeChat("共 3 条 [[alerts.total]]。\x1b[31m未知 [[foreign.id]]。\n```\nHTTP/1.1 200\n```", links, e, "")
 	if err != nil || answer.Text != "共 3 条 [[alerts.total]]。[31m未知。\n```\nHTTP/1.1 200\n```" || answer.Unverified != 1 || len(answer.Links) != 1 || answer.Observations == nil {
 		t.Fatalf("回答核对错误：%+v %v", answer, err)
 	}
 	for _, text := range []string{"", "  \n", "[[foreign.id]]"} {
-		if _, err := DecodeChat(text, nil, e); !errors.Is(err, ErrAnswer) {
+		if _, err := DecodeChat(text, nil, e, ""); !errors.Is(err, ErrAnswer) {
 			t.Fatal("空回答被接受", text)
 		}
 	}
